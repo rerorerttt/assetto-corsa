@@ -36,7 +36,7 @@ local CFG = {
   SLIP_DAMP_MIN_ANGLE=4.0*math.pi/180,
   TC_SLIP_START=0.10, TC_SLIP_FULL=0.28, TC_MAX_CUT=0.88,
   TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.22,
-  SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
+  SPAWN_FIRST_DISTANCE=35.0, SPAWN_GAP=24.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   RESPAWN_PLAYER_DISTANCE=300.0, RESPAWN_DISTANCE_CHECK=0.5,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
   PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
@@ -704,7 +704,7 @@ local function trySpawnTeleport(sim,dt)
   -- Match the established recovery layout: first car 35 m ahead, then
   -- 24 m between consecutive cars. Do not compress the whole roster into
   -- the old 25 m total window.
-  local firstDistance,gap=35.0,24.0
+  local firstDistance,gap=CFG.SPAWN_FIRST_DISTANCE,CFG.SPAWN_GAP
   local available=metrics.loop and metrics.length or
     math.max(0,metrics.length-routeDistance)
   local requiredDistance=firstDistance+math.max(0,count-1)*gap
