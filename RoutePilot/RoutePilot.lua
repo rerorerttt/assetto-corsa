@@ -547,18 +547,57 @@ local function applySpawnLaunch(carIndex,metrics,routeDistance,direction,travelS
     writeLog("SPAWN_LAUNCH_UNAVAILABLE id=%d reason=no_setCarVelocity",carIndex)
     return nil
   end
-  local straightRun=spawnStraightRun(metrics,routeDistance,travelSign)
+
+  -- setAICarPosition's dir argument uses the car-orientation convention
+  -- already established by RoutePilot: the vector opposite to the authored
+  -- forward tangent produces the correct visible forward-facing pose.
+  -- Velocity is a different API input: it must follow the car's actual
+  -- world-space forward vector, not the teleport-orientation argument.
+  local routeLength=math.sqrt(direction.x*direction.x+
+    direction.y*direction.y+direction.z*direction.z)
+  if routeLength<0.0001 then
+    writeLog("SPAWN_LAUNCH_FAILED id=%d reason=invalid_route_tangent",carIndex)
+    return nil
+  end
+  local rx,ry,rz=direction.x/routeLength,direction.y/routeLength,direction.z/routeLength
+
+  local car=ac.getCar(carIndex)
+  local look=car and car.look
+  local forwardX,forwardY,forwardZ=rx,ry,rz
+  local alignment=1.0
+  local actualLook=false
+  if look then
+    local lookLength=math.sqrt(look.x*look.x+look.y*look.y+look.z*look.z)
+    if lookLength>0.0001 then
+      forwardX,forwardY,forwardZ=look.x/lookLength,look.y/lookLength,look.z/lookLength
+      alignment=forwardX*rx+forwardY*ry+forwardZ*rz
+      actualLook=true
+    end
+  end
+
+  -- Derive travel direction from the vehicle's observed forward vector.
+  -- This also makes straight-distance sampling use the same direction as
+  -- the physical launch instead of assuming a sign.
+  local actualTravelSign=alignment>=0 and 1 or -1
+  if not actualLook or math.abs(alignment)<0.25 then
+    actualTravelSign=travelSign or 1
+    forwardX,forwardY,forwardZ=rx*actualTravelSign,ry*actualTravelSign,rz*actualTravelSign
+  end
+
+  local straightRun=spawnStraightRun(metrics,routeDistance,actualTravelSign)
   local speedKmh=40.0+160.0*clamp((straightRun-20.0)/380.0,0,1)
   local speedMs=speedKmh/3.6
-  local velocity=vec3(direction.x*travelSign*speedMs,
-    direction.y*travelSign*speedMs,direction.z*travelSign*speedMs)
+  local velocity=vec3(forwardX*speedMs,forwardY*speedMs,forwardZ*speedMs)
+  writeLog("SPAWN_LAUNCH_VECTOR id=%d route=(%.4f,%.4f,%.4f) car_look=(%.4f,%.4f,%.4f) alignment=%.4f look_valid=%s travel_sign=%d velocity=(%.3f,%.3f,%.3f)",
+    carIndex,rx,ry,rz,forwardX,forwardY,forwardZ,alignment,
+    tostring(actualLook),actualTravelSign,velocity.x,velocity.y,velocity.z)
   local ok,result=pcall(physics.setCarVelocity,carIndex,velocity)
   if not ok or result==false then
     writeLog("SPAWN_LAUNCH_FAILED id=%d error=%s",carIndex,tostring(result))
     return nil
   end
   writeLog("SPAWN_LAUNCH id=%d speed_kmh=%.1f straight_m=%.1f direction=%d source=%s",
-    carIndex,speedKmh,straightRun,travelSign,tostring(reason or "spawn"))
+    carIndex,speedKmh,straightRun,actualTravelSign,tostring(reason or "spawn"))
   return speedKmh
 end
 local function snapSpawnToAuthoredLane(position,direction)
@@ -746,8 +785,10 @@ local function trySpawnTeleport(sim,dt)
         end
       end
       if position and direction then
+        -- Preserve the proven orientation convention: CSP's dir vector here
+        -- is opposite to the authored forward tangent for a forward-facing car.
         local spawnDir=vec3(-direction.x,-direction.y,-direction.z)
-        spawnDiag("TELEPORT_CALL id=%d target=(%.3f,%.3f,%.3f) direction=(%.4f,%.4f,%.4f) source_lane=%s source_route_seg=%s",carIndex,position.x,position.y,position.z,spawnDir.x,spawnDir.y,spawnDir.z,tostring(sourceLane),tostring(routeSegment))
+        spawnDiag("TELEPORT_CALL id=%d target=(%.3f,%.3f,%.3f) api_dir=(%.4f,%.4f,%.4f) route_forward=(%.4f,%.4f,%.4f) source_lane=%s source_route_seg=%s",carIndex,position.x,position.y,position.z,spawnDir.x,spawnDir.y,spawnDir.z,direction.x,direction.y,direction.z,tostring(sourceLane),tostring(routeSegment))
         local ok,result=pcall(physics.setAICarPosition,carIndex,position,spawnDir)
         spawnDiag("TELEPORT_RETURN id=%d pcall_ok=%s result=%s",carIndex,tostring(ok),tostring(result))
         if ok and result~=false then
@@ -911,7 +952,9 @@ local function teleportHome(carIndex,car)
     return false
   end
 
-  local spawnDir=vec3(-chosenDir.x,0,-chosenDir.z)
+  -- Same CSP orientation convention as initial spawn: API dir is opposite
+  -- to the forward tangent of the authored lane.
+  local spawnDir=vec3(-chosenDir.x,-chosenDir.y,-chosenDir.z)
   local ok,result=pcall(physics.setAICarPosition,carIndex,chosenPos,spawnDir)
   if not ok or result==false then
     writeLog("RESCUE_FAILED id=%d reason=teleport_api error=%s",carIndex,tostring(result))
