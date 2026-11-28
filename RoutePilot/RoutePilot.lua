@@ -500,19 +500,24 @@ end
 local function sampleSpawnRoute(metrics,distance)
   if metrics.loop then distance=distance%metrics.length
   elseif distance<0 or distance>metrics.length then return nil,nil,nil,nil end
-  for i=1,#metrics.segments do
-    local seg=metrics.segments[i]
-    if distance<=seg.start+seg.length or i==#metrics.segments then
-      local t=clamp((distance-seg.start)/seg.length,0,1)
-      local a,b=seg.a,seg.b
-      local position=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
-      local direction=vec3(b.x-a.x,b.y-a.y,b.z-a.z)
-      if direction:length()<0.0001 then return nil,nil end
-      direction:normalize()
-      return position,direction,seg.index,t
-    end
+  -- Segments are ordered by start distance. Binary search avoids rescanning
+  -- the complete route for every 10 m sample in the spawn-straight detector.
+  local segments=metrics.segments
+  local lo,hi=1,#segments
+  while lo<hi do
+    local mid=math.floor((lo+hi)*0.5)
+    local seg=segments[mid]
+    if distance<=seg.start+seg.length then hi=mid else lo=mid+1 end
   end
-  return nil,nil,nil,nil
+  local seg=segments[lo]
+  if not seg then return nil,nil,nil,nil end
+  local t=clamp((distance-seg.start)/seg.length,0,1)
+  local a,b=seg.a,seg.b
+  local position=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
+  local direction=vec3(b.x-a.x,b.y-a.y,b.z-a.z)
+  if direction:length()<0.0001 then return nil,nil end
+  direction:normalize()
+  return position,direction,seg.index,t
 end
 
 -- Measure the route ahead in the actual forward direction. A 30 m rolling
@@ -1298,7 +1303,13 @@ function script.update(dt)
       for _,i in ipairs(driveOrder) do
         local car=ac.getCar(i)
         if car and car.isActive and car.isAIControlled then
-          local rescued=updateRescueWatchdog(i,car,dt)
+          -- Do not let the rescue watchdog race the initial authored-lane
+          -- placement. Cars that have not yet been placed must not be rescued
+          -- from their temporary pre-spawn position.
+          local initialPlacementReady=state.spawnDone or
+            (state.spawnedCars and state.spawnedCars[i]==true)
+          local rescued=initialPlacementReady and
+            updateRescueWatchdog(i,car,dt) or false
           if not rescued then
             local okc,erc=pcall(Driver.update,i,car,dt)
             if not okc then
