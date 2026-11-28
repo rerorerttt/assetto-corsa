@@ -1,0 +1,4 @@
+[t=271.30] onFoot false→true walkDbg=ok (cameraMode=6 settled) cm=6 active=false proxTrig=false
+[t=320.73] onFoot true→false walkDbg=cameraMode=2 no pedPlayer cm=2 active=false proxTrig=false
+[t=337.67] onFoot false→true walkDbg=ok (cameraMode=6 settled) cm=6 active=false proxTrig=false
+[t=433.59] onFoot true→false walkDbg=cameraMode=2 no pedPlayer cm=2 active=false proxTrig=false
