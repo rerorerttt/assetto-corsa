@@ -755,7 +755,7 @@ local function trySpawnTeleport(sim,dt)
           state.spawnedCars[carIndex]=true
           state.p[carIndex]=nil
           local launchSpeed=applySpawnLaunch(carIndex,metrics,spawnRouteDistance,
-            direction,-1,"initial")
+            direction,1,"initial")
           state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter,
             launchSpeedKmh=launchSpeed}
           writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f launch_kmh=%.1f",
@@ -923,7 +923,7 @@ local function teleportHome(carIndex,car)
   state.rescueWatch=state.rescueWatch or {}
   state.rescueWatch[carIndex]={cooldown=3.0,distanceCheckT=0}
   local launchSpeed=applySpawnLaunch(carIndex,metrics,chosenRouteDistance,
-    chosenDir,-1,"recovery")
+    chosenDir,1,"recovery")
   state.spawnHints[carIndex]={segment=chosenSeg,parameter=chosenT,
     launchSpeedKmh=launchSpeed}
   writeLog("RESCUE_AHEAD_OF_PLAYER id=%d order=%d player_route=%.1f player_route_error=%.1f slot=%.1f extra=%.1f launch_kmh=%.1f pos=(%.2f,%.2f,%.2f)",
