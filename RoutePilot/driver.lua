@@ -638,14 +638,21 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
       local other=ac.getCar(i)
       if other and other.isActive then
         local otherState=state.p[i]
-        local progress,lateral,otherSeg=routeProjection(other,
-          otherState and otherState.segIdx or own.segIdx or 1,
-          not (otherState and otherState.routeLocked),
-          otherState and otherState.routeProgress,other.speedMs,0.05)
-        if otherState then
-          if progress~=nil then otherState.routeProgress=progress end
-          otherState.routeLocked=progress~=nil
-          if otherSeg then otherState.segIdx=otherSeg end
+        local cached=state.trafficProjectionCache and
+          state.trafficProjectionCache[i]
+        local progress,lateral,otherSeg
+        if cached and cached.ready then
+          progress,lateral,otherSeg=cached.progress,cached.lateral,cached.seg
+        else
+          progress,lateral,otherSeg=routeProjection(other,
+            otherState and otherState.segIdx or own.segIdx or 1,
+            not (otherState and otherState.routeLocked),
+            otherState and otherState.routeProgress,other.speedMs,0.05)
+          if otherState then
+            if progress~=nil then otherState.routeProgress=progress end
+            otherState.routeLocked=progress~=nil
+            if otherSeg then otherState.segIdx=otherSeg end
+          end
         end
         local gap,actualLateral
         local otherFx,otherFz=normalize2(other.look.x,other.look.z)
@@ -1214,6 +1221,11 @@ end
 function Driver.prepareTraffic(sim,driveOrder,dt)
   refreshRouteMetrics()
   if not sim or not state.routeGeometry then return end
+  -- Per-update route projections are shared by the coordinator and the
+  -- per-car following checks. Without this cache, each AI reprojects every
+  -- other car (especially the manual player) independently.
+  state.trafficProjectionCache={}
+  local projectionCache=state.trafficProjectionCache
   local records={}
   local managedSet={}
   for _,index in ipairs(driveOrder or {}) do
@@ -1228,6 +1240,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
         not p.routeLocked,p.routeProgress,speed,dt)
+      projectionCache[index]={ready=true,progress=progress,lateral=lateral,seg=seg}
       if progress~=nil then
         local routeSample=Geometry.sample(state.routeGeometry,progress)
         local velocity=car.velocity
@@ -1282,8 +1295,30 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     if not managedSet[index] then
       local car=ac.getCar(index)
       if car and car.isActive then
-        local progress,lateral,seg=routeProjection(car,1,true,nil,
-          math.max(0,safeNumber(car.speedMs)),dt)
+        local progress,lateral,seg
+        local playerTelemetry=index==0 and state.playerTelemetry or nil
+        if playerTelemetry then
+          -- observePlayer() already projected car 0 earlier this same update.
+          progress=playerTelemetry.routeProgress
+          lateral=playerTelemetry.latOff
+          seg=playerTelemetry.segIdx
+        else
+          state.trafficObstacleProjection=state.trafficObstacleProjection or {}
+          local obstacle=state.trafficObstacleProjection[index]
+          if not obstacle then
+            obstacle={segIdx=1,routeLocked=false,routeProgress=nil}
+            state.trafficObstacleProjection[index]=obstacle
+          end
+          progress,lateral,seg=routeProjection(car,obstacle.segIdx,
+            not obstacle.routeLocked,obstacle.routeProgress,
+            math.max(0,safeNumber(car.speedMs)),dt)
+          obstacle.routeLocked=progress~=nil
+          if progress~=nil then
+            obstacle.routeProgress=progress
+            obstacle.segIdx=seg or obstacle.segIdx
+          end
+        end
+        projectionCache[index]={ready=true,progress=progress,lateral=lateral,seg=seg}
         if progress~=nil then
           local lanes=coordinatorLaneGeometry(seg or 1,car)
           local lane,best=1,math.huge
@@ -1946,9 +1981,17 @@ function Driver.update(carIndex, car, dt)
       end
     end
   end
-  if p.spawnSeeded and not recovering and
-     (projectionDistance==nil or projectionDistance>8.0) then
-    progress=nil
+  if p.spawnSeeded then
+    if not recovering and
+        (projectionDistance==nil or projectionDistance>8.0) then
+      -- The seed is a one-time placement check, not a permanent 8 m leash.
+      -- A curved/smoothed route can initially project farther from the
+      -- authored lane; after the first recovery projection, normal tracking
+      -- must take over instead of alternating projectionLost every frame.
+      progress=nil
+    elseif progress~=nil then
+      p.spawnSeeded=false
+    end
   end
   if progress ~= nil then
     p.frameProgressDelta=previousRouteProgress~=nil and routeGap(previousRouteProgress,progress) or 0
