@@ -746,7 +746,7 @@ local function trySpawnTeleport(sim,dt)
         end
       end
       if position and direction then
-        local spawnDir=vec3(direction.x,direction.y,direction.z)
+        local spawnDir=vec3(-direction.x,-direction.y,-direction.z)
         spawnDiag("TELEPORT_CALL id=%d target=(%.3f,%.3f,%.3f) direction=(%.4f,%.4f,%.4f) source_lane=%s source_route_seg=%s",carIndex,position.x,position.y,position.z,spawnDir.x,spawnDir.y,spawnDir.z,tostring(sourceLane),tostring(routeSegment))
         local ok,result=pcall(physics.setAICarPosition,carIndex,position,spawnDir)
         spawnDiag("TELEPORT_RETURN id=%d pcall_ok=%s result=%s",carIndex,tostring(ok),tostring(result))
@@ -911,7 +911,7 @@ local function teleportHome(carIndex,car)
     return false
   end
 
-  local spawnDir=vec3(chosenDir.x,0,chosenDir.z)
+  local spawnDir=vec3(-chosenDir.x,0,-chosenDir.z)
   local ok,result=pcall(physics.setAICarPosition,carIndex,chosenPos,spawnDir)
   if not ok or result==false then
     writeLog("RESCUE_FAILED id=%d reason=teleport_api error=%s",carIndex,tostring(result))
