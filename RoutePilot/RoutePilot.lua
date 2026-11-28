@@ -222,7 +222,7 @@ local function loadLine(retryOnly)
       state.boundsR=type(boundsR)=="table" and boundsR or {}
       state.p={}; state.spawnHints={}; state.spawnedCars={}; state.routeGeometry=nil
       state.loaded=true; state.loadedFromCSP=true
-      state.showWorldLines=true
+      state.showWorldLines=false
       state.cspImportPending=false; state.autoImportAttempts=0
       state.status=string.format("CSP: %d точек | %d линий",
         #nodes,state.trafficNetwork and #(state.trafficNetwork.laneOrder or {}) or 0)
@@ -499,7 +499,7 @@ local function findRouteDistanceAtPosition(position,metrics,heading)
 end
 local function sampleSpawnRoute(metrics,distance)
   if metrics.loop then distance=distance%metrics.length
-  else distance=clamp(distance,0,metrics.length) end
+  elseif distance<0 or distance>metrics.length then return nil,nil,nil,nil end
   for i=1,#metrics.segments do
     local seg=metrics.segments[i]
     if distance<=seg.start+seg.length or i==#metrics.segments then
@@ -513,6 +513,53 @@ local function sampleSpawnRoute(metrics,distance)
     end
   end
   return nil,nil,nil,nil
+end
+
+-- Determine how much usable straight remains in the car's actual launch
+-- direction. A rolling 30 m heading window ignores tiny node noise but stops
+-- the launch-speed estimate at a genuine bend.
+local function spawnStraightRun(metrics,routeDistance,travelSign)
+  local maxRun=metrics.loop and 500.0 or
+    math.min(500.0,travelSign<0 and routeDistance or metrics.length-routeDistance)
+  if maxRun<=0 then return 0 end
+  local _,firstDirection=sampleSpawnRoute(metrics,routeDistance)
+  if not firstDirection then return 0 end
+  local px,pz=normalize2(firstDirection.x*travelSign,firstDirection.z*travelSign)
+  local turns,total={},0
+  for distance=10.0,maxRun,10.0 do
+    local _,direction=sampleSpawnRoute(metrics,routeDistance+travelSign*distance)
+    if not direction then break end
+    local dx,dz=normalize2(direction.x*travelSign,direction.z*travelSign)
+    local angle=math.acos(clamp(px*dx+pz*dz,-1,1))
+    turns[#turns+1]=angle
+    total=total+angle
+    if #turns>3 then total=total-table.remove(turns,1) end
+    if #turns==3 and total>=0.20 then
+      return math.max(0,distance-20.0)
+    end
+    px,pz=dx,dz
+  end
+  return maxRun
+end
+
+local function applySpawnLaunch(carIndex,metrics,routeDistance,direction,travelSign,reason)
+  if type(physics)~="table" or type(physics.setCarVelocity)~="function" then
+    writeLog("SPAWN_LAUNCH_UNAVAILABLE id=%d reason=no_setCarVelocity",carIndex)
+    return nil
+  end
+  local straightRun=spawnStraightRun(metrics,routeDistance,travelSign)
+  local speedKmh=40.0+160.0*clamp((straightRun-20.0)/380.0,0,1)
+  local speedMs=speedKmh/3.6
+  local velocity=vec3(direction.x*travelSign*speedMs,
+    direction.y*travelSign*speedMs,direction.z*travelSign*speedMs)
+  local ok,result=pcall(physics.setCarVelocity,carIndex,velocity)
+  if not ok or result==false then
+    writeLog("SPAWN_LAUNCH_FAILED id=%d error=%s",carIndex,tostring(result))
+    return nil
+  end
+  writeLog("SPAWN_LAUNCH id=%d speed_kmh=%.1f straight_m=%.1f direction=%d source=%s",
+    carIndex,speedKmh,straightRun,travelSign,tostring(reason or "spawn"))
+  return speedKmh
 end
 local function snapSpawnToAuthoredLane(position,direction)
   local graph=state.trafficNetwork
@@ -654,38 +701,45 @@ local function trySpawnTeleport(sim,dt)
     writeLog("SPAWN_PLAYER_ROUTE_FAR error=%.1f; using nearest forward route projection",routeError)
   end
   local count=#aiCars
+  -- Match the established recovery layout: first car 35 m ahead, then
+  -- 24 m between consecutive cars. Do not compress the whole roster into
+  -- the old 25 m total window.
+  local firstDistance,gap=35.0,24.0
   local available=metrics.loop and metrics.length or
     math.max(0,metrics.length-routeDistance)
-  local gap=math.min(CFG.SPAWN_GAP,available/(count+1))
-  spawnDiag("LAYOUT ai_count=%d available=%.3f gap=%.3f min_gap=%.3f start_distance=%.3f",count,available,gap,CFG.SPAWN_MIN_GAP,routeDistance+gap)
-  if gap<CFG.SPAWN_MIN_GAP then
-    writeLog("SPAWN_SKIPPED reason=insufficient_forward_route available=%.1f cars=%d",
-      available,count)
+  local requiredDistance=firstDistance+math.max(0,count-1)*gap
+  spawnDiag("LAYOUT ai_count=%d available=%.3f first=%.3f gap=%.3f required=%.3f",
+    count,available,firstDistance,gap,requiredDistance)
+  if not metrics.loop and available<requiredDistance then
+    writeLog("SPAWN_SKIPPED reason=insufficient_forward_route available=%.1f required=%.1f cars=%d",
+      available,requiredDistance,count)
     state.spawnDone=true
     flushLog()
     return
   end
-  local startDistance=routeDistance+gap
-  writeLog("SPAWN_REFERENCE route=%.1f error=%.2f gap=%.1f loop=%s",
-    routeDistance,routeError,gap,tostring(metrics.loop))
+  local startDistance=routeDistance+firstDistance
+  writeLog("SPAWN_REFERENCE route=%.1f error=%.2f first=%.1f gap=%.1f loop=%s",
+    routeDistance,routeError,firstDistance,gap,tostring(metrics.loop))
   local moved,failed,already=0,0,0
   for order=1,count do
     local carIndex=aiCars[order]
     if state.spawnedCars[carIndex] then
       already=already+1
     else
-      local position,direction,routeSegment,routeParameter,sourceLane
+      local position,direction,routeSegment,routeParameter,sourceLane,spawnRouteDistance
       -- A route sample is only a search hint. It is never passed to the
       -- teleport API until projected onto a yellow Traffic Tool source line.
       for advance=0,30,2 do
+        local candidateDistance=startDistance+(order-1)*gap+advance
         local candidate,candidateDirection,candidateSegment,candidateT=
-          sampleSpawnRoute(metrics,startDistance+(order-1)*gap+advance)
+          sampleSpawnRoute(metrics,candidateDistance)
         if not candidate then break end
         local snapped,snapInfo=snapSpawnToAuthoredLane(candidate,candidateDirection)
         spawnDiag("CANDIDATE id=%d order=%d advance=%.1f route_seg=%s route_t=%.4f pos=(%.3f,%.3f,%.3f) snap=%s nearest_planar=%.3f nearest_dy=%.3f alignment=%.4f nearest_lane=%s nearest_segment=%s tested=%d planar_ok=%d height_ok=%d direction_ok=%d",carIndex,order,advance,tostring(candidateSegment),candidateT,candidate.x,candidate.y,candidate.z,tostring(snapped~=nil),snapInfo and snapInfo.nearestPlanar or -1,snapInfo and snapInfo.nearestDy or -1,snapInfo and snapInfo.nearestAlignment or -1,tostring(snapInfo and snapInfo.nearestLane),tostring(snapInfo and snapInfo.nearestSegment),snapInfo and snapInfo.segments or 0,snapInfo and snapInfo.withinPlanar or 0,snapInfo and snapInfo.withinHeight or 0,snapInfo and snapInfo.withinDirection or 0)
         if snapped then
           position,direction=snapped.position,snapped.direction
           routeSegment,routeParameter,sourceLane=candidateSegment,candidateT,snapped.lane
+          spawnRouteDistance=candidateDistance
           writeLog("SPAWN_LANE_LOCK id=%d lane=%s segment=%d t=%.3f planar_error=%.3f",
             carIndex,tostring(snapped.lane),snapped.segment,snapped.t,snapped.error)
           break
@@ -700,10 +754,13 @@ local function trySpawnTeleport(sim,dt)
           moved=moved+1
           state.spawnedCars[carIndex]=true
           state.p[carIndex]=nil
-          state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter,boost=true}
-          writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f",
+          local launchSpeed=applySpawnLaunch(carIndex,metrics,spawnRouteDistance,
+            direction,-1,"initial")
+          state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter,
+            launchSpeedKmh=launchSpeed}
+          writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f launch_kmh=%.1f",
             carIndex,position.x,position.y,position.z,direction.x,direction.z,
-            routeSegment,routeParameter)
+            routeSegment,routeParameter,safeNumber(launchSpeed,-1))
         else
           failed=failed+1
           writeLog("SPAWN_FAILED id=%d reason=teleport_api error=%s",carIndex,tostring(result))
@@ -804,15 +861,16 @@ local function teleportHome(carIndex,car)
     if order<1 then order=1 end
   end
   local baseDistance=35.0+(order-1)*24.0
-  local chosenPos,chosenDir,chosenSeg,chosenT=nil,nil,nil,nil
-  local firstValidPos,firstValidDir,firstValidSeg,firstValidT=nil,nil,nil,nil
+  local chosenPos,chosenDir,chosenSeg,chosenT,chosenRouteDistance=nil,nil,nil,nil,nil
+  local firstValidPos,firstValidDir,firstValidSeg,firstValidT,firstValidRouteDistance=nil,nil,nil,nil,nil
 
   -- Search progressively farther ahead on the player's current RoutePilot
   -- line. Every candidate is snapped back to the original CSP yellow source
   -- polyline before it can reach the teleport API.
   for extra=0,120,8 do
+    local candidateRouteDistance=routeDistance+baseDistance+extra
     local pos,candidateDirection,seg,t=
-      sampleSpawnRoute(metrics,routeDistance+baseDistance+extra)
+      sampleSpawnRoute(metrics,candidateRouteDistance)
     if pos and candidateDirection then
       local nextPos=sampleSpawnRoute(metrics,routeDistance+baseDistance+extra+3.0)
       local dx,dz
@@ -828,11 +886,12 @@ local function teleportHome(carIndex,car)
             firstValidPos=candidate
             firstValidDir=snapped.direction
             firstValidSeg,firstValidT=seg,t
+            firstValidRouteDistance=candidateRouteDistance
           end
           -- Prefer an unoccupied slot, but occupancy can never veto recovery.
           if spotIsClear(candidate,carIndex) then
-            chosenPos,chosenDir,chosenSeg,chosenT=
-              candidate,snapped.direction,seg,t
+            chosenPos,chosenDir,chosenSeg,chosenT,chosenRouteDistance=
+              candidate,snapped.direction,seg,t,candidateRouteDistance
             break
           end
       end
@@ -842,8 +901,8 @@ local function teleportHome(carIndex,car)
   -- If every ahead slot is occupied, use the first valid authored-line point
   -- anyway. A nearby car must not prevent a lost car from being recovered.
   if not chosenPos then
-    chosenPos,chosenDir,chosenSeg,chosenT=
-      firstValidPos,firstValidDir,firstValidSeg,firstValidT
+    chosenPos,chosenDir,chosenSeg,chosenT,chosenRouteDistance=
+      firstValidPos,firstValidDir,firstValidSeg,firstValidT,firstValidRouteDistance
   end
   if not chosenPos or not chosenDir then
     writeLog("RESCUE_FAILED id=%d reason=no_forward_yellow_point player_route=%.1f player_route_error=%.1f route_length=%.1f slot=%.1f",
@@ -863,10 +922,14 @@ local function teleportHome(carIndex,car)
   state.p[carIndex]=nil
   state.rescueWatch=state.rescueWatch or {}
   state.rescueWatch[carIndex]={cooldown=3.0,distanceCheckT=0}
-  state.spawnHints[carIndex]={segment=chosenSeg,parameter=chosenT,boost=true}
-  writeLog("RESCUE_AHEAD_OF_PLAYER id=%d order=%d player_route=%.1f player_route_error=%.1f slot=%.1f extra=%.1f pos=(%.2f,%.2f,%.2f)",
+  local launchSpeed=applySpawnLaunch(carIndex,metrics,chosenRouteDistance,
+    chosenDir,-1,"recovery")
+  state.spawnHints[carIndex]={segment=chosenSeg,parameter=chosenT,
+    launchSpeedKmh=launchSpeed}
+  writeLog("RESCUE_AHEAD_OF_PLAYER id=%d order=%d player_route=%.1f player_route_error=%.1f slot=%.1f extra=%.1f launch_kmh=%.1f pos=(%.2f,%.2f,%.2f)",
     carIndex,order,routeDistance,routeError,baseDistance,
-    math.max(0,routeDistance+baseDistance+120-metrics.length),chosenPos.x,chosenPos.y,chosenPos.z)
+    math.max(0,routeDistance+baseDistance+120-metrics.length),
+    safeNumber(launchSpeed,-1),chosenPos.x,chosenPos.y,chosenPos.z)
   flushLog()
   return true
 end
