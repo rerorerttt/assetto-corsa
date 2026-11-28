@@ -615,7 +615,7 @@ local function processPendingSpawnLaunches(sim)
             -- Include an approximate 5 m vehicle envelope plus a speed-based
             -- headway. Close spawn slots can receive only a low-speed start;
             -- high-speed impulses are withheld when any car is nearby.
-            local safeGap=5.0+8.0+speedMs*1.2
+            local safeGap=5.0+4.0+speedMs*0.8
             local nearest=math.huge
             for otherIndex=0,sim.carsCount-1 do
               if otherIndex~=carIndex then
@@ -1223,7 +1223,8 @@ function script.update(dt)
     end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    processPendingSpawnLaunches(sim)\n    trySpawnTeleport(sim,dt)
+    processPendingSpawnLaunches(sim)
+    trySpawnTeleport(sim,dt)
     -- Ctrl+8 switches the player car into Assetto Corsa's native AI state.
     -- RoutePilot adopts car 0 only in that state and runs the same route,
     -- lane, traffic and control loop as every other AI car. Manual driving
