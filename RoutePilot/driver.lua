@@ -57,6 +57,8 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
+  state.trafficProjectionCache = {}
+  state.trafficObstacleProjection = {}
 end
 
 local function refreshRouteMetrics()
@@ -67,6 +69,8 @@ local function refreshRouteMetrics()
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
+  state.trafficProjectionCache = {}
+  state.trafficObstacleProjection = {}
   for _, p in pairs(state.p) do
     p.routeLocked = false
     p.routeProgress = nil
