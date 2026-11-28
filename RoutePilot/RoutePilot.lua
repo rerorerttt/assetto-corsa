@@ -36,8 +36,8 @@ local CFG = {
   SLIP_DAMP_MIN_ANGLE=4.0*math.pi/180,
   TC_SLIP_START=0.10, TC_SLIP_FULL=0.28, TC_MAX_CUT=0.88,
   TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.22,
-  SPAWN_FIRST_DISTANCE=35.0, SPAWN_GAP=24.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
-  RESPAWN_PLAYER_DISTANCE=300.0, RESPAWN_DISTANCE_CHECK=0.5,
+  SPAWN_FIRST_DISTANCE=150.0, SPAWN_GAP=24.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
+  RESPAWN_PLAYER_DISTANCE=450.0, RESPAWN_DISTANCE_CHECK=0.5,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
   PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
   BOUNDS_MIN_PASS=3.0, SAFE_RESPAWN_CLEAR=8.0,
@@ -755,7 +755,7 @@ local function trySpawnTeleport(sim,dt)
           state.spawnedCars[carIndex]=true
           state.p[carIndex]=nil
           local launchSpeed=applySpawnLaunch(carIndex,metrics,spawnRouteDistance,
-            direction,-1,"initial")
+            direction,1,"initial")
           state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter,
             launchSpeedKmh=launchSpeed}
           writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f launch_kmh=%.1f",
@@ -860,7 +860,7 @@ local function teleportHome(carIndex,car)
     end
     if order<1 then order=1 end
   end
-  local baseDistance=35.0+(order-1)*24.0
+  local baseDistance=150.0+(order-1)*24.0
   local chosenPos,chosenDir,chosenSeg,chosenT,chosenRouteDistance=nil,nil,nil,nil,nil
   local firstValidPos,firstValidDir,firstValidSeg,firstValidT,firstValidRouteDistance=nil,nil,nil,nil,nil
 
@@ -923,7 +923,7 @@ local function teleportHome(carIndex,car)
   state.rescueWatch=state.rescueWatch or {}
   state.rescueWatch[carIndex]={cooldown=3.0,distanceCheckT=0}
   local launchSpeed=applySpawnLaunch(carIndex,metrics,chosenRouteDistance,
-    chosenDir,-1,"recovery")
+    chosenDir,1,"recovery")
   state.spawnHints[carIndex]={segment=chosenSeg,parameter=chosenT,
     launchSpeedKmh=launchSpeed}
   writeLog("RESCUE_AHEAD_OF_PLAYER id=%d order=%d player_route=%.1f player_route_error=%.1f slot=%.1f extra=%.1f launch_kmh=%.1f pos=(%.2f,%.2f,%.2f)",
@@ -998,7 +998,7 @@ local function updateRescueWatchdog(carIndex,car,dt)
       local dz=car.position.z-player.position.z
       local playerDistance=math.sqrt(dx*dx+dz*dz)
       if playerDistance>=CFG.RESPAWN_PLAYER_DISTANCE then
-        reason="player_distance_300m"
+        reason="player_distance_450m"
         writeLog("RESPAWN_DISTANCE_TRIGGER id=%d distance=%.1f threshold=%.1f",
           carIndex,playerDistance,CFG.RESPAWN_PLAYER_DISTANCE)
       end
