@@ -552,12 +552,22 @@ local function applySpawnLaunch(carIndex,metrics,routeDistance,direction,travelS
     return nil
   end
   state.pendingSpawnLaunches=state.pendingSpawnLaunches or {}
+  local _,routeTangent=sampleSpawnRoute(metrics,routeDistance)
+  local routeSign=0
+  if routeTangent then
+    local dl=math.sqrt(direction.x*direction.x+direction.z*direction.z)
+    local tl=math.sqrt(routeTangent.x*routeTangent.x+routeTangent.z*routeTangent.z)
+    if dl>0.0001 and tl>0.0001 then
+      local alignment=(direction.x*routeTangent.x+direction.z*routeTangent.z)/(dl*tl)
+      if alignment>=0.5 then routeSign=1 elseif alignment<=-0.5 then routeSign=-1 end
+    end
+  end
   state.pendingSpawnLaunches[carIndex]={
     metrics=metrics,routeDistance=routeDistance,direction=direction,
-    travelSign=travelSign or 1,reason=reason or "spawn",queued=true
+    travelSign=routeSign,reason=reason or "spawn",queued=true
   }
-  writeLog("SPAWN_LAUNCH_QUEUED id=%d route_distance=%.2f travel_sign=%d source=%s",
-    carIndex,routeDistance,travelSign or 1,tostring(reason or "spawn"))
+  writeLog("SPAWN_LAUNCH_QUEUED id=%d route_distance=%.2f route_sign=%d requested_sign=%d source=%s",
+    carIndex,routeDistance,routeSign,travelSign or 1,tostring(reason or "spawn"))
   return nil
 end
 
@@ -576,6 +586,9 @@ local function processPendingSpawnLaunches(sim)
       if lookLength<0.0001 or routeLength<0.0001 then
         writeLog("SPAWN_LAUNCH_SKIPPED id=%d reason=invalid_post_teleport_heading",carIndex)
         pending[carIndex]=nil
+      elseif job.travelSign==0 then
+        writeLog("SPAWN_LAUNCH_SKIPPED id=%d reason=route_direction_mismatch",carIndex)
+        pending[carIndex]=nil
       else
         local rx,ry,rz=d.x/routeLength,d.y/routeLength,d.z/routeLength
         local fx,fy,fz=look.x/lookLength,look.y/lookLength,look.z/lookLength
@@ -586,7 +599,7 @@ local function processPendingSpawnLaunches(sim)
             carIndex,alignment,rx,ry,rz,fx,fy,fz)
           pending[carIndex]=nil
         else
-          local straightRun=spawnStraightRun(job.metrics,job.routeDistance,1)
+          local straightRun=spawnStraightRun(job.metrics,job.routeDistance,job.travelSign)
           local speedKmh=0
           if straightRun>=30.0 and straightRun<1000.0 then
             speedKmh=40.0
