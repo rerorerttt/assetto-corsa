@@ -141,6 +141,8 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
   if not route then return nil end
   local samples,total=route.samples,route.total
   local best,bestScore=nil,math.huge
+  local hx,hz
+  if heading then hx,hz=normalize(heading.x,heading.z) end
   local maxForward=math.max(12,(speed or 0)*(dt or 0)*4+6)
   local back=3.5
   local function scanEdge(i)
@@ -165,8 +167,7 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
     end
     local tx,tz=normalize(vx,vz)
     local score=dSq
-    if heading then
-      local hx,hz=normalize(heading.x,heading.z)
+    if hx then
       local alignment=hx*tx+hz*tz
       score=score+2.0*(1-alignment)*(1-alignment)
     end
