@@ -681,7 +681,7 @@ local function updateCar(index, car, dt, log, recover)
   local targetSpeed = clamp(math.sqrt(18.0 / math.max(0.001, speedCurvature)),
     CFG.targetSpeedCorner, CFG.targetSpeedStraight)
   local speedError = targetSpeed - speed
-  local gas = clamp(0.72 + speedError * 0.055, 0.30, CFG.maxGas)
+  local gas = clamp(0.86 + speedError * 0.060, 0.40, CFG.maxGas)
   local wheelspinCut = clamp((p.rearSpin - 1.90) / 1.80, 0, 0.30)
   local rotationCut = clamp((math.abs(actualSlip) - CFG.spinProtectSlip) /
     math.rad(12), 0, 0.45)
