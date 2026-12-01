@@ -25,6 +25,8 @@ local CFG = {
   laneDwell = 5.0,
   cornerEnterAngle = math.rad(9),
   cornerExitAngle = math.rad(5),
+  cornerCurvatureEnter = 0.0045,
+  cornerCurvatureExit = 0.0028,
   cornerLookDistance = 26.0,
   pathLookDistance = 18.0,
   projectionLimit = 14.0,
@@ -443,11 +445,14 @@ local function updateCar(index, car, dt, log, recover)
   local predictedLateral = projection.lateral + lateralVelocity * CFG.edgePredictionTime
 
   local turnAngle, routeCurvature = curvatureAhead(activeRoute, projection.s)
-  local cornerNow = math.abs(turnAngle) >= CFG.cornerEnterAngle
-  local cornerExit = math.abs(turnAngle) <= CFG.cornerExitAngle
+  local cornerNow = math.abs(turnAngle) >= CFG.cornerEnterAngle or
+    math.abs(routeCurvature) >= CFG.cornerCurvatureEnter
+  local cornerExit = math.abs(turnAngle) <= CFG.cornerExitAngle and
+    math.abs(routeCurvature) <= CFG.cornerCurvatureExit
+  local cornerDirection = math.abs(turnAngle) > 0.01 and turnAngle or routeCurvature
   if not p.cornerMode and cornerNow then
     p.cornerMode = true
-    p.cornerSign = turnAngle >= 0 and 1 or -1
+    p.cornerSign = cornerDirection >= 0 and 1 or -1
     local entryFeasible = maximumFeasibleSlip(boundRight - boundLeft,
       activeRoute.halfWidth, activeRoute.halfLength) or CFG.minSlip
     local env = footprint(activeRoute.halfWidth, activeRoute.halfLength,
@@ -457,7 +462,7 @@ local function updateCar(index, car, dt, log, recover)
     p.phase = "CORNER_ENTRY"
   elseif p.cornerMode then
     if math.abs(turnAngle) > CFG.cornerExitAngle then
-      p.cornerSign = turnAngle >= 0 and 1 or -1
+      p.cornerSign = cornerDirection >= 0 and 1 or -1
     elseif cornerExit then
       p.cornerMode = false
       p.phase = "STRAIGHT_EXIT"
