@@ -16,12 +16,12 @@ local CFG = {
   rearGripMin = 0.42,
   rearGripMax = 0.78,
   rearSpinTarget = 1.15,
-  straightSlip = math.rad(40),
-  cornerSlip = math.rad(44),
-  maxSlip = math.rad(50),
-  minSlip = math.rad(16),
-  waveLength = 82.0,
-  waveAmplitudeFactor = 0.90,
+  straightSlip = math.rad(29),
+  cornerSlip = math.rad(25),
+  maxSlip = math.rad(38),
+  minSlip = math.rad(12),
+  waveLength = 96.0,
+  waveAmplitudeFactor = 0.88,
   cornerBlendDistance = 24.0,
   cornerEnterAngle = math.rad(5),
   cornerExitAngle = math.rad(2.5),
@@ -32,11 +32,16 @@ local CFG = {
   projectionLimit = 14.0,
   edgePredictionTime = 0.85,
   edgeMargin = 0.22,
-  steerGain = 0.68,
-  yawGain = 2.6,
-  yawResponse = 2.0,
-  steerRate = 1.65,
-  steerFilterTime = 0.24,
+  steerGain = 0.54,
+  yawGain = 2.0,
+  yawResponse = 1.45,
+  steerRate = 1.10,
+  steerFilterTime = 0.34,
+  maxActualSlip = math.rad(39),
+  spinProtectSlip = math.rad(34),
+  targetSpeedStraight = 29.0,
+  targetSpeedCorner = 21.0,
+  maxGas = 0.82,
   logInterval = 0.75,
 }
 
@@ -465,19 +470,20 @@ local function updateCar(index, car, dt, log, recover)
     safeMax = boundRight - envelope
   end
 
-  local availableLeft = math.max(0, -safeMin)
-  local availableRight = math.max(0, safeMax)
-  local waveAmplitude = math.min(availableLeft, availableRight) *
-    CFG.waveAmplitudeFactor
+  -- Oscillate across the usable road width, not around an assumed zero offset.
+  -- This also works when saved left/right bounds are asymmetric.
+  local waveCenter = (safeMin + safeMax) * 0.5
+  local usableHalfWidth = math.max(0, (safeMax - safeMin) * 0.5)
+  local waveAmplitude = usableHalfWidth * CFG.waveAmplitudeFactor
   local wavePhase = (p.travelS / CFG.waveLength) * (2 * math.pi) + p.wavePhase
-  local waveOffset = waveAmplitude * math.sin(wavePhase)
+  local waveOffset = waveCenter + waveAmplitude * math.sin(wavePhase)
   local waveSlope = waveAmplitude * (2 * math.pi / CFG.waveLength) *
     math.cos(wavePhase)
 
   local pathOffset, offsetSlope
   if p.cornerMode then
     if p.cornerOffset == nil then
-      p.cornerOffset = clamp(-p.cornerSign * waveAmplitude * 0.48,
+      p.cornerOffset = clamp(waveCenter - p.cornerSign * waveAmplitude * 0.42,
         safeMin, safeMax)
       p.phase = "CORNER_ARC"
     end
@@ -540,6 +546,10 @@ local function updateCar(index, car, dt, log, recover)
   local slipStep = clamp(desiredSlip - previousSlip,
     -math.rad(75) * dt, math.rad(75) * dt)
   local targetSlip = previousSlip + slipStep
+  -- Never command an angle that is already beyond the recoverable drift window.
+  if math.abs(actualSlip) > CFG.maxActualSlip then
+    targetSlip = clamp(targetSlip, -math.rad(22), math.rad(22))
+  end
   local slipRate = dt > 1e-4 and (targetSlip - p.lastTargetSlip) / dt or 0
   p.lastTargetSlip = targetSlip
   p.targetSlip = targetSlip
@@ -562,16 +572,17 @@ local function updateCar(index, car, dt, log, recover)
     bodyHeadingError * CFG.yawResponse
   local yawError = targetYawRate - p.yawRate
 
-  local spinExcess = math.max(0, math.abs(actualSlip) - math.rad(45))
-  local predictedYawRate = p.yawRate + p.yawAccel * 0.18
-  local spinRisk = clamp(spinExcess / math.rad(18), 0, 1)
-  local yawDamping = predictedYawRate * (0.18 + spinRisk * 0.55)
+  -- Spin protection: progressively damp measured yaw before the car rotates away.
+  local spinExcess = math.max(0, math.abs(actualSlip) - CFG.spinProtectSlip)
+  local predictedYawRate = p.yawRate + p.yawAccel * 0.22
+  local spinRisk = clamp(spinExcess / math.rad(16), 0, 1)
+  local yawDamping = predictedYawRate * (0.28 + spinRisk * 0.95)
   local requestedSteer = clamp(
     actualSlip * CFG.steerGain +
-    bodyHeadingError * 0.45 +
-    yawError * CFG.yawGain / math.max(10, speed) -
+    bodyHeadingError * 0.34 +
+    yawError * CFG.yawGain / math.max(12, speed) -
     yawDamping,
-    -0.96, 0.96)
+    -0.78, 0.78)
   -- Low-pass steering plus a strict angular-rate limit prevents snap countersteer.
   local steerAlpha = clamp(dt / (CFG.steerFilterTime + math.max(0, dt)), 0, 1)
   local filteredSteer = p.steer + (requestedSteer - p.steer) * steerAlpha
@@ -593,12 +604,22 @@ local function updateCar(index, car, dt, log, recover)
     if gripOK then p.rearGrip = gripTarget end
   end
 
-  -- No target-speed limiter or routine throttle cut: full throttle is maintained.
-  -- Braking is reserved for an imminent excursion beyond recorded boundaries.
-  local gas = 1.0
+  -- Modulate torque to hold a controllable drift speed and prevent wheelspin
+  -- from accelerating the yaw into a spin. Use throttle, not routine braking.
+  local targetSpeed = p.cornerMode and CFG.targetSpeedCorner or CFG.targetSpeedStraight
+  local speedError = targetSpeed - speed
+  local gas = clamp(0.38 + speedError * 0.035, 0.12, CFG.maxGas)
+  local wheelspinCut = clamp((p.rearSpin - 0.72) / 0.95, 0, 0.72)
+  local rotationCut = clamp((math.abs(actualSlip) - CFG.spinProtectSlip) /
+    math.rad(18), 0, 0.82)
+  gas = gas * (1 - math.max(wheelspinCut, rotationCut))
+  if math.abs(actualSlip) > CFG.maxActualSlip + math.rad(5) then
+    gas = math.min(gas, 0.16)
+  end
   local brake = 0
-  if edgeRoom < 0.10 then
-    brake = 0.18
+  if edgeRoom < 0.10 and speed > targetSpeed then
+    brake = 0.12
+    gas = 0
   end
 
   local ok, controls = pcall(ac.overrideCarControls, index)
@@ -614,12 +635,12 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= CFG.logInterval then
     p.logTimer = p.logTimer - CFG.logInterval
-    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f edgeRoom=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedTarget=NONE phase=%s",
+    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f edgeRoom=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedTarget=%.1f phase=%s",
       index, safe(car.speedKmh, speed * 3.6), speed, projection.s,
       projection.lateral, predictedLateral, safeMin, safeMax, pathOffset,
       waveAmplitude, edgeRoom, tostring(p.cornerMode), math.deg(actualSlip),
       math.deg(targetSlip), p.yawRate, targetYawRate, p.steer, gas, brake,
-      p.rearSpin, p.rearGrip, p.phase)
+      p.rearSpin, p.rearGrip, targetSpeed, p.phase)
   end
 end
 
