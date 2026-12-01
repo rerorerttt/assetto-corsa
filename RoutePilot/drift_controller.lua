@@ -280,6 +280,7 @@ local function newCarState()
     laneStartS = nil,
     laneLength = 40,
     laneDwellUntil = 0,
+    atLaneTarget = false,
     slideSign = 1,
     lastPathHeading = 0,
     targetSlip = 0,
@@ -330,6 +331,7 @@ local function startLaneTransition(p, s, fromOffset, toOffset, speed)
   p.laneFrom = fromOffset
   p.laneTo = toOffset
   p.laneStartS = s
+  p.atLaneTarget = false
   p.laneLength = clamp(speed * 2.5, CFG.laneTransitionMin, CFG.laneTransitionMax)
   if math.abs(toOffset - fromOffset) > 0.10 then
     p.slideSign = toOffset > fromOffset and 1 or -1
@@ -462,6 +464,7 @@ local function updateCar(index, car, dt, log, recover)
       p.laneSign = -p.laneSign
       p.laneDwellUntil = p.travelS + 2.0
       p.laneStartS = nil
+      p.atLaneTarget = false
     end
   end
 
@@ -507,15 +510,23 @@ local function updateCar(index, car, dt, log, recover)
       p.phase = "LANE_CHANGE"
     end
     local transitionT = clamp((p.travelS - p.laneStartS) / p.laneLength, 0, 1)
-    if transitionT >= 1 and p.travelS >= p.laneDwellUntil then
-      local destination = p.laneSign > 0 and leftTarget or rightTarget
-      if math.abs(projection.lateral - destination) < 0.65 then
+    local destination = p.laneSign > 0 and leftTarget or rightTarget
+    if transitionT >= 1 then
+      if not p.atLaneTarget then
+        if math.abs(projection.lateral - destination) < 0.65 then
+          p.atLaneTarget = true
+          p.laneFrom = destination
+          p.laneTo = destination
+          p.laneStartS = p.travelS
+          p.laneLength = 1.0
+          p.laneDwellUntil = p.travelS + CFG.laneDwell
+        elseif p.travelS - p.laneStartS > p.laneLength + 12 then
+          startLaneTransition(p, p.travelS, currentCenter, destination, speed)
+        end
+      elseif p.travelS >= p.laneDwellUntil then
         p.laneSign = -p.laneSign
-        p.laneDwellUntil = p.travelS + CFG.laneDwell
-        startLaneTransition(p, p.travelS, destination,
-          p.laneSign > 0 and leftTarget or rightTarget, speed)
-      elseif p.travelS - p.laneStartS > p.laneLength + 12 then
-        startLaneTransition(p, p.travelS, currentCenter, destination, speed)
+        local nextDestination = p.laneSign > 0 and leftTarget or rightTarget
+        startLaneTransition(p, p.travelS, destination, nextDestination, speed)
       end
     end
     laneTarget = p.laneTo
