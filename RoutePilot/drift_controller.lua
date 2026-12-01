@@ -279,6 +279,8 @@ local function newCarState()
     laneStartS = nil,
     laneLength = 40,
     laneDwellUntil = 0,
+    slideSign = 1,
+    lastPathHeading = 0,
     targetSlip = 0,
     lastTargetSlip = 0,
     phase = "START",
@@ -328,6 +330,9 @@ local function startLaneTransition(p, s, fromOffset, toOffset, speed)
   p.laneTo = toOffset
   p.laneStartS = s
   p.laneLength = clamp(speed * 2.5, CFG.laneTransitionMin, CFG.laneTransitionMax)
+  if math.abs(toOffset - fromOffset) > 0.10 then
+    p.slideSign = toOffset > fromOffset and 1 or -1
+  end
 end
 
 local function updateCar(index, car, dt, log, recover)
@@ -493,10 +498,10 @@ local function updateCar(index, car, dt, log, recover)
     if p.laneStartS == nil then
       local from = clamp(currentCenter, safeMin, safeMax)
       local destination = p.laneSign > 0 and leftTarget or rightTarget
-      startLaneTransition(p, projection.s, from, destination, speed)
+      startLaneTransition(p, p.travelS, from, destination, speed)
       p.phase = "LANE_CHANGE"
     end
-    local transitionT = clamp((projection.s - p.laneStartS) / p.laneLength, 0, 1)
+    local transitionT = clamp((p.travelS - p.laneStartS) / p.laneLength, 0, 1)
     if transitionT >= 1 and p.travelS >= p.laneDwellUntil then
       local destination = p.laneSign > 0 and leftTarget or rightTarget
       if math.abs(projection.lateral - destination) < 0.65 then
@@ -543,23 +548,19 @@ local function updateCar(index, car, dt, log, recover)
       rotate(desiredVelocityX, desiredVelocityZ, safetyHeading * weight)
   end
 
-  local targetSlipSign
-  if p.cornerMode then
-    targetSlipSign = p.cornerSign
-  else
-    targetSlipSign = offsetSlope >= 0 and 1 or -1
-    if math.abs(offsetSlope) < 0.015 then
-      targetSlipSign = p.laneSign > 0 and -1 or 1
-    end
+  local targetSlipSign = p.cornerMode and p.cornerSign or p.slideSign
+  if not p.cornerMode and math.abs(offsetSlope) > 0.015 then
+    targetSlipSign = offsetSlope > 0 and 1 or -1
   end
-  local targetSlip = targetSlipSign * targetSlipMagnitude
+  local desiredSlip = targetSlipSign * targetSlipMagnitude
   if edgeRoom < 0.75 then
     local edgeScale = clamp(edgeRoom / 0.75, 0.35, 1.0)
-    targetSlip = targetSlip * edgeScale
+    desiredSlip = desiredSlip * edgeScale
   end
-
-  local slipRate = dt > 1e-4 and
-    clamp((targetSlip - p.lastTargetSlip) / dt, -1.5, 1.5) or 0
+  local previousSlip = p.targetSlip
+  local slipStep = clamp(desiredSlip - previousSlip, -1.0 * dt, 1.0 * dt)
+  local targetSlip = previousSlip + slipStep
+  local slipRate = dt > 1e-4 and (targetSlip - p.lastTargetSlip) / dt or 0
   p.lastTargetSlip = targetSlip
   p.targetSlip = targetSlip
 
@@ -570,7 +571,10 @@ local function updateCar(index, car, dt, log, recover)
   local yawRate = -safe(car.localAngularVelocity and car.localAngularVelocity.y)
   local yawAlpha = clamp(dt / (0.08 + math.max(0, dt)), 0, 1)
   p.yawRate = p.yawRate + (yawRate - p.yawRate) * yawAlpha
-  local targetYawRate = routeCurvature * speed - slipRate +
+  local pathHeadingRate = dt > 1e-4 and
+    clamp((pathHeading - p.lastPathHeading) / dt, -1.2, 1.2) or 0
+  p.lastPathHeading = pathHeading
+  local targetYawRate = routeCurvature * speed + pathHeadingRate - slipRate +
     bodyHeadingError * CFG.yawResponse
   local yawError = targetYawRate - p.yawRate
 
