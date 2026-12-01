@@ -139,7 +139,6 @@ function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
   if not route then return nil, "BASE_GEOMETRY_FAILED" end
 
   local halfWidth, halfLength = getCarDimensions(sim)
-  local maxSlip = CFG.maxSlip
   local distance = 0
   while distance < route.total do
     local sample = Geometry.sample(route, distance)
@@ -150,7 +149,6 @@ function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
     if not feasible or feasible < CFG.minSlip then
       return nil, string.format("ROAD_TOO_NARROW_FOR_DRIFT_AT_%.1f", distance)
     end
-    maxSlip = math.min(maxSlip, feasible)
     distance = distance + 2.0
   end
 
@@ -160,7 +158,7 @@ function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
   route.loopRoute = loopRoute == true
   route.halfWidth = halfWidth
   route.halfLength = halfLength
-  route.maxSlip = maxSlip
+  route.maxSlip = CFG.maxSlip
   activeRoute = route
   cars = {}
   modeElapsed = 0
@@ -463,7 +461,9 @@ local function updateCar(index, car, dt, log, recover)
   end
 
   local baseSlip = p.cornerMode and CFG.cornerSlip or CFG.straightSlip
-  local targetSlipMagnitude = math.min(baseSlip, activeRoute.maxSlip)
+  local localMaxSlip = maximumFeasibleSlip(boundRight - boundLeft,
+    activeRoute.halfWidth, activeRoute.halfLength) or CFG.minSlip
+  local targetSlipMagnitude = math.min(baseSlip, activeRoute.maxSlip, localMaxSlip)
   local bodyToRoute = signedAngle(projection.tx, projection.tz, bodyX, bodyZ)
   local currentEnvelope = footprint(activeRoute.halfWidth, activeRoute.halfLength,
     clamp(math.abs(bodyToRoute), 0, math.rad(85)))
@@ -530,7 +530,9 @@ local function updateCar(index, car, dt, log, recover)
   local routeAhead = Geometry.sample(activeRoute,
     projection.s + CFG.pathLookDistance) or projection
   local routeTx, routeTz = normalize(routeAhead.tx, routeAhead.tz)
-  local pathHeading = math.atan(offsetSlope)
+  local pathCorrection = clamp(math.atan2((pathOffset - predictedLateral) * 2.0,
+    CFG.pathLookDistance), -0.36, 0.36)
+  local pathHeading = math.atan(offsetSlope) + pathCorrection
   local desiredVelocityX, desiredVelocityZ = rotate(routeTx, routeTz, pathHeading)
 
   local edgeRoomLeft = predictedLateral - safeMin
@@ -549,8 +551,8 @@ local function updateCar(index, car, dt, log, recover)
   end
 
   local targetSlipSign = p.cornerMode and p.cornerSign or p.slideSign
-  if not p.cornerMode and math.abs(offsetSlope) > 0.015 then
-    targetSlipSign = offsetSlope > 0 and 1 or -1
+  if not p.cornerMode and math.abs(pathHeading) > 0.015 then
+    targetSlipSign = pathHeading > 0 and 1 or -1
   end
   local desiredSlip = targetSlipSign * targetSlipMagnitude
   if edgeRoom < 0.75 then
