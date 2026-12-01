@@ -15,14 +15,14 @@ local CFG = {
   rearGripStart = 0.58,
   rearGripMin = 0.42,
   rearGripMax = 0.78,
-  rearSpinTarget = 0.95,
-  straightSlip = math.rad(38),
-  cornerSlip = math.rad(46),
+  rearSpinTarget = 1.15,
+  straightSlip = math.rad(40),
+  cornerSlip = math.rad(44),
   maxSlip = math.rad(50),
   minSlip = math.rad(16),
-  laneTransitionMin = 34.0,
-  laneTransitionMax = 52.0,
-  laneDwell = 5.0,
+  waveLength = 82.0,
+  waveAmplitudeFactor = 0.90,
+  cornerBlendDistance = 24.0,
   cornerEnterAngle = math.rad(9),
   cornerExitAngle = math.rad(5),
   cornerCurvatureEnter = 0.0045,
@@ -32,12 +32,11 @@ local CFG = {
   projectionLimit = 14.0,
   edgePredictionTime = 0.85,
   edgeMargin = 0.22,
-  steerGain = 0.68,
-  yawGain = 4.5,
-  yawResponse = 2.2,
-  steerRate = 4.0,
-  gasBase = 0.98,
-  gasMin = 0.78,
+  steerGain = 0.92,
+  yawGain = 2.6,
+  yawResponse = 2.0,
+  steerRate = 1.65,
+  steerFilterTime = 0.24,
   logInterval = 0.75,
 }
 
@@ -276,14 +275,10 @@ local function newCarState()
     retireTimer = 0,
     cornerMode = false,
     cornerSign = 0,
-    laneSign = 1,
-    laneFrom = 0,
-    laneTo = 0,
-    laneStartS = nil,
-    laneLength = 40,
-    laneDwellUntil = 0,
-    atLaneTarget = false,
-    slideSign = 1,
+    wavePhase = 0,
+    cornerOffset = nil,
+    waveBlendFrom = nil,
+    waveBlendStartS = nil,
     lastPathHeading = 0,
     targetSlip = 0,
     lastTargetSlip = 0,
@@ -348,14 +343,7 @@ local function updateCar(index, car, dt, log, recover)
   end
 
   if not applyCarProfile(index, p) then
-    local ok, controls = pcall(ac.overrideCarControls, index)
-    if ok and controls then
-      controls.combineAxis = false
-      controls.steer = 0
-      controls.gas = 0
-      controls.brake = 0.25
-      controls.handbrake = 0
-    end
+    -- Let the original AI keep its throttle while the drift profile retries.
     if p.profileFailure and not p.profileFailureLogged and log then
       log("DRIFT_PROFILE_FAIL id=%d setAssists=%s setGripDecrease=%s",
         index, tostring(physics and physics.setAssists ~= nil),
@@ -389,14 +377,7 @@ local function updateCar(index, car, dt, log, recover)
 
   if not projection or projection.distance > CFG.projectionLimit then
     p.lostTimer = p.lostTimer + dt
-    local ok, controls = pcall(ac.overrideCarControls, index)
-    if ok and controls then
-      controls.combineAxis = false
-      controls.steer = 0
-      controls.gas = 0
-      controls.brake = 0.22
-      controls.handbrake = 0
-    end
+    -- Do not use a braking fallback as a speed limiter when projection is lost.
     if p.lostTimer >= 0.6 then
       if log then log("DRIFT_PROJECTION_LOST id=%d distance=%.2f", index,
         projection and projection.distance or 999) end
@@ -418,7 +399,8 @@ local function updateCar(index, car, dt, log, recover)
   if p.progress == nil then
     p.travelS = projection.s
   else
-    local advance = safe(projection.delta)
+    -- Geometry.project() returns s, not delta: unwrap the difference ourselves.
+    local advance = projection.s - p.progress
     if activeRoute.loopRoute and advance < -activeRoute.total * 0.5 then
       advance = advance + activeRoute.total
     elseif activeRoute.loopRoute and advance > activeRoute.total * 0.5 then
@@ -453,23 +435,19 @@ local function updateCar(index, car, dt, log, recover)
   if not p.cornerMode and cornerNow then
     p.cornerMode = true
     p.cornerSign = cornerDirection >= 0 and 1 or -1
-    local entryFeasible = maximumFeasibleSlip(boundRight - boundLeft,
-      activeRoute.halfWidth, activeRoute.halfLength) or CFG.minSlip
-    local env = footprint(activeRoute.halfWidth, activeRoute.halfLength,
-      math.min(activeRoute.maxSlip, CFG.cornerSlip, entryFeasible))
-    local from = clamp(projection.lateral, boundLeft + env + 0.18, boundRight - env - 0.18)
-    startLaneTransition(p, p.travelS, from, from, speed)
+    p.waveBlendFrom, p.waveBlendStartS, p.cornerOffset = nil, nil, nil
     p.phase = "CORNER_ENTRY"
   elseif p.cornerMode then
-    if math.abs(turnAngle) > CFG.cornerExitAngle then
-      p.cornerSign = cornerDirection >= 0 and 1 or -1
-    elseif cornerExit then
+    if not cornerExit then
+      if math.abs(cornerDirection) > 0.01 then
+        p.cornerSign = cornerDirection >= 0 and 1 or -1
+      end
+    else
       p.cornerMode = false
-      p.phase = "STRAIGHT_EXIT"
-      p.laneSign = -p.laneSign
-      p.laneDwellUntil = p.travelS + 2.0
-      p.laneStartS = nil
-      p.atLaneTarget = false
+      p.waveBlendFrom = p.cornerOffset or projection.lateral
+      p.waveBlendStartS = p.travelS
+      p.cornerOffset = nil
+      p.phase = "STRAIGHT_WAVE"
     end
   end
 
@@ -483,10 +461,10 @@ local function updateCar(index, car, dt, log, recover)
   local targetEnvelope = footprint(activeRoute.halfWidth, activeRoute.halfLength,
     targetSlipMagnitude)
   local envelope = math.max(currentEnvelope, targetEnvelope)
-  local safeMin = boundLeft + envelope + 0.16
-  local safeMax = boundRight - envelope - 0.16
+  local safeMin = boundLeft + envelope + 0.12
+  local safeMax = boundRight - envelope - 0.12
   if safeMin > safeMax then
-    local feasible = maximumFeasibleSlip(boundRight - boundLeft - 0.32,
+    local feasible = maximumFeasibleSlip(boundRight - boundLeft - 0.24,
       activeRoute.halfWidth, activeRoute.halfLength)
     targetSlipMagnitude = math.min(targetSlipMagnitude, feasible or CFG.minSlip)
     envelope = footprint(activeRoute.halfWidth, activeRoute.halfLength,
@@ -495,64 +473,48 @@ local function updateCar(index, car, dt, log, recover)
     safeMax = boundRight - envelope
   end
 
-  local currentCenter = clamp(projection.lateral, safeMin, safeMax)
-  local laneTarget
+  local availableLeft = math.max(0, -safeMin)
+  local availableRight = math.max(0, safeMax)
+  local waveAmplitude = math.min(availableLeft, availableRight) *
+    CFG.waveAmplitudeFactor
+  local wavePhase = (p.travelS / CFG.waveLength) * (2 * math.pi) + p.wavePhase
+  local waveOffset = waveAmplitude * math.sin(wavePhase)
+  local waveSlope = waveAmplitude * (2 * math.pi / CFG.waveLength) *
+    math.cos(wavePhase)
+
+  local pathOffset, offsetSlope
   if p.cornerMode then
-    laneTarget = clamp(p.laneFrom, safeMin, safeMax)
-    if p.laneStartS == nil or p.phase == "CORNER_ENTRY" then
-      local from = clamp(projection.lateral, safeMin, safeMax)
-      laneTarget = from
-      startLaneTransition(p, p.travelS, from, laneTarget, speed)
+    if p.cornerOffset == nil then
+      p.cornerOffset = clamp(-p.cornerSign * waveAmplitude * 0.48,
+        safeMin, safeMax)
       p.phase = "CORNER_ARC"
     end
+    pathOffset = clamp(p.cornerOffset, safeMin, safeMax)
+    offsetSlope = 0
+  elseif p.waveBlendFrom ~= nil then
+    local blendT = clamp((p.travelS - p.waveBlendStartS) /
+      CFG.cornerBlendDistance, 0, 1)
+    local blend = smooth01(blendT)
+    pathOffset = p.waveBlendFrom + (waveOffset - p.waveBlendFrom) * blend
+    local blendRate = (6 * blendT * (1 - blendT)) /
+      math.max(1, CFG.cornerBlendDistance)
+    offsetSlope = waveSlope * blend +
+      (waveOffset - p.waveBlendFrom) * blendRate
+    if blendT >= 1 then
+      p.waveBlendFrom, p.waveBlendStartS = nil, nil
+    end
+    p.phase = "STRAIGHT_WAVE"
   else
-    local leftTarget = safeMin + math.min(0.12, math.max(0, (safeMax-safeMin)*0.08))
-    local rightTarget = safeMax - math.min(0.12, math.max(0, (safeMax-safeMin)*0.08))
-    if p.laneStartS == nil then
-      local from = clamp(currentCenter, safeMin, safeMax)
-      local destination = p.laneSign > 0 and leftTarget or rightTarget
-      startLaneTransition(p, p.travelS, from, destination, speed)
-      p.phase = "LANE_CHANGE"
-    end
-    local transitionT = clamp((p.travelS - p.laneStartS) / p.laneLength, 0, 1)
-    local destination = p.laneSign > 0 and leftTarget or rightTarget
-    if transitionT >= 1 then
-      if not p.atLaneTarget then
-        if math.abs(projection.lateral - destination) < 0.65 then
-          p.atLaneTarget = true
-          p.laneFrom = destination
-          p.laneTo = destination
-          p.laneStartS = p.travelS
-          p.laneLength = 1.0
-          p.laneDwellUntil = p.travelS + CFG.laneDwell
-        elseif p.travelS - p.laneStartS > p.laneLength + 12 then
-          startLaneTransition(p, p.travelS, currentCenter, destination, speed)
-        end
-      elseif p.travelS >= p.laneDwellUntil then
-        p.laneSign = -p.laneSign
-        local nextDestination = p.laneSign > 0 and leftTarget or rightTarget
-        startLaneTransition(p, p.travelS, destination, nextDestination, speed)
-      end
-    end
-    laneTarget = p.laneTo
-  end
-
-  local transitionT = p.laneStartS and
-    clamp((p.travelS - p.laneStartS) / math.max(1, p.laneLength), 0, 1) or 1
-  local eased = smooth01(transitionT)
-  local pathOffset = p.laneFrom + (p.laneTo - p.laneFrom) * eased
-  local offsetSlope = (p.laneTo - p.laneFrom) *
-    (6 * transitionT * (1 - transitionT)) / math.max(1, p.laneLength)
-  if p.cornerMode then
-    pathOffset = pathOffset
+    pathOffset, offsetSlope = waveOffset, waveSlope
+    p.phase = "STRAIGHT_WAVE"
   end
   pathOffset = clamp(pathOffset, safeMin, safeMax)
 
   local routeAhead = Geometry.sample(activeRoute,
     projection.s + CFG.pathLookDistance) or projection
   local routeTx, routeTz = normalize(routeAhead.tx, routeAhead.tz)
-  local pathCorrection = clamp(math.atan2((pathOffset - predictedLateral) * 2.0,
-    CFG.pathLookDistance), -0.36, 0.36)
+  local pathCorrection = clamp(math.atan2((pathOffset - predictedLateral) * 2.2,
+    CFG.pathLookDistance), -0.38, 0.38)
   local pathHeading = math.atan(offsetSlope) + pathCorrection
   local desiredVelocityX, desiredVelocityZ = rotate(routeTx, routeTz, pathHeading)
 
@@ -571,17 +533,19 @@ local function updateCar(index, car, dt, log, recover)
       rotate(desiredVelocityX, desiredVelocityZ, safetyHeading * weight)
   end
 
-  local targetSlipSign = p.cornerMode and p.cornerSign or p.slideSign
-  if not p.cornerMode and math.abs(pathHeading) > 0.015 then
-    targetSlipSign = pathHeading > 0 and 1 or -1
+  local desiredSlip
+  if p.cornerMode then
+    desiredSlip = p.cornerSign * targetSlipMagnitude
+  else
+    -- Slip angle peaks during the cross-line part of the wave and unwinds at reversals.
+    desiredSlip = targetSlipMagnitude * math.cos(wavePhase)
   end
-  local desiredSlip = targetSlipSign * targetSlipMagnitude
   if edgeRoom < 0.75 then
-    local edgeScale = clamp(edgeRoom / 0.75, 0.35, 1.0)
-    desiredSlip = desiredSlip * edgeScale
+    desiredSlip = desiredSlip * clamp(edgeRoom / 0.75, 0.25, 1.0)
   end
   local previousSlip = p.targetSlip
-  local slipStep = clamp(desiredSlip - previousSlip, -1.0 * dt, 1.0 * dt)
+  local slipStep = clamp(desiredSlip - previousSlip,
+    -math.rad(75) * dt, math.rad(75) * dt)
   local targetSlip = previousSlip + slipStep
   local slipRate = dt > 1e-4 and (targetSlip - p.lastTargetSlip) / dt or 0
   p.lastTargetSlip = targetSlip
@@ -601,13 +565,17 @@ local function updateCar(index, car, dt, log, recover)
     bodyHeadingError * CFG.yawResponse
   local yawError = targetYawRate - p.yawRate
 
+  local spinExcess = math.max(0, math.abs(actualSlip) - math.rad(48))
+  local yawDamping = p.yawRate * (0.10 + spinExcess * 0.35)
   local requestedSteer = clamp(
-    actualSlip * CFG.steerGain +
-    yawError * CFG.yawGain / math.max(12, speed) +
-    bodyHeadingError * 0.45,
+    bodyHeadingError * CFG.steerGain +
+    yawError * CFG.yawGain / math.max(10, speed) -
+    yawDamping,
     -0.96, 0.96)
-  local steerAlpha = clamp(dt / (0.075 + math.max(0, dt)), 0, 1)
-  local steerDelta = clamp((requestedSteer - p.steer) * steerAlpha,
+  -- Low-pass steering plus a strict angular-rate limit prevents snap countersteer.
+  local steerAlpha = clamp(dt / (CFG.steerFilterTime + math.max(0, dt)), 0, 1)
+  local filteredSteer = p.steer + (requestedSteer - p.steer) * steerAlpha
+  local steerDelta = clamp(filteredSteer - p.steer,
     -CFG.steerRate * dt, CFG.steerRate * dt)
   p.steer = clamp(p.steer + steerDelta, -0.96, 0.96)
 
@@ -625,15 +593,13 @@ local function updateCar(index, car, dt, log, recover)
     if gripOK then p.rearGrip = gripTarget end
   end
 
-  local gas = clamp(CFG.gasBase +
-    (CFG.rearSpinTarget - p.rearSpin) * 0.12,
-    CFG.gasMin, 1.0)
+  -- No target-speed limiter or routine throttle cut: full throttle is maintained.
+  -- Braking is reserved for an imminent excursion beyond recorded boundaries.
+  local gas = 1.0
   local brake = 0
-  if edgeRoom < 0.20 then
-    gas = 0.35
-    brake = 0.30
-  elseif edgeRoom < 0.45 then
-    gas = math.min(gas, 0.72)
+  if edgeRoom < 0.10 then
+    gas = 0.85
+    brake = 0.18
   end
 
   local ok, controls = pcall(ac.overrideCarControls, index)
@@ -649,11 +615,12 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= CFG.logInterval then
     p.logTimer = p.logTimer - CFG.logInterval
-    log("DRIFT_V2 id=%d speed=%.1f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] offset=%.2f lane=%d corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f spin=%.2f grip=%.2f phase=%s",
-      index, speed, projection.s, projection.lateral, predictedLateral,
-      safeMin, safeMax, pathOffset, p.laneSign, tostring(p.cornerMode),
-      math.deg(actualSlip), math.deg(targetSlip), p.yawRate, targetYawRate,
-      p.steer, gas, p.rearSpin, p.rearGrip, p.phase)
+    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedLimit=OFF phase=%s",
+      index, safe(car.speedKmh, speed * 3.6), speed, projection.s,
+      projection.lateral, predictedLateral, safeMin, safeMax, pathOffset,
+      waveAmplitude, tostring(p.cornerMode), math.deg(actualSlip),
+      math.deg(targetSlip), p.yawRate, targetYawRate, p.steer, gas, brake,
+      p.rearSpin, p.rearGrip, p.phase)
   end
 end
 
