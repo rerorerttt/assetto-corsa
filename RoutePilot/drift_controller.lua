@@ -23,16 +23,16 @@ local CFG = {
   waveLength = 82.0,
   waveAmplitudeFactor = 0.90,
   cornerBlendDistance = 24.0,
-  cornerEnterAngle = math.rad(9),
-  cornerExitAngle = math.rad(5),
-  cornerCurvatureEnter = 0.0045,
-  cornerCurvatureExit = 0.0028,
+  cornerEnterAngle = math.rad(5),
+  cornerExitAngle = math.rad(2.5),
+  cornerCurvatureEnter = 0.0025,
+  cornerCurvatureExit = 0.0014,
   cornerLookDistance = 26.0,
   pathLookDistance = 18.0,
   projectionLimit = 14.0,
   edgePredictionTime = 0.85,
   edgeMargin = 0.22,
-  steerGain = 0.92,
+  steerGain = 0.68,
   yawGain = 2.6,
   yawResponse = 2.0,
   steerRate = 1.65,
@@ -391,7 +391,7 @@ local function updateCar(index, car, dt, log, recover)
   if p.progress == nil then
     p.travelS = projection.s
   else
-    -- Geometry.project() returns s, not delta: unwrap the difference ourselves.
+    -- Unwrap projected distance so the wave remains continuous across a loop seam.
     local advance = projection.s - p.progress
     if activeRoute.loopRoute and advance < -activeRoute.total * 0.5 then
       advance = advance + activeRoute.total
@@ -567,7 +567,8 @@ local function updateCar(index, car, dt, log, recover)
   local spinRisk = clamp(spinExcess / math.rad(18), 0, 1)
   local yawDamping = predictedYawRate * (0.18 + spinRisk * 0.55)
   local requestedSteer = clamp(
-    bodyHeadingError * CFG.steerGain +
+    actualSlip * CFG.steerGain +
+    bodyHeadingError * 0.45 +
     yawError * CFG.yawGain / math.max(10, speed) -
     yawDamping,
     -0.96, 0.96)
@@ -613,10 +614,10 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= CFG.logInterval then
     p.logTimer = p.logTimer - CFG.logInterval
-    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedTarget=NONE phase=%s",
+    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f edgeRoom=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedTarget=NONE phase=%s",
       index, safe(car.speedKmh, speed * 3.6), speed, projection.s,
       projection.lateral, predictedLateral, safeMin, safeMax, pathOffset,
-      waveAmplitude, tostring(p.cornerMode), math.deg(actualSlip),
+      waveAmplitude, edgeRoom, tostring(p.cornerMode), math.deg(actualSlip),
       math.deg(targetSlip), p.yawRate, targetYawRate, p.steer, gas, brake,
       p.rearSpin, p.rearGrip, p.phase)
   end
