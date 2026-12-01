@@ -12,10 +12,10 @@ local heartbeatTimer = 0
 local CFG = {
   tc = "off",
   restoreTC = "factory",
-  rearGripStart = 0.58,
-  rearGripMin = 0.42,
-  rearGripMax = 0.78,
-  rearSpinTarget = 1.15,
+  rearGripStart = 0.12,
+  rearGripMin = 0.06,
+  rearGripMax = 0.20,
+  rearSpinTarget = 1.80,
   straightSlip = math.rad(29),
   cornerSlip = math.rad(25),
   maxSlip = math.rad(38),
@@ -35,13 +35,13 @@ local CFG = {
   steerGain = 0.54,
   yawGain = 2.0,
   yawResponse = 1.45,
-  steerRate = 1.10,
-  steerFilterTime = 0.34,
-  maxActualSlip = math.rad(39),
-  spinProtectSlip = math.rad(34),
-  targetSpeedStraight = 29.0,
-  targetSpeedCorner = 21.0,
-  maxGas = 0.82,
+  steerRate = 1.65,
+  steerFilterTime = 0.22,
+  maxActualSlip = math.rad(36),
+  spinProtectSlip = math.rad(32),
+  targetSpeedStraight = 46.0,
+  targetSpeedCorner = 24.0,
+  maxGas = 1.0,
   logInterval = 0.75,
 }
 
@@ -291,6 +291,11 @@ local function newCarState()
     lastTargetSlip = 0,
     phase = "START",
     profileLogPending = false,
+    lastBodyX = nil,
+    lastBodyZ = nil,
+    spinGuard = false,
+    spinRecoverTimer = 0,
+    spinGuardLogTimer = 0,
   }
 end
 
@@ -558,16 +563,80 @@ local function updateCar(index, car, dt, log, recover)
     rotate(desiredVelocityX, desiredVelocityZ, -targetSlip)
   local bodyHeadingError = signedAngle(bodyX, bodyZ, desiredBodyX, desiredBodyZ)
 
-  local yawRate = -safe(car.localAngularVelocity and car.localAngularVelocity.y)
+  local yawRateRaw = 0
+  if p.lastBodyX ~= nil and dt > 1e-4 then
+    yawRateRaw = signedAngle(p.lastBodyX, p.lastBodyZ, bodyX, bodyZ) / dt
+  end
+  p.lastBodyX, p.lastBodyZ = bodyX, bodyZ
   local yawAlpha = clamp(dt / (0.08 + math.max(0, dt)), 0, 1)
-  local rawYawAccel = dt > 1e-4 and (yawRate - p.yawRateRaw) / dt or 0
-  p.yawRateRaw = yawRate
+  local rawYawAccel = dt > 1e-4 and (yawRateRaw - p.yawRateRaw) / dt or 0
+  p.yawRateRaw = yawRateRaw
   p.yawAccel = p.yawAccel + (rawYawAccel - p.yawAccel) *
     clamp(dt / (0.16 + math.max(0, dt)), 0, 1)
-  p.yawRate = p.yawRate + (yawRate - p.yawRate) * yawAlpha
+  p.yawRate = p.yawRate + (yawRateRaw - p.yawRate) * yawAlpha
+  local yawRate = p.yawRate
   local pathHeadingRate = dt > 1e-4 and
     clamp((pathHeading - p.lastPathHeading) / dt, -1.2, 1.2) or 0
   p.lastPathHeading = pathHeading
+  -- A spin is a separate recovery state, not another drift target. It restores
+  -- rear grip and points the front axle back toward the actual velocity vector.
+  local slipAbs = math.abs(actualSlip)
+  local yawAbs = math.abs(yawRate)
+  local spinTrigger = slipAbs >= math.rad(36) or
+    (yawAbs >= 1.9 and slipAbs >= math.rad(27)) or
+    (math.abs(p.yawAccel) >= 8.0 and slipAbs >= math.rad(30)) or
+    yawAbs >= 2.4
+
+  if p.spinGuard then
+    if slipAbs < math.rad(16) and yawAbs < 0.45 then
+      p.spinRecoverTimer = p.spinRecoverTimer + dt
+    else
+      p.spinRecoverTimer = 0
+    end
+    if p.spinRecoverTimer >= 0.65 then
+      p.spinGuard = false
+      p.spinRecoverTimer = 0
+      p.targetSlip, p.lastTargetSlip = 0, 0
+      p.phase = "SPIN_RECOVERED"
+      if log then log("DRIFT_SPIN_GUARD_EXIT id=%d slip=%.1f yaw=%.2f speed=%.1f",
+        index, math.deg(actualSlip), yawRate, speed) end
+    end
+  elseif spinTrigger then
+    p.spinGuard = true
+    p.spinRecoverTimer = 0
+    p.targetSlip, p.lastTargetSlip = 0, 0
+    p.phase = "SPIN_GUARD"
+    if log then log("DRIFT_SPIN_GUARD_ENTER id=%d slip=%.1f yaw=%.2f speed=%.1f",
+      index, math.deg(actualSlip), yawRate, speed) end
+  end
+
+  if p.spinGuard then
+    local recoverySteer = clamp(actualSlip * 0.95 - yawRate * 0.18, -0.55, 0.55)
+    local recoveryAlpha = clamp(dt / (0.18 + math.max(0, dt)), 0, 1)
+    local recoveryTarget = p.steer + (recoverySteer - p.steer) * recoveryAlpha
+    p.steer = p.steer + clamp(recoveryTarget - p.steer, -2.4 * dt, 2.4 * dt)
+    p.rearGrip = 0
+    if physics and physics.setGripDecrease and ac and ac.Wheel then
+      pcall(physics.setGripDecrease, index, ac.Wheel.Rear, 0.0)
+    end
+    local guardOK, guardControls = pcall(ac.overrideCarControls, index)
+    if guardOK and guardControls then
+      guardControls.combineAxis = false
+      guardControls.tractionControlDown = false
+      guardControls.steer = p.steer
+      guardControls.gas = 0
+      guardControls.brake = 0
+      guardControls.handbrake = 0
+    end
+    p.spinGuardLogTimer = p.spinGuardLogTimer + dt
+    if log and p.spinGuardLogTimer >= 0.35 then
+      p.spinGuardLogTimer = 0
+      log("DRIFT_SPIN_GUARD id=%d speed=%.1f slip=%.1f yaw=%.2f steer=%.2f grip=0.00 recover=%.2f",
+        index, speed * 3.6, math.deg(actualSlip), yawRate, p.steer, p.spinRecoverTimer)
+    end
+    return
+  end
+
   local targetYawRate = routeCurvature * speed + pathHeadingRate - slipRate +
     bodyHeadingError * CFG.yawResponse
   local yawError = targetYawRate - p.yawRate
@@ -594,7 +663,7 @@ local function updateCar(index, car, dt, log, recover)
   local spinAlpha = clamp(dt / (0.14 + math.max(0, dt)), 0, 1)
   p.rearSpin = p.rearSpin + (rearSpin - p.rearSpin) * spinAlpha
   local gripTarget = CFG.rearGripStart +
-    (CFG.rearSpinTarget - p.rearSpin) * 0.18
+    (CFG.rearSpinTarget - p.rearSpin) * 0.08
   gripTarget = clamp(gripTarget, CFG.rearGripMin, CFG.rearGripMax)
   if edgeRoom < 0.45 then
     gripTarget = math.max(CFG.rearGripMin, gripTarget - 0.10)
@@ -604,17 +673,21 @@ local function updateCar(index, car, dt, log, recover)
     if gripOK then p.rearGrip = gripTarget end
   end
 
-  -- Modulate torque to hold a controllable drift speed and prevent wheelspin
-  -- from accelerating the yaw into a spin. Use throttle, not routine braking.
-  local targetSpeed = p.cornerMode and CFG.targetSpeedCorner or CFG.targetSpeedStraight
+  -- Keep the engine pulling toward a curvature-derived fast target. Rear wheelspin
+  -- is allowed for drift; only extreme spin is trimmed, while actual rotation is
+  -- handled by the dedicated spin-guard state above.
+  local speedCurvature = math.max(math.abs(routeCurvature),
+    math.abs(turnAngle) / math.max(1.0, CFG.cornerLookDistance))
+  local targetSpeed = clamp(math.sqrt(18.0 / math.max(0.001, speedCurvature)),
+    CFG.targetSpeedCorner, CFG.targetSpeedStraight)
   local speedError = targetSpeed - speed
-  local gas = clamp(0.38 + speedError * 0.035, 0.12, CFG.maxGas)
-  local wheelspinCut = clamp((p.rearSpin - 0.72) / 0.95, 0, 0.72)
+  local gas = clamp(0.72 + speedError * 0.055, 0.30, CFG.maxGas)
+  local wheelspinCut = clamp((p.rearSpin - 1.90) / 1.80, 0, 0.30)
   local rotationCut = clamp((math.abs(actualSlip) - CFG.spinProtectSlip) /
-    math.rad(18), 0, 0.82)
+    math.rad(12), 0, 0.45)
   gas = gas * (1 - math.max(wheelspinCut, rotationCut))
   if math.abs(actualSlip) > CFG.maxActualSlip + math.rad(5) then
-    gas = math.min(gas, 0.16)
+    gas = math.min(gas, 0.08)
   end
   local brake = 0
   if edgeRoom < 0.10 and speed > targetSpeed then
@@ -635,7 +708,7 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= CFG.logInterval then
     p.logTimer = p.logTimer - CFG.logInterval
-    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f edgeRoom=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedTarget=%.1f phase=%s",
+    log("DRIFT_V3 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f edgeRoom=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedTarget=%.1f phase=%s",
       index, safe(car.speedKmh, speed * 3.6), speed, projection.s,
       projection.lateral, predictedLateral, safeMin, safeMax, pathOffset,
       waveAmplitude, edgeRoom, tostring(p.cornerMode), math.deg(actualSlip),
@@ -669,7 +742,7 @@ function Drift.updateAll(sim, dt, log, recover)
     local ok, err = pcall(updateCar, selectedIndex, selectedCar,
       frameDt, log, recover)
     if not ok then
-      if log then log("DRIFT_V2_ERROR id=%d err=%s", selectedIndex, tostring(err)) end
+      if log then log("DRIFT_V3_ERROR id=%d err=%s", selectedIndex, tostring(err)) end
       Drift.releaseCar(selectedIndex)
     end
   end
@@ -677,7 +750,7 @@ function Drift.updateAll(sim, dt, log, recover)
   if heartbeatTimer >= 1.0 then
     heartbeatTimer = heartbeatTimer - 1.0
     if log then
-      log("DRIFT_V2_HEARTBEAT ai=%d selected=%s route=%.1f",
+      log("DRIFT_V3_HEARTBEAT ai=%d selected=%s route=%.1f",
         selectedIndex and 1 or 0, tostring(selectedIndex), activeRoute.total)
     end
   end
