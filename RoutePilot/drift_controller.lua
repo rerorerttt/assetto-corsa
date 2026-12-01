@@ -405,6 +405,17 @@ local function updateCar(index, car, dt, log, recover)
   end
 
   p.lostTimer = 0
+  if p.progress == nil then
+    p.travelS = projection.s
+  else
+    local advance = safe(projection.delta)
+    if activeRoute.loopRoute and advance < -activeRoute.total * 0.5 then
+      advance = advance + activeRoute.total
+    elseif activeRoute.loopRoute and advance > activeRoute.total * 0.5 then
+      advance = advance - activeRoute.total
+    end
+    p.travelS = (p.travelS or p.progress) + advance
+  end
   p.progress = projection.s
   p.progressSeg = projection.seg
   p.progressT = projection.t
@@ -432,7 +443,7 @@ local function updateCar(index, car, dt, log, recover)
     local env = footprint(activeRoute.halfWidth, activeRoute.halfLength,
       math.min(activeRoute.maxSlip, CFG.cornerSlip))
     local from = clamp(p.laneTo, boundLeft + env + 0.18, boundRight - env - 0.18)
-    startLaneTransition(p, projection.s, from, 0, speed)
+    startLaneTransition(p, p.travelS, from, 0, speed)
     p.phase = "CORNER_ENTRY"
   elseif p.cornerMode then
     if math.abs(turnAngle) > CFG.cornerExitAngle then
@@ -441,15 +452,19 @@ local function updateCar(index, car, dt, log, recover)
       p.cornerMode = false
       p.phase = "STRAIGHT_EXIT"
       p.laneSign = -p.laneSign
-      p.laneDwellUntil = projection.s + 2.0
+      p.laneDwellUntil = p.travelS + 2.0
       p.laneStartS = nil
     end
   end
 
   local baseSlip = p.cornerMode and CFG.cornerSlip or CFG.straightSlip
   local targetSlipMagnitude = math.min(baseSlip, activeRoute.maxSlip)
-  local envelope = footprint(activeRoute.halfWidth, activeRoute.halfLength,
+  local bodyToRoute = signedAngle(projection.tx, projection.tz, bodyX, bodyZ)
+  local currentEnvelope = footprint(activeRoute.halfWidth, activeRoute.halfLength,
+    clamp(math.abs(bodyToRoute), 0, math.rad(85)))
+  local targetEnvelope = footprint(activeRoute.halfWidth, activeRoute.halfLength,
     targetSlipMagnitude)
+  local envelope = math.max(currentEnvelope, targetEnvelope)
   local safeMin = boundLeft + envelope + 0.16
   local safeMax = boundRight - envelope - 0.16
   if safeMin > safeMax then
@@ -469,7 +484,7 @@ local function updateCar(index, car, dt, log, recover)
     if p.laneStartS == nil or p.phase == "CORNER_ENTRY" then
       local from = clamp(p.laneFrom ~= nil and p.laneFrom or currentCenter,
         safeMin, safeMax)
-      startLaneTransition(p, projection.s, from, laneTarget, speed)
+      startLaneTransition(p, p.travelS, from, laneTarget, speed)
       p.phase = "CORNER_ARC"
     end
   else
@@ -482,22 +497,22 @@ local function updateCar(index, car, dt, log, recover)
       p.phase = "LANE_CHANGE"
     end
     local transitionT = clamp((projection.s - p.laneStartS) / p.laneLength, 0, 1)
-    if transitionT >= 1 and projection.s >= p.laneDwellUntil then
+    if transitionT >= 1 and p.travelS >= p.laneDwellUntil then
       local destination = p.laneSign > 0 and leftTarget or rightTarget
       if math.abs(projection.lateral - destination) < 0.65 then
         p.laneSign = -p.laneSign
-        p.laneDwellUntil = projection.s + CFG.laneDwell
-        startLaneTransition(p, projection.s, destination,
+        p.laneDwellUntil = p.travelS + CFG.laneDwell
+        startLaneTransition(p, p.travelS, destination,
           p.laneSign > 0 and leftTarget or rightTarget, speed)
-      elseif projection.s - p.laneStartS > p.laneLength + 12 then
-        startLaneTransition(p, projection.s, currentCenter, destination, speed)
+      elseif p.travelS - p.laneStartS > p.laneLength + 12 then
+        startLaneTransition(p, p.travelS, currentCenter, destination, speed)
       end
     end
     laneTarget = p.laneTo
   end
 
   local transitionT = p.laneStartS and
-    clamp((projection.s - p.laneStartS) / math.max(1, p.laneLength), 0, 1) or 1
+    clamp((p.travelS - p.laneStartS) / math.max(1, p.laneLength), 0, 1) or 1
   local eased = smooth01(transitionT)
   local pathOffset = p.laneFrom + (p.laneTo - p.laneFrom) * eased
   local offsetSlope = (p.laneTo - p.laneFrom) *
@@ -520,8 +535,8 @@ local function updateCar(index, car, dt, log, recover)
   if safeMin + 0.18 > safeMax - 0.18 then
     safetyTarget = (safeMin + safeMax) * 0.5
   end
-  local safetyHeading = math.atan2((safetyTarget - predictedLateral) * 1.6,
-    math.max(7.0, speed))
+  local safetyHeading = clamp(math.atan2((safetyTarget - predictedLateral) * 7.0,
+    math.max(6.0, speed)), -0.58, 0.58)
   if edgeRoom < 1.0 then
     local weight = clamp((1.0 - edgeRoom) / 0.85, 0, 1)
     desiredVelocityX, desiredVelocityZ =
