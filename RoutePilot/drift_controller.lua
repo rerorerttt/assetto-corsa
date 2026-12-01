@@ -443,8 +443,10 @@ local function updateCar(index, car, dt, log, recover)
   if not p.cornerMode and cornerNow then
     p.cornerMode = true
     p.cornerSign = turnAngle >= 0 and 1 or -1
+    local entryFeasible = maximumFeasibleSlip(boundRight - boundLeft,
+      activeRoute.halfWidth, activeRoute.halfLength) or CFG.minSlip
     local env = footprint(activeRoute.halfWidth, activeRoute.halfLength,
-      math.min(activeRoute.maxSlip, CFG.cornerSlip))
+      math.min(activeRoute.maxSlip, CFG.cornerSlip, entryFeasible))
     local from = clamp(p.laneTo, boundLeft + env + 0.18, boundRight - env - 0.18)
     startLaneTransition(p, p.travelS, from, 0, speed)
     p.phase = "CORNER_ENTRY"
