@@ -159,6 +159,9 @@ function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
   route.halfWidth = halfWidth
   route.halfLength = halfLength
   route.maxSlip = CFG.maxSlip
+  route.bodyEnvelope = footprint(halfWidth, halfLength,
+    math.min(CFG.straightSlip, route.maxSlip))
+  route.weaveWavelength = 0
   activeRoute = route
   cars = {}
   modeElapsed = 0
@@ -611,8 +614,8 @@ local function updateCar(index, car, dt, log, recover)
     CFG.gasMin, 1.0)
   local brake = 0
   if edgeRoom < 0.20 then
-    gas = 0.45
-    brake = 0.12
+    gas = 0.35
+    brake = 0.30
   elseif edgeRoom < 0.45 then
     gas = math.min(gas, 0.72)
   end
