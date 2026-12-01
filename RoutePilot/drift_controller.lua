@@ -277,6 +277,8 @@ local function newCarState()
     cornerSign = 0,
     wavePhase = 0,
     cornerOffset = nil,
+    yawRateRaw = 0,
+    yawAccel = 0,
     waveBlendFrom = nil,
     waveBlendStartS = nil,
     lastPathHeading = 0,
@@ -324,16 +326,6 @@ local function curvatureAhead(route, s)
   return turn, k
 end
 
-local function startLaneTransition(p, s, fromOffset, toOffset, speed)
-  p.laneFrom = fromOffset
-  p.laneTo = toOffset
-  p.laneStartS = s
-  p.atLaneTarget = false
-  p.laneLength = clamp(speed * 2.5, CFG.laneTransitionMin, CFG.laneTransitionMax)
-  if math.abs(toOffset - fromOffset) > 0.10 then
-    p.slideSign = toOffset > fromOffset and 1 or -1
-  end
-end
 
 local function updateCar(index, car, dt, log, recover)
   local p = cars[index]
@@ -537,8 +529,9 @@ local function updateCar(index, car, dt, log, recover)
   if p.cornerMode then
     desiredSlip = p.cornerSign * targetSlipMagnitude
   else
-    -- Slip angle peaks during the cross-line part of the wave and unwinds at reversals.
-    desiredSlip = targetSlipMagnitude * math.cos(wavePhase)
+    -- Slip peaks while crossing the AI line and unwinds before the lateral reversal.
+    local waveAuthority = clamp(waveAmplitude / 0.45, 0, 1)
+    desiredSlip = targetSlipMagnitude * waveAuthority * math.cos(wavePhase)
   end
   if edgeRoom < 0.75 then
     desiredSlip = desiredSlip * clamp(edgeRoom / 0.75, 0.25, 1.0)
@@ -557,6 +550,10 @@ local function updateCar(index, car, dt, log, recover)
 
   local yawRate = -safe(car.localAngularVelocity and car.localAngularVelocity.y)
   local yawAlpha = clamp(dt / (0.08 + math.max(0, dt)), 0, 1)
+  local rawYawAccel = dt > 1e-4 and (yawRate - p.yawRateRaw) / dt or 0
+  p.yawRateRaw = yawRate
+  p.yawAccel = p.yawAccel + (rawYawAccel - p.yawAccel) *
+    clamp(dt / (0.16 + math.max(0, dt)), 0, 1)
   p.yawRate = p.yawRate + (yawRate - p.yawRate) * yawAlpha
   local pathHeadingRate = dt > 1e-4 and
     clamp((pathHeading - p.lastPathHeading) / dt, -1.2, 1.2) or 0
@@ -565,8 +562,10 @@ local function updateCar(index, car, dt, log, recover)
     bodyHeadingError * CFG.yawResponse
   local yawError = targetYawRate - p.yawRate
 
-  local spinExcess = math.max(0, math.abs(actualSlip) - math.rad(48))
-  local yawDamping = p.yawRate * (0.10 + spinExcess * 0.35)
+  local spinExcess = math.max(0, math.abs(actualSlip) - math.rad(45))
+  local predictedYawRate = p.yawRate + p.yawAccel * 0.18
+  local spinRisk = clamp(spinExcess / math.rad(18), 0, 1)
+  local yawDamping = predictedYawRate * (0.18 + spinRisk * 0.55)
   local requestedSteer = clamp(
     bodyHeadingError * CFG.steerGain +
     yawError * CFG.yawGain / math.max(10, speed) -
@@ -598,7 +597,6 @@ local function updateCar(index, car, dt, log, recover)
   local gas = 1.0
   local brake = 0
   if edgeRoom < 0.10 then
-    gas = 0.85
     brake = 0.18
   end
 
@@ -615,7 +613,7 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= CFG.logInterval then
     p.logTimer = p.logTimer - CFG.logInterval
-    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedLimit=OFF phase=%s",
+    log("DRIFT_V2 id=%d speed=%.1fkmh speedMs=%.2f s=%.1f lat=%.2f pred=%.2f safe=[%.2f,%.2f] wave=%.2f amp=%.2f corner=%s slip=%.1f/%.1f yaw=%.2f yawT=%.2f steer=%.2f gas=%.2f brake=%.2f spin=%.2f grip=%.2f speedTarget=NONE phase=%s",
       index, safe(car.speedKmh, speed * 3.6), speed, projection.s,
       projection.lateral, predictedLateral, safeMin, safeMax, pathOffset,
       waveAmplitude, tostring(p.cornerMode), math.deg(actualSlip),
