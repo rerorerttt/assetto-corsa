@@ -452,8 +452,8 @@ local function updateCar(index, car, dt, log, recover)
       activeRoute.halfWidth, activeRoute.halfLength) or CFG.minSlip
     local env = footprint(activeRoute.halfWidth, activeRoute.halfLength,
       math.min(activeRoute.maxSlip, CFG.cornerSlip, entryFeasible))
-    local from = clamp(p.laneTo, boundLeft + env + 0.18, boundRight - env - 0.18)
-    startLaneTransition(p, p.travelS, from, 0, speed)
+    local from = clamp(projection.lateral, boundLeft + env + 0.18, boundRight - env - 0.18)
+    startLaneTransition(p, p.travelS, from, from, speed)
     p.phase = "CORNER_ENTRY"
   elseif p.cornerMode then
     if math.abs(turnAngle) > CFG.cornerExitAngle then
@@ -493,10 +493,10 @@ local function updateCar(index, car, dt, log, recover)
   local currentCenter = clamp(projection.lateral, safeMin, safeMax)
   local laneTarget
   if p.cornerMode then
-    laneTarget = clamp(0, safeMin, safeMax)
+    laneTarget = clamp(p.laneFrom, safeMin, safeMax)
     if p.laneStartS == nil or p.phase == "CORNER_ENTRY" then
-      local from = clamp(p.laneFrom ~= nil and p.laneFrom or currentCenter,
-        safeMin, safeMax)
+      local from = clamp(projection.lateral, safeMin, safeMax)
+      laneTarget = from
       startLaneTransition(p, p.travelS, from, laneTarget, speed)
       p.phase = "CORNER_ARC"
     end
