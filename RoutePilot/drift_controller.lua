@@ -39,7 +39,10 @@ local TEST_COUNTERSTEER_REFERENCE = {
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 local function testCountersteerMagnitude(slipAngle)
-  local slipDeg=math.deg(math.abs(safeNumber(slipAngle)))
+  local value=slipAngle
+  if type(value)~="number" or value~=value or
+      value==math.huge or value==-math.huge then value=0 end
+  local slipDeg=math.deg(math.abs(value))
   for i=2,#TEST_COUNTERSTEER_REFERENCE do
     local a,b=TEST_COUNTERSTEER_REFERENCE[i-1],TEST_COUNTERSTEER_REFERENCE[i]
     if slipDeg<=b[1] then
