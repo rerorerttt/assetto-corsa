@@ -601,7 +601,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.boundarySteer=boundarySteer
   p.boundaryCurvature=boundaryCurvature
   p.lookahead=ahead
-  p.pursuitCurvature=pursuitCurvature
+  p.pursuitCurvature=desiredCurvature
   p.lateralVelocity=lateralVelocity
   p.previewTime=previewTime
   local k15=Geometry.sample(route,projection.s+15.0)
