@@ -528,3 +528,12 @@ Queued maneuvers remain committed until their complete exit is more than 12 m be
 Recent skidpad telemetry showed that the scheduled sideslip reached 0.42 rad while measured sideslip stayed close to zero. The path-following yaw command was overpowering the drift yaw-rate correction. The drift-only yaw feedback gain is therefore raised from 2.25 to 4.0, with its correction curvature bounded by 0.18 and scaled by the available path-curvature envelope. Normal driving retains its original gain and correction limit. This is a bounded control-authority change, not proof that the vehicle will reach the requested sideslip; verify the measured beta, yaw error, steering, and boundary clearance in the next run.
 
 The next-corner scan now begins 18 m beyond the current maneuver exit. This accounts for the 12 m centered curvature window and the detector's backward entry expansion, preventing a queued same-direction corner from starting before the active maneuver has ended.
+
+
+## Center-entry drift line and rear-wheel torque control
+
+The spatial drift maneuver now begins at the center of the usable corridor. During turn-in it transitions toward a bounded inside-half target; it no longer stages the car against the outside edge before the slide begins. The safe interval continues to include the rotated vehicle footprint and a clearance margin.
+
+During INITIATE/HOLD, the controller now targets sustained rear-wheel slip in the 0.22–0.28 range. Filtered wheel slip drives throttle toward 100% when below target and progressively toward 0% as wheelspin exceeds target, reaching zero at 0.18 above target. Predicted boundary risk reduces engine torque rather than applying service brake. Service braking during a committed drift is reserved for substantial overspeed or an actual outward crossing of the safe vehicle corridor. Normal LINE_TRACK/PREPARE/EXIT throttle and braking behavior remains separate.
+
+This is a control-law change requiring a new in-game run. Verify actual beta, rear wheel slip, throttle modulation, brake events, and lateral clearance; source-level changes do not establish that the car completes the skidpad.
