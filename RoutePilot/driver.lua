@@ -583,7 +583,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
     local actualOutsideSafe=projection.lateral<safeMin or
       projection.lateral>safeMax
     if actualOutsideSafe and boundaryError*lateralVelocity < -0.05 then
-      driftAuthority=0
+      -- Keep partial counter-yaw authority during an outward boundary
+      -- recovery. Dropping it to zero caused an abrupt loss of body-yaw
+      -- control exactly when the car needed to rotate back into the corridor.
+      driftAuthority=0.65
     end
   end
   -- Drift beta is signedAngle(bodyForward, velocityCourse): positive beta
