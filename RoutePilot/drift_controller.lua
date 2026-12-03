@@ -2067,19 +2067,14 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     end
 
     local gasTarget=clamp(gas,0,0.90)
-    local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
-    -- Fast attack and release preserve distinct short pulses instead of
-    -- smoothing them into a continuous high-RPM command.
-    local riseRate=7.0
-    local fallRate=12.0
-    local maxChange=(gasTarget>=previousGas and riseRate or fallRate)*
-      math.max(0,safeNumber(dt))
-    p.gasFiltered=previousGas+
-      clamp(gasTarget-previousGas,-maxChange,maxChange)
+    -- Do not low-pass the test pulse: the output itself must contain a
+    -- clearly separated zero-throttle coast interval.
     p.gasCommand=gasTarget
-    p.gas=clamp(p.gasFiltered,0,1)
+    p.gas=gasTarget
+    p.gasFiltered=gasTarget
     p.brake=0
     p.testThrottlePulseActive=pulseActive and error>0.20
+    p.testThrottlePulsePhase=p.testThrottlePulseT
     return
   end
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
@@ -2441,7 +2436,15 @@ function Drift.update(carIndex, car, dt)
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- Overtake state can change in this frame; rebuild the steering path before
   -- issuing controls so the first lateral movement follows the reserved side.
-  if not p.projectionLost then updateDriftPlan(carIndex,car,p,speed,dt) end
+  if not state.testMode and not p.projectionLost then
+    updateDriftPlan(carIndex,car,p,speed,dt)
+  elseif state.testMode then
+    p.driftPlan=nil
+    p.driftPlanBlocked=false
+    p.driftPlanTrafficBlocked=false
+    p.driftPlanBlockedDistance=nil
+    p.driftPlanFallback=nil
+  end
   p.targetSpeed = targetSpeed
 
   p.boundaryEmergency=false
