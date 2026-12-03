@@ -71,8 +71,12 @@ local function corridorEdgeVisibility(nodes, left, right, halfWidth)
       local mz = (edge[i].z + edge[j].z) * 0.5
       for k = 1, count do
         local kn = k % count + 1
-        local adjacent = k == i or k == j or kn == i or kn == j
-        if not adjacent then
+        local delta = math.abs(k - i)
+        delta = math.min(delta, count - delta)
+        -- Ignore the local neighbourhood of this same course branch. Only
+        -- another, non-local branch can cover this boundary (figure-eight
+        -- crossing); otherwise adjacent segments would erase every edge.
+        if delta > 5 then
           local d = distancePointSegment(mx, mz,
             nodes[k].x, nodes[k].z, nodes[kn].x, nodes[kn].z)
           if d < exclusion then return true end
