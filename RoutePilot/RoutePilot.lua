@@ -381,25 +381,43 @@ local function carAheadFull(carIndex,car,lateralWidth)
 end
 local function recordSecondTelemetry(sim)
   local any=false
-  for i=0,sim.carsCount-1 do
-    local car=ac.getCar(i)
-    local p=state.p[i]
-    if car and car.isActive and car.isAIControlled and p then
-      if Driver and Driver.telemetryLine then writeLog(Driver.telemetryLine(i,car,p)) end
+  local testActive=state.testDrift and state.testDrift.active
+  if testActive then
+    -- The test controller owns its own state table; read telemetry from that
+    -- table and use the exact same one-second CAR snapshot format as Drift Mode.
+    local car=ac.getCar(0)
+    local p=testDriftState.p[0]
+    if car and car.isActive and p and Drift and Drift.telemetryLine then
+      writeLog("DRIFT_TEST shape=%s %s",
+        tostring(state.testDrift.shape),Drift.telemetryLine(0,car,p))
+      any=true
+    end
+  else
+    for i=0,sim.carsCount-1 do
+      local car=ac.getCar(i)
+      local p=state.p[i]
+      if car and car.isActive and car.isAIControlled and p then
+        if Driver and Driver.telemetryLine then writeLog(Driver.telemetryLine(i,car,p)) end
+        any=true
+      end
+    end
+
+    local player=ac.getCar(0)
+    local playerTelemetry=state.playerTelemetry
+    if not state.p[0] and #state.nodes>=2 and not state.recLine and
+       player and player.isActive and playerTelemetry and Driver and Driver.telemetryLine then
+      writeLog(Driver.telemetryLine(0,player,playerTelemetry))
       any=true
     end
   end
 
-  local player=ac.getCar(0)
-  local playerTelemetry=state.playerTelemetry
-  if not state.p[0] and #state.nodes>=2 and not state.recLine and
-     player and player.isActive and playerTelemetry and Driver and Driver.telemetryLine then
-    writeLog(Driver.telemetryLine(0,player,playerTelemetry))
-    any=true
-  end
-
   if not any and logger and logger.heartbeat then
-    pcall(logger.heartbeat,logger,"nodes="..tostring(#state.nodes).." ai=0 player=0")
+    if testActive then
+      pcall(logger.heartbeat,logger,"DRIFT_TEST shape="..tostring(state.testDrift.shape)..
+        " waiting_for_ctrl8="..tostring(not (ac.getCar(0) and ac.getCar(0).isAIControlled)))
+    else
+      pcall(logger.heartbeat,logger,"nodes="..tostring(#state.nodes).." ai=0 player=0")
+    end
   end
   flushLog()
 end
@@ -1415,6 +1433,7 @@ function windowMain(dt)
         ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
         if ui.button(state.steeringDiagnostics and "ЛогиРуля: ВКЛ" or "ЛогиРуля: ВЫКЛ",vec2(-0.5,28)) then
           state.steeringDiagnostics=not state.steeringDiagnostics
+          testDriftState.steeringDiagnostics=state.steeringDiagnostics
           writeLog("STEERING_DIAGNOSTICS %s",state.steeringDiagnostics and "ON" or "OFF")
           flushLog()
         end
