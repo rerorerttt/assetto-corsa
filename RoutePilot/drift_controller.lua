@@ -29,7 +29,26 @@ local OFFTRACK_TIME = 10.0
 local STEER_DEAD   = 0.002  -- suppress only sub-resolution steering noise
 local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for stopped/crawling leaders
 
+-- Steering-wheel reference from the user's manual skidpad trace, normalized
+-- by the 500-degree lock reported by ac.StateCar.steerLock.
+local TEST_COUNTERSTEER_REFERENCE = {
+  {0,0},{10,0.08},{15,0.17},{20,0.20},{25,0.35},{30,0.47},
+  {35,0.57},{40,0.67},{45,0.75},{50,0.83},{55,0.89},
+  {60,0.94},{65,0.95},{70,0.98}
+}
+
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+local function testCountersteerMagnitude(slipAngle)
+  local slipDeg=math.deg(math.abs(safeNumber(slipAngle)))
+  for i=2,#TEST_COUNTERSTEER_REFERENCE do
+    local a,b=TEST_COUNTERSTEER_REFERENCE[i-1],TEST_COUNTERSTEER_REFERENCE[i]
+    if slipDeg<=b[1] then
+      local t=clamp((slipDeg-a[1])/math.max(0.001,b[1]-a[1]),0,1)
+      return a[2]+(b[2]-a[2])*t
+    end
+  end
+  return 0.98
+end
 local function lerp(a, b, t) return a + (b - a) * t end
 local function normalize2(x, z)
   local l = math.sqrt(x * x + z * z)
@@ -815,19 +834,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if state.testMode then
     -- Countersteer calibration from routepilot_trace_my_test.txt, normalized
     -- by the 500-degree steering lock reported by the SDK for this car.
-    local reference={{0,0},{10,0.08},{15,0.17},{20,0.20},
-      {25,0.35},{30,0.47},{35,0.57},{40,0.67},{45,0.75},
-      {50,0.83},{55,0.89},{60,0.94},{65,0.95},{70,0.98}}
     local slipDeg=math.deg(math.abs(p.slipAngle))
-    local counterMagnitude=0.98
-    for i=2,#reference do
-      local a,b=reference[i-1],reference[i]
-      if slipDeg<=b[1] then
-        local t=clamp((slipDeg-a[1])/math.max(0.001,b[1]-a[1]),0,1)
-        counterMagnitude=a[2]+(b[2]-a[2])*t
-        break
-      end
-    end
+    local counterMagnitude=testCountersteerMagnitude(p.slipAngle)
     local driftSign=p.driftSlipTarget>=0 and 1 or -1
     local counterSteer=driftSign*counterMagnitude
     -- Transition from normal turn-in to countersteer by about 15 degrees,
