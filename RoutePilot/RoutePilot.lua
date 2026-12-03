@@ -404,7 +404,7 @@ local function recordSecondTelemetry(sim)
 
     local player=ac.getCar(0)
     local playerTelemetry=state.playerTelemetry
-    if not state.p[0] and #state.nodes>=2 and not state.recLine and
+    if not state.p[0] and not state.recLine and
        player and player.isActive and playerTelemetry and Driver and Driver.telemetryLine then
       writeLog(Driver.telemetryLine(0,player,playerTelemetry))
       any=true
@@ -1007,7 +1007,7 @@ function script.update(dt)
     local playerAI = player and player.isActive and player.isAIControlled
     if playerAI then
       state.playerTelemetry=nil
-    elseif #state.nodes>=2 and not state.recLine and not state.driftMode and Driver and ensureDriver() then
+    elseif not state.recLine and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
         -- Both observers read StateCar physical controls directly, after assists.
         local okObserve,observeError=pcall(Driver.observePlayer,player,dt)
