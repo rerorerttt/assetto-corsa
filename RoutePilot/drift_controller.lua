@@ -29,29 +29,6 @@ local OFFTRACK_TIME = 10.0
 local STEER_DEAD   = 0.002  -- suppress only sub-resolution steering noise
 local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for stopped/crawling leaders
 
--- Steering-wheel reference from the user's manual skidpad trace, normalized
--- by the 500-degree lock reported by ac.StateCar.steerLock.
-local TEST_COUNTERSTEER_REFERENCE = {
-  {0,0},{10,0.08},{15,0.17},{20,0.20},{25,0.35},{30,0.47},
-  {35,0.57},{40,0.67},{45,0.75},{50,0.83},{55,0.89},
-  {60,0.94},{65,0.95},{70,0.98}
-}
-
-local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
-local function testCountersteerMagnitude(slipAngle)
-  local value=slipAngle
-  if type(value)~="number" or value~=value or
-      value==math.huge or value==-math.huge then value=0 end
-  local slipDeg=math.deg(math.abs(value))
-  for i=2,#TEST_COUNTERSTEER_REFERENCE do
-    local a,b=TEST_COUNTERSTEER_REFERENCE[i-1],TEST_COUNTERSTEER_REFERENCE[i]
-    if slipDeg<=b[1] then
-      local t=clamp((slipDeg-a[1])/math.max(0.001,b[1]-a[1]),0,1)
-      return a[2]+(b[2]-a[2])*t
-    end
-  end
-  return 0.98
-end
 local function lerp(a, b, t) return a + (b - a) * t end
 local function normalize2(x, z)
   local l = math.sqrt(x * x + z * z)
@@ -176,7 +153,7 @@ local function newPersonality(carIndex)
     slipAngle = 0, lateralAccel = 0, yawRate = 0,
     pathYawRate = 0, pathYawRateFiltered = 0,
     previousPathFx = nil, previousPathFz = nil,
-    driftSlipTarget = 0.0, driftSlipSign = 1, testSlipMagnitudeFiltered = 0.0,
+    driftSlipTarget = 0.0, driftSlipSign = 1, previousWheelSlip = 0.0,
     spinGuard = 0, spinTorqueScale = 1,
     spinSafetyPreviousYaw = nil, spinSafetyPreviousSlip = nil,
     spinSafetyYawAcceleration = 0,
@@ -676,92 +653,39 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
   local yawAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
   p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
-  -- Drift attitude must NOT be selected from desiredCurvature. That value
-  -- contains pure-pursuit position correction; as the car crosses its target,
-  -- its sign naturally reverses. Feeding that sign back into the slip target
-  -- creates the exact left/right rocking loop: overshoot -> reverse drift
-  -- command -> cross back -> reverse again.
-  --
-  -- Select drift direction only from the hysteresis-filtered, sustained ROAD
-  -- corner sign. On straights retain the last committed drift direction.
-  -- In an S-bend the direction changes only after the next real arc has been
-  -- confirmed by the corner detector above, never because tracking error
-  -- changed sign.
-  local driftSign=safeNumber(p.driftSlipSign,1)
-  if detectedCorner and safeNumber(p.cornerSign)~=0 then
-    driftSign=p.cornerSign>0 and 1 or -1
-  end
-  p.driftSlipSign=driftSign
-  -- Pursuit curvature is reserved for velocity-path tracking. It must not
-  -- alter drift angle magnitude either; only actual road curvature may do so.
-  local cueK=detectedCorner and safeNumber(p.corneringCurvature) or 0.0
-  -- Keep a committed sideslip on straights and grow it only for a genuine
-  -- sustained road arc. The saved full-body corridor remains the hard limit.
-  -- Build a substantial attitude progressively; never snap the body sideways
-  -- at launch. Once established, the target remains latched until a real
-  -- sustained corner changes the drift direction.
-  local slipMagnitude
-  if state.testMode then
-    -- The manual skidpad trace sustains a large 40-60 degree body-to-velocity
-    -- angle (median about 43 degrees). Target the middle of that band rather
-    -- than the old grip-like 13-16 degree attitude.
-    slipMagnitude=clamp(0.75+math.abs(cueK)*0.20,0.75,0.80)
-  else
-    slipMagnitude=clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
-  end
-  -- slipAngle is velocity relative to the body: in a left-hand corner
-  -- the body points outside/right of the velocity vector, so the signed
-  -- slip target is opposite to the route-curvature sign.
-  -- In this coordinate convention, the recorded skidpad's positive curvature
-  -- requires positive measured slip. The inverted target sign made the
-  -- controller chase the opposite attitude while velocity carried it outward.
-  local requestedSlip=state.testMode and driftSign*slipMagnitude or
-    -driftSign*slipMagnitude
-  -- Build the large drift angle progressively after the car has enough
-  -- speed for the rear tyres to generate lateral force.
+  -- Test mode has no requested slip angle, ramp, or scheduled drift phase.
+  -- Sideslip is an emergent physical state, not a setpoint.
+  local slipTargetRate=0.0
+  local slipRateCommand=0.0
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
-  -- Establish the slide only after the car has enough forward speed for the
-  -- tyres to generate a stable lateral force. The target grows gradually and
-  -- remains latched once established; no launch-time yaw impulse is stored.
-  local slipBuildFade,slipBuildRate
   if state.testMode then
-    -- The manual trace takes several seconds to establish its large angle.
-    -- A slow ramp avoids a snap-spin while keeping the rear slide committed.
-    slipBuildFade=clamp((speed-4.0)/4.0,0,1)
-    slipBuildRate=0.13
+    p.driftSlipTarget=0.0
+    p.testSlipRateCommand=0.0
+    p.driftSlipSign=driftSign
   else
-    slipBuildFade=clamp((speed-8.0)/8.0,0,1)
-    slipBuildRate=0.10
+    local slipBuildFade=clamp((speed-8.0)/8.0,0,1)
+    local slipStep=0.10*math.max(0.0,dt)*slipBuildFade
+    p.driftSlipTarget=oldSlipTarget+
+      clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
+    p.driftSlipSign=driftSign
+    slipTargetRate=dt>0.0001 and
+      (p.driftSlipTarget-oldSlipTarget)/dt or 0.0
+    local slipError=p.driftSlipTarget-safeNumber(p.slipAngle)
+    slipRateCommand=clamp(slipTargetRate+
+      clamp(slipError*0.75,-0.30,0.30),-0.35,0.35)
+    p.testSlipRateCommand=0
   end
-  local slipStep=slipBuildRate*math.max(0.0,dt)*slipBuildFade
-  p.driftSlipTarget=oldSlipTarget+
-    clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
-  p.driftSlipSign=driftSign
-  local slipTargetRate=dt>0.0001 and
-    (p.driftSlipTarget-oldSlipTarget)/dt or 0.0
-  local slipError=p.driftSlipTarget-safeNumber(p.slipAngle)
-  -- The rear-drive slide is established as a controlled body-attitude change,
-  -- not a steering snap. Limit the demanded slip-rate independently of route
-  -- curvature so a corner preview cannot amplify the initial rotation.
-  -- Continuously regulate the actual body attitude. A small proportional
-  -- slip correction was too weak to catch a developing spin; use a meaningful
-  -- slip-angle rate demand so steering starts correcting before the target
-  -- angle is crossed, not after the car has already rotated past it.
-  local slipRateGain=state.testMode and 0.85 or 0.75
-  local slipRateLimit=state.testMode and 0.42 or 0.30
-  local slipRateCommand=clamp(slipTargetRate+
-    clamp(slipError*slipRateGain,-slipRateLimit,slipRateLimit),
-    -slipRateLimit-0.05,slipRateLimit+0.05)
-  p.testSlipRateCommand=state.testMode and slipRateCommand or 0
-
-  -- slipAngle is measured from body-forward toward the vehicle's lateral
-  -- velocity, using the body's right axis. It is the NEGATIVE of beta
-  -- (velocity heading minus body heading). Therefore:
-  -- bodyYawRate = pathYawRate + slipAngleDot.
-  -- The old minus sign drove body yaw the wrong way during drift transitions
-  -- and turned a commanded countersteer into additional rotation.
-  local pathYawTarget=desiredCurvature*math.max(0,speed)
-  local yawTarget=pathYawTarget+slipRateCommand
+  local pathYawTarget
+  if state.testMode then
+    local velocityHeadingError=signedAngle(pathFx,pathFz,current.tx,current.tz)
+    -- Only local course orientation is used to keep the velocity vector on
+    -- the loop. No preview-point pursuit and no prescribed body-slip angle.
+    desiredCurvature=safeNumber(current.k)+
+      clamp(velocityHeadingError*0.10,-0.055,0.055)+boundaryCurvature
+    pathYawTarget=desiredCurvature*math.max(0,speed)
+  else
+    pathYawTarget=desiredCurvature*math.max(0,speed)
+  end
 
   -- Predict yaw growth. The envelope includes the route's required rotation
   -- and intentional drift-transition rate, so a valid slide is not a spin.
@@ -851,55 +775,27 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- independent boundary command or a second copy of pursuit curvature.
   local rawSteer
   if state.testMode then
-    -- Countersteer calibration from routepilot_trace_my_test.txt, normalized
-    -- by the 500-degree steering lock reported by the SDK for this car.
-    -- Countersteer follows the measured slide, not the requested angle.
-    -- The previous target-driven version applied ~0.72 lock while actual slip
-    -- was still near zero; that prevented turn-in and drove the car off-course.
-    -- Filter measured slip so a single grip fluctuation cannot drop the
-    -- countersteer branch instantly, while preserving the manual trace mapping.
-    local slipFilterAlpha=clamp(math.max(0,dt)/(0.45+math.max(0,dt)),0,1)
-    p.testSlipMagnitudeFiltered=lerp(
-      safeNumber(p.testSlipMagnitudeFiltered),math.abs(p.slipAngle),slipFilterAlpha)
-    local filteredSlipDeg=math.deg(p.testSlipMagnitudeFiltered)
-    local counterMagnitude=testCountersteerMagnitude(p.testSlipMagnitudeFiltered)
-    -- The trace shows the steering wheel following the measured slide sign
-    -- during the catch phase. Use the filtered slide magnitude for authority
-    -- and its measured sign for direction; do not infer wheel direction from
-    -- the requested body-slip target.
-    local measuredSlipSign=p.slipAngle>=0 and 1 or -1
-    local counterSteer=measuredSlipSign*counterMagnitude
-    -- Enter countersteer as the real rear slide develops, matching the
-    -- reference: turn in first, catch the slide around 10-15 degrees.
-    local blend=clamp((filteredSlipDeg-4.0)/11.0,0,1)
-    blend=blend*blend*(3.0-2.0*blend)
-    -- Before measurable sideslip exists, actively initiate the rotation
-    -- requested by slipRateCommand. Pure path curvature alone is too weak:
-    -- it follows the circle like a grip driver and never breaks the rear
-    -- tyres loose. Once the slide builds, authority transfers to countersteer.
-    local pathSteer=clamp(
-      (yawFeedforwardCurvature+yawFeedbackCurvature)*
-        CFG.CURVATURE_STEER_GAIN,-0.30,0.30)
-    local yawSteer=clamp(
-      yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*0.20,-0.08,0.08)
-    local crossTrackSteer=state.testMode and
-      clamp(safeNumber(p.crossTrackError)*0.075,-0.24,0.24) or
-      clamp(safeNumber(p.crossTrackError)*0.018,-0.07,0.07)
-    local boundarySteerTerm=state.testMode and
-      clamp(safeNumber(p.boundarySteer)*1.10,-0.58,0.58) or
-      clamp(safeNumber(p.boundarySteer)*0.50,-0.10,0.10)
-    -- Do not let the slip-rate loop countersteer before the rear axle has
-    -- actually broken away. The manual reference turns in first, then catches
-    -- the slide once measurable sideslip appears.
-    -- Keep a portion of the velocity-path yaw command active after the
-    -- countersteer has engaged. Replacing path steering completely makes the
-    -- car hold body angle but lets its velocity vector drift off the circle.
-    rawSteer=pathSteer*(1.0-0.78*blend)+
-      (counterSteer+yawSteer)*blend+crossTrackSteer+boundarySteerTerm
-    p.testDriftBlend=blend
-    p.testCountersteer=counterSteer
+    -- Adaptive yaw-response controller. It observes actual body rotation,
+    -- velocity-path rotation and yaw acceleration; steering follows the live
+    -- error. Sideslip angle and countersteer duration are never prescribed.
+    local yawResponseError=pathYawTarget-safeNumber(p.yawRateFiltered)
+    local yawAccelMeasured=safeNumber(p.spinSafetyYawAcceleration)
+    local responseGain=clamp(0.34+0.10*math.abs(yawResponseError)+
+      0.035*math.abs(yawAccelMeasured),0.28,0.72)
+    local adaptiveYaw=clamp(yawResponseError*responseGain/
+      math.max(5.0,speed),-0.34,0.34)
+    local velocityPathCorrection=clamp(
+      signedAngle(pathFx,pathFz,current.tx,current.tz)*0.12,-0.10,0.10)
+    local edgeCorrection=boundarySteer*
+      clamp(safeNumber(p.boundaryRisk),0,1)
+    rawSteer=clamp(adaptiveYaw*CFG.CURVATURE_STEER_GAIN+
+      velocityPathCorrection+edgeCorrection,-0.72,0.72)
+    p.testDriftBlend=clamp(math.abs(p.slipAngle)/0.55,0,1)
+    p.testCountersteer=rawSteer
+    p.testYawError=yawResponseError
   else
     rawSteer=(yawFeedforwardCurvature+yawFeedbackCurvature)*
+
       CFG.CURVATURE_STEER_GAIN*yawSpeedFade
     p.testDriftBlend=0
     p.testCountersteer=0
@@ -949,15 +845,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- the steering actuator; drift-angle countersteer must not overpower it.
   -- This is purely reactive to measured/predicted clearance, never a fixed
   -- left/right steering bias.
-  if state.testMode and safeNumber(p.boundaryRisk)>0.72 then
-    local edgeAuthority=clamp((safeNumber(p.boundaryRisk)-0.72)/0.28,0,1)
-    local edgeSteer=clamp(safeNumber(p.boundarySteer)*1.35+
-      safeNumber(p.crossTrackError)*0.16,-0.78,0.78)
-    rawSteer=lerp(rawSteer,edgeSteer,0.65+0.35*edgeAuthority)
-    p.boundaryOverride=1
-  else
-    p.boundaryOverride=0
-  end
+  p.boundaryOverride=0
   p.rawSteer=rawSteer
   p.deadbandActive=deadbandActive
   return clamp(rawSteer,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
@@ -2128,64 +2016,37 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   if state.testMode then
-    -- Manual skidpad reference: median speed about 9 m/s and throttle about
-    -- 0.57. Maintain continuous rear-drive torque, trimming for wheelspin
-    -- and genuine overspeed instead of pulsing the throttle.
-    local testSpeed=8.9
-    local targetSlip=math.abs(safeNumber(p.driftSlipTarget,0.75))
-    local actualSlip=math.abs(safeNumber(p.slipAngle))
-    local slipError=targetSlip-actualSlip
-    local gas=clamp(0.55+0.10*(testSpeed-speed)+0.30*slipError,0.32,0.82)
+    -- Learn drive torque from the measured tyre response. There is no cruise
+    -- speed, fixed throttle percentage, or slip-angle target in drift testing.
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
-    local wheelspinTrim=1.0-0.15*clamp((wheelSlip-0.50)/0.80,0,1)
-    -- Do not starve the rear axle merely because the car is near a circle
-    -- boundary: that was removing the wheel torque needed to hold the drift.
-    -- Reduce drive only for genuine wheelspin/spin risk or real overspeed.
-    local speedTrim=1.0-0.45*clamp((speed-11.0)/1.5,0,1)
-    gas=gas*wheelspinTrim*speedTrim
-    if safeNumber(p.spinGuard)>0.80 then
-      gas=gas*(1.0-0.25*clamp((safeNumber(p.spinGuard)-0.80)/0.20,0,1))
-    end
-    if p.emergencyEscape then gas=0 end
-    -- Test mode must retain enough rear drive to recover toward the circle;
-    -- the normal recovery throttle cap would pin it at 0.25 after a boundary
-    -- excursion and make re-entry physically impossible.
-
-    -- Avoid the normal speed PID's small brake pulses: they cancel rear-drive
-    -- torque before the car can break traction. Brake only for real overspeed.
-    -- Trim rear drive only while the predicted full-body footprint nears
-    -- the hard corridor edge; restore it smoothly when the car is centred.
-    local edgeRisk=clamp(safeNumber(p.boundaryRisk),0,1)
-    local edgeSpeedTrim=1.0-0.28*clamp((edgeRisk-0.55)/0.45,0,1)
-    gas=gas*edgeSpeedTrim
-    -- Hold the measured skidpad pace instead of allowing a 2.5 m/s overspeed.
-    -- Brake early and decisively; never keep feeding the rear axle above target.
-    local brake=clamp((speed-9.25)*0.42,0,0.48)
-    if brake>0.025 then gas=0 end
-    -- If the full vehicle footprint is about to cross a recorded boundary,
-    -- unload rear torque and use braking rather than asking steering alone to
-    -- recover a car whose lateral momentum is already too high.
-    if safeNumber(p.boundaryRisk)>0.88 then
-      local edge=clamp((safeNumber(p.boundaryRisk)-0.88)/0.12,0,1)
-      gas=gas*(1.0-0.85*edge)
-      brake=math.max(brake,0.18*edge)
-    end
-    local gasTarget=clamp(gas,0,CFG.MAX_GAS)
-    local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
-    local riseRate=3.5
-    local fallRate=(brake>0.02 or wheelSlip>1.0 or
-      safeNumber(p.boundaryRisk)>0.90) and 6.0 or 2.5
-    local maxGasChange=(gasTarget>=previousGas and riseRate or fallRate)*
-      math.max(0,safeNumber(dt))
-    p.gasFiltered=previousGas+
-      clamp(gasTarget-previousGas,-maxGasChange,maxGasChange)
-    if brake>0.02 then p.gasFiltered=math.min(p.gasFiltered,0.02) end
-    p.gasCommand=gasTarget
-    p.gas=clamp(p.gasFiltered,0,CFG.MAX_GAS)
-    p.brake=brake
-    p.targetSpeed=testSpeed
+    local previousWheelSlip=safeNumber(p.previousWheelSlip,wheelSlip)
+    local wheelSlipGrowth=(wheelSlip-previousWheelSlip)/
+      math.max(0.01,safeNumber(dt,0.016))
+    p.previousWheelSlip=wheelSlip
+    local lateralDemand=math.abs(safeNumber(p.pathYawRateFiltered)*speed)
+    local lateralResponse=math.abs(safeNumber(p.lateralAccel))
+    local responseDeficit=clamp((lateralDemand-lateralResponse)/
+      math.max(2.0,lateralDemand+1.0),0,1)
+    local torqueUp=0.34*responseDeficit+
+      0.10*clamp(0.22-wheelSlip,-0.5,0.5)
+    local wheelspinCut=0.95*math.max(0,wheelSlipGrowth)+
+      0.30*clamp(wheelSlip-0.65,0,1)
+    local spinCut=0.85*clamp(safeNumber(p.spinGuard),0,1)
+    local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas,0.45))
+    local gas=clamp(previousGas+
+      (torqueUp-wheelspinCut-spinCut)*math.max(0,safeNumber(dt)),0.18,1.0)
+    if speed<1.5 then gas=math.max(gas,0.42) end
+    if safeNumber(p.boundaryRisk)>0.96 then gas=math.min(gas,0.35) end
+    p.gasFiltered=gas
+    p.gasCommand=gas
+    p.gas=clamp(gas,0,CFG.MAX_GAS)
+    -- Brake only for imminent boundary departure or a developing spin.
+    local boundaryEmergency=clamp((safeNumber(p.boundaryRisk)-0.92)/0.08,0,1)
+    local spinEmergency=clamp((safeNumber(p.spinGuard)-0.88)/0.12,0,1)
+    p.brake=math.max(boundaryEmergency*0.30,spinEmergency*0.22)
+    if p.brake>0.02 then p.gas=math.min(p.gas,0.08) end
+    p.targetSpeed=-1
     return
-  end
   local error=targetSpeed-speed
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
