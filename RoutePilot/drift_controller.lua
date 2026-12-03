@@ -475,6 +475,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local bl,br=routeBoundsAtSample(current)
   -- Reserve the rotated body footprint during the high-angle skidpad drift.
   -- Tyre half-width alone lets the rear quarter cross a saved boundary.
+  local driftBodyAngle=state.testMode and 0.90 or 0.68
+  local bodyEnvelope=halfWidth*math.cos(driftBodyAngle)+
+    (math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5))*
+      math.sin(driftBodyAngle)+BOUND_MARGIN
   local safeMin,safeMax
   if state.testMode then
     safeMin,safeMax=bl+bodyEnvelope,br-bodyEnvelope
@@ -486,13 +490,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     local center=(safeMin+safeMax)*0.5
     safeMin,safeMax=center,center
   end
-  -- Keep the corridor calculation conservative for the full drift-body
-  -- attitude, not just the velocity-path direction.
-  local driftBodyAngle=state.testMode and 0.90 or 0.68
-  local driftBodyEnvelope=halfWidth*math.cos(driftBodyAngle)+
-    (math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5))*
-      math.sin(driftBodyAngle)+BOUND_MARGIN
-  local bodyEnvelope=driftBodyEnvelope
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
   -- Ordinary driving and the post-pass return target the racing corridor,
