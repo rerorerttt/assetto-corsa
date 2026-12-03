@@ -409,6 +409,42 @@ end
 -- station contains center, left edge, right edge and curvature in world X/Z.
 -- This makes the saved corridor and the car's actual path reconstructable
 -- from the trace without relying on screenshots or guessing from lateral error.
+-- Log the complete recorded route once per track activation, in bounded
+-- chunks so long circuits never create oversized trace lines.
+local function logFullRouteMap(carIndex)
+  if state.drift.routeMapLogged then return end
+  local stations = {}
+  local distance = 0.0
+  while distance <= route.total + 0.001 do
+    local sample = Geometry.sample(route, distance)
+    if sample then
+      local left, right = getBounds(sample)
+      local lx, lz = sample.x - sample.tz * left,
+        sample.z + sample.tx * left
+      local rx, rz = sample.x - sample.tz * right,
+        sample.z + sample.tx * right
+      stations[#stations + 1] = string.format(
+        '%.1f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.4f',
+        distance, sample.x, sample.z, lx, lz, rx, rz, safe(sample.k))
+    end
+    distance = distance + 5.0
+  end
+  local chunkSize = 16
+  local chunkCount = math.ceil(#stations / chunkSize)
+  H.log('DRIFT_ROUTE_MAP_BEGIN id=%d length=%.2f loop=%d nodes=%d stations=%d chunks=%d',
+    carIndex, route.total, route.loop and 1 or 0, #state.nodes,
+    #stations, chunkCount)
+  for chunk = 1, chunkCount do
+    local first = (chunk - 1) * chunkSize + 1
+    local last = math.min(#stations, first + chunkSize - 1)
+    local part = {}
+    for i = first, last do part[#part + 1] = stations[i] end
+    H.log('DRIFT_ROUTE_MAP id=%d chunk=%d/%d stations=%s',
+      carIndex, chunk, chunkCount, table.concat(part, ';'))
+  end
+  state.drift.routeMapLogged = true
+end
+
 local function logSpatial(carIndex, car, p, projection, maneuver, beta, yawRate)
   local pos = car.position
   local current = Geometry.sample(route, projection.s)
@@ -484,6 +520,7 @@ function DriftController.update(carIndex, car, dt)
   if not refreshRoute() then return false, 'route_invalid' end
 
   state.drift = state.drift or { cars = {} }
+  logFullRouteMap(carIndex)
   state.drift.cars = state.drift.cars or {}
   local p = state.drift.cars[carIndex]
   if not p then
