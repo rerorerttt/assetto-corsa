@@ -653,6 +653,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
   local yawAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
   p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
+  -- Preserve the regular road-drift direction logic outside the test mode.
+  local driftSign=safeNumber(p.driftSlipSign,1)
+  if detectedCorner and safeNumber(p.cornerSign)~=0 then
+    driftSign=p.cornerSign>0 and 1 or -1
+  end
+  p.driftSlipSign=driftSign
+  local cueK=detectedCorner and safeNumber(p.corneringCurvature) or 0.0
+  local requestedSlip=-driftSign*
+    clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
+
   -- Test mode has no requested slip angle, ramp, or scheduled drift phase.
   -- Sideslip is an emergent physical state, not a setpoint.
   local slipTargetRate=0.0
@@ -710,7 +720,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local slipGrowth=(absSlip-previousSlip)/guardDt
   p.spinSafetyPreviousSlip=absSlip
   local predictedSlip=absSlip+math.max(0,slipGrowth)*0.20
-  local slipEnvelope=math.abs(p.driftSlipTarget)+0.16
+  local slipEnvelope=state.testMode and math.max(0.55,absSlip+0.12) or
+    (math.abs(p.driftSlipTarget)+0.16)
   local slipRisk=clamp((predictedSlip-slipEnvelope)/0.24,0,1)
   local accelerationRisk=clamp((outwardYawAccel-1.8)/6.0,0,1)*
     clamp((predictedYaw-math.abs(pathYawTarget)-
@@ -2023,12 +2034,14 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     local wheelSlipGrowth=(wheelSlip-previousWheelSlip)/
       math.max(0.01,safeNumber(dt,0.016))
     p.previousWheelSlip=wheelSlip
-    local lateralDemand=math.abs(safeNumber(p.pathYawRateFiltered)*speed)
-    local lateralResponse=math.abs(safeNumber(p.lateralAccel))
-    local responseDeficit=clamp((lateralDemand-lateralResponse)/
-      math.max(2.0,lateralDemand+1.0),0,1)
-    local torqueUp=0.34*responseDeficit+
-      0.10*clamp(0.22-wheelSlip,-0.5,0.5)
+    local rearAxleSlip=math.abs(safeNumber(p.rearAxleSlip))
+    local rearBreakaway=clamp(rearAxleSlip/0.55,0,1)
+    -- If axle-slip telemetry is unavailable, use wheel-speed divergence as
+    -- the observable proxy. More torque is applied while the rear remains
+    -- hooked up; torque is unloaded as the tyres begin to spin.
+    local breakawaySignal=rearAxleSlip>0.001 and rearBreakaway or
+      clamp(wheelSlip/0.65,0,1)
+    local torqueUp=0.62*(1.0-breakawaySignal)
     local wheelspinCut=0.95*math.max(0,wheelSlipGrowth)+
       0.30*clamp(wheelSlip-0.65,0,1)
     local spinCut=0.85*clamp(safeNumber(p.spinGuard),0,1)
