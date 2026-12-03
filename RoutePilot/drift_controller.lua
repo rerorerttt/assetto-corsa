@@ -263,6 +263,9 @@ function DriftController.update(carIndex, car, dt)
         headingError <= CFG.JOIN_HEADING then
       p.joining = false
       p.joinedAt = projection.s
+      -- Carry the low join speed into LINE_TRACK; do not jump to the
+      -- cruise target on the exact frame the connector finishes.
+      p.plannedSpeed = CFG.JOIN_SPEED
       p.steerFiltered = p.steer
       H.log('ROUTE_JOIN_COMPLETE id=%d distance=%.2f lateral=%.2f heading=%.3f',
         carIndex, projection.distance, projection.lateral, headingError)
