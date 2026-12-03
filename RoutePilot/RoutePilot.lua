@@ -402,12 +402,20 @@ local function recordSecondTelemetry(sim)
       end
     end
 
-    local player=ac.getCar(0)
-    local playerTelemetry=state.playerTelemetry
-    if not state.recLine and player and player.isActive and not player.isAIControlled and
-       playerTelemetry and Driver and Driver.telemetryLine then
-      writeLog(Driver.telemetryLine(0,player,playerTelemetry))
+  end
+
+  -- Manual player telemetry is independent from the test bot snapshot. Keep
+  -- writing it while the isolated drift-test controller is active as well.
+  local player=ac.getCar(0)
+  local playerTelemetry=state.playerTelemetry
+  if not state.recLine and player and player.isActive and not player.isAIControlled and
+     playerTelemetry and Driver and Driver.telemetryLine then
+    local okLine,line=pcall(Driver.telemetryLine,0,player,playerTelemetry)
+    if okLine and type(line)=="string" then
+      writeLog("%s MODE=PLAYER_MANUAL",line)
       any=true
+    else
+      writeLog("PLAYER_TELEMETRY_FORMAT_ERROR err=%s",tostring(line))
     end
   end
 
