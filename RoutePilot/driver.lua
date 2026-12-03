@@ -2025,7 +2025,7 @@ function Driver.update(carIndex, car, dt)
     local rescued=H.teleportHome and H.teleportHome(carIndex,car) or false
     H.log("RESCUE_ATTEMPT id=%d reason=%s success=%s elapsed=%.2f",
       carIndex,rescueReason,tostring(rescued),
-      rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT))
+      rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT),p.player and "NONE" or "ROUTE",p.player and "DEG" or "NORMALIZED")
     if rescued then return end
   end
 
@@ -2093,27 +2093,16 @@ function Driver.observePlayer(car, dt)
 
   local speed,fx,fz=readVehicleDynamics(car,p,dt or 0.016)
   readWheelSlip(car,p)
-  local progress,lateral,seg,_,distance=routeProjection(
-    car,p.segIdx,not p.routeLocked,p.routeProgress,speed,dt or 0.016)
-  if progress~=nil then
-    p.routeLocked=true
-    p.routeProgress=progress
-    p.segIdx=seg or p.segIdx
-    p.lineDist=distance or 0
-    p.latOff=lateral or 0
-    p.crossTrackError=-(lateral or 0)
-    local sample=Geometry.sample(state.routeGeometry,progress)
-    if sample then
-      p.headingError=signedAngle(fx,fz,sample.tx,sample.tz)
-      p.pathCurvature=safeNumber(sample.k)
-    end
-  else
-    p.routeLocked=false
-    p.lineDist=999
-    p.crossTrackError=0
-    p.headingError=0
-    p.pathCurvature=0
-  end
+  -- Player path is not RoutePilot's saved AI fastline. Do not project manual
+  -- driving onto that unrelated route or report its distance as player error.
+  p.routeLocked=false
+  p.routeProgress=-1
+  p.segIdx=1
+  p.lineDist=-1
+  p.latOff=-1
+  p.crossTrackError=-1
+  p.headingError=-1
+  p.pathCurvature=-1
 
   -- StateCar values are post-assist physical controls, not raw gamepad axes.
   p.steer=safeNumber(car.steer)
@@ -2154,7 +2143,7 @@ function Driver.observePlayer(car, dt)
     if p.playerDiagTimer+1e-6>=interval then
       p.playerDiagTimer=p.playerDiagTimer-interval
       if p.playerDiagTimer>interval then p.playerDiagTimer=0 end
-      H.log("PLAYER_DYN_TRACE id=0 v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f wheelSlip=%.5f steerDeg=%.4f gas=%.4f brake=%.4f clutch=%.4f handbrake=%.4f gear=%d rpm=%.1f projection=%d",
+      H.log("PLAYER_DYN_TRACE id=0 ref=NONE v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f wheelSlip=%.5f steerDeg=%.4f gas=%.4f brake=%.4f clutch=%.4f handbrake=%.4f gear=%d rpm=%.1f projection=%d",
         speedAbs,diagDt,
         safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
         safeNumber(car.position and car.position.z),
@@ -2178,12 +2167,12 @@ function Driver.observePlayer(car, dt)
 end
 
 function Driver.telemetryLine(i, car, p)
-  local bl, br = H.boundsAt(p.segIdx)
+  local bl, br = p.player and 0 or H.boundsAt(p.segIdx)
   local steerLimit=p.player and 0.99 or (CFG.STEER_LIMIT-0.01)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f PLAYER_REF=%s STEER_UNIT=%s",
     i, car.position.x, car.position.y, car.position.z,
     safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
