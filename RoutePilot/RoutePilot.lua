@@ -22,7 +22,7 @@ local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
-local okDrift, DriftController = pcall(require, "drift_controller")
+local okDrift, DriftController = pcall(require, "circle_drift_controller")
 if not okDrift or type(DriftController) ~= "table" or not DriftController.update then DriftController = nil end
 
 local CFG = {
@@ -759,8 +759,8 @@ local driftReady=false
 local ensureDriver
 local function ensureDriftController()
   if driftReady or not DriftController then return DriftController~=nil end
-  if type(DriftController.setup)~="function" or not ensureDriver or not ensureDriver() then return false end
-  DriftController.setup(state,{boundsAt=boundsAt,log=writeLog})
+  if type(DriftController.setup)~="function" then return false end
+  DriftController.setup(state,{log=writeLog})
   driftReady=true
   return true
 end
@@ -795,7 +795,7 @@ function script.update(dt)
     local playerAI = player and player.isActive and player.isAIControlled
     if playerAI then
       state.playerTelemetry=nil
-    elseif #state.nodes>=2 and not state.recLine and Driver and ensureDriver() then
+    elseif not state.driftMode and #state.nodes>=2 and not state.recLine and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
         local steerInput=0
         if ac.getControllerSteerValue then
@@ -812,8 +812,8 @@ function script.update(dt)
       state.playerTelemetry=nil
     end
 
-    local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
-      Driver and playerAI or false
+    local playerRoutePilotActive = state.enabled and playerAI and
+      ((state.driftMode and DriftController ~= nil) or (#state.nodes>=2 and Driver ~= nil)) or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
@@ -823,9 +823,9 @@ function script.update(dt)
 
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
-    if state.enabled and #state.nodes>=2 and
+    if state.enabled and
       ((state.driftMode and DriftController and ensureDriftController()) or
-       (not state.driftMode and Driver and ensureDriver())) then
+       (not state.driftMode and #state.nodes>=2 and Driver and ensureDriver())) then
       local driveOrder={}
       for i=0,sim.carsCount-1 do
         local car=ac.getCar(i)
@@ -863,7 +863,7 @@ function script.update(dt)
       for _,i in ipairs(driveOrder) do
         local car=ac.getCar(i)
         if car and car.isActive and car.isAIControlled then
-          local rescued=updateRescueWatchdog(i,car,dt)
+          local rescued=not state.driftMode and updateRescueWatchdog(i,car,dt) or false
           if not rescued then
             local okc,erc
             if state.driftMode and DriftController then
@@ -1094,16 +1094,15 @@ function windowMain(dt)
     ui.sameLine(0,6)
     if ui.button(state.driftMode and "ДРИФТ: ВКЛ" or "ДРИФТ: ВЫКЛ",vec2(112,22)) then
       if not state.driftMode then
-        if #state.nodes<3 or not state.loaded then
-          state.status="Для дрифта загрузите сохранённую линию и границы"
-        elseif not DriftController or not ensureDriftController() then
+        if not DriftController or not ensureDriftController() then
           state.status="Drift Controller недоступен"
         else
           state.driftMode=true
           state.p={}
           state.drift={cars={}}
           state.driftFallbacks={}
-          writeLog("DRIFT_MODE ON route_points=%d",#state.nodes)
+          state.status="Круговой дрифт: Ø30 м"
+          writeLog("DRIFT_MODE ON mode=CIRCLE radius=15.0 route=OFF bounds=OFF")
           flushLog()
         end
       else
@@ -1169,7 +1168,7 @@ function windowMain(dt)
       state.status="Очищено"; state.loaded=false
     end
     ui.separator()
-    if #state.nodes>=2 then
+    if #state.nodes>=2 and not state.driftMode then
       local ws=ui.windowSize()
       if ws.y>CFG.MAP_TOP+60 then
         if ui.pushClipRect and ui.popClipRect then
@@ -1180,6 +1179,8 @@ function windowMain(dt)
           ui.popClipRect()
         end
       end
+    elseif state.driftMode then
+      ui.text("Автономный круговой дрифт: диаметр 30 м, постоянный занос, без маршрута и границ")
     else
       ui.text("Нет линии — нажмите «Запись линии»")
     end
