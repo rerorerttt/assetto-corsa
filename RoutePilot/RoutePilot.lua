@@ -815,6 +815,13 @@ function script.update(dt)
     local playerRoutePilotActive = state.enabled and playerAI and
       ((state.driftMode and DriftController ~= nil) or (#state.nodes>=2 and Driver ~= nil)) or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
+      if state.driftMode and player and player.position then
+        state.driftTest=state.driftTest or {shape="circle"}
+        state.driftTest.worldPoints=makeDriftTestPoints(
+          state.driftTest.shape or "circle",player.position,player.look)
+        writeLog("DRIFT_TEST_WORLD_CAPTURE shape=%s x=%.2f z=%.2f",
+          state.driftTest.shape or "circle",player.position.x,player.position.z)
+      end
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_RELEASE")
@@ -922,6 +929,21 @@ end
 -- (data is written only under the car; the loop segment is never shown far).
 -- Finished track ("Показать линии"): the whole route at long distance.
 render.on('main.track.transparent', function()
+  local test=state.driftTest
+  if state.driftMode and test and test.worldPoints and #test.worldPoints>2 then
+    pcall(function()
+      render.setDepthMode(render.DepthMode.Off)
+      for i=1,#test.worldPoints-1 do
+        local a,b=test.worldPoints[i],test.worldPoints[i+1]
+        local dx,dz=b.x-a.x,b.z-a.z
+        local len=math.max(0.0001,math.sqrt(dx*dx+dz*dz))
+        local nx,nz=-dz/len,dx/len
+        render.debugLine(a,b,rgbm(1,0.82,0.05,1))
+        render.debugLine(vec3(a.x+nx*2,a.y,a.z+nz*2),vec3(b.x+nx*2,b.y,b.z+nz*2),rgbm(0.85,0.12,0.12,1))
+        render.debugLine(vec3(a.x-nx*2,a.y,a.z-nz*2),vec3(b.x-nx*2,b.y,b.z-nz*2),rgbm(0.85,0.12,0.12,1))
+      end
+    end)
+  end
   if state.driftMode then return end
   local n=#state.nodes
   if n<2 then return end
@@ -1088,57 +1110,87 @@ local function drawMapInRect(q0,q1)
     end
   end
 end
+
+-- Independent drift-test geometry. Local X follows the activation heading;
+-- local Z is lateral. The same generated points feed the test map and 3D view.
+local function makeDriftTestPoints(shape, origin, forward)
+  local raw={}
+  local count=160
+  if shape=="circle" then
+    for i=0,count do
+      local a=2*math.pi*i/count
+      raw[#raw+1]={x=15*math.sin(a),z=15*(1-math.cos(a))}
+    end
+  elseif shape=="eight" then
+    for i=0,count do
+      local a=2*math.pi*i/count
+      local x,z=15*math.sin(a),7.5*math.sin(2*a)
+      raw[#raw+1]={x=(x+z)*0.70710678,z=(-x+z)*0.70710678}
+    end
+  else
+    local function add(x,z) raw[#raw+1]={x=x,z=z} end
+    for i=0,20 do add(-5+i*0.5,-10) end
+    for i=0,40 do
+      local a=-math.pi/2+math.pi*i/40
+      add(5+10*math.cos(a),10*math.sin(a))
+    end
+    for i=0,20 do add(5-i*0.5,10) end
+    for i=0,40 do
+      local a=math.pi/2+math.pi*i/40
+      add(-5+10*math.cos(a),10*math.sin(a))
+    end
+    local ox,oz=raw[1].x,raw[1].z
+    for i=1,#raw do raw[i].x=raw[i].x-ox; raw[i].z=raw[i].z-oz end
+  end
+  local fx,fz=normalize2(forward and forward.x or 1,forward and forward.z or 0)
+  local rx,rz=-fz,fx
+  local pts={}
+  local ox,oy,oz=origin and origin.x or 0,origin and origin.y or 0,origin and origin.z or 0
+  for i=1,#raw do
+    pts[i]=vec3(ox+raw[i].x*fx+raw[i].z*rx,oy+0.12,oz+raw[i].x*fz+raw[i].z*rz)
+  end
+  return pts
+end
+local function drawDriftTestMap(q0,q1)
+  local test=state.driftTest or {shape="circle"}
+  local pts=test.previewPoints or makeDriftTestPoints(test.shape or "circle",nil,nil)
+  local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
+  for i=1,#pts do
+    minX=math.min(minX,pts[i].x); maxX=math.max(maxX,pts[i].x)
+    minZ=math.min(minZ,pts[i].z); maxZ=math.max(maxZ,pts[i].z)
+  end
+  local pad=4
+  local sx=(q1.x-q0.x)/(math.max(1,maxX-minX)+pad*2)
+  local sy=(q1.y-q0.y)/(math.max(1,maxZ-minZ)+pad*2)
+  local scale=math.min(sx,sy)
+  local cx=(minX+maxX)*0.5
+  local cz=(minZ+maxZ)*0.5
+  local mx=(q0.x+q1.x)*0.5
+  local my=(q0.y+q1.y)*0.5
+  local function screen(p) return vec2(mx+(p.x-cx)*scale,my+(p.z-cz)*scale) end
+  ui.drawRectFilled(q0,q1,rgbm(0.055,0.06,0.075,1),5)
+  ui.drawRect(q0,q1,rgbm(0.28,0.30,0.34,1),5)
+  for i=1,#pts-1 do
+    local a,b=pts[i],pts[i+1]
+    local dx,dz=b.x-a.x,b.z-a.z
+    local length=math.max(0.0001,math.sqrt(dx*dx+dz*dz))
+    local nx,nz=-dz/length,dx/length
+    local al=vec3(a.x+nx*2,a.y,a.z+nz*2)
+    local bl=vec3(b.x+nx*2,b.y,b.z+nz*2)
+    local ar=vec3(a.x-nx*2,a.y,a.z-nz*2)
+    local br=vec3(b.x-nx*2,b.y,b.z-nz*2)
+    ui.drawLine(screen(al),screen(bl),rgbm(0.85,0.12,0.12,1),2)
+    ui.drawLine(screen(ar),screen(br),rgbm(0.85,0.12,0.12,1),2)
+    ui.drawLine(screen(a),screen(b),rgbm(1,0.82,0.05,1),3)
+  end
+end
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Маршрут", function()
     ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
     ui.sameLine(0,6)
-    if ui.button(state.driftMode and "ДРИФТ: ВКЛ" or "ДРИФТ: ВЫКЛ",vec2(112,22)) then
-      if not state.driftMode then
-        if not DriftController or not ensureDriftController() then
-          state.status="Drift Controller недоступен"
-        else
-          state.driftMode=true
-          state.recLine=false
-          state.recBounds=false
-          state.p={}
-          state.drift={cars={}}
-          state.circleDrift={cars={}}
-          state.driftFallbacks={}
-          state.driftTest=state.driftTest or {shape="circle"}
-          state.driftMode=true
-          state.recLine=false
-          state.recBounds=false
-          state.p={}
-          state.drift={cars={}}
-          state.circleDrift={cars={}}
-          state.driftFallbacks={}
-          local startCar=ac.getCar(0)
-          if DriftController.start then
-            local okStart,reason=pcall(DriftController.start,0,startCar)
-            if not okStart then
-              writeLog("DRIFT_START_DEFERRED err=%s",tostring(reason))
-            end
-          end
-          state.status="Тест дрифта включён — точка старта фиксируется при Ctrl+8"
-          writeLog("DRIFT_MODE ON mode=CIRCLE radius=15.0 route=OFF bounds=OFF")
-          flushLog()
-        end
-      else
-        state.driftMode=false
-        if DriftController and DriftController.reset then
-          local active={}
-          for idx in pairs(state.circleDrift and state.circleDrift.cars or {}) do active[#active+1]=idx end
-          for _,idx in ipairs(active) do DriftController.reset(idx) end
-        end
-        state.drift={cars={}}
-        state.circleDrift={cars={}}
-        state.p={}
-        writeLog("DRIFT_MODE OFF")
-        flushLog()
-      end
-    end
+    ui.text(state.driftMode and "Тест дрифта активен" or "Обычный режим маршрута")
     for idx=1,4 do
       local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
       if idx>1 then ui.sameLine(0,4) end
@@ -1205,6 +1257,56 @@ function windowMain(dt)
     else
       ui.text("Нет линии — нажмите «Запись линии»")
     end
+      end)
+      ui.tabItem("Тест дрифт", function()
+        state.driftTest=state.driftTest or {shape="circle"}
+        local test=state.driftTest
+        ui.text("Геометрия тестового манёвра")
+        local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
+        for i,s in ipairs(shapes) do
+          if i>1 then ui.sameLine(0,5) end
+          if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26)) then
+            test.shape=s[1]
+            test.worldPoints=nil
+            writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
+          end
+        end
+        ui.sameLine(0,8)
+        if ui.button(state.driftMode and "Остановить" or "Включить дрифт",vec2(140,26)) then
+          if not state.driftMode then
+            if DriftController and ensureDriftController() then
+              state.driftMode=true
+              state.recLine=false
+              state.recBounds=false
+              state.p={}
+              state.drift={cars={}}
+              state.circleDrift={cars={}}
+              state.driftFallbacks={}
+              local car=ac.getCar(0)
+              if DriftController.start then pcall(DriftController.start,0,car) end
+              state.status="Дрифт включён; место старта будет зафиксировано при Ctrl+8"
+              writeLog("DRIFT_MODE ON shape=%s route=OFF bounds=OFF",test.shape)
+            else
+              state.status="Drift Controller недоступен"
+            end
+          else
+            state.driftMode=false
+            if DriftController and DriftController.reset then
+              local active={}
+              for idx in pairs(state.circleDrift and state.circleDrift.cars or {}) do active[#active+1]=idx end
+              for _,idx in ipairs(active) do DriftController.reset(idx) end
+            end
+            state.circleDrift={cars={}}
+            test.worldPoints=nil
+            writeLog("DRIFT_MODE OFF")
+          end
+          flushLog()
+        end
+        ui.text("Жёлтая — центр траектории; красные — границы коридора ±2 м.")
+        ui.text("Выбранная форма: "..(test.shape=="circle" and "круг Ø30 м" or test.shape=="eight" and "восьмёрка" or "овал с прямыми участками"))
+        local ws=ui.windowSize()
+        local top=112
+        if ws.y>top+80 then drawDriftTestMap(vec2(0,top),vec2(ws.x,ws.y)) end
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
