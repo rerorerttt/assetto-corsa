@@ -2025,7 +2025,7 @@ function Driver.update(carIndex, car, dt)
     local rescued=H.teleportHome and H.teleportHome(carIndex,car) or false
     H.log("RESCUE_ATTEMPT id=%d reason=%s success=%s elapsed=%.2f",
       carIndex,rescueReason,tostring(rescued),
-      rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT),p.player and "NONE" or "ROUTE",p.player and "DEG" or "NORMALIZED")
+      rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT)
     if rescued then return end
   end
 
@@ -2202,7 +2202,7 @@ function Driver.telemetryLine(i, car, p)
     safeNumber(p.trafficLeaderSpeed),safeNumber(p.trafficPriority),
     safeNumber(p.trafficTargetOffset),tostring(p.trafficReason or "unknown"),mode,
     safeNumber(p.coordinatedLane,-1),safeNumber(p.coordinatorLaneCount,1),
-    safeNumber(p.offTrackT))
+    safeNumber(p.offTrackT),p.player and "NONE" or "ROUTE",p.player and "DEG" or "NORMALIZED")
 end
 
 return Driver
