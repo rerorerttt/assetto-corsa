@@ -82,10 +82,35 @@ local function project(car, p, speed, dt)
   local locked = p.routeLocked and p.routeProgress ~= nil
   local result = Geometry.project(route, car.position, p.routeProgress,
     car.look, speed, dt, locked)
+
+  -- If the local progress window no longer contains the car, reacquire globally
+  -- but only accept a candidate that is spatially close and continuous with
+  -- the previous route progress. This avoids both false route loss and jumps
+  -- to a nearby, unrelated branch.
+  if not result and locked then
+    local candidate = Geometry.project(route, car.position, nil,
+      car.look, speed, dt, false)
+    if candidate then
+      local delta = candidate.s - p.routeProgress
+      if route.loop then
+        if delta > route.total * 0.5 then delta = delta - route.total end
+        if delta < -route.total * 0.5 then delta = delta + route.total end
+      end
+      local continuity = math.max(20.0, (speed or 0) * (dt or 0.05) * 4.0 + 12.0)
+      local proximity = math.max(18.0, (speed or 0) * 0.35 + 10.0)
+      if candidate.distance <= proximity and math.abs(delta) <= continuity then
+        result = candidate
+      end
+    end
+  end
   if not result then return nil end
-  if result.distance > (locked and 12.0 or 8.0) then return nil end
+
+  -- A newly adopted Ctrl+8 car may be outside the recorded corridor. Allow a
+  -- bounded route join instead of rejecting it at 8 m and handing it to AC AI.
+  local maxDistance = locked and 18.0 or 35.0
+  if result.distance > maxDistance then return nil end
   local hx, hz = normalize(car.look.x, car.look.z)
-  if hx * result.tx + hz * result.tz < -0.15 then return nil end
+  if hx * result.tx + hz * result.tz < -0.65 then return nil end
   return result
 end
 local function estimate(car, p, dt, sample)
@@ -154,6 +179,20 @@ function DriftController.reset(carIndex)
   end
 end
 
+function DriftController.failSafe(carIndex, reason)
+  state = state or nil
+  local p = state and state.drift and state.drift.cars and state.drift.cars[carIndex]
+  local ok, controls = pcall(ac.overrideCarControls, carIndex)
+  if ok and controls then
+    controls.combineAxis = false
+    controls.steer = clamp(safe(p and p.steer), -0.35, 0.35)
+    controls.gas, controls.brake, controls.handbrake = 0.08, 0, 0
+  end
+  if H and H.log then
+    H.log('DRIFT_FAILSAFE id=%d reason=%s', carIndex, tostring(reason))
+  end
+end
+
 function DriftController.update(carIndex, car, dt)
   if not state or not H or not car or not car.isActive then return false, 'inactive' end
   if car.physicsAvailable == false or not car.localVelocity or
@@ -179,15 +218,17 @@ function DriftController.update(carIndex, car, dt)
   if not projection then
     p.routeLocked = false
     p.lostTime = safe(p.lostTime) + step
-    if p.lostTime > 0.35 then return false, 'route_projection_lost' end
-    -- Brief projection gaps retain the last stable command without a full stop.
+    -- Stay in exclusive RoutePilot control while reacquiring the recorded line.
+    -- A brief projection miss must never switch this car to the unrelated
+    -- ordinary Driver or silently back to stock AC route following.
     local controls = ac.overrideCarControls(carIndex)
     if controls then
       controls.combineAxis = false
-      controls.steer, controls.gas, controls.brake, controls.handbrake =
-        safe(p.steer), safe(p.gas, 0.35), 0, 0
+      controls.steer = safe(p.steer)
+      controls.gas = p.lostTime < 2.0 and 0.12 or 0.08
+      controls.brake, controls.handbrake = 0, 0
     end
-    return true, 'projection_hold'
+    return true, 'projection_reacquire'
   end
   p.lostTime = 0
   p.routeLocked = true
@@ -202,30 +243,49 @@ function DriftController.update(carIndex, car, dt)
   local v, beta, yawRate, lateralVelocity = estimate(car, p, step, current)
   local k0, k1, k2 = safe(current.k), safe(preview.k), safe(far.k)
   local maxCurve = math.max(math.abs(k0), math.abs(k1), math.abs(k2))
-  local curveSign = math.abs(k0) > 0.0007 and (k0 > 0 and 1 or -1) or
-    (math.abs(k1) > 0.0007 and (k1 > 0 and 1 or -1) or 0)
-  local targetBeta = 0
-  if curveSign ~= 0 then
-    targetBeta = curveSign * clamp(CFG.BETA_MIN +
-      math.sqrt(maxCurve) * CFG.BETA_CURVE_GAIN, CFG.BETA_MIN, CFG.BETA_MAX)
-  end
+  local targetBeta = 0.0
+
+  -- Stage 1 is deliberately a conventional path follower, not a drift model.
+  -- Pure-pursuit aims at a point on the recorded spline; this is the missing
+  -- primary steering term that the old beta/yaw-only controller did not have.
+  local lookahead = clamp(7.0 + v * 0.45, 8.0, 24.0)
+  local target = Geometry.sample(route, projection.s + lookahead)
+  if not target then return false, 'route_target_missing' end
+  local dx, dz = target.x - car.position.x, target.z - car.position.z
+  local targetDistance = math.sqrt(dx * dx + dz * dz)
+  if targetDistance < 0.5 then targetDistance = 0.5 end
+  local hx, hz = normalize(car.look.x, car.look.z)
+  local alpha = signedAngle(hx, hz, dx / targetDistance, dz / targetDistance)
+  local pursuitCurvature = 2.0 * math.sin(alpha) / targetDistance
 
   local left, right = getBounds(current)
-  local previewLeft, previewRight = getBounds(preview)
-  local farLeft, farRight = getBounds(far)
   local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
-  local safeMin = math.max(left, previewLeft, farLeft) + halfWidth + CFG.BOUND_MARGIN
-  local safeMax = math.min(right, previewRight, farRight) - halfWidth - CFG.BOUND_MARGIN
-  if safeMin > safeMax then return false, 'corridor_too_narrow' end
-
-  local previewTime = clamp(CFG.BOUND_LOOKAHEAD, 0.35, 1.15)
+  local safeMin = left + halfWidth + CFG.BOUND_MARGIN
+  local safeMax = right - halfWidth - CFG.BOUND_MARGIN
+  if safeMin > safeMax then
+    local center = (safeMin + safeMax) * 0.5
+    safeMin, safeMax = center, center
+  end
+  local previewTime = clamp(lookahead / math.max(5.0, v), 0.35, 1.25)
   local predictedLateral = projection.lateral + lateralVelocity * previewTime
   local safePredicted = clamp(predictedLateral, safeMin, safeMax)
   local boundaryError = safePredicted - predictedLateral
   local clearance = math.min(safePredicted - safeMin, safeMax - safePredicted)
-  local boundaryRisk = clamp((0.55 - clearance) / 0.55, 0, 1)
-  local boundarySteer = clamp(boundaryError * 0.12 -
-    lateralVelocity * 0.045 * boundaryRisk, -0.38, 0.38)
+  local boundaryRisk = clamp((1.5 - clearance) / 1.5, 0, 1)
+  local boundaryCurvature = clamp(
+    1.2 * boundaryError / (lookahead * lookahead), -0.08, 0.08)
+
+  local desiredCurvature = pursuitCurvature + boundaryCurvature
+  local targetYawRate = v * desiredCurvature
+  local yawError = targetYawRate - p.yawFiltered
+  local yawFeedback = clamp(yawError * 1.6 / math.max(12.0, v), -0.055, 0.055)
+  local steerTarget = clamp(
+    (desiredCurvature + yawFeedback) * CFG.STEER_GAIN, -1.0, 1.0)
+  local filter = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
+  p.steerFiltered = lerp(safe(p.steerFiltered, steerTarget), steerTarget, filter)
+  local maxStep = CFG.STEER_RATE * step
+  p.steer = clamp(safe(p.steer) +
+    clamp(p.steerFiltered - safe(p.steer), -maxStep, maxStep), -1, 1)
 
   local targetSpeed = CFG.MAX_SPEED
   for _, sample in ipairs({ current, preview, far }) do
@@ -236,60 +296,28 @@ function DriftController.update(carIndex, car, dt)
     end
   end
   targetSpeed = clamp(targetSpeed, CFG.MIN_SPEED, CFG.MAX_SPEED)
-  if projection.distance > 3.0 then
-    targetSpeed = math.min(targetSpeed, math.max(CFG.MIN_SPEED, v - 1.5))
+  -- Keep route acquisition controlled while the car rejoins from outside the
+  -- saved corridor; do not brake to a crawl merely because projection is offset.
+  if projection.distance > 12.0 then
+    targetSpeed = math.min(targetSpeed, 12.0)
+  elseif projection.distance > 5.0 then
+    targetSpeed = math.min(targetSpeed, 18.0)
   end
-
-  local targetYawRate = v * k0
-  local yawError = targetYawRate - p.yawFiltered
-  local betaError = p.betaFiltered - targetBeta
-  local yawFeedback = clamp(yawError * CFG.YAW_KP /
-    math.max(12.0, v) * CFG.STEER_GAIN, -0.32, 0.32)
-  -- A positive beta error means the body is over-rotated relative to the path:
-  -- steer back toward the velocity vector instead of adding more yaw.
-  local betaFeedback = clamp(betaError * CFG.BETA_KP +
-    clamp(safe(p.betaRate), -3.0, 3.0) * CFG.BETA_KD, -0.42, 0.42)
-  local steerTarget = clamp(k0 * CFG.STEER_GAIN +
-    betaFeedback + yawFeedback + boundarySteer, -1.0, 1.0)
-  local filter = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
-  p.steerFiltered = lerp(safe(p.steerFiltered, steerTarget), steerTarget, filter)
-  local maxStep = CFG.STEER_RATE * step
-  p.steer = clamp(safe(p.steer) +
-    clamp(p.steerFiltered - safe(p.steer), -maxStep, maxStep), -1, 1)
 
   local speedError = targetSpeed - v
-  local gas = clamp(0.32 + speedError * 0.070, 0, 1.0)
-  local brake = 0
-  if v <= targetSpeed + 1.0 then
-    local rearSlipError = CFG.REAR_SLIP_TARGET - p.rearWheelSlip
-    gas = clamp(gas + clamp(rearSlipError * 0.65, -0.24, 0.18), 0.08, 1.0)
-    if math.abs(targetBeta) > 0.12 and math.abs(beta) < 0.08 then
-      gas = math.min(1.0, gas + 0.08)
-    end
-    if p.rearWheelSlip > 0.42 then
-      gas = math.max(0.12, gas - clamp((p.rearWheelSlip - 0.42) * 0.9, 0, 0.38))
-    end
-  else
-    gas = 0
+  local gas = clamp(0.36 + speedError * 0.075, 0.12, 1.0)
+  local brake = 0.0
+  if v > targetSpeed + 3.0 then
+    brake = clamp((v - targetSpeed - 3.0) * 0.065, 0.0, 0.35)
+    gas = 0.0
   end
-  if v > targetSpeed + 4.0 then
-    brake = clamp((v - targetSpeed - 4.0) * 0.055, 0, 0.28)
-  end
-
-  if boundaryRisk > 0.82 then
-    gas = math.min(gas, 0.30)
-    brake = math.max(brake, 0.04)
-  end
-  if math.abs(boundaryError) > 1.0 then
-    gas = math.min(gas, 0.18)
-    brake = math.max(brake, 0.10)
-  end
+  if boundaryRisk > 0.90 then gas = math.min(gas, 0.55) end
 
   p.gas, p.brake = gas, brake
   p.targetBeta, p.targetSpeed = targetBeta, targetSpeed
   p.targetYawRate, p.yawError = targetYawRate, yawError
   p.boundaryRisk, p.boundaryError = boundaryRisk, boundaryError
-  p.curvature = k0
+  p.curvature = desiredCurvature
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
