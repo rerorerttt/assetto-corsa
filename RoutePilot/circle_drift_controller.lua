@@ -125,11 +125,16 @@ function CircleDrift.setup(st, helpers)
 end
 
 function CircleDrift.start(carIndex, car)
-  if not car or not car.position or not car.look then
-    return false, "start_pose_unavailable"
-  end
+  -- Enabling the mode must never depend on an optional pose field. If the
+  -- player is not yet in native AI mode, update() captures the first valid
+  -- physics pose on the first AI frame instead.
   state.circleDrift = state.circleDrift or { cars = {} }
   state.circleDrift.cars = state.circleDrift.cars or {}
+  if not car or not car.position then
+    state.circleDrift.cars[carIndex] = { carIndex = carIndex, pendingStart = true }
+    if H and H.log then H.log("CIRCLE_DRIFT_START_PENDING id=%d reason=no_position", carIndex) end
+    return true
+  end
   local p = { carIndex = carIndex }
   local vx, vz, speed = speedVector(car)
   initializeCircle(car, p, vx, vz, speed)
@@ -187,7 +192,7 @@ function CircleDrift.update(carIndex, car, dt)
   local step = clamp(safe(dt, 0.016), 0.001, 0.05)
   local vx, vz, speed = speedVector(car)
   local bodyX, bodyZ = normalize(
-    safe(car.look.x), safe(car.look.z))
+    safe(car.look and car.look.x), safe(car.look and car.look.z))
 
   if not p.initialized then
     initializeCircle(car, p, vx, vz, speed)
