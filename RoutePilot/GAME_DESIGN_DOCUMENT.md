@@ -507,3 +507,10 @@ The drift beta convention is signedAngle(bodyForward, velocityCourse), so betaRa
 ## Predictive drift braking and corridor protection
 
 The drift speed planner uses a conservative lateral-acceleration envelope (58% of the measured grip estimate, clamped to 4.8–7.0 m/s²) rather than treating peak measured grip as a sustainable cornering limit. Service braking begins at 0.35 m/s overspeed in every maneuver phase; committed drift retains a softer ramp but can request up to 0.68 brake, so the car cannot carry excessive entry speed simply to preserve rear-wheel drive. Predicted footprint departure while lateral velocity points outward now cuts throttle and applies braking before the reference point physically crosses the saved boundary. Actual departure uses a stronger recovery brake. DRIFT_TRACE reports `planLat` and `preBrake` to verify which protection is active.
+
+
+## World-space drift diagnostics and full-width setup
+
+The drift maneuver setup now uses 32% of the available safe corridor width for its lateral sweep (bounded to 0.65–1.35 m and clipped by the actual safe interval). The planner has already subtracted the rotated rectangular vehicle footprint and the boundary margin across the full preparation/corner/exit interval, so the larger sweep remains inside the computed corridor rather than placing the vehicle center near a wall by guesswork.
+
+Drift traces also emit a `DRIFT_SPATIAL` survey every 0.75 seconds. It records the car's world X/Z position, projected route center, steering target in world coordinates, route progress, lateral error, speed, sideslip, yaw, controls, and a 5 m-spaced world-space road survey from 10 m behind to 100 m ahead. Each survey station contains route center X/Z, left boundary X/Z, right boundary X/Z, and curvature. Together with `DRIFT_MANEUVER_PLAN`, these records allow the complete local road corridor and the vehicle's actual path to be reconstructed from the log.
