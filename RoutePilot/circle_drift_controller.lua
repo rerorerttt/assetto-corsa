@@ -328,11 +328,11 @@ function CircleDrift.update(carIndex, car, dt)
   local courseError = signedAngle(velocityX, velocityZ, courseX, courseZ)
   local lookahead = path and path.lookahead or math.max(CFG.COURSE_LOOKAHEAD_MIN,
     speed * CFG.COURSE_LOOKAHEAD_SPEED)
+  local courseCorrectionLimit = path and 0.16 or CFG.COURSE_CORRECTION_LIMIT
   local courseCorrection = clamp(
     2.0 * math.sin(courseError) / lookahead,
-    -CFG.COURSE_CORRECTION_LIMIT, CFG.COURSE_CORRECTION_LIMIT)
-  desiredCourseCurvature = path and
-    clamp(path.curvature * 0.15 + courseCorrection * 0.85, -0.16, 0.16) or
+    -courseCorrectionLimit, courseCorrectionLimit)
+  desiredCourseCurvature = path and courseCorrection or
     (p.turnSign / CFG.RADIUS + courseCorrection)
   local desiredCourseYawRate = desiredCourseCurvature * math.max(speed, 2.0)
 
