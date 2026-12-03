@@ -460,6 +460,22 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   -- Pure pursuit already calculates the curvature needed to reach this
   -- preview point. Adding the planner's curvature again double-counts the
   -- same bend and can create an oversteer/oscillation feedback loop.
+  local rawPursuitCurvature=pursuitCurvature
+  local driftLateralAccelLimit=0
+  local maxPathCurvature=math.huge
+  if driftControl then
+    -- Pure pursuit can request arbitrarily large curvature when the car is
+    -- displaced from the route. In drift mode that is not physically
+    -- achievable: it saturates the front tyres and drives the car farther
+    -- outside. Bound the course curvature by the car's measured grip.
+    local measuredGrip=clamp(
+      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),6.0,16.0)
+    driftLateralAccelLimit=math.min(measuredGrip*0.92,10.5)
+    maxPathCurvature=driftLateralAccelLimit/
+      math.max(36.0,speed*speed)
+    pursuitCurvature=clamp(
+      pursuitCurvature,-maxPathCurvature,maxPathCurvature)
+  end
   local desiredCurvature=pursuitCurvature
 
   -- Predict lateral drift over the preview time and steer back before the
@@ -476,8 +492,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   -- The previous high-gain prediction feedback changed sign every time the
   -- lateral velocity crossed zero, producing full-lock left/right oscillation
   -- on straights. Main path tracking remains responsible for normal steering.
+  local boundaryCurvatureLimit=driftControl and
+    math.min(0.06,maxPathCurvature*0.30) or 0.06
   local boundaryCurvature=clamp(1.2*boundaryError/
-    (boundaryDistance*boundaryDistance),-0.06,0.06)
+    (boundaryDistance*boundaryDistance),
+    -boundaryCurvatureLimit,boundaryCurvatureLimit)
   desiredCurvature=desiredCurvature+boundaryCurvature
   local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
   p.lateralVelocityFiltered=lerp(
@@ -496,6 +515,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   p.boundaryCurvature=boundaryCurvature
   p.lookahead=ahead
   p.pursuitCurvature=pursuitCurvature
+  p.rawPursuitCurvature=rawPursuitCurvature
+  p.driftLateralAccelLimit=driftControl and driftLateralAccelLimit or nil
+  p.driftMaxPathCurvature=driftControl and maxPathCurvature or nil
   p.lateralVelocity=lateralVelocity
   p.previewTime=previewTime
   local k15=Geometry.sample(route,projection.s+15.0)
@@ -536,9 +558,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   local desiredBetaRate=0
   local driftAuthority=0
   if driftControl then
+    local betaRateLimit=clamp(0.42+speed*0.008,0.45,0.60)
     desiredBetaRate=clamp(
       (safeNumber(driftControl.targetBeta)-safeNumber(driftControl.beta))*1.8-
-      safeNumber(driftControl.betaRate)*0.25,-0.90,0.90)
+      safeNumber(driftControl.betaRate)*0.25,
+      -betaRateLimit,betaRateLimit)
     driftAuthority=clamp((0.68-boundaryRisk)/0.43,0,1)
     if (predictedLateral<safeMin or predictedLateral>safeMax) and
         boundaryError*lateralVelocity < -0.05 then driftAuthority=0 end
@@ -546,13 +570,23 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   -- Course curvature rotates the velocity vector; body yaw also builds/releases
   -- sideslip, so yawRate = courseRate - betaRate.
   local yawTarget=desiredCurvature*math.max(0,speed)-desiredBetaRate*driftAuthority
+  if driftControl then
+    -- Body yaw must remain inside the measured lateral-acceleration envelope.
+    -- The sideslip-rate term is included before this final physical limit.
+    local maxYawRate=clamp(
+      driftLateralAccelLimit/math.max(6.0,speed),0.30,1.10)
+    yawTarget=clamp(yawTarget,-maxYawRate,maxYawRate)
+  end
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=driftControl and
     clamp((speed-3.5)/8.5,0.25,1) or clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
+    local yawCorrectionLimit=driftControl and
+      math.max(0.002,maxPathCurvature*0.40) or 0.055
     yawFeedbackCurvature=clamp(
-      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
+      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,
+      -yawCorrectionLimit,yawCorrectionLimit)
   end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
