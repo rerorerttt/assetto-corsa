@@ -379,26 +379,41 @@ local function carAheadFull(carIndex,car,lateralWidth)
   end
   return bestGap,bestSpeed,bestIndex
 end
--- Manual player recording must not depend on the AI driver module or Ctrl+8.
--- Read the live StateCar directly and write world-space coordinates/velocities.
+-- Manual/player telemetry is sampled from car 0 regardless of CSP AI/active flags.
+-- Those flags describe control/roster state, not whether physical telemetry exists.
 local function recordManualPlayerTrace(car,dt)
-  if not car or not car.isActive or car.isAIControlled then
+  state.playerTraceDiagAccum=(state.playerTraceDiagAccum or 0)+math.max(0,safeNumber(dt,0.016))
+  local pos=car and car.position or nil
+  local look=car and car.look or nil
+  local vel=car and car.velocity or nil
+
+  if state.playerTraceDiagAccum>=1.0 then
+    state.playerTraceDiagAccum=state.playerTraceDiagAccum-1.0
+    writeLog("PLAYER_TRACE_STATUS car0=%s active=%s ai=%s pos=%s look=%s velocity=%s",
+      tostring(car~=nil),
+      tostring(car and car.isActive),
+      tostring(car and car.isAIControlled),
+      tostring(pos~=nil),tostring(look~=nil),tostring(vel~=nil))
+  end
+
+  if not car then
     state.playerTraceAccum=0
     return false
   end
-  local pos=car.position
-  local look=car.look
-  local vel=car.velocity
-  local localVel=car.localVelocity
-  local omega=car.localAngularVelocity
   if not pos or not vel or not look then
-    writeLog("PLAYER_TRACE_INVALID pos=%s vel=%s look=%s",
-      tostring(pos~=nil),tostring(vel~=nil),tostring(look~=nil))
+    state.playerTraceAccum=0
+    if not state.playerTraceInvalidLogged then
+      state.playerTraceInvalidLogged=true
+      writeLog("PLAYER_TRACE_INVALID reason=missing_physics_data pos=%s vel=%s look=%s",
+        tostring(pos~=nil),tostring(vel~=nil),tostring(look~=nil))
+    end
     return false
   end
+
   if not state.playerTraceStarted then
     state.playerTraceStarted=true
-    writeLog("PLAYER_TRACE_START source=STATE_CAR manual=true car=0")
+    writeLog("PLAYER_TRACE_START source=STATE_CAR car=0 active=%s ai=%s",
+      tostring(car.isActive),tostring(car.isAIControlled))
   end
   state.playerTraceAccum=(state.playerTraceAccum or 0)+math.max(0,safeNumber(dt,0.016))
   if state.playerTraceAccum<0.05 then return true end
@@ -406,26 +421,30 @@ local function recordManualPlayerTrace(car,dt)
   state.playerTraceAccum=state.playerTraceAccum-0.05
   if state.playerTraceAccum>0.10 then state.playerTraceAccum=0 end
 
-  local fx,fz=look.x,look.z
+  local localVel=car.localVelocity
+  local omega=car.localAngularVelocity
+  local fx,fz=safeNumber(look.x),safeNumber(look.z)
   local fl=math.sqrt(fx*fx+fz*fz)
   if fl>0.0001 then fx,fz=fx/fl,fz/fl else fx,fz=0,1 end
   local vx,vz=safeNumber(vel.x),safeNumber(vel.z)
+  local vy=safeNumber(vel.y)
   local forward=vx*fx+vz*fz
   local lateral=vx*(-fz)+vz*fx
   local slip=math.deg(math.atan2(lateral,math.max(0.5,forward)))
-  writeLog("PLAYER_DYN_TRACE ref=NONE source=STATE_CAR dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) speed=%.4f forwardV=%.4f lateralV=%.4f slipDeg=%.3f steerDeg=%.4f gas=%.4f brake=%.4f clutch=%.4f handbrake=%.4f gear=%d rpm=%.1f",
+  writeLog("PLAYER_DYN_TRACE ref=NONE source=STATE_CAR dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) speed=%.4f forwardV=%.4f lateralV=%.4f slipDeg=%.3f steerDeg=%.4f gas=%.4f brake=%.4f clutch=%.4f handbrake=%.4f gear=%d rpm=%.1f active=%s ai=%s",
     sampleDt,
     safeNumber(pos.x),safeNumber(pos.y),safeNumber(pos.z),
     safeNumber(look.x),safeNumber(look.y),safeNumber(look.z),
-    vx,safeNumber(vel.y),vz,
+    vx,vy,vz,
     safeNumber(localVel and localVel.x),safeNumber(localVel and localVel.y),
     safeNumber(localVel and localVel.z),
     safeNumber(omega and omega.x),safeNumber(omega and omega.y),
     safeNumber(omega and omega.z),
-    math.sqrt(vx*vx+safeNumber(vel.y)^2+vz*vz),forward,lateral,slip,
+    math.sqrt(vx*vx+vy*vy+vz*vz),forward,lateral,slip,
     safeNumber(car.steer),safeNumber(car.gas),safeNumber(car.brake),
     safeNumber(car.clutch),safeNumber(car.handbrake),
-    math.floor(safeNumber(car.gear)),safeNumber(car.rpm))
+    math.floor(safeNumber(car.gear)),safeNumber(car.rpm),
+    tostring(car.isActive),tostring(car.isAIControlled))
   return true
 end
 
