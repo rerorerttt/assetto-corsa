@@ -458,9 +458,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   end
   -- Keep the corridor calculation conservative for the full drift-body
   -- attitude, not just the velocity-path direction.
-  local driftBodyEnvelope=halfWidth*math.cos(0.68)+
+  local driftAngleLimit=state.testMode and 0.48 or 0.68
+  local driftBodyEnvelope=halfWidth*math.cos(driftAngleLimit)+
     (math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5))*
-      math.sin(0.68)+BOUND_MARGIN
+      math.sin(driftAngleLimit)+BOUND_MARGIN
   local bodyEnvelope=driftBodyEnvelope
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
@@ -1022,7 +1023,8 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   nextPlan,planFailure=DriftLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
-    previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
+    previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit,
+    testShapeMode and 0.48 or 0.68)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
