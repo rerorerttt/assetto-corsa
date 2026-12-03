@@ -374,23 +374,31 @@ function DriftController.update(carIndex, car, dt)
     p.pendingCurvatureTime = 0
   end
   local bendBlend = clamp((math.abs(k0) - 0.002) / 0.010, 0, 1)
+  -- The saved route and boundary controller have absolute priority over
+  -- building slip. When the predicted body footprint approaches an edge,
+  -- fade the drift request out and stop countersteer from cancelling the
+  -- path follower's recovery command. This is especially important in bends:
+  -- the old full-authority yaw loop countersteered while the car was already
+  -- running wide, turning a recoverable line error into a boundary impact.
+  local driftAuthority = clamp((0.68 - boundaryRisk) / 0.43, 0, 1)
+  if outsideSafe and movingOutward then driftAuthority = 0 end
   local betaMagnitude = clamp(CFG.BETA_MIN + math.abs(k0) *
     CFG.BETA_CURVE_GAIN, CFG.BETA_MIN, CFG.BETA_MAX) * bendBlend
-  local targetBetaForCurve = (p.curvatureSign or 0) * betaMagnitude
+  local targetBetaForCurve = (p.curvatureSign or 0) *
+    betaMagnitude * driftAuthority
   local betaAlpha = clamp(step / (0.18 + step), 0, 1)
   p.targetBetaFiltered = lerp(safe(p.targetBetaFiltered), targetBetaForCurve, betaAlpha)
   targetBeta = p.targetBetaFiltered
-  -- Close the drift loop through yaw dynamics rather than adding a raw
-  -- sideslip-angle offset to the steering command. Course yaw rate is v*k;
-  -- body yaw rate must be lower while beta is being built (beta = course -
-  -- body heading). This preserves the classic path follower as the baseline
-  -- and asks its yaw loop for the additional rotation needed to reach beta.
+  -- Closed-loop yaw-rate control is an overlay on the classic path follower,
+  -- never a replacement for it. Its authority is removed near a boundary so
+  -- it cannot countersteer against the inward path correction.
   local desiredBetaRate = clamp(
     (targetBeta - beta) * 1.8 - p.betaRate * 0.25, -0.90, 0.90)
   local targetYawRate = pursuitCurvature * v - desiredBetaRate
   local yawError = targetYawRate - p.yawFiltered
   local yawCorrection = clamp(
-    yawError * 1.6 / math.max(12.0, v) * 4.5, -0.24, 0.24)
+    yawError * 1.6 / math.max(12.0, v) * 4.5, -0.24, 0.24) *
+    driftAuthority
   local correctionAlpha = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
   p.driftCorrectionFiltered = lerp(
     safe(p.driftCorrectionFiltered), yawCorrection, correctionAlpha)
@@ -399,6 +407,8 @@ function DriftController.update(carIndex, car, dt)
     p.driftCorrectionFiltered - safe(p.driftCorrection),
     -correctionStep, correctionStep)
   p.steer = clamp(baseSteer + p.driftCorrection, -0.95, 0.95)
+  p.driftAuthority = driftAuthority
+  p.baseSteer = baseSteer
   p.targetBeta = targetBeta
 
   -- Build a stable backward speed envelope on a fixed arc-length grid.
@@ -466,8 +476,10 @@ function DriftController.update(carIndex, car, dt)
     local overshoot = math.max(safeMin - predictedLateral,
       predictedLateral - safeMax, 0)
     local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.5)
-    local recoveryBrake = clamp(0.18 + overshoot * 0.12 +
-      outwardSpeed * 0.08, 0.18, 0.45)
+    -- Keep only enough braking to arrest outward motion; the steering
+    -- recovery now has priority and must not be buried under prolonged braking.
+    local recoveryBrake = clamp(0.10 + overshoot * 0.08 +
+      outwardSpeed * 0.05, 0.10, 0.28)
     gas = 0.0
     brake = math.max(brake, recoveryBrake)
   elseif outsideSafe then
@@ -508,10 +520,11 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=LINE_TRACK id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f steer=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f axleValid=%d',
+    H.log('DRIFT_TRACE phase=LINE_TRACK id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f steer=%.3f baseSteer=%.3f driftCorr=%.3f driftAuth=%.2f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f axleValid=%d',
       carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
-      yawRate, targetYawRate, yawError, k0, p.steer, p.gas, p.brake,
+      yawRate, targetYawRate, yawError, k0, p.steer, baseSteer,
+      p.driftCorrection, driftAuthority, p.gas, p.brake,
       p.rearWheelSlip, p.rearTyreSlip, boundaryRisk, boundaryError,
       projection.distance, p.axleValid and 1 or 0)
   end
