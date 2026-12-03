@@ -595,6 +595,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
       -- control exactly when the car needed to rotate back into the corridor.
       driftAuthority=0.65
     end
+    -- Let power-over and path steering create the initial slide. Do not
+    -- countersteer against a sideslip angle that does not physically exist.
+    if driftControl.initiation then driftAuthority=0.0 end
   end
   -- Drift beta is signedAngle(bodyForward, velocityCourse). Its exact
   -- kinematic identity is betaRate = courseYawRate - bodyYawRate. Estimate
@@ -632,7 +635,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   local yawSpeedFade=driftControl and
     clamp((speed-3.5)/8.5,0.25,1) or clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
-  if yawSpeedFade>0 then
+  if yawSpeedFade>0 and not (driftControl and driftControl.initiation) then
     local yawFeedbackGain=driftControl and 2.2 or 1.6
     yawFeedbackCurvature=clamp(
       yawError*yawFeedbackGain/math.max(12.0,speed)*yawSpeedFade,
