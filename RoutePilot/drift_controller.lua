@@ -64,9 +64,215 @@ local function refreshRoute()
   state.drift.cars = {}
   return route
 end
+local function routeDelta(fromS, toS)
+  local delta = toS - fromS
+  if route and route.loop and route.total > 0 then
+    if delta > route.total * 0.5 then delta = delta - route.total end
+    if delta < -route.total * 0.5 then delta = delta + route.total end
+  end
+  return delta
+end
+
+-- Convert the recorded node-chord bounds into the spline's lateral frame.
+-- This is the same geometric transform used by the normal path follower.
 local function getBounds(sample)
-  local left, right = H.boundsAt(sample.seg or 1)
-  return safe(left, -1.5), safe(right, 1.5)
+  local count = #state.nodes
+  local i = clamp(sample and sample.seg or 1, 1, math.max(1, count))
+  if count < 2 then
+    local left, right = H.boundsAt(i)
+    return safe(left, -1.5), safe(right, 1.5)
+  end
+  local j = i < count and i + 1 or (route.loop and 1 or i)
+  local a, b = state.nodes[i], state.nodes[j]
+  local left0, right0 = H.boundsAt(i)
+  local left1, right1 = H.boundsAt(j)
+  if not a or not b or i == j then
+    return safe(left0, -1.5), safe(right0, 1.5)
+  end
+  local rawTx, rawTz = normalize(b.x - a.x, b.z - a.z)
+  local rawNx, rawNz = -rawTz, rawTx
+  local u = clamp(safe(sample.t), 0, 1)
+  local centerX = lerp(a.x, b.x, u)
+  local centerZ = lerp(a.z, b.z, u)
+  local left = lerp(safe(left0, -1.5), safe(left1, -1.5), u)
+  local right = lerp(safe(right0, 1.5), safe(right1, 1.5), u)
+  local splineNx, splineNz = -sample.tz, sample.tx
+  local leftOffset = (centerX + rawNx * left - sample.x) * splineNx +
+    (centerZ + rawNz * left - sample.z) * splineNz
+  local rightOffset = (centerX + rawNx * right - sample.x) * splineNx +
+    (centerZ + rawNz * right - sample.z) * splineNz
+  return math.min(leftOffset, rightOffset), math.max(leftOffset, rightOffset)
+end
+
+local function smoothstep(value)
+  local t = clamp(value, 0, 1)
+  return t * t * (3 - 2 * t)
+end
+
+local function corridorEnvelope(car, beta)
+  local size = car and car.aabbSize
+  local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
+  local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
+  return halfWidth * math.abs(math.cos(beta)) +
+    halfLength * math.abs(math.sin(beta)) + CFG.BOUND_MARGIN
+end
+
+local function findUpcomingBend(progress, speed)
+  local startDistance, finishDistance, sign, peak = nil, nil, 0, 0
+  local lowRun = 0
+  local distance = 0
+  while distance <= 90 do
+    local sample = Geometry.sample(route, progress + distance)
+    if not sample then break end
+    local curvature = safe(sample.k)
+    local magnitude = math.abs(curvature)
+    if not startDistance then
+      if magnitude >= 0.0032 then
+        startDistance = distance
+        sign = curvature >= 0 and 1 or -1
+        peak = magnitude
+      end
+    else
+      if magnitude > peak then peak = magnitude end
+      if curvature * sign < -0.0005 and magnitude >= 0.0045 then
+        finishDistance = math.max(startDistance + 8.0, distance - 2.0)
+        break
+      end
+      if magnitude < 0.0019 then
+        lowRun = lowRun + 2.0
+        if lowRun >= 8.0 then
+          finishDistance = math.max(startDistance + 8.0, distance - lowRun)
+          break
+        end
+      else
+        lowRun = 0
+      end
+    end
+    distance = distance + 2.0
+    if not route.loop and progress + distance >= route.total then break end
+  end
+  if startDistance and not finishDistance then
+    finishDistance = math.min(90.0, math.max(startDistance + 12.0, distance - 2.0))
+  end
+  if not startDistance or not finishDistance then return nil end
+  local prepareDistance = clamp(speed * 1.35, 16.0, 30.0)
+  if startDistance > prepareDistance + 8.0 then return nil end
+  return startDistance, finishDistance, sign, peak, prepareDistance
+end
+
+local function buildManeuver(car, progress, speed)
+  local startDistance, finishDistance, sign, peak, prepareDistance =
+    findUpcomingBend(progress, speed)
+  if not startDistance then return nil end
+
+  local requestedBeta = clamp(CFG.BETA_MIN + peak * CFG.BETA_CURVE_GAIN,
+    CFG.BETA_MIN, CFG.BETA_MAX)
+  local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
+  local halfLength = math.max(1.5, safe(car.aabbSize and car.aabbSize.z, 4.5) * 0.5)
+  local chosenBeta, commonMin, commonMax = 0, 0, 0
+  local reductions = {1.0, 0.82, 0.64, 0.46, 0.28, 0.0}
+
+  for _, factor in ipairs(reductions) do
+    local candidateBeta = requestedBeta * factor
+    local envelope = halfWidth * math.abs(math.cos(candidateBeta)) +
+      halfLength * math.abs(math.sin(candidateBeta)) + CFG.BOUND_MARGIN
+    local safeMin, safeMax = -math.huge, math.huge
+    local first = math.max(0, startDistance - prepareDistance)
+    local last = finishDistance + 10.0
+    local d = first
+    while d <= last + 0.001 do
+      local sample = Geometry.sample(route, progress + d)
+      if sample then
+        local left, right = getBounds(sample)
+        safeMin = math.max(safeMin, left + envelope)
+        safeMax = math.min(safeMax, right - envelope)
+      end
+      d = d + 2.0
+    end
+    if safeMax - safeMin >= 0.65 then
+      chosenBeta, commonMin, commonMax = candidateBeta, safeMin, safeMax
+      break
+    end
+  end
+
+  if commonMax <= commonMin then return nil end
+  local width = commonMax - commonMin
+  local inset = clamp(width * 0.22, 0.25, 0.85)
+  local outsideOffset, insideOffset
+  if sign > 0 then
+    outsideOffset, insideOffset = commonMin + inset, commonMax - inset
+  else
+    outsideOffset, insideOffset = commonMax - inset, commonMin + inset
+  end
+  local entryS = progress + startDistance
+  local exitS = progress + finishDistance
+  return {
+    sign = sign, entryS = entryS, exitS = exitS,
+    prepareDistance = prepareDistance,
+    offsetStart = outsideOffset, offsetEnd = insideOffset,
+    beta = chosenBeta, peakCurvature = peak,
+    corridorMin = commonMin, corridorMax = commonMax,
+    createdAt = progress
+  }
+end
+
+-- A maneuver remains committed from its spatial preparation point until the
+-- vehicle has cleared the planned exit. Short straight patches cannot cancel it.
+local function updateManeuver(car, p, progress, speed)
+  local plan = p.maneuver
+  if plan and routeDelta(progress, plan.exitS) < -12.0 then
+    p.maneuver = nil
+    plan = nil
+  end
+  if not plan then
+    plan = buildManeuver(car, progress, speed)
+    if plan then
+      p.maneuver = plan
+      H.log('DRIFT_MANEUVER_PLAN id=%d sign=%d entry=%.1f exit=%.1f prep=%.1f offset=%.2f->%.2f beta=%.3f corridor=[%.2f,%.2f]',
+        p.carIndex or -1, plan.sign, plan.entryS, plan.exitS,
+        plan.prepareDistance, plan.offsetStart, plan.offsetEnd,
+        plan.beta, plan.corridorMin, plan.corridorMax)
+    end
+  end
+  if not plan then
+    p.maneuverPhase = 'LINE_TRACK'
+    p.maneuverOffset = 0
+    p.maneuverTargetBeta = 0
+    return { phase = 'LINE_TRACK', targetOffset = 0, targetBeta = 0 }
+  end
+
+  local toEntry = routeDelta(progress, plan.entryS)
+  local toExit = routeDelta(progress, plan.exitS)
+  local targetOffset, targetBeta, phase
+  if toEntry > 6.0 then
+    phase = 'PREPARE'
+    targetOffset = plan.offsetStart
+    targetBeta = 0
+  elseif toExit > 10.0 then
+    local blend = smoothstep((6.0 - toEntry) / 12.0)
+    phase = blend < 0.995 and 'INITIATE' or 'HOLD'
+    targetOffset = lerp(plan.offsetStart, plan.offsetEnd, blend)
+    targetBeta = plan.sign * plan.beta * blend
+  elseif toExit >= -10.0 then
+    phase = 'EXIT'
+    local betaBlend = smoothstep(toExit / 10.0)
+    local offsetBlend = smoothstep((toExit + 10.0) / 14.0)
+    targetOffset = plan.offsetEnd * offsetBlend
+    targetBeta = plan.sign * plan.beta * betaBlend
+  else
+    phase = 'EXIT'
+    targetOffset, targetBeta = 0, 0
+  end
+
+  p.maneuverPhase = phase
+  p.maneuverOffset = targetOffset
+  p.maneuverTargetBeta = targetBeta
+  p.maneuverEntryDistance = toEntry
+  p.maneuverExitDistance = toExit
+  return {
+    phase = phase, targetOffset = targetOffset, targetBeta = targetBeta,
+    entryDistance = toEntry, exitDistance = toExit
+  }
 end
 local function wheelSlip(car)
   local wheels = car.wheels
@@ -246,7 +452,9 @@ function DriftController.update(carIndex, car, dt)
 
   local v, beta, yawRate, lateralVelocity = estimate(car, p, step, current)
   local k0 = safe(current.k)
-  local targetBeta = 0.0
+  p.carIndex = carIndex
+  local maneuver = updateManeuver(car, p, projection.s, v)
+  local targetBeta = maneuver.targetBeta
 
   -- Ctrl+8 leaves the player's car at the player's actual position. It must
   -- first join the recorded route; treating the nearest projection as if the
@@ -317,51 +525,24 @@ function DriftController.update(carIndex, car, dt)
   local lookahead = math.max(8.0, v * 0.45 + 7.0)
   local left, right = getBounds(current)
 
-  -- Spatial preview starts the slip before turn-in and suppresses isolated
-  -- curvature spikes from the recorded spline.
-  local k5 = Geometry.sample(route, projection.s + 5.0)
-  local k12 = Geometry.sample(route, projection.s + 12.0)
-  local k22 = Geometry.sample(route, projection.s + 22.0)
-  local driftCurvature =
-    safe(current.k) * 0.20 +
-    safe(k5 and k5.k) * 0.25 +
-    safe(k12 and k12.k) * 0.35 +
-    safe(k22 and k22.k) * 0.20
-
-  local bendCandidate = math.abs(driftCurvature) >= 0.004 and
-    (driftCurvature >= 0 and 1 or -1) or 0
-  if p.curvatureSign == nil then p.curvatureSign = bendCandidate end
-  if bendCandidate ~= 0 and bendCandidate ~= p.curvatureSign then
-    if p.pendingCurvatureSign ~= bendCandidate then
-      p.pendingCurvatureSign = bendCandidate
-      p.pendingCurvatureTime = 0
-    else
-      p.pendingCurvatureTime = safe(p.pendingCurvatureTime) + step
-      if p.pendingCurvatureTime >= 0.20 then
-        p.curvatureSign = bendCandidate
-        p.pendingCurvatureSign = nil
-        p.pendingCurvatureTime = 0
-      end
-    end
-  else
-    p.pendingCurvatureSign = nil
-    p.pendingCurvatureTime = 0
-  end
-
-  local bendBlend = clamp((math.abs(driftCurvature) - 0.0015) / 0.009, 0, 1)
-  local betaMagnitude = clamp(CFG.BETA_MIN +
-    math.abs(driftCurvature) * CFG.BETA_CURVE_GAIN,
-    CFG.BETA_MIN, 0.42) * bendBlend
-  local targetBetaForCurve = (p.curvatureSign or 0) * betaMagnitude
-  local betaAlpha = clamp(step / (0.22 + step), 0, 1)
-  p.targetBetaFiltered = lerp(
-    safe(p.targetBetaFiltered), targetBetaForCurve, betaAlpha)
-  targetBeta = p.targetBetaFiltered
+  -- The maneuver planner owns the committed turn phase and lateral path.
+  -- The recorded curvature remains the source of the target yaw/slip schedule;
+  -- no frame-local curvature fluctuation may cancel an active maneuver.
+  local driftCurvature = safe(current.k) * 0.20 +
+    safe(Geometry.sample(route, projection.s + 5.0) and
+      Geometry.sample(route, projection.s + 5.0).k) * 0.25 +
+    safe(Geometry.sample(route, projection.s + 12.0) and
+      Geometry.sample(route, projection.s + 12.0).k) * 0.35 +
+    safe(Geometry.sample(route, projection.s + 22.0) and
+      Geometry.sample(route, projection.s + 22.0).k) * 0.20
 
   local driftControl = {
     targetBeta = targetBeta,
+    targetOffset = maneuver.targetOffset,
     beta = beta,
-    betaRate = p.betaRate
+    betaRate = p.betaRate,
+    courseX = nil,
+    courseZ = nil
   }
   local steerTarget, pathState, rawSteer =
     Driver.calculatePathSteering(carIndex, car, step, driftControl)
@@ -486,7 +667,7 @@ function DriftController.update(carIndex, car, dt)
   p.targetBeta, p.targetSpeed = targetBeta, targetSpeed
   p.targetYawRate, p.yawError = targetYawRate, yawError
   p.boundaryRisk, p.boundaryError = boundaryRisk, boundaryError
-  p.curvature = desiredCurvature
+  p.curvature = driftCurvature
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
@@ -502,8 +683,8 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=LINE_TRACK id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f latLimit=%.2f steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f axleValid=%d',
-      carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
+    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f latLimit=%.2f steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
+      maneuver.phase, carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
       yawRate, targetYawRate, yawError, k0, driftCurvature,
       safe(pathState.rawPursuitCurvature), safe(pathState.driftMaxPathCurvature),
@@ -511,7 +692,9 @@ function DriftController.update(carIndex, car, dt)
       p.driftAuthority, p.betaRate,
       safe(pathState.driftDesiredBetaRate), p.gas, p.brake,
       p.rearWheelSlip, p.rearTyreSlip, boundaryRisk, boundaryError,
-      projection.distance, p.axleValid and 1 or 0)
+      projection.distance, maneuver.targetOffset,
+      safe(maneuver.entryDistance), safe(maneuver.exitDistance),
+      p.axleValid and 1 or 0)
   end
   return true
 end
