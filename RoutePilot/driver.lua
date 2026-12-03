@@ -608,6 +608,24 @@ local function filterSteering(p, target, dt)
   return p.steer
 end
 
+-- Shared path-following entry point for specialised controllers. It deliberately
+-- reuses the exact normal Driver projection, racing-line target, boundary guard,
+-- yaw feedback, steering filter and rate limiter instead of cloning them.
+function Driver.calculatePathSteering(carIndex, car, dt)
+  if not CFG or not state or not H or not car then return nil, nil end
+  local p = state.p[carIndex]
+  if not p then
+    newPersonality(carIndex)
+    p = state.p[carIndex]
+  end
+  local step = clamp(safeNumber(dt, 0.016), 0.001, 0.05)
+  local speed, fx, fz = readVehicleDynamics(car, p, step)
+  local target = calculateSteering(car, p, speed, fx, fz, step)
+  p.steerTarget = target
+  return filterSteering(p, target, step), p, target
+end
+
+
 local function relativeToRoute(position, sample)
   if not position or not sample then return nil, nil end
   local dx=safeNumber(position.x)-sample.x
