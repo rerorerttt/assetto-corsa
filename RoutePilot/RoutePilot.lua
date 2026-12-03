@@ -82,6 +82,12 @@ local function stopDriftMode(reason)
   flushLog()
 end
 local function invalidateDriftPath()
+  -- The shared Drift module is temporarily bound to the isolated test state.
+  -- Main-route edits must not invalidate that independent test controller.
+  if state.testDrift and state.testDrift.active then
+    state.driftPathAttempted=false
+    return
+  end
   if Drift and Drift.invalidateRoute then Drift.invalidateRoute() end
   state.driftPathAttempted=false
 end
@@ -913,6 +919,7 @@ local function stopTestDrift(reason)
   if Drift then pcall(Drift.releaseCar,0) end
   testDriftState.p={}
   test.active=false
+  test.geometry=nil
   test.status=reason or "Тест дрифта остановлен"
   restoreMainDriftController()
   writeLog("DRIFT_TEST_OFF reason=%s",tostring(reason or "user"))
@@ -1497,5 +1504,5 @@ if ac.onRelease then
 end
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.5 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
+writeLog("ROUTEPILOT 0.9.6 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
 flushLog()
