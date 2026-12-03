@@ -486,6 +486,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       p.testDriftInitiated=false
       p.testDriftInitiationTime=0
       p.testSlipIntegral=0
+      p.driftSlipTarget=0
       p.testInnerOffset=0
     end
     local innerSign=safeNumber(current.k)>=0 and 1 or -1
