@@ -2068,6 +2068,9 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
         (launchDemand or driftDemand) then
       p.testThrottlePulseRemaining=pulseWidth
       p.testThrottlePulseCooldown=pulseCooldown
+      H.log("TEST_THROTTLE_PULSE v=%.2f target=%.2f speedError=%.2f slipTargetDeg=%.1f slipDeg=%.1f slipDeficitDeg=%.1f rearWheelSlip=%.3f gas=0.96",
+        speed,targetSpeed,error,math.deg(slipTarget),math.deg(actualSlip),
+        math.deg(slipDeficit),wheelSlip)
     end
 
     local pulseActive=p.testThrottlePulseRemaining>0
