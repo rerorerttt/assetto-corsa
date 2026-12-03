@@ -473,9 +473,6 @@ function DriftController.update(carIndex, car, dt)
 
   local v, beta, yawRate, lateralVelocity = estimate(car, p, step, current)
   local k0 = safe(current.k)
-  p.carIndex = carIndex
-  local maneuver = updateManeuver(car, p, projection.s, v)
-  local targetBeta = maneuver.targetBeta
 
   -- Ctrl+8 leaves the player's car at the player's actual position. It must
   -- first join the recorded route; treating the nearest projection as if the
@@ -539,6 +536,12 @@ function DriftController.update(carIndex, car, dt)
       return true, 'route_join'
     end
   end
+
+  -- Do not commit a corner maneuver until the Ctrl+8 connector has actually
+  -- joined the recorded route. The join controller owns that initial motion.
+  p.carIndex = carIndex
+  local maneuver = updateManeuver(car, p, projection.s, v)
+  local targetBeta = maneuver.targetBeta
 
   -- A single path/yaw controller owns the steering command. It tracks the
   -- recorded route with the velocity vector, while body yaw is scheduled to
