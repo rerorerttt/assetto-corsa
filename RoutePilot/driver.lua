@@ -572,12 +572,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   local desiredBetaRate=0
   local driftAuthority=0
   if driftControl then
-    local betaRateLimit=clamp(0.42+speed*0.008,0.45,0.60)
+    local betaRateLimit=clamp(0.24+speed*0.004,0.26,0.34)
     local betaError=safeNumber(driftControl.targetBeta)-
       safeNumber(driftControl.beta)
     local betaRateMeasured=safeNumber(driftControl.betaRate)
     desiredBetaRate=clamp(
-      betaError*2.8-betaRateMeasured*0.45,
+      betaError*1.6-betaRateMeasured*0.55,
       -betaRateLimit,betaRateLimit)
     -- Keep a committed maneuver alive through transient clearance changes.
     -- Only suppress drift authority when the footprint is already outside the
@@ -615,7 +615,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
     -- during a drift the body must counter-rotate relative to the velocity.
     -- Bound body yaw by course yaw authority plus the scheduled beta-rate.
     local maxCourseYawRate=driftLateralAccelLimit/math.max(6.0,speed)
-    local betaRateLimit=clamp(0.42+speed*0.008,0.45,0.60)
+    local betaRateLimit=clamp(0.24+speed*0.004,0.26,0.34)
     local maxBodyYawRate=maxCourseYawRate+betaRateLimit
     yawTarget=clamp(yawTarget,-maxBodyYawRate,maxBodyYawRate)
     -- The old 0.78 * path-curvature cap prevented yaw feedback from opposing
@@ -625,15 +625,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
     -- Pure Pursuit term was stronger than the drift yaw loop, so betaTarget
     -- rose to 0.42 rad while measured beta stayed near zero. Give the
     -- counter-yaw loop enough bounded authority to oppose path pursuit.
-    yawCorrectionLimit=math.min(0.18,
-      math.max(0.045,maxPathCurvature*4.0))
+    yawCorrectionLimit=math.min(0.09,
+      math.max(0.025,maxPathCurvature*2.0))
   end
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=driftControl and
     clamp((speed-3.5)/8.5,0.25,1) or clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
-    local yawFeedbackGain=driftControl and 4.0 or 1.6
+    local yawFeedbackGain=driftControl and 2.2 or 1.6
     yawFeedbackCurvature=clamp(
       yawError*yawFeedbackGain/math.max(12.0,speed)*yawSpeedFade,
       -yawCorrectionLimit,yawCorrectionLimit)
