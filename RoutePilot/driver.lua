@@ -189,6 +189,8 @@ local function readVehicleDynamics(car, p, dt)
   local vx, vz = safeNumber(v.x), safeNumber(v.z)
   local longVel = vx * fx + vz * fz
   local latVel = vx * rx + vz * rz
+  p.longitudinalVelocity = longVel
+  p.lateralVelocity = latVel
   p.slipAngle = math.atan2(latVel, math.max(0.5, longVel))
   p.yawRate = 0
   if p.previousFx and dt > 0.0001 then
