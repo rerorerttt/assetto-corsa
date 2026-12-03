@@ -540,3 +540,14 @@ This is a control-law change requiring a new in-game run. Verify actual beta, re
 
 
 During an outward boundary recovery, drift yaw authority is reduced to 65% rather than switched off abruptly. The previous zero-authority gate removed counter-yaw control at the moment the car needed to rotate back toward the safe corridor. Service-brake and torque limits still handle the actual boundary excursion.
+
+
+## Drift yaw control uses measured velocity-course rotation
+
+The previous yaw target incorrectly used the route/pure-pursuit desired curvature as though the car's actual velocity vector were already following that curvature. During understeer or an outward slide, actual course rotation can differ substantially from route curvature; the resulting body-yaw command can therefore reinforce the wrong sideslip. Drift mode now uses the kinematic identity
+
+`betaRate = courseYawRate - bodyYawRate`
+
+and estimates actual course yaw rate as measured body yaw rate plus filtered beta rate. The beta controller then commands body yaw relative to the measured course, while the path follower separately steers the velocity course toward the recorded corridor. Beta-rate is filtered before feedback. Drift mode also uses a shorter 7–11 m velocity-course preview instead of the normal racing-line preview, so lateral path error is corrected before the car reaches the outside edge. Normal driving retains its original lookahead and control path.
+
+The latest trace showed mean HOLD beta around -0.024 rad against +0.367 rad requested, with lateral position reaching -7.07 m against saved bounds ±3.5 m. This is not a throttle calibration problem alone: the old yaw loop assumed route curvature equalled actual course rotation. The new law corrects that model error; an in-game run is still required to validate the sign and stability on the user's car.
