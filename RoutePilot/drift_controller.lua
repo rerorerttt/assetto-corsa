@@ -2603,7 +2603,8 @@ function Drift.observePlayer(car, dt)
 end
 
 function Drift.telemetryLine(i, car, p)
-  local bl, br = p.player and 0 or H.boundsAt(p.segIdx)
+  local bl, br
+  if p.player then bl,br=0,0 else bl,br=H.boundsAt(p.segIdx) end
   local steerLimit=p.player and math.max(1,safeNumber(car.steerLock,540)*0.99) or (CFG.STEER_LIMIT-0.01)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
