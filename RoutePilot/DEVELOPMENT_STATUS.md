@@ -277,3 +277,12 @@ Implemented:
 Open GDD gaps are recorded in ENGINEERING_AUDIT.md: default/inferred road bounds, the not-yet-time-optimal path/speed planner, distributed traffic arbitration, immediate full braking on projection loss, and unbenchmarked multi-car performance.
 
 Validation is static only. GitHub files were fetched back after the edits; no Lua compiler and no Assetto Corsa/CSP runtime test were available. Do not treat this branch as proven stable until the straight-line and subsequent traffic tests confirm it.
+
+
+## 2026-12-03: autonomous constant-radius drift test
+
+The drift button now starts a standalone circle-drift controller without requiring a recorded route, saved boundaries, route projection, or the normal Driver path follower. The test target is an infinite 15 m radius (30 m diameter) circle with a continuous clockwise orbit, a sustained positive body-to-velocity slip target, rear-wheel-slip feedback, radial position/velocity correction, and a yaw-rate inner loop. The circle centre is fixed from the car's initial position and travel direction when the mode starts. The controller writes `CIRCLE_DRIFT_INIT` and `CIRCLE_DRIFT_TRACE` records.
+
+Files changed: added `RoutePilot/circle_drift_controller.lua`; updated `RoutePilot/RoutePilot.lua` to load it, allow drift mode with zero route points, bypass route-based rescue and map rendering while the mode is active, and reset per-car circle state on mode changes/release. The previous route-based `drift_controller.lua` remains in the repository but is no longer loaded by the app.
+
+Validation status: GitHub source and branch wiring were re-read after the commits; no Lua interpreter/compiler or Assetto Corsa runtime is available in this environment. This is an implementation ready for an in-game test, not a claim that the 30 m circle has already been completed successfully. The first run must check the sign of steering/yaw feedback, whether the vehicle reaches the target sideslip, and whether the measured radius remains near 15 m.
