@@ -705,7 +705,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -- The manual skidpad trace sustains a large 40-60 degree body-to-velocity
     -- angle (median about 43 degrees). Target the middle of that band rather
     -- than the old grip-like 13-16 degree attitude.
-    slipMagnitude=clamp(0.82+math.abs(cueK)*0.45,0.82,0.92)
+    slipMagnitude=clamp(0.75+math.abs(cueK)*0.20,0.75,0.80)
   else
     slipMagnitude=clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
   end
@@ -886,7 +886,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       clamp(safeNumber(p.crossTrackError)*0.075,-0.24,0.24) or
       clamp(safeNumber(p.crossTrackError)*0.018,-0.07,0.07)
     local boundarySteerTerm=state.testMode and
-      clamp(safeNumber(p.boundarySteer)*0.90,-0.42,0.42) or
+      clamp(safeNumber(p.boundarySteer)*1.10,-0.58,0.58) or
       clamp(safeNumber(p.boundarySteer)*0.50,-0.10,0.10)
     -- Do not let the slip-rate loop countersteer before the rear axle has
     -- actually broken away. The manual reference turns in first, then catches
@@ -944,6 +944,20 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   else
     p.emergencySteerFullLock=false
   end
+  -- In the skidpad test the recorded 7 m corridor is a hard footprint limit.
+  -- When the predicted footprint is close to an edge, boundary recovery owns
+  -- the steering actuator; drift-angle countersteer must not overpower it.
+  -- This is purely reactive to measured/predicted clearance, never a fixed
+  -- left/right steering bias.
+  if state.testMode and safeNumber(p.boundaryRisk)>0.72 then
+    local edgeAuthority=clamp((safeNumber(p.boundaryRisk)-0.72)/0.28,0,1)
+    local edgeSteer=clamp(safeNumber(p.boundarySteer)*1.35+
+      safeNumber(p.crossTrackError)*0.16,-0.78,0.78)
+    rawSteer=lerp(rawSteer,edgeSteer,0.65+0.35*edgeAuthority)
+    p.boundaryOverride=1
+  else
+    p.boundaryOverride=0
+  end
   p.rawSteer=rawSteer
   p.deadbandActive=deadbandActive
   return clamp(rawSteer,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
@@ -954,7 +968,8 @@ local function filterSteering(p, target, dt)
   p.steerFiltered = lerp(p.steerFiltered, target, alpha)
   -- Emergency evasion temporarily increases steering slew rate; the normal
   -- steering target, stability limits and absolute steering limit remain active.
-  local emergencyActive=safeNumber(p.emergencyUntil)>0
+  local emergencyActive=safeNumber(p.emergencyUntil)>0 or
+    (state.testMode and safeNumber(p.boundaryRisk)>0.72)
   if emergencyActive then
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
@@ -2143,7 +2158,18 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     local edgeRisk=clamp(safeNumber(p.boundaryRisk),0,1)
     local edgeSpeedTrim=1.0-0.28*clamp((edgeRisk-0.55)/0.45,0,1)
     gas=gas*edgeSpeedTrim
-    local brake=clamp((speed-11.8)*0.18,0,0.30)
+    -- Hold the measured skidpad pace instead of allowing a 2.5 m/s overspeed.
+    -- Brake early and decisively; never keep feeding the rear axle above target.
+    local brake=clamp((speed-9.25)*0.42,0,0.48)
+    if brake>0.025 then gas=0 end
+    -- If the full vehicle footprint is about to cross a recorded boundary,
+    -- unload rear torque and use braking rather than asking steering alone to
+    -- recover a car whose lateral momentum is already too high.
+    if safeNumber(p.boundaryRisk)>0.88 then
+      local edge=clamp((safeNumber(p.boundaryRisk)-0.88)/0.12,0,1)
+      gas=gas*(1.0-0.85*edge)
+      brake=math.max(brake,0.18*edge)
+    end
     local gasTarget=clamp(gas,0,CFG.MAX_GAS)
     local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
     local riseRate=3.5
