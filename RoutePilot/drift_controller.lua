@@ -237,8 +237,7 @@ function DriftController.update(carIndex, car, dt)
   if not current or not preview or not far then return false, 'route_sample_missing' end
 
   local v, beta, yawRate, lateralVelocity = estimate(car, p, step, current)
-  local k0, k1, k2 = safe(current.k), safe(preview.k), safe(far.k)
-  local maxCurve = math.max(math.abs(k0), math.abs(k1), math.abs(k2))
+  local k0 = safe(current.k)
   local targetBeta = 0.0
 
   -- Stage 1 is deliberately a conventional path follower, not a drift model.
@@ -329,7 +328,7 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f steer=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f axleValid=%d',
+    H.log('DRIFT_TRACE phase=LINE_TRACK id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f steer=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f axleValid=%d',
       carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
       yawRate, targetYawRate, yawError, k0, p.steer, p.gas, p.brake,
