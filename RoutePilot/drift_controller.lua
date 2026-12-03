@@ -22,6 +22,12 @@ if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
 end
 local CFG, state, H
 
+-- Shared scalar limiter used by every control loop in this module.
+-- Keep it local: CSP does not provide a global clamp() function.
+local function clamp(value, lower, upper)
+  return math.max(lower, math.min(upper, value))
+end
+
 local BOUND_MARGIN = 0.4
 local RESCUE_SPEED = 1.5
 local RESCUE_TIME  = 10.0
