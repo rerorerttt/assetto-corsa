@@ -801,16 +801,34 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawFeedbackCurvature=clamp(
     yawOverspeed*yawFeedbackGain/math.max(10.0,speed)*yawSpeedFade,
     -yawFeedbackLimit,yawFeedbackLimit)
-  local yawFeedforwardCurvature=yawTarget/math.max(5.0,speed)
-  local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
-  local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
-  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  p.frontAxleSteer=0
-  -- A single feed-forward + feedback controller owns the steering actuator.
-  -- desiredCurvature already includes boundaryCurvature; do not add a second
-  -- independent boundary command or a second copy of pursuit curvature.
-  local rawSteer=(yawFeedforwardCurvature+yawFeedbackCurvature)*
-    CFG.CURVATURE_STEER_GAIN*yawSpeedFade
+
+  -- Keep the three steering jobs explicit and simultaneous:
+  -- 1) pathSteer points the velocity vector along the requested route;
+  -- 2) attitudeSteer establishes/holds the requested drift attitude;
+  -- 3) countersteer opposes excess body slip and yaw instead of replacing
+  --    the route command. The old single summed yaw target had no direct
+  --    measured-slip countersteer term, so path tracking could dominate it.
+  local steeringGain=CFG.CURVATURE_STEER_GAIN
+  local pathSteer=desiredCurvature*steeringGain*yawSpeedFade
+  local attitudeSteer=(slipRateCommand/math.max(5.0,speed))*
+    steeringGain*yawSpeedFade
+  local yawCorrectionSteer=yawFeedbackCurvature*steeringGain*yawSpeedFade
+  local slipCountersteer=clamp(
+    safeNumber(p.slipAngle)*(state.testMode and 0.62 or 0.42),
+    state.testMode and -0.30 or -0.22,
+    state.testMode and 0.30 or 0.22)
+  -- A countersteer demand is added to route and attitude steering; it is not
+  -- an alternate steering mode and never takes ownership of the actuator.
+  local rawSteer=pathSteer+attitudeSteer+
+    yawCorrectionSteer+slipCountersteer
+  local pursuitSteer=pursuitCurvature*steeringGain
+  local boundaryCurvatureSteer=boundaryCurvature*steeringGain
+  local yawStabilitySteer=yawCorrectionSteer
+  p.pathSteerCommand=pathSteer
+  p.attitudeSteerCommand=attitudeSteer
+  p.yawCorrectionSteer=yawCorrectionSteer
+  p.slipCountersteerCommand=slipCountersteer
+  p.frontAxleSteer=slipCountersteer
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -857,15 +875,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
 end
 
 local function filterSteering(p, target, dt)
-  local alpha = clamp(dt / (CFG.STEER_FILTER + dt), 0, 1)
-  p.steerFiltered = lerp(p.steerFiltered, target, alpha)
-  -- Emergency evasion temporarily increases steering slew rate; the normal
-  -- steering target, stability limits and absolute steering limit remain active.
+  -- Drift test needs prompt countersteer: do not let the generic road-car
+  -- smoothing delay the correction until the car has already left the arc.
+  local filterTime=state.testMode and
+    math.min(CFG.STEER_FILTER,0.035) or CFG.STEER_FILTER
+  local alpha=clamp(dt/(filterTime+dt),0,1)
+  p.steerFiltered=lerp(p.steerFiltered,target,alpha)
   local emergencyActive=safeNumber(p.emergencyUntil)>0
   if emergencyActive then
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
-  local maxChange=CFG.STEER_RATE*dt*
+  local baseRate=CFG.STEER_RATE*(state.testMode and 1.8 or 1.0)
+  local maxChange=baseRate*dt*
     ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
   local requestedChange=p.steerFiltered-p.steer
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
