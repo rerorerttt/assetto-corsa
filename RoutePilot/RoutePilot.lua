@@ -51,12 +51,12 @@ local state = {
   boundsL={}, boundsR={}, recBoundsSeg=0, showWorldLines=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
-  playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
+  playerAutopilotLast=false, steeringDiagnostics=false, playerTelemetryDiagnostics=true, driftPathAttempted=false,
   testDrift={shape="circle",active=false,status="Готов к тесту",geometry=nil},
 }
 local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
-  p={}, spawnHints={}, steeringDiagnostics=false, testMode=true,
+  p={}, spawnHints={}, steeringDiagnostics=true, testMode=true,
 }
 local logger=nil
 if Logger and type(Logger.new)=="function" then
@@ -1018,6 +1018,15 @@ function script.update(dt)
         if not okObserve then
           state.playerTelemetry=nil
           writeLog("PLAYER_TELEMETRY_ERROR err=%s",tostring(observeError))
+        elseif Drift and ensureDrift() and Drift.observePlayer then
+          -- Add drift-specific tyre, slip-angle and physical-yaw telemetry to
+          -- the same passive player sample. This observer never writes controls.
+          local okDriftObserve,driftObserveError=pcall(
+            Drift.observePlayer,player,dt,steerInput)
+          if not okDriftObserve then
+            writeLog("PLAYER_DRIFT_TELEMETRY_ERROR err=%s",
+              tostring(driftObserveError))
+          end
         end
       end
     elseif state.recLine then
