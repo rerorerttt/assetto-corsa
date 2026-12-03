@@ -506,9 +506,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   -- The previous high-gain prediction feedback changed sign every time the
   -- lateral velocity crossed zero, producing full-lock left/right oscillation
   -- on straights. Main path tracking remains responsible for normal steering.
+  -- Drift mode must start steering the velocity vector back toward the
+  -- interior before the footprint reaches the saved edge. The old 0.30x
+  -- curvature cap was too weak: at speed it allowed several metres of
+  -- outward travel before the ordinary path term could recover.
   local boundaryCurvatureLimit=driftControl and
-    math.min(0.06,maxPathCurvature*0.30) or 0.06
-  local boundaryCurvature=clamp(1.2*boundaryError/
+    math.min(0.14,math.max(0.035,maxPathCurvature*1.8)) or 0.06
+  local boundaryCurvature=clamp(2.0*boundaryError/
     (boundaryDistance*boundaryDistance),
     -boundaryCurvatureLimit,boundaryCurvatureLimit)
   desiredCurvature=desiredCurvature+boundaryCurvature
@@ -522,8 +526,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
     safePredicted-safeMin,safeMax-safePredicted)
   local boundaryRisk=clamp((1.5-predictedClearance)/1.5,0,1)
   local lateralDamping=p.lateralVelocityFiltered*0.035*boundaryRisk
-  local boundarySteer=clamp(
-    boundaryError*0.075-lateralDamping,-0.22,0.22)
+  local boundarySteer=driftControl and
+    clamp(boundaryError*0.12-lateralDamping*1.15,-0.36,0.36) or
+    clamp(boundaryError*0.075-lateralDamping,-0.22,0.22)
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
   p.boundaryCurvature=boundaryCurvature
@@ -603,12 +608,24 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   -- when the car understeers and its velocity course fails to follow the road,
   -- the controller still assumed the course was already turning at route rate,
   -- commanding the body to rotate too quickly and driving beta the wrong way.
-  local courseYawRate=desiredCurvature*math.max(0,speed)
+  -- The outer loop's target is a WORLD-SPACE point on the safe recorded
+  -- corridor. Pure pursuit converts the actual velocity-course error to the
+  -- desired course yaw rate. The inner loop then commands body yaw relative
+  -- to that desired course, accounting for the requested beta rate:
+  -- bodyYawRate = desiredCourseYawRate - betaRate.
+  -- Using the measured course rate here (the previous implementation) only
+  -- preserved the existing drift vector; it did not drive that vector toward
+  -- the desired spatial target.
+  local actualCourseYawRate=desiredCurvature*math.max(0,speed)
   if driftControl then
-    courseYawRate=p.yawRateFiltered+
+    actualCourseYawRate=p.yawRateFiltered+
       safeNumber(driftControl.betaRate)
   end
-  local yawTarget=courseYawRate-desiredBetaRate*driftAuthority
+  local desiredCourseYawRate=desiredCurvature*math.max(0,speed)
+  local courseYawRate=actualCourseYawRate
+  local yawTarget=driftControl and
+    (desiredCourseYawRate-desiredBetaRate*driftAuthority) or
+    (courseYawRate-desiredBetaRate*driftAuthority)
   local yawCorrectionLimit=0.055
   if driftControl then
     -- The grip envelope limits velocity-course curvature, not body yaw rate:
@@ -647,8 +664,17 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  local rawSteer=pursuitSteer+boundaryCurvatureSteer+
-    yawStabilitySteer+boundarySteer
+  -- Drift uses a cascaded vector controller: the desired course curvature
+  -- is already inside yawTarget, so adding full Pure Pursuit steering again
+  -- would double-count the same trajectory and overpower beta control.
+  -- Normal driving keeps its original feed-forward steering path.
+  local rawSteer
+  if driftControl then
+    rawSteer=yawStabilitySteer+boundarySteer
+  else
+    rawSteer=pursuitSteer+boundaryCurvatureSteer+
+      yawStabilitySteer+boundarySteer
+  end
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -665,7 +691,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   p.driftAuthority=driftAuthority
   p.driftDesiredBetaRate=desiredBetaRate
   p.driftTargetYawRate=driftControl and yawTarget or nil
-  p.driftCourseYawRate=driftControl and courseYawRate or nil
+  p.driftCourseYawRate=driftControl and actualCourseYawRate or nil
+  p.driftDesiredCourseYawRate=driftControl and desiredCourseYawRate or nil
+  p.driftCourseYawError=driftControl and
+    (desiredCourseYawRate-actualCourseYawRate) or nil
   p.driftBetaError=driftControl and (safeNumber(driftControl.targetBeta)-safeNumber(driftControl.beta)) or nil
   if p.emergencyEscape and p.emergencyTargetOffset~=nil then
     local escapeTarget=clamp(p.emergencyTargetOffset,
