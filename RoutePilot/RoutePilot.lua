@@ -183,6 +183,7 @@ local function saveLine()
   else state.status="Ошибка сохранения" end
 end
 local function loadLine()
+  state.driftMode=false
   local loaded=nil
   if io and io.open then
     local ok,f=pcall(io.open,getLineFilePath(),"r")
@@ -1122,6 +1123,7 @@ function windowMain(dt)
     if ui.button(state.recLine and "СТОП запись линии" or "Запись линии",vec2(-0.5,24)) then
       state.recLine=not state.recLine
       if state.recLine then
+        state.driftMode=false
         state.nodes={}; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
         state.loaded=false; state.recBounds=false
         state.status="Запись линии и границ..."
@@ -1136,6 +1138,7 @@ function windowMain(dt)
       else
         local player=ac.getCar(0)
         if player then
+          state.driftMode=false
           state.recLine=false
           startBoundsRecording(player)
         end
@@ -1155,6 +1158,7 @@ function windowMain(dt)
     if ui.button("Загрузить",vec2(-0.25,22)) then loadLine() end
     ui.sameLine(0,4)
     if ui.button("Очистить",vec2(-0.25,22)) then
+      state.driftMode=false
       state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
       state.status="Очищено"; state.loaded=false
     end
