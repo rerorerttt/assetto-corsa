@@ -354,11 +354,34 @@ function DriftController.update(carIndex, car, dt)
   -- initially move right (negative in the RoutePilot steering convention).
   -- The previous negative feedback sign did exactly the opposite and erased
   -- the requested drift angle.
-  local targetBetaForCurve = math.abs(k0) > 0.0015 and
-    (k0 >= 0 and 1 or -1) *
-      clamp(CFG.BETA_MIN + math.abs(k0) * CFG.BETA_CURVE_GAIN,
-        CFG.BETA_MIN, CFG.BETA_MAX) or 0
-  targetBeta = targetBetaForCurve
+  -- Keep bend direction stable through noisy near-zero curvature samples.
+  -- A reversal is accepted only after the opposite bend is spatially real and
+  -- persists briefly; straight sections fade the requested slip back to zero.
+  local bendCandidate = math.abs(k0) >= 0.006 and (k0 >= 0 and 1 or -1) or 0
+  if p.curvatureSign == nil then p.curvatureSign = bendCandidate end
+  if bendCandidate ~= 0 and bendCandidate ~= p.curvatureSign then
+    if p.pendingCurvatureSign ~= bendCandidate then
+      p.pendingCurvatureSign = bendCandidate
+      p.pendingCurvatureTime = 0
+    else
+      p.pendingCurvatureTime = safe(p.pendingCurvatureTime) + step
+      if p.pendingCurvatureTime >= 0.24 then
+        p.curvatureSign = bendCandidate
+        p.pendingCurvatureSign = nil
+        p.pendingCurvatureTime = 0
+      end
+    end
+  else
+    p.pendingCurvatureSign = nil
+    p.pendingCurvatureTime = 0
+  end
+  local bendBlend = clamp((math.abs(k0) - 0.002) / 0.010, 0, 1)
+  local betaMagnitude = clamp(CFG.BETA_MIN + math.abs(k0) *
+    CFG.BETA_CURVE_GAIN, CFG.BETA_MIN, CFG.BETA_MAX) * bendBlend
+  local targetBetaForCurve = (p.curvatureSign or 0) * betaMagnitude
+  local betaAlpha = clamp(step / (0.18 + step), 0, 1)
+  p.targetBetaFiltered = lerp(safe(p.targetBetaFiltered), targetBetaForCurve, betaAlpha)
+  targetBeta = p.targetBetaFiltered
   local betaError = beta - targetBeta
   local driftCorrectionTarget = clamp(
     betaError * CFG.BETA_KP + p.betaRate * CFG.BETA_KD, -0.32, 0.32)
@@ -442,14 +465,22 @@ function DriftController.update(carIndex, car, dt)
     gas = 0.0
     brake = math.max(brake, recoveryBrake)
   elseif outsideSafe then
-    -- Do not keep braking after the vehicle has started returning inward.
-    gas = math.min(gas, 0.35)
+    -- Once lateral motion is inward, restore drive progressively instead of
+    -- trapping the car at a permanent 0.35 throttle ceiling outside the line.
+    local inwardRecovery = boundaryError * lateralVelocity > 0.05
+    gas = math.min(gas, inwardRecovery and 0.75 or 0.45)
     brake = 0.0
   elseif boundaryRisk > 0.82 then
-    gas = math.min(gas, 0.35)
-    if movingOutward then brake = math.max(brake, 0.16); gas = 0.0 end
+    -- Risk is predictive, not proof of an imminent departure. Limit power only
+    -- while lateral velocity is actually carrying the footprint outward.
+    if movingOutward then
+      gas = math.min(gas, 0.20)
+      brake = math.max(brake, 0.12)
+    else
+      gas = math.min(gas, 0.75)
+    end
   elseif boundaryRisk > 0.65 then
-    gas = math.min(gas, 0.65)
+    gas = math.min(gas, 0.80)
   end
   p.gas, p.brake = gas, brake
   p.targetBeta, p.targetSpeed = targetBeta, targetSpeed
