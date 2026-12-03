@@ -477,11 +477,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
-  local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,projection.s) or 0
-  local currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
+  -- Shape tests must follow one immutable geometric target: the generated
+  -- circle/eight/oval route itself. The optimizer can intermittently fail or
+  -- rebuild its offset plan, which used to switch the steering target between
+  -- DRIFT_PLAN and ROUTE_SPLINE while the car was already sliding.
+  local planAdvance=not state.testMode and p.driftPlanStartProgress and
+    routeGap(p.driftPlanStartProgress,projection.s) or 0
+  local currentRace=not state.testMode and p.driftPlan and
+    planAdvance<=p.driftPlan.horizon and
     DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
   local targetPlanDistance=ahead+math.max(0,planAdvance)
-  local raceTarget=p.driftPlan and targetPlanDistance<=p.driftPlan.horizon and
+  local raceTarget=not state.testMode and p.driftPlan and
+    targetPlanDistance<=p.driftPlan.horizon and
     DriftLine.sample(p.driftPlan,targetPlanDistance) or nil
   if raceTarget then
     p.raceOffsetRaw=raceTarget.offset
@@ -813,8 +820,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local attitudeSteer=(slipRateCommand/math.max(5.0,speed))*
     steeringGain*yawSpeedFade
   local yawCorrectionSteer=yawFeedbackCurvature*steeringGain*yawSpeedFade
+  -- Positive slipAngle means the velocity vector is to the car's right
+  -- of its body-forward axis. Countersteering must therefore steer LEFT
+  -- (negative), not add steering in the direction of the slide.
   local slipCountersteer=clamp(
-    safeNumber(p.slipAngle)*(state.testMode and 0.62 or 0.42),
+    -safeNumber(p.slipAngle)*(state.testMode and 0.62 or 0.42),
     state.testMode and -0.30 or -0.22,
     state.testMode and 0.30 or 0.22)
   -- A countersteer demand is added to route and attitude steering; it is not
@@ -2404,7 +2414,18 @@ function Drift.update(carIndex, car, dt)
     if rescued then return end
   end
 
-  if not p.projectionLost then updateDriftPlan(carIndex,car,p,speed,dt) end
+  if state.testMode then
+    -- Do not run the lateral trajectory optimizer in figure tests. Its
+    -- intermittent NO_PLAN fallback changes the target source mid-drift;
+    -- the recorded/generated shape spline is the sole velocity-path target.
+    p.driftPlan=nil
+    p.driftPlanBlocked=false
+    p.driftPlanTrafficBlocked=false
+    p.driftPlanBlockedDistance=nil
+    p.driftPlanFallback=nil
+  elseif not p.projectionLost then
+    updateDriftPlan(carIndex,car,p,speed,dt)
+  end
   local targetSpeed = (p.projectionLost or p.driftPlanBlocked) and 0 or planTargetSpeed(p,speed)
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
