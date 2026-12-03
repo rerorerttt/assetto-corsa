@@ -6,11 +6,14 @@ local Geometry = require('route_geometry')
 local VehicleDynamics = require('vehicle_dynamics')
 
 local CFG = {
-  MIN_SPEED = 8.0,
+  MIN_SPEED = 4.5,
   MAX_SPEED = 55.0,
-  MAX_LAT_ACCEL = 10.8,
-  BRAKE_ACCEL = 8.5,
-  PLAN_HORIZON = 110.0,
+  MAX_LAT_ACCEL = 7.5,
+  BRAKE_ACCEL = 6.5,
+  PLAN_HORIZON = 125.0,
+  PLAN_STEP = 2.0,
+  SPEED_RISE_RATE = 2.8,
+  SPEED_FALL_RATE = 18.0,
   BETA_MIN = 0.18,
   BETA_MAX = 0.48,
   BETA_CURVE_GAIN = 5.5,
@@ -334,8 +337,12 @@ function DriftController.update(carIndex, car, dt)
   local boundaryError = safePredicted - predictedLateral
   local clearance = math.min(safePredicted - safeMin, safeMax - safePredicted)
   local boundaryRisk = clamp((1.5 - clearance) / 1.5, 0, 1)
+  -- Boundary recovery is predictive and progressively stronger as the
+  -- projected vehicle footprint approaches or crosses the safe corridor.
+  -- Keep it bounded so it cannot reverse the path follower on every frame.
+  local boundaryGain = 1.8 + boundaryRisk * 1.2
   local boundaryCurvature = clamp(
-    1.2 * boundaryError / (lookahead * lookahead), -0.08, 0.08)
+    boundaryGain * boundaryError / (lookahead * lookahead), -0.12, 0.12)
 
   local desiredCurvature = pursuitCurvature + boundaryCurvature
   local targetYawRate = v * desiredCurvature
@@ -351,43 +358,75 @@ function DriftController.update(carIndex, car, dt)
   p.steer = clamp(safe(p.steer) +
     clamp(p.steerFiltered - safe(p.steer), -maxStep, maxStep), -1, 1)
 
-  -- Build a backward braking envelope from the curvature ahead. A bend must
-  -- constrain speed now according to the distance needed to reach it, not
-  -- only after the car has entered the bend.
-  local targetSpeed = CFG.MAX_SPEED
-  local brakeAccel = CFG.BRAKE_ACCEL
+  -- Build a stable backward speed envelope on a fixed arc-length grid.
+  -- Curvature is averaged over a short spatial window to suppress spline
+  -- sampling spikes, while the 2 m grid prevents the old 5 m phase jumps.
+  local plannedLimit = CFG.MAX_SPEED
   local distance = 0.0
   while distance <= CFG.PLAN_HORIZON do
-    local sample = Geometry.sample(route, projection.s + distance)
-    if not sample then break end
-    local curvature = math.abs(safe(sample.k))
+    local center = Geometry.sample(route, projection.s + distance)
+    local before = Geometry.sample(route, projection.s + math.max(0, distance - 2.0))
+    local after = Geometry.sample(route, projection.s + distance + 2.0)
+    if not center or not before or not after then break end
+
+    local curvature = (
+      math.abs(safe(before.k)) +
+      2.0 * math.abs(safe(center.k)) +
+      math.abs(safe(after.k))
+    ) * 0.25
+
     if curvature > 0.0015 then
       local curveSpeed = math.sqrt(CFG.MAX_LAT_ACCEL / curvature)
-      local available = math.max(0.0, distance - v * 0.25)
-      local approachSpeed = math.sqrt(curveSpeed * curveSpeed +
-        2.0 * brakeAccel * available)
-      targetSpeed = math.min(targetSpeed, approachSpeed)
+      local approachSpeed = math.sqrt(
+        curveSpeed * curveSpeed + 2.0 * CFG.BRAKE_ACCEL * distance)
+      plannedLimit = math.min(plannedLimit, approachSpeed)
     end
-    distance = distance + 5.0
+
+    distance = distance + CFG.PLAN_STEP
     if not route.loop and projection.s + distance >= route.total then break end
   end
-  targetSpeed = clamp(targetSpeed, CFG.MIN_SPEED, CFG.MAX_SPEED)
-  -- Joining from a distant initial position is a separate low-speed manoeuvre.
+
+  plannedLimit = clamp(plannedLimit, CFG.MIN_SPEED, CFG.MAX_SPEED)
+  -- A distant Ctrl+8 adoption must remain slow until the car is actually
+  -- inside the saved corridor.
   if projection.distance > 8.0 then
-    targetSpeed = math.min(targetSpeed, 8.0)
+    plannedLimit = math.min(plannedLimit, 7.0)
   elseif projection.distance > 4.0 then
-    targetSpeed = math.min(targetSpeed, 12.0)
+    plannedLimit = math.min(plannedLimit, 10.0)
   end
+
+  -- Asymmetric slew limiting: slow down decisively for a corner, but do not
+  -- let a one-frame curvature fluctuation immediately command full throttle.
+  local previousLimit = safe(p.plannedSpeed, plannedLimit)
+  local maxRise = CFG.SPEED_RISE_RATE * step
+  local maxFall = CFG.SPEED_FALL_RATE * step
+  targetSpeed = previousLimit + clamp(
+    plannedLimit - previousLimit, -maxFall, maxRise)
+  targetSpeed = clamp(targetSpeed, CFG.MIN_SPEED, CFG.MAX_SPEED)
+  p.plannedSpeed = targetSpeed
 
   local speedError = targetSpeed - v
-  local gas = clamp(0.36 + speedError * 0.075, 0.0, 1.0)
+  local gas = clamp(0.30 + speedError * 0.085, 0.0, 1.0)
   local brake = 0.0
-  if v > targetSpeed + 0.8 then
-    brake = clamp((v - targetSpeed - 0.8) * 0.22, 0.0, 1.0)
+  if v > targetSpeed + 0.45 then
+    brake = clamp((v - targetSpeed - 0.45) * 0.28, 0.0, 1.0)
     gas = 0.0
   end
-  if boundaryRisk > 0.90 then gas = math.min(gas, 0.55) end
 
+  -- If the predicted footprint is outside the safe corridor, stop driving
+  -- deeper into the edge. Brake only when the car is moving farther outward
+  -- or has already crossed the safe limit.
+  local outsideSafe = predictedLateral < safeMin or predictedLateral > safeMax
+  local movingOutward = boundaryError * lateralVelocity < -0.05
+  if outsideSafe then
+    gas = 0.0
+    brake = math.max(brake, movingOutward and 0.55 or 0.25)
+  elseif boundaryRisk > 0.82 then
+    gas = math.min(gas, 0.25)
+    if movingOutward then brake = math.max(brake, 0.18); gas = 0.0 end
+  elseif boundaryRisk > 0.65 then
+    gas = math.min(gas, 0.55)
+  end
   p.gas, p.brake = gas, brake
   p.targetBeta, p.targetSpeed = targetBeta, targetSpeed
   p.targetYawRate, p.yawError = targetYawRate, yawError
