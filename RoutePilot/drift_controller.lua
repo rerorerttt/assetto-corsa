@@ -848,13 +848,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     local pathSteer=clamp(
       yawFeedforwardCurvature*CFG.CURVATURE_STEER_GAIN*0.12,-0.10,0.10)
     local yawSteer=clamp(
-      yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*0.40,-0.12,0.12)
+      yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*0.20,-0.08,0.08)
     local crossTrackSteer=clamp(
       safeNumber(p.crossTrackError)*0.018,-0.07,0.07)
     local boundarySteerTerm=clamp(
       safeNumber(p.boundarySteer)*0.50,-0.10,0.10)
-    rawSteer=pathSteer*(1.0-blend)+counterSteer*blend+
-      yawSteer+crossTrackSteer+boundarySteerTerm
+    -- Do not let the slip-rate loop countersteer before the rear axle has
+    -- actually broken away. The manual reference turns in first, then catches
+    -- the slide once measurable sideslip appears.
+    rawSteer=pathSteer*(1.0-blend)+
+      (counterSteer+yawSteer)*blend+crossTrackSteer+boundarySteerTerm
     p.testDriftBlend=blend
     p.testCountersteer=counterSteer
   else
