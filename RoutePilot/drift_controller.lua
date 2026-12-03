@@ -345,8 +345,6 @@ function DriftController.update(carIndex, car, dt)
   -- The classic Driver already closes the path/yaw loop and applies its own
   -- boundary steering. Keep its steering untouched as the base command.
   local desiredCurvature = pursuitCurvature
-  local targetYawRate = v * desiredCurvature
-  local yawError = targetYawRate - p.yawFiltered
 
   -- Signed beta is the angle from the vehicle's forward axis to its velocity.
   -- On a positive-curvature (left) bend, positive beta means the nose points
@@ -382,12 +380,20 @@ function DriftController.update(carIndex, car, dt)
   local betaAlpha = clamp(step / (0.18 + step), 0, 1)
   p.targetBetaFiltered = lerp(safe(p.targetBetaFiltered), targetBetaForCurve, betaAlpha)
   targetBeta = p.targetBetaFiltered
-  local betaError = beta - targetBeta
-  local driftCorrectionTarget = clamp(
-    betaError * CFG.BETA_KP + p.betaRate * CFG.BETA_KD, -0.32, 0.32)
+  -- Close the drift loop through yaw dynamics rather than adding a raw
+  -- sideslip-angle offset to the steering command. Course yaw rate is v*k;
+  -- body yaw rate must be lower while beta is being built (beta = course -
+  -- body heading). This preserves the classic path follower as the baseline
+  -- and asks its yaw loop for the additional rotation needed to reach beta.
+  local desiredBetaRate = clamp(
+    (targetBeta - beta) * 1.8 - p.betaRate * 0.25, -0.90, 0.90)
+  local targetYawRate = pursuitCurvature * v - desiredBetaRate
+  local yawError = targetYawRate - p.yawFiltered
+  local yawCorrection = clamp(
+    yawError * 1.6 / math.max(12.0, v) * 4.5, -0.24, 0.24)
   local correctionAlpha = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
   p.driftCorrectionFiltered = lerp(
-    safe(p.driftCorrectionFiltered), driftCorrectionTarget, correctionAlpha)
+    safe(p.driftCorrectionFiltered), yawCorrection, correctionAlpha)
   local correctionStep = CFG.STEER_RATE * step * 0.65
   p.driftCorrection = safe(p.driftCorrection) + clamp(
     p.driftCorrectionFiltered - safe(p.driftCorrection),
