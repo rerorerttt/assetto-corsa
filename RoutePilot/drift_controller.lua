@@ -481,7 +481,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   end
   -- Keep the corridor calculation conservative for the full drift-body
   -- attitude, not just the velocity-path direction.
-  local driftBodyAngle=state.testMode and 0.75 or 0.68
+  local driftBodyAngle=state.testMode and 0.90 or 0.68
   local driftBodyEnvelope=halfWidth*math.cos(driftBodyAngle)+
     (math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5))*
       math.sin(driftBodyAngle)+BOUND_MARGIN
@@ -692,11 +692,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- sustained corner changes the drift direction.
   local slipMagnitude
   if state.testMode then
-    -- The user's measured skidpad trace develops roughly 13-16 degrees of
-    -- sideslip before countersteering. The previous 26-43 degree target was
-    -- not present in the trace and made the controller chase an unattainable
-    -- attitude instead of sustaining the demonstrated slide.
-    slipMagnitude=clamp(0.20+math.abs(cueK)*0.60,0.20,0.28)
+    -- The manual skidpad trace sustains a large 40-60 degree body-to-velocity
+    -- angle (median about 43 degrees). Target the middle of that band rather
+    -- than the old grip-like 13-16 degree attitude.
+    slipMagnitude=clamp(0.82+math.abs(cueK)*0.45,0.82,0.92)
   else
     slipMagnitude=clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
   end
@@ -704,18 +703,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- the body points outside/right of the velocity vector, so the signed
   -- slip target is opposite to the route-curvature sign.
   local requestedSlip=-driftSign*slipMagnitude
-  -- Start with zero requested body angle. The test target is deliberately
-  -- limited to the 11-16 degree slide measured in the manual skidpad trace;
-  -- it is ramped in after the car has enough speed to generate lateral force.
+  -- Build the large drift angle progressively after the car has enough
+  -- speed for the rear tyres to generate lateral force.
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
   -- Establish the slide only after the car has enough forward speed for the
   -- tyres to generate a stable lateral force. The target grows gradually and
   -- remains latched once established; no launch-time yaw impulse is stored.
   local slipBuildFade,slipBuildRate
   if state.testMode then
-    -- Build the trace-matched 13-16 degree slide progressively after launch.
+    -- The manual trace takes several seconds to establish its large angle.
+    -- A slow ramp avoids a snap-spin while keeping the rear slide committed.
     slipBuildFade=clamp((speed-4.0)/4.0,0,1)
-    slipBuildRate=0.35
+    slipBuildRate=0.13
   else
     slipBuildFade=clamp((speed-8.0)/8.0,0,1)
     slipBuildRate=0.10
@@ -876,7 +875,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -- Do not let the slip-rate loop countersteer before the rear axle has
     -- actually broken away. The manual reference turns in first, then catches
     -- the slide once measurable sideslip appears.
-    rawSteer=pathSteer*(1.0-blend)+
+    -- Keep a portion of the velocity-path yaw command active after the
+    -- countersteer has engaged. Replacing path steering completely makes the
+    -- car hold body angle but lets its velocity vector drift off the circle.
+    rawSteer=pathSteer*(1.0-0.78*blend)+
       (counterSteer+yawSteer)*blend+crossTrackSteer+boundarySteerTerm
     p.testDriftBlend=blend
     p.testCountersteer=counterSteer
@@ -1031,6 +1033,19 @@ end
 
 local function updateDriftPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
+  -- The circle test's recorded route IS the desired velocity trajectory.
+  -- Do not run the race-line optimiser here: it can return NO_PATH for the
+  -- intentionally yawed body and then switch targets during a sustained slide.
+  if state.testMode then
+    p.driftPlan=nil
+    p.driftPlanBlocked=false
+    p.driftPlanTrafficBlocked=false
+    p.driftPlanBlockedDistance=nil
+    p.driftPlanTargetOffset=nil
+    p.driftPlanMode="TEST_SHAPE"
+    p.driftPlanFallback=nil
+    return
+  end
   if p.offTrackRecovering then
     p.driftPlan=nil
     p.driftPlanBlocked=false
@@ -2082,16 +2097,16 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   if state.testMode then
-    -- Reference drive: median speed 8.93 m/s, median throttle 0.47 and
-    -- almost no brake. Add torque while sideslip is missing, then ease it
-    -- as the measured slide reaches target or rear-wheel slip grows.
+    -- Manual skidpad reference: median speed about 9 m/s and throttle about
+    -- 0.57. Maintain continuous rear-drive torque, trimming for wheelspin
+    -- and genuine overspeed instead of pulsing the throttle.
     local testSpeed=8.9
     local targetSlip=math.abs(safeNumber(p.driftSlipTarget,0.75))
     local actualSlip=math.abs(safeNumber(p.slipAngle))
     local slipError=targetSlip-actualSlip
-    local gas=clamp(0.47+0.12*(testSpeed-speed)+0.55*slipError,0.28,0.75)
+    local gas=clamp(0.55+0.10*(testSpeed-speed)+0.30*slipError,0.32,0.82)
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
-    local wheelspinTrim=1.0-0.25*clamp((wheelSlip-0.50)/0.80,0,1)
+    local wheelspinTrim=1.0-0.15*clamp((wheelSlip-0.50)/0.80,0,1)
     -- Do not starve the rear axle merely because the car is near a circle
     -- boundary: that was removing the wheel torque needed to hold the drift.
     -- Reduce drive only for genuine wheelspin/spin risk or real overspeed.
