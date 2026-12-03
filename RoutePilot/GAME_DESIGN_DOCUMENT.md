@@ -478,3 +478,14 @@ README и DEVELOPMENT_STATUS содержат историю предыдущи�
 На свободной трассе каждая машина максимально быстро и плавно едет по собственной рассчитанной гоночной траектории, используя всю доступную ширину дороги и заранее планируя повороты. Когда впереди появляется более медленная машина, ИИ проверяет свободную соседнюю полосу, резервирует её, безопасно перестраивается, обгоняет, полностью проходит автомобиль и возвращается к гоночной линии. Если места нет — не лезет в щель, не вылетает, не сталкивается и не останавливается без причины. На прямых едет настолько быстро, насколько позволяют автомобиль и трасса. Все решения должны быть объяснимы по телеметрии и подтверждаться игровыми тестами.
 
 **Главное правило для нейросети-разработчика:** не пытайся угадать, что пользователь имел в виду, если это уже описано здесь; не выдумывай API, файлы, функции и результаты тестов; сначала проверь текущую ветку и исходники, затем делай минимальное обоснованное изменение и доказывай его результат логами и игровым тестом.
+
+
+## Drift-0.4: isolated drift-shape test
+
+The dedicated “Тест дрифт” window is a separate CSP app window, not a tab in the main RoutePilot window. It offers three generated closed courses: a 15 m radius circle, a figure-eight, and a stadium oval. Each course is generated around the player's current world position and oriented to the current travel direction when the test starts. Its corridor is fixed at 7 m total width (±3.5 m from the centreline).
+
+The test uses the same `drift_controller.lua` physics and vehicle-control loop as the regular Drift Mode, but receives a separate controller state, generated route, and generated boundaries. In test mode the drift-line planner is locked to the generated centreline; the regular lateral racing-line sweep/optimizer is disabled, preventing the test course from introducing periodic side-to-side weaving. The test controller is bound only while the test is active and the regular controller state is restored on stop. Main saved route data, saved boundaries, traffic state, and the normal Drift Mode toggle are not used as test inputs.
+
+The test geometry module builds the left/right 3.5 m boundary curves. Where a boundary segment falls inside another segment's 7 m corridor (notably at the figure-eight crossing), that internal boundary segment is suppressed so the intersecting corridors read as one open connected driving area rather than crossing red barriers. The same geometry drives the test-window map and the 3D world overlay.
+
+The test drives car 0 only when Assetto Corsa's native AI state is active (Ctrl+8), matching the existing Drift Controller control contract. No in-game validation has yet been performed for this branch; verify circle, figure-eight crossing, oval, boundary containment, and clean return to the main controller in Assetto Corsa/CSP before treating it as proven.
