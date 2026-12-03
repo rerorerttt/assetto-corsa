@@ -818,8 +818,13 @@ function script.update(dt)
     if playerRoutePilotActive and not state.playerAutopilotLast then
       if state.driftMode and player and player.position then
         state.driftTest=state.driftTest or {shape="circle"}
+        local startDirection=player.look
+        if player.velocity then
+          local vx,vz=player.velocity.x or 0,player.velocity.z or 0
+          if math.sqrt(vx*vx+vz*vz)>1.5 then startDirection=player.velocity end
+        end
         state.driftTest.worldPoints=makeDriftTestPoints(
-          state.driftTest.shape or "circle",player.position,player.look)
+          state.driftTest.shape or "circle",player.position,startDirection)
         writeLog("DRIFT_TEST_WORLD_CAPTURE shape=%s x=%.2f z=%.2f",
           state.driftTest.shape or "circle",player.position.x,player.position.z)
       end
