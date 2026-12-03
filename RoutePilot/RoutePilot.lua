@@ -1009,12 +1009,10 @@ function script.update(dt)
       state.playerTelemetry=nil
     elseif #state.nodes>=2 and not state.recLine and not state.driftMode and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
-        local steerInput=0
-        if ac.getControllerSteerValue then
-          local okSteer,value=pcall(ac.getControllerSteerValue)
-          if okSteer then steerInput=value end
-        end
-        local okObserve,observeError=pcall(Driver.observePlayer,player,dt,steerInput)
+        -- Use AC's resulting steering angle after Advanced Gamepad Assist,
+        -- never the raw gamepad axis. StateCar.steer is reported in degrees.
+        local actualSteerDeg=safeNumber(player.steer)
+        local okObserve,observeError=pcall(Driver.observePlayer,player,dt,actualSteerDeg)
         if not okObserve then
           state.playerTelemetry=nil
           writeLog("PLAYER_TELEMETRY_ERROR err=%s",tostring(observeError))
@@ -1022,7 +1020,7 @@ function script.update(dt)
           -- Add drift-specific tyre, slip-angle and physical-yaw telemetry to
           -- the same passive player sample. This observer never writes controls.
           local okDriftObserve,driftObserveError=pcall(
-            Drift.observePlayer,player,dt,steerInput)
+            Drift.observePlayer,player,dt,actualSteerDeg)
           if not okDriftObserve then
             writeLog("PLAYER_DRIFT_TELEMETRY_ERROR err=%s",
               tostring(driftObserveError))
