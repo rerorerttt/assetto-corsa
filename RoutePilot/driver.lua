@@ -2073,8 +2073,6 @@ end
 -- one-second logger writes the latest snapshot using the AI telemetry schema.
 function Driver.observePlayer(car, dt)
   if not car or not car.isActive then return nil end
-  refreshRouteMetrics()
-  if not state.routeGeometry then return nil end
   local p=state.playerTelemetry
   if not p then
     p={
@@ -2160,7 +2158,7 @@ function Driver.observePlayer(car, dt)
         safeNumber(p.lateralVelocity),safeNumber(p.yawRate),safeNumber(p.measuredYawRate),
         safeNumber(p.wheelSlip),safeNumber(car.steer),safeNumber(car.gas),safeNumber(car.brake),
         safeNumber(car.clutch),safeNumber(car.handbrake),math.floor(safeNumber(car.gear)),
-        safeNumber(car.rpm),p.routeLocked and 1 or 0)
+        safeNumber(car.rpm),p.routeLocked and 1 or -1)
     end
   end
   return p
@@ -2168,7 +2166,7 @@ end
 
 function Driver.telemetryLine(i, car, p)
   local bl, br = p.player and 0 or H.boundsAt(p.segIdx)
-  local steerLimit=p.player and 0.99 or (CFG.STEER_LIMIT-0.01)
+  local steerLimit=p.player and math.max(1,safeNumber(car.steerLock,540)*0.99) or (CFG.STEER_LIMIT-0.01)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
