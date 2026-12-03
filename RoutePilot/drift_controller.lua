@@ -549,7 +549,24 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Pure pursuit already calculates the curvature needed to reach this
   -- preview point. Adding the planner's curvature again double-counts the
   -- same bend and can create an oversteer/oscillation feedback loop.
-  local desiredCurvature=pursuitCurvature
+  -- In the drift-test circle, pure pursuit must not turn a lateral
+  -- position error into an impossible instantaneous corner. The route's
+  -- measured curvature is the velocity-path feed-forward; cross-track error
+  -- adds only a bounded correction. This keeps the velocity vector on the
+  -- circle while the body-attitude loop is free to hold the slide.
+  local desiredCurvature
+  if state.testMode then
+    local testLateralError=laneTarget-projection.lateral
+    local testPathCorrection=clamp(
+      0.35*testLateralError/math.max(25.0,ahead*ahead),-0.025,0.025)
+    desiredCurvature=safeNumber(current.k)+testPathCorrection
+    p.testPathCurvature=desiredCurvature
+    p.testPathCorrection=testPathCorrection
+  else
+    desiredCurvature=pursuitCurvature
+    p.testPathCurvature=nil
+    p.testPathCorrection=nil
+  end
 
   -- Predict lateral drift over the preview time and steer back before the
   -- vehicle footprint reaches a saved boundary.
@@ -688,7 +705,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Build a substantial attitude progressively; never snap the body sideways
   -- at launch. Once established, the target remains latched until a real
   -- sustained corner changes the drift direction.
-  local slipMagnitude=state.testMode and 0.48 or
+  -- The manual reference holds a pronounced body/velocity separation.
+  -- Build toward roughly 35 degrees in the circle test; do not copy the
+  -- reference's instantaneous angle as a fixed steering command.
+  local slipMagnitude=state.testMode and 0.62 or
     clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
   -- slipAngle is velocity relative to the body: in a left-hand corner
   -- the body points outside/right of the velocity vector, so the signed
