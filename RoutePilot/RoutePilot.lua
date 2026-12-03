@@ -1266,7 +1266,7 @@ function windowMain(dt)
         local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
         for i,s in ipairs(shapes) do
           if i>1 then ui.sameLine(0,5) end
-          if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26),state.driftMode) then
+          if not state.driftMode and ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26)) then
             test.shape=s[1]
             test.worldPoints=nil
             writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
