@@ -569,10 +569,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   if driftControl then
     local betaRateLimit=clamp(0.42+speed*0.008,0.45,0.60)
     desiredBetaRate=clamp(
-      (safeNumber(driftControl.targetBeta)-safeNumber(driftControl.beta))*1.8-
-      safeNumber(driftControl.betaRate)*0.25,
+      (safeNumber(driftControl.targetBeta)-safeNumber(driftControl.beta))*2.2-
+      safeNumber(driftControl.betaRate)*0.30,
       -betaRateLimit,betaRateLimit)
-    driftAuthority=clamp((0.68-boundaryRisk)/0.43,0,1)
+    -- Keep a committed maneuver alive through transient clearance changes.
+    -- Only suppress drift authority when the footprint is already outside the
+    -- safe corridor and lateral velocity is still carrying it farther outward.
+    driftAuthority=clamp((0.86-boundaryRisk)/0.58,0.25,1.0)
     if (predictedLateral<safeMin or predictedLateral>safeMax) and
         boundaryError*lateralVelocity < -0.05 then driftAuthority=0 end
   end
@@ -592,9 +595,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
     local yawCorrectionLimit=driftControl and
-      math.max(0.002,maxPathCurvature*0.40) or 0.055
+      math.max(0.003,maxPathCurvature*0.78) or 0.055
+    local yawFeedbackGain=driftControl and 2.25 or 1.6
     yawFeedbackCurvature=clamp(
-      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,
+      yawError*yawFeedbackGain/math.max(12.0,speed)*yawSpeedFade,
       -yawCorrectionLimit,yawCorrectionLimit)
   end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
