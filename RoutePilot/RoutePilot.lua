@@ -396,6 +396,10 @@ local function recordManualPlayerTrace(car,dt)
       tostring(pos~=nil),tostring(vel~=nil),tostring(look~=nil))
     return false
   end
+  if not state.playerTraceStarted then
+    state.playerTraceStarted=true
+    writeLog("PLAYER_TRACE_START source=STATE_CAR manual=true car=0")
+  end
   state.playerTraceAccum=(state.playerTraceAccum or 0)+math.max(0,safeNumber(dt,0.016))
   if state.playerTraceAccum<0.05 then return true end
   local sampleDt=state.playerTraceAccum
