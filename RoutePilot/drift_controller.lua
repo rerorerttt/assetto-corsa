@@ -159,6 +159,11 @@ local function buildManeuver(car, progress, speed, scanStart)
 
   local requestedBeta = clamp(CFG.BETA_MIN + peak * CFG.BETA_CURVE_GAIN,
     CFG.BETA_MIN, CFG.BETA_MAX)
+  -- CSP car.aabbSize may be unavailable on some physics frames. Keep the
+  -- planner deterministic with conservative road-car dimensions as fallback.
+  local dimensions = car and car.aabbSize
+  local halfWidth = math.max(0.75, safe(dimensions and dimensions.x, 2.0) * 0.5)
+  local halfLength = math.max(1.5, safe(dimensions and dimensions.z, 4.5) * 0.5)
   local chosenBeta, commonMin, commonMax = 0, 0, 0
   local reductions = {1.0, 0.82, 0.64, 0.46, 0.28, 0.0}
 
