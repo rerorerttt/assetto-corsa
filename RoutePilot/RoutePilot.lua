@@ -756,14 +756,15 @@ local function releaseCar(carIndex)
 end
 local driverReady=false
 local driftReady=false
+local ensureDriver
 local function ensureDriftController()
   if driftReady or not DriftController then return DriftController~=nil end
-  if type(DriftController.setup)~="function" then return false end
+  if type(DriftController.setup)~="function" or not ensureDriver or not ensureDriver() then return false end
   DriftController.setup(state,{boundsAt=boundsAt,log=writeLog})
   driftReady=true
   return true
 end
-local function ensureDriver()
+ensureDriver=function()
   if driverReady or not Driver then return Driver~=nil end
   if type(Driver.setup)~="function" then return false end
   Driver.setup(CFG,state,{
