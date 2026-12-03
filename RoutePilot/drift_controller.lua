@@ -342,6 +342,8 @@ function DriftController.update(carIndex, car, dt)
   local boundaryError = safePredicted - predictedLateral
   local clearance = math.min(safePredicted - safeMin, safeMax - safePredicted)
   local boundaryRisk = clamp((1.5 - clearance) / 1.5, 0, 1)
+  local outsideSafe = predictedLateral < safeMin or predictedLateral > safeMax
+  local movingOutward = boundaryError * lateralVelocity < -0.05
   -- The classic Driver already closes the path/yaw loop and applies its own
   -- boundary steering. Keep its steering untouched as the base command.
   local desiredCurvature = pursuitCurvature
@@ -470,8 +472,6 @@ function DriftController.update(carIndex, car, dt)
   -- the predicted footprint is outside the safe corridor AND lateral motion
   -- is still carrying the car farther outward. If it is moving inward (or is
   -- nearly stationary), let the classic path/boundary steering recover it.
-  local outsideSafe = predictedLateral < safeMin or predictedLateral > safeMax
-  local movingOutward = boundaryError * lateralVelocity < -0.05
   if outsideSafe and movingOutward then
     local overshoot = math.max(safeMin - predictedLateral,
       predictedLateral - safeMax, 0)
