@@ -692,8 +692,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- sustained corner changes the drift direction.
   local slipMagnitude
   if state.testMode then
-    -- The manual reference holds about 43 degrees of body sideslip here.
-    slipMagnitude=clamp(0.45+math.abs(cueK)*15.0,0.45,0.75)
+    -- The user's measured skidpad trace develops roughly 13-16 degrees of
+    -- sideslip before countersteering. The previous 26-43 degree target was
+    -- not present in the trace and made the controller chase an unattainable
+    -- attitude instead of sustaining the demonstrated slide.
+    slipMagnitude=clamp(0.20+math.abs(cueK)*0.60,0.20,0.28)
   else
     slipMagnitude=clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
   end
@@ -852,14 +855,22 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -- never by the sign of a wrong-way slide. The previous measured-slip sign
     -- reinforced the exact opposite drift: target=-42 deg, measured=+19 deg,
     -- yet it commanded positive steering instead of catching the car left.
-    local targetSlipSign=p.driftSlipTarget>=0 and 1 or -1
-    local counterSteer=targetSlipSign*counterMagnitude
+    -- Countersteer against the measured lateral slide. The requested slip
+    -- sign describes body attitude, not the steering-wheel direction; using
+    -- it directly reversed the countersteer relative to the user's trace.
+    local measuredSlipSign=p.slipAngle>=0 and 1 or -1
+    local counterSteer=measuredSlipSign*counterMagnitude
     -- Enter countersteer as the real rear slide develops, matching the
     -- reference: turn in first, catch the slide around 10-15 degrees.
     local blend=clamp((filteredSlipDeg-4.0)/11.0,0,1)
     blend=blend*blend*(3.0-2.0*blend)
+    -- Before measurable sideslip exists, actively initiate the rotation
+    -- requested by slipRateCommand. Pure path curvature alone is too weak:
+    -- it follows the circle like a grip driver and never breaks the rear
+    -- tyres loose. Once the slide builds, authority transfers to countersteer.
     local pathSteer=clamp(
-      desiredCurvature*CFG.CURVATURE_STEER_GAIN*0.15,-0.10,0.10)
+      (yawFeedforwardCurvature+yawFeedbackCurvature)*
+        CFG.CURVATURE_STEER_GAIN,-0.30,0.30)
     local yawSteer=clamp(
       yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*0.20,-0.08,0.08)
     local crossTrackSteer=clamp(
