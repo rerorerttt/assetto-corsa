@@ -9,18 +9,15 @@ local Driver = require('driver')
 local CFG = {
   MIN_SPEED = 4.5,
   MAX_SPEED = 55.0,
-  MAX_LAT_ACCEL = 7.5,
-  BRAKE_ACCEL = 6.5,
+  MAX_LAT_ACCEL = 13.5,
+  BRAKE_ACCEL = 4.8,
   PLAN_HORIZON = 125.0,
   PLAN_STEP = 2.0,
   SPEED_RISE_RATE = 2.8,
-  SPEED_FALL_RATE = 18.0,
+  SPEED_FALL_RATE = 8.0,
   BETA_MIN = 0.18,
   BETA_MAX = 0.48,
-  BETA_CURVE_GAIN = 5.5,
-  BETA_KP = 0.82,
-  BETA_KD = 0.10,
-  YAW_KP = 1.6,
+  BETA_CURVE_GAIN = 4.0,
   STEER_GAIN = 4.5,
   STEER_RATE = 5.5,
   STEER_FILTER = 0.075,
@@ -314,50 +311,25 @@ function DriftController.update(carIndex, car, dt)
     end
   end
 
-  -- Stage 1 is deliberately a conventional path follower, not a drift model.
-  -- Pure-pursuit aims at a point on the recorded spline; this is the missing
-  -- primary steering term that the old beta/yaw-only controller did not have.
-  -- The normal RoutePilot Driver owns path tracking. Drift mode consumes its
-  -- steering result and adds only a bounded sideslip correction below.
-  local baseSteer, pathState = Driver.calculatePathSteering(carIndex, car, step)
-  if baseSteer == nil or not pathState then return false, 'classic_driver_unavailable' end
-  local lookahead = safe(pathState.lookahead, math.max(8.0, v * 0.45 + 7.0))
-  local pursuitCurvature = safe(pathState.pursuitCurvature)
+  -- A single path/yaw controller owns the steering command. It tracks the
+  -- recorded route with the velocity vector, while body yaw is scheduled to
+  -- create the requested sideslip. No separately filtered steering overlay.
+  local lookahead = math.max(8.0, v * 0.45 + 7.0)
   local left, right = getBounds(current)
-  local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
-  -- The classic Driver has already transformed the saved boundaries into the
-  -- spline frame and accounted for the complete vehicle footprint. Reuse its
-  -- corridor instead of applying raw segment bounds in a different frame.
-  local safeMin = finite(pathState.boundarySafeMin) and
-    pathState.boundarySafeMin or (left + halfWidth + CFG.BOUND_MARGIN)
-  local safeMax = finite(pathState.boundarySafeMax) and
-    pathState.boundarySafeMax or (right - halfWidth - CFG.BOUND_MARGIN)
-  if safeMin > safeMax then
-    local center = (safeMin + safeMax) * 0.5
-    safeMin, safeMax = center, center
-  end
-  local previewTime = clamp(lookahead / math.max(5.0, v), 0.35, 1.25)
-  local predictedLateral = projection.lateral + lateralVelocity * previewTime
-  local safePredicted = clamp(predictedLateral, safeMin, safeMax)
-  local boundaryError = safePredicted - predictedLateral
-  local clearance = math.min(safePredicted - safeMin, safeMax - safePredicted)
-  local boundaryRisk = clamp((1.5 - clearance) / 1.5, 0, 1)
-  local outsideSafe = predictedLateral < safeMin or predictedLateral > safeMax
-  local movingOutward = boundaryError * lateralVelocity < -0.05
-  -- The classic Driver already closes the path/yaw loop and applies its own
-  -- boundary steering. Keep its steering untouched as the base command.
-  local desiredCurvature = pursuitCurvature
 
-  -- Signed beta is the angle from the vehicle's forward axis to its velocity.
-  -- On a positive-curvature (left) bend, positive beta means the nose points
-  -- to the right of the velocity vector. To build that slip, steering must
-  -- initially move right (negative in the RoutePilot steering convention).
-  -- The previous negative feedback sign did exactly the opposite and erased
-  -- the requested drift angle.
-  -- Keep bend direction stable through noisy near-zero curvature samples.
-  -- A reversal is accepted only after the opposite bend is spatially real and
-  -- persists briefly; straight sections fade the requested slip back to zero.
-  local bendCandidate = math.abs(k0) >= 0.006 and (k0 >= 0 and 1 or -1) or 0
+  -- Spatial preview starts the slip before turn-in and suppresses isolated
+  -- curvature spikes from the recorded spline.
+  local k5 = Geometry.sample(route, projection.s + 5.0)
+  local k12 = Geometry.sample(route, projection.s + 12.0)
+  local k22 = Geometry.sample(route, projection.s + 22.0)
+  local driftCurvature =
+    safe(current.k) * 0.20 +
+    safe(k5 and k5.k) * 0.25 +
+    safe(k12 and k12.k) * 0.35 +
+    safe(k22 and k22.k) * 0.20
+
+  local bendCandidate = math.abs(driftCurvature) >= 0.004 and
+    (driftCurvature >= 0 and 1 or -1) or 0
   if p.curvatureSign == nil then p.curvatureSign = bendCandidate end
   if bendCandidate ~= 0 and bendCandidate ~= p.curvatureSign then
     if p.pendingCurvatureSign ~= bendCandidate then
@@ -365,7 +337,7 @@ function DriftController.update(carIndex, car, dt)
       p.pendingCurvatureTime = 0
     else
       p.pendingCurvatureTime = safe(p.pendingCurvatureTime) + step
-      if p.pendingCurvatureTime >= 0.24 then
+      if p.pendingCurvatureTime >= 0.20 then
         p.curvatureSign = bendCandidate
         p.pendingCurvatureSign = nil
         p.pendingCurvatureTime = 0
@@ -375,43 +347,46 @@ function DriftController.update(carIndex, car, dt)
     p.pendingCurvatureSign = nil
     p.pendingCurvatureTime = 0
   end
-  local bendBlend = clamp((math.abs(k0) - 0.002) / 0.010, 0, 1)
-  -- The saved route and boundary controller have absolute priority over
-  -- building slip. When the predicted body footprint approaches an edge,
-  -- fade the drift request out and stop countersteer from cancelling the
-  -- path follower's recovery command. This is especially important in bends:
-  -- the old full-authority yaw loop countersteered while the car was already
-  -- running wide, turning a recoverable line error into a boundary impact.
-  local driftAuthority = clamp((0.68 - boundaryRisk) / 0.43, 0, 1)
-  if outsideSafe and movingOutward then driftAuthority = 0 end
-  local betaMagnitude = clamp(CFG.BETA_MIN + math.abs(k0) *
-    CFG.BETA_CURVE_GAIN, CFG.BETA_MIN, CFG.BETA_MAX) * bendBlend
-  local targetBetaForCurve = (p.curvatureSign or 0) *
-    betaMagnitude * driftAuthority
-  local betaAlpha = clamp(step / (0.18 + step), 0, 1)
-  p.targetBetaFiltered = lerp(safe(p.targetBetaFiltered), targetBetaForCurve, betaAlpha)
+
+  local bendBlend = clamp((math.abs(driftCurvature) - 0.0015) / 0.009, 0, 1)
+  local betaMagnitude = clamp(CFG.BETA_MIN +
+    math.abs(driftCurvature) * CFG.BETA_CURVE_GAIN,
+    CFG.BETA_MIN, 0.42) * bendBlend
+  local targetBetaForCurve = (p.curvatureSign or 0) * betaMagnitude
+  local betaAlpha = clamp(step / (0.22 + step), 0, 1)
+  p.targetBetaFiltered = lerp(
+    safe(p.targetBetaFiltered), targetBetaForCurve, betaAlpha)
   targetBeta = p.targetBetaFiltered
-  -- Closed-loop yaw-rate control is an overlay on the classic path follower,
-  -- never a replacement for it. Its authority is removed near a boundary so
-  -- it cannot countersteer against the inward path correction.
-  local desiredBetaRate = clamp(
-    (targetBeta - beta) * 1.8 - p.betaRate * 0.25, -0.90, 0.90)
-  local targetYawRate = pursuitCurvature * v - desiredBetaRate
-  local yawError = targetYawRate - p.yawFiltered
-  local yawCorrection = clamp(
-    yawError * 1.6 / math.max(12.0, v) * 4.5, -0.24, 0.24) *
-    driftAuthority
-  local correctionAlpha = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
-  p.driftCorrectionFiltered = lerp(
-    safe(p.driftCorrectionFiltered), yawCorrection, correctionAlpha)
-  local correctionStep = CFG.STEER_RATE * step * 0.65
-  p.driftCorrection = safe(p.driftCorrection) + clamp(
-    p.driftCorrectionFiltered - safe(p.driftCorrection),
-    -correctionStep, correctionStep)
-  p.steer = clamp(baseSteer + p.driftCorrection, -0.95, 0.95)
-  p.driftAuthority = driftAuthority
-  p.baseSteer = baseSteer
+
+  local driftControl = {
+    targetBeta = targetBeta,
+    beta = beta,
+    betaRate = p.betaRate
+  }
+  local steerTarget, pathState, rawSteer =
+    Driver.calculatePathSteering(carIndex, car, step, driftControl)
+  if steerTarget == nil or not pathState then
+    return false, 'unified_driver_unavailable'
+  end
+  p.steer = steerTarget
+  p.baseSteer = safe(pathState.rawSteer, rawSteer)
+  p.driftCorrection = 0
+  p.driftAuthority = safe(pathState.driftAuthority)
   p.targetBeta = targetBeta
+  local lookaheadUsed = safe(pathState.lookahead, lookahead)
+  local pursuitCurvature = safe(pathState.pursuitCurvature)
+  local safeMin = safe(pathState.boundarySafeMin, -1.5)
+  local safeMax = safe(pathState.boundarySafeMax, 1.5)
+  local previewTime = clamp(lookaheadUsed / math.max(5.0, v), 0.35, 1.25)
+  local predictedLateral = projection.lateral + lateralVelocity * previewTime
+  local safePredicted = clamp(predictedLateral, safeMin, safeMax)
+  local boundaryError = safePredicted - predictedLateral
+  local clearance = math.min(safePredicted - safeMin, safeMax - safePredicted)
+  local boundaryRisk = clamp((1.5 - clearance) / 1.5, 0, 1)
+  local outsideSafe = predictedLateral < safeMin or predictedLateral > safeMax
+  local movingOutward = boundaryError * lateralVelocity < -0.05
+  local targetYawRate = safe(pathState.driftTargetYawRate, pursuitCurvature * v)
+  local yawError = safe(pathState.yawRateFeedbackError)
 
   -- Build a stable backward speed envelope on a fixed arc-length grid.
   -- Curvature is averaged over a short spatial window to suppress spline
@@ -463,8 +438,8 @@ function DriftController.update(carIndex, car, dt)
   local speedError = targetSpeed - v
   local gas = clamp(0.30 + speedError * 0.085, 0.0, 1.0)
   local brake = 0.0
-  if v > targetSpeed + 0.45 then
-    brake = clamp((v - targetSpeed - 0.45) * 0.28, 0.0, 1.0)
+  if v > targetSpeed + 0.80 then
+    brake = clamp((v - targetSpeed - 0.80) * 0.18, 0.0, 0.75)
     gas = 0.0
   end
 
@@ -520,11 +495,12 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=LINE_TRACK id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f steer=%.3f baseSteer=%.3f driftCorr=%.3f driftAuth=%.2f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f axleValid=%d',
+    H.log('DRIFT_TRACE phase=LINE_TRACK id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f kPlan=%.5f steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f axleValid=%d',
       carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
-      yawRate, targetYawRate, yawError, k0, p.steer, baseSteer,
-      p.driftCorrection, driftAuthority, p.gas, p.brake,
+      yawRate, targetYawRate, yawError, k0, driftCurvature, p.steer,
+      safe(pathState.rawSteer), p.driftAuthority, p.betaRate,
+      safe(pathState.driftDesiredBetaRate), p.gas, p.brake,
       p.rearWheelSlip, p.rearTyreSlip, boundaryRisk, boundaryError,
       projection.distance, p.axleValid and 1 or 0)
   end
