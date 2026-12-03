@@ -602,15 +602,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
     -- The old 0.78 * path-curvature cap prevented yaw feedback from opposing
     -- Pure Pursuit at all: it could only cancel 78% of the path command. The
     -- controller needs enough bounded authority to create the requested slip.
-    yawCorrectionLimit=math.min(0.12,
-      math.max(0.025,maxPathCurvature*2.6))
+    -- The recorded runs showed a persistent yaw-rate deficit: the
+    -- Pure Pursuit term was stronger than the drift yaw loop, so betaTarget
+    -- rose to 0.42 rad while measured beta stayed near zero. Give the
+    -- counter-yaw loop enough bounded authority to oppose path pursuit.
+    yawCorrectionLimit=math.min(0.18,
+      math.max(0.045,maxPathCurvature*4.0))
   end
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=driftControl and
     clamp((speed-3.5)/8.5,0.25,1) or clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
-    local yawFeedbackGain=driftControl and 2.25 or 1.6
+    local yawFeedbackGain=driftControl and 4.0 or 1.6
     yawFeedbackCurvature=clamp(
       yawError*yawFeedbackGain/math.max(12.0,speed)*yawSpeedFade,
       -yawCorrectionLimit,yawCorrectionLimit)
