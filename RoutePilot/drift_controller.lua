@@ -180,7 +180,6 @@ function DriftController.reset(carIndex)
 end
 
 function DriftController.failSafe(carIndex, reason)
-  state = state or nil
   local p = state and state.drift and state.drift.cars and state.drift.cars[carIndex]
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
@@ -195,11 +194,9 @@ end
 
 function DriftController.update(carIndex, car, dt)
   if not state or not H or not car or not car.isActive then return false, 'inactive' end
-  if car.physicsAvailable == false or not car.localVelocity or
-      not car.localAngularVelocity or not car.wheels then
+  if car.physicsAvailable == false or not car.velocity or not car.look then
     return false, 'physics_unavailable'
   end
-  if safe(car.tractionType, -1) ~= 0 then return false, 'not_rwd' end
   if #state.nodes < 3 then return false, 'route_missing' end
   if not refreshRoute() then return false, 'route_invalid' end
 
@@ -216,7 +213,6 @@ function DriftController.update(carIndex, car, dt)
   local step = physicsDt(car, p, dt)
   local projection = project(car, p, speed, step)
   if not projection then
-    p.routeLocked = false
     p.lostTime = safe(p.lostTime) + step
     -- Stay in exclusive RoutePilot control while reacquiring the recorded line.
     -- A brief projection miss must never switch this car to the unrelated
