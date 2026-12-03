@@ -2125,7 +2125,7 @@ function Driver.observePlayer(car, dt)
   -- AI-only steering diagnostics above would otherwise never run for CAR=0.
   -- Keep the ordinary one-second CAR= snapshot unchanged and emit a separate,
   -- higher-rate observation record when the Dev switch is enabled.
-  if state.steeringDiagnostics then
+  if state.steeringDiagnostics or state.playerTelemetryDiagnostics then
     local diagDt=math.max(0,safeNumber(dt,0.016))
     p.playerDiagTimer=(p.playerDiagTimer or 0)+diagDt
     local localVelocity=car.localVelocity
@@ -2165,7 +2165,8 @@ function Driver.observePlayer(car, dt)
 end
 
 function Driver.telemetryLine(i, car, p)
-  local bl, br = p.player and 0 or H.boundsAt(p.segIdx)
+  local bl, br
+  if p.player then bl,br=0,0 else bl,br=H.boundsAt(p.segIdx) end
   local steerLimit=p.player and math.max(1,safeNumber(car.steerLock,540)*0.99) or (CFG.STEER_LIMIT-0.01)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
