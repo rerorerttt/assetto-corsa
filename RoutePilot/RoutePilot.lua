@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.1 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.2 (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -878,8 +878,13 @@ function script.update(dt)
                   state.driftFallbacks[i]=reason
                   writeLog("DRIFT_FALLBACK id=%d reason=%s",i,tostring(reason))
                 end
-                if not driverReady then ensureDriver() end
-                okc,erc=pcall(Driver.update,i,car,dt)
+                -- Drift mode owns the car exclusively. Never hand a failed
+                -- drift update to the ordinary traffic Driver: that controller
+                -- follows a different objective and corrupts drift route state.
+                if DriftController.failSafe then
+                  pcall(DriftController.failSafe,i,reason)
+                end
+                okc,erc=true,nil
               end
             else
               okc,erc=pcall(Driver.update,i,car,dt)
@@ -1212,5 +1217,5 @@ if ac.onRelease then
 end
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.1 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
+writeLog("ROUTEPILOT 0.9.2 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
 flushLog()
