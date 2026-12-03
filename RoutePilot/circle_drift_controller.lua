@@ -140,8 +140,7 @@ local function projectTestPath(points, position, velocityX, velocityZ, speed)
   end
   if remaining>0 then
     tangentX,tangentZ=normalize(dx,dz)
-    targetX,targetZ=a.x+dx
-    targetZ=b.z
+    targetX,targetZ=a.x+dx,a.z+dz
   end
   local tx,tz=normalize(targetX-position.x,targetZ-position.z)
   local ex,ez=position.x-bestX,position.z-bestZ
@@ -150,7 +149,6 @@ local function projectTestPath(points, position, velocityX, velocityZ, speed)
   local tangentPrev=points[math.max(1,bestIndex-3)]
   local tangentNext=points[math.min(#points,bestIndex+3)]
   local cx,cz=normalize(tangentNext.x-tangentPrev.x,tangentNext.z-tangentPrev.z)
-  local tangent=normalize(dx,dz)
   local curvature=signedAngle(tangentX,tangentZ,cx,cz)/math.max(2.0,lookahead*0.55)
   return {
     targetX=targetX,targetZ=targetZ,tangentX=tangentX,tangentZ=tangentZ,
