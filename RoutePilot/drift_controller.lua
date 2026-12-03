@@ -837,14 +837,15 @@ function DriftController.update(carIndex, car, dt)
   -- torque. Service brake is reserved for a substantial sustained overspeed;
   -- small speed errors must not extinguish the drift.
   if committedDrift then
-    gas = clamp(0.88 + speedError * 0.035, 0.58, 1.0)
-    if ignitionActive then
-      gas = 1.0
-    elseif overspeed > 2.0 then
-      -- Do not use the service brake to regulate a committed slide: it
-      -- unloads rear drive torque and extinguishes wheelspin. Reduce engine
-      -- torque progressively; boundary recovery remains the brake authority.
-      gas = clamp(0.72 - (overspeed - 2.0) * 0.12, 0.35, 0.72)
+    -- Initiation is not permission to ignore the speed planner. The previous
+    -- ignition gate forced 100% throttle whenever beta had not reached its
+    -- requested sign; on the skidpad this accelerated from 9 to 19.5 m/s
+    -- against a 14 m/s target, then hit the boundary brake. Use speed error
+    -- as the primary torque envelope in every drift phase.
+    gas = clamp(0.72 + speedError * 0.12, 0.08, 1.0)
+    if overspeed > 1.0 then
+      gas = math.min(gas,
+        clamp(0.52 - (overspeed - 1.0) * 0.10, 0.12, 0.52))
     end
   elseif overspeed > 0.35 then
     brake = clamp((overspeed - 0.35) * 0.34, 0.10, 0.85)
@@ -920,17 +921,20 @@ function DriftController.update(carIndex, car, dt)
   local tractionCorrection
   local gasBeforeTraction = gas
   if ignitionActive then
-    -- First create rear-wheelspin and a real body/velocity slip angle.
-    -- Do not close the throttle for being below the slip target before the
-    -- tyres have broken traction. Keep drive torque high; only soften truly
-    -- excessive wheelspin, never snap to zero throttle during initiation.
-    if measuredRearSlip < 0.18 then
-      gas = math.max(gas, 0.98)
+    -- Create wheelspin only while the car still has speed headroom and the
+    -- predicted footprint is comfortably inside the corridor. Once the rear
+    -- tyres are already spinning hard, more throttle cannot substitute for
+    -- the missing body sideslip; steering must create the correct vector.
+    if measuredRearSlip < 0.18 and speedError > -0.5 and boundaryRisk < 0.55 then
+      gas = math.max(gas, 0.88)
     elseif measuredRearSlip > 0.75 then
-      gas = gas * clamp(1.0 - (measuredRearSlip - 0.75) / 1.8, 0.55, 1.0)
+      gas = gas * clamp(1.0 - (measuredRearSlip - 0.75) / 0.85, 0.18, 1.0)
     end
-    -- Reapply the predictive corridor torque ceiling after ignition demand;
-    -- power-over initiation must never override a near-boundary safety limit.
+    local betaExcess = math.abs(beta) - math.abs(targetBeta) - 0.08
+    if betaExcess > 0 then
+      gas = gas * clamp(1.0 - betaExcess * 0.9, 0.45, 1.0)
+    end
+    -- Safety always wins over initiation torque.
     if outsideSafe or boundaryRisk > 0.88 then
       gas = math.min(gas, 0.32)
     elseif boundaryRisk > 0.70 then
@@ -940,11 +944,21 @@ function DriftController.update(carIndex, car, dt)
   elseif committedDrift then
     local excess = measuredRearSlip - targetRearSlip
     if excess > 0 then
-      -- Wheelspin is expected during a power-over drift. Modulate torque
-      -- gently instead of collapsing it when a wheel briefly spins fast.
-      gas = gas * clamp(1.0 - excess / 1.20, 0.55, 1.0)
-    else
-      gas = clamp(gas + (-excess) * 1.25, 0.55, 1.0)
+      -- Reduce torque in proportion to actual rear-wheelspin; do not retain
+      -- the old 55% floor when the tyres are spinning far beyond target.
+      gas = gas * clamp(1.0 - excess / 0.75, 0.18, 1.0)
+    elseif speedError > -0.5 then
+      gas = clamp(gas + math.min(0.18, (-excess) * 0.65), 0.0, 1.0)
+    end
+    -- Body sideslip is the vehicle-slide signal; wheel slip alone only says
+    -- the driven tyres are spinning. Back off further if the body angle itself
+    -- has exceeded the planned drift angle, regardless of its sign.
+    local betaExcess = math.abs(beta) - math.abs(targetBeta) - 0.08
+    if betaExcess > 0 then
+      gas = gas * clamp(1.0 - betaExcess * 0.9, 0.45, 1.0)
+    elseif math.abs(beta) < math.abs(targetBeta) * 0.55 and
+        measuredRearSlip < targetRearSlip * 0.90 and speedError > -0.5 then
+      gas = math.min(1.0, gas + 0.12)
     end
     tractionCorrection = gas - gasBeforeTraction
   else
