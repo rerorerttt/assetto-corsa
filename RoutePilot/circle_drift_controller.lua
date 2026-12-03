@@ -324,14 +324,20 @@ function CircleDrift.update(carIndex, car, dt)
     2.0 * math.sin(courseError) / lookahead,
     -CFG.COURSE_CORRECTION_LIMIT, CFG.COURSE_CORRECTION_LIMIT)
   desiredCourseCurvature = path and
-    clamp(path.curvature * 0.55 + courseCorrection, -0.16, 0.16) or
+    clamp(path.curvature * 0.15 + courseCorrection * 0.85, -0.16, 0.16) or
     (p.turnSign / CFG.RADIUS + courseCorrection)
   local desiredCourseYawRate = desiredCourseCurvature * math.max(speed, 2.0)
 
   -- The body must rotate at the course yaw rate minus the requested change
   -- in sideslip. This is the inner yaw loop; beta is measured from the real
   -- velocity vector, never inferred from the car's facing direction alone.
-  local betaError = CFG.TARGET_BETA - p.betaFiltered
+  if math.abs(desiredCourseCurvature) > 0.002 then
+    p.lastTurnDirection = desiredCourseCurvature >= 0 and 1 or -1
+  end
+  local turnDirection = p.lastTurnDirection or
+    (desiredCourseCurvature >= 0 and 1 or -1)
+  local signedTargetBeta = turnDirection * CFG.TARGET_BETA
+  local betaError = signedTargetBeta - p.betaFiltered
   local desiredBetaRate = clamp(
     betaError * CFG.BETA_P - p.betaRateFiltered * CFG.BETA_D,
     -0.38, 0.38)
@@ -343,7 +349,6 @@ function CircleDrift.update(carIndex, car, dt)
 
   -- Explicit countersteer: as body-to-velocity slip grows, front wheels
   -- turn against the orbit direction instead of steering into it.
-  local turnDirection = desiredCourseYawRate >= 0 and 1 or -1
   local counterSteer = -turnDirection * clamp(
     math.abs(p.betaFiltered) * 0.90 + math.abs(betaError) * 0.28,
     0.0, 0.72)
@@ -385,7 +390,7 @@ function CircleDrift.update(carIndex, car, dt)
   p.speed, p.beta, p.yawRate = speed, beta, actualYaw
   p.radiusNow, p.radiusError = radialDistance, radialError
   p.radialVelocity, p.courseError = radialVelocity, courseError
-  p.targetYawRate, p.targetBeta = targetYawRate, CFG.TARGET_BETA
+  p.targetYawRate, p.targetBeta = targetYawRate, signedTargetBeta
   p.rearWheelSlip, p.desiredCourseYawRate = rearSlip, desiredCourseYawRate
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
@@ -399,7 +404,7 @@ function CircleDrift.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log("CIRCLE_DRIFT_TRACE id=%d v=%.2f radius=%.2f radiusErr=%.2f beta=%.3f betaTarget=%.3f betaRate=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseErr=%.3f courseYaw=%.3f radialV=%.2f rearSlip=%.3f steer=%.3f gas=%.3f brake=%.3f center=%.2f,%.2f pos=%.2f,%.2f vel=%.2f,%.2f",
+    H.log("CIRCLE_DRIFT_TRACE id=%d v=%.2f pathError=%.2f lateralErr=%.2f beta=%.3f betaTarget=%.3f betaRate=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseErr=%.3f courseYaw=%.3f radialV=%.2f rearSlip=%.3f steer=%.3f gas=%.3f brake=%.3f center=%.2f,%.2f pos=%.2f,%.2f vel=%.2f,%.2f",
       carIndex, speed, radialDistance, radialError, beta,
       CFG.TARGET_BETA, p.betaRateFiltered, actualYaw, targetYawRate,
       yawError, courseError, desiredCourseYawRate, radialVelocity,
