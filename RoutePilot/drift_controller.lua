@@ -611,8 +611,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- The previous high-gain prediction feedback changed sign every time the
   -- lateral velocity crossed zero, producing full-lock left/right oscillation
   -- on straights. Main path tracking remains responsible for normal steering.
-  local boundaryCurvature=clamp(1.2*boundaryError/
-    (boundaryDistance*boundaryDistance),-0.06,0.06)
+  -- Boundary prediction was overpowering the drift-attitude loop as soon as
+  -- the body/velocity path approached the corridor edge. In the shape test,
+  -- keep this as a small safety trim rather than a second path controller.
+  local boundaryGain=state.testMode and 0.35 or 1.2
+  local boundaryLimit=state.testMode and 0.025 or 0.06
+  local boundaryCurvature=clamp(boundaryGain*boundaryError/
+    (boundaryDistance*boundaryDistance),-boundaryLimit,boundaryLimit)
   desiredCurvature=desiredCurvature+boundaryCurvature
   local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
   p.lateralVelocityFiltered=lerp(
@@ -774,7 +779,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local slipBuildFade=state.testMode and
     (p.testDriftInitiated and clamp((speed-2.5)/4.5,0,1) or 0.0) or
     clamp((speed-8.0)/8.0,0,1)
-  local slipBuildRate=state.testMode and 0.30 or 0.10
+  -- The manual reference establishes large body/velocity separation almost
+  -- immediately. The old ramp left several metres of ordinary-grip travel
+  -- before the requested drift angle became meaningful.
+  local slipBuildRate=state.testMode and 0.72 or 0.10
   local slipStep=slipBuildRate*math.max(0.0,dt)*slipBuildFade
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
@@ -920,8 +928,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       (math.abs(safeNumber(p.driftSlipTarget))-
         math.abs(safeNumber(p.slipAngle)))/
         math.max(0.12,math.abs(safeNumber(p.driftSlipTarget))),0,1)
-    local pathAuthority=1.0-0.35*slipDeficit
-    local attitudeAuthority=1.0+0.70*slipDeficit
+    -- During initiation the route servo must not cancel the body rotation
+    -- needed to create the slide. Keep it as a weak velocity-path guide, while
+    -- measured slip/yaw feedback establishes and holds the requested angle.
+    -- Restore path authority as actual slip converges to the target.
+    local pathAuthority=0.18+0.42*(1.0-slipDeficit)
+    local attitudeAuthority=1.8+0.8*slipDeficit
     rawSteer=pathSteer*pathAuthority+
       attitudeSteer*attitudeAuthority+
       yawCorrectionSteer+slipCountersteer
@@ -2198,7 +2210,15 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     local yawTrim=1.0-0.48*clamp((yawRisk-0.25)/0.65,0,1)
     if rpm>7600 then gas=math.min(gas,0.18) end
     gas=gas*speedTrim*boundaryTrim*yawTrim
-    if p.offTrackRecovering or p.emergencyEscape then gas=0 end
+    -- Do not kill rear-axle torque after a brief projection error in the drift
+    -- test. That created a one-way failure: the car crossed the edge, lost
+    -- drive, and coasted farther away while the recovery steering kept acting.
+    if p.emergencyEscape then gas=0 end
+    if p.offTrackRecovering and state.testMode then
+      gas=math.max(gas,0.34)
+    elseif p.offTrackRecovering then
+      gas=0
+    end
 
     local gasTarget=clamp(gas,0,1.0)
     local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
