@@ -689,11 +689,11 @@ function DriftController.update(carIndex, car, dt)
     brake = math.max(brake, recoveryBrake)
   elseif outsideSafe and movingOutward then
     gas = math.min(gas, 0.42)
-    brake = 0.0
+    -- Preserve braking only if the independent speed controller has already
+    -- identified a sustained overspeed; prediction alone adds no brake.
   elseif outsideSafe then
     local inwardRecovery = boundaryError * lateralVelocity > 0.05
     gas = math.min(gas, inwardRecovery and 0.68 or 0.50)
-    brake = 0.0
   elseif boundaryRisk > 0.82 then
     gas = math.min(gas, movingOutward and 0.58 or 0.72)
   elseif boundaryRisk > 0.65 then
