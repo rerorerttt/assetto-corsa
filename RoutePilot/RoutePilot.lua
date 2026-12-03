@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.5 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.6 (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -24,6 +24,8 @@ local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
+local okDriftTest, DriftTest = pcall(require, "drift_test")
+if not okDriftTest or type(DriftTest) ~= "table" or not DriftTest.build then DriftTest = nil end
 
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
@@ -50,6 +52,11 @@ local state = {
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
+  testDrift={shape="circle",active=false,status="Готов к тесту",geometry=nil},
+}
+local testDriftState={
+  enabled=true, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
+  p={}, spawnHints={}, steeringDiagnostics=false, testMode=true,
 }
 local logger=nil
 if Logger and type(Logger.new)=="function" then
@@ -803,6 +810,140 @@ local function ensureDrift()
   driftReady=true
   return true
 end
+
+local function testBoundsAt(index)
+  local n=#testDriftState.nodes
+  if n<1 then return -3.5,3.5 end
+  local i=((index-1)%n)+1
+  return testDriftState.boundsL[i] or -3.5,
+    testDriftState.boundsR[i] or 3.5
+end
+
+local function testDriftHelpers()
+  return {
+    boundsAt=testBoundsAt,
+    log=writeLog,
+    teleportHome=function() return false end,
+  }
+end
+
+local function restoreMainDriftController()
+  if not Drift or not driftReady then return end
+  Drift.setup(CFG,state,driverHelpers())
+  if #state.nodes>=3 then
+    local route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
+      state.loopRoute,ac.getSim())
+    if not route then
+      state.driftPathError=reason
+      writeLog("DRIFT_RESTORE_BUILD_FAIL reason=%s",tostring(reason))
+    end
+  end
+end
+
+local function startTestDrift()
+  local test=state.testDrift
+  if test.active then return true end
+  if not Drift or not DriftTest then
+    test.status="Модуль тестового дрифта недоступен"
+    return false
+  end
+  if state.driftMode then
+    test.status="Сначала выключите основной Drift Mode"
+    return false
+  end
+  if state.recLine or state.recBounds then
+    test.status="Остановите запись маршрута или границ"
+    return false
+  end
+  local car=ac.getCar(0)
+  if not car or not car.isActive or not car.position then
+    test.status="Машина игрока недоступна"
+    return false
+  end
+  local direction=car.look
+  if car.velocity then
+    local vx,vz=safeNumber(car.velocity.x),safeNumber(car.velocity.z)
+    if math.sqrt(vx*vx+vz*vz)>1.5 then direction=car.velocity end
+  end
+  local geometry,reason=DriftTest.build(test.shape,car.position,direction,3.5)
+  if not geometry then
+    test.status="Ошибка геометрии: "..tostring(reason)
+    return false
+  end
+
+  -- This is a separate controller state. The saved route, saved boundaries,
+  -- traffic state and normal Drift Mode state remain untouched.
+  testDriftState.nodes=geometry.nodes
+  testDriftState.boundsL=geometry.boundsL
+  testDriftState.boundsR=geometry.boundsR
+  testDriftState.loopRoute=true
+  testDriftState.p={}
+  testDriftState.spawnHints={}
+  testDriftState.testMode=true
+
+  if not ensureDrift() then
+    test.status="Drift Controller недоступен"
+    return false
+  end
+  Drift.setup(CFG,testDriftState,testDriftHelpers())
+  local route,buildReason=Drift.build(testDriftState.nodes,
+    testDriftState.boundsL,testDriftState.boundsR,true,ac.getSim())
+  if not route then
+    restoreMainDriftController()
+    test.status="Не удалось построить фигуру: "..tostring(buildReason)
+    writeLog("DRIFT_TEST_BUILD_FAIL shape=%s reason=%s",
+      tostring(test.shape),tostring(buildReason))
+    return false
+  end
+
+  if state.p[0] then releaseCar(0) end
+  test.geometry=geometry
+  test.active=true
+  test.status=car.isAIControlled and "Дрифт-тест активен" or
+    "Включите Ctrl+8 для управления машиной"
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=DRIFT",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
+  flushLog()
+  return true
+end
+
+local function stopTestDrift(reason)
+  local test=state.testDrift
+  if not test.active then return end
+  if Drift then pcall(Drift.releaseCar,0) end
+  testDriftState.p={}
+  test.active=false
+  test.status=reason or "Тест дрифта остановлен"
+  restoreMainDriftController()
+  writeLog("DRIFT_TEST_OFF reason=%s",tostring(reason or "user"))
+  flushLog()
+end
+
+local function updateTestDrift(player,dt)
+  local test=state.testDrift
+  if not test.active then return end
+  if not player or not player.isActive then
+    test.status="Ожидание машины игрока"
+    return
+  end
+  if not player.isAIControlled then
+    if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0) end
+    test.status="Тест готов — включите Ctrl+8"
+    return
+  end
+  local ok,result,reason=pcall(Drift.update,0,player,dt)
+  if not ok then
+    test.status="Ошибка контроллера: "..tostring(result)
+    writeLog("DRIFT_TEST_UPDATE_ERROR err=%s",tostring(result))
+    if Drift.failSafe then pcall(Drift.failSafe,0,result) end
+  elseif result==false then
+    test.status="Контроллер: "..tostring(reason or "ожидание")
+    if Drift.failSafe then pcall(Drift.failSafe,0,reason) end
+  else
+    test.status="Дрифт-тест активен | "..tostring(test.shape)
+  end
+end
+
 function script.update(dt)
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
@@ -810,6 +951,7 @@ function script.update(dt)
     local sim=ac.getSim()
     if not sim then return end
     local player=ac.getCar(0)
+    if state.testDrift.active then updateTestDrift(player,dt) end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
     if state.enabled and state.loaded and #state.nodes>=2 then
@@ -818,7 +960,8 @@ function script.update(dt)
     -- Initialize the cloned rally-drift driver once the saved route and
     -- boundaries are available. Its racing-line geometry is shared with
     -- the standard driver; no separate weave path is generated.
-    if Drift and #state.nodes>=3 and not state.recLine and not state.recBounds and
+    if Drift and not state.testDrift.active and #state.nodes>=3 and
+        not state.recLine and not state.recBounds and
         not state.driftPathAttempted and ensureDrift() and not Drift.getRoute() then
       state.driftPathAttempted=true
       local route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
@@ -857,7 +1000,7 @@ function script.update(dt)
     end
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
-      not state.driftMode and Driver and playerAI or false
+      not state.driftMode and not state.testDrift.active and Driver and playerAI or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
@@ -877,7 +1020,9 @@ function script.update(dt)
         for i=0,sim.carsCount-1 do
           local car=ac.getCar(i)
           local shouldDrive=car and car.isActive and car.isAIControlled
-          if i==0 then shouldDrive=shouldDrive and playerAI end
+          if i==0 then
+            shouldDrive=shouldDrive and playerAI and not state.testDrift.active
+          end
           if shouldDrive then
             driveOrder[#driveOrder+1]=i
           elseif state.p[i] then
@@ -943,6 +1088,21 @@ end
 -- (data is written only under the car; the loop segment is never shown far).
 -- Finished track ("Показать линии"): the whole route at long distance.
 render.on('main.track.transparent', function()
+  local test=state.testDrift
+  if test and test.active and test.geometry then
+    pcall(function()
+      render.setDepthMode(render.DepthMode.Off)
+      local g=test.geometry
+      local yellow=rgbm(1.0,0.82,0.05,1)
+      local red=rgbm(0.85,0.12,0.12,1)
+      for i=1,#g.nodes do
+        local j=i%#g.nodes+1
+        render.debugLine(g.nodes[i],g.nodes[j],yellow)
+        if g.leftVisible[i] then render.debugLine(g.left[i],g.left[j],red) end
+        if g.rightVisible[i] then render.debugLine(g.right[i],g.right[j],red) end
+      end
+    end)
+  end
   local n=#state.nodes
   if n<2 then return end
   local isRec=state.recLine or state.recBounds
@@ -1117,7 +1277,9 @@ function windowMain(dt)
         if ui.button(state.driftMode and "Дрифт: ВКЛ" or "Дрифт: ВЫКЛ",vec2(118,22)) then
           writeLog("DRIFT_BUTTON_CLICK current=%s",tostring(state.driftMode))
           flushLog()
-          if not Drift then
+          if state.testDrift.active then
+            state.status="Сначала остановите тест дрифта"
+          elseif not Drift then
             state.status="Drift module unavailable"
             writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
           elseif not state.driftMode then
@@ -1238,8 +1400,94 @@ function windowMain(dt)
     end
   end
 end
+local function drawDriftTestMap(q0,q1)
+  local test=state.testDrift
+  if not test.geometry then
+    local preview=DriftTest and DriftTest.build(test.shape,nil,nil,3.5) or nil
+    test.geometry=preview
+  end
+  local g=test.geometry
+  if not g or #g.nodes<2 then
+    ui.text("Геометрия тестовой фигуры недоступна")
+    return
+  end
+  local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
+  for i=1,#g.nodes do
+    local p=g.nodes[i]
+    minX=math.min(minX,p.x); maxX=math.max(maxX,p.x)
+    minZ=math.min(minZ,p.z); maxZ=math.max(maxZ,p.z)
+  end
+  local pad=5
+  local scale=math.min(
+    (q1.x-q0.x)/(math.max(1,maxX-minX)+pad*2),
+    (q1.y-q0.y)/(math.max(1,maxZ-minZ)+pad*2))
+  local cx=(minX+maxX)*0.5
+  local cz=(minZ+maxZ)*0.5
+  local mx=(q0.x+q1.x)*0.5
+  local my=(q0.y+q1.y)*0.5
+  local function screen(p)
+    return vec2(mx+(p.x-cx)*scale,my+(p.z-cz)*scale)
+  end
+  ui.drawRectFilled(q0,q1,rgbm(0.055,0.06,0.075,1),5)
+  ui.drawRect(q0,q1,rgbm(0.28,0.30,0.34,1),5)
+  for i=1,#g.nodes do
+    local j=i%#g.nodes+1
+    if g.leftVisible[i] then
+      ui.drawLine(screen(g.left[i]),screen(g.left[j]),rgbm(0.85,0.12,0.12,1),2)
+    end
+    if g.rightVisible[i] then
+      ui.drawLine(screen(g.right[i]),screen(g.right[j]),rgbm(0.85,0.12,0.12,1),2)
+    end
+    ui.drawLine(screen(g.nodes[i]),screen(g.nodes[j]),rgbm(1,0.82,0.05,1),3)
+  end
+  if test.active then
+    local car=ac.getCar(0)
+    if car and car.position then
+      ui.drawCircleFilled(screen(car.position),5,rgbm(0,0.85,1,1),12)
+    end
+  else
+    ui.drawCircleFilled(screen(g.nodes[1]),5,rgbm(0,0.85,1,1),12)
+  end
+end
+
+function windowTestDrift(dt)
+  local ok,err=pcall(function()
+    local test=state.testDrift
+    ui.text("Автономный тест дрифта по геометрическим фигурам")
+    local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
+    for i,s in ipairs(shapes) do
+      if i>1 then ui.sameLine(0,5) end
+      if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,27)) and not test.active then
+        test.shape=s[1]
+        test.geometry=nil
+        test.status="Выбрана фигура: "..s[2]
+        writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
+      end
+    end
+    if ui.button(test.active and "Остановить тест" or "Включить дрифт",vec2(-0.5,30)) then
+      if test.active then stopTestDrift("Тест дрифта остановлен")
+      else startTestDrift() end
+    end
+    ui.text("Состояние: "..tostring(test.status))
+    ui.text("Коридор: 7 м общей ширины (±3,5 м от центральной линии)")
+    ui.text("Жёлтая — траектория; красные — внешние границы. В зоне пересечения восьмёрки коридоры объединены.")
+    ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
+      "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
+    local ws=ui.windowSize()
+    local top=154
+    if ws and ws.y>top+80 then
+      drawDriftTestMap(vec2(0,top),vec2(ws.x,ws.y))
+    end
+  end)
+  if not ok then
+    writeLog("DRIFT_TEST_WINDOW_ERROR err=%s",tostring(err))
+    pcall(ui.text,"Ошибка окна теста дрифта — см. routepilot_trace.txt")
+  end
+end
+
 if ac.onRelease then
   ac.onRelease(function()
+    if state.testDrift and state.testDrift.active then stopTestDrift("Приложение выгружается") end
     if Drift then Drift.releaseAll() end
     for idx in pairs(state.p) do releaseCar(idx) end
     if logger and logger.shutdown then
