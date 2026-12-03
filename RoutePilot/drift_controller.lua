@@ -704,17 +704,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- the body points outside/right of the velocity vector, so the signed
   -- slip target is opposite to the route-curvature sign.
   local requestedSlip=-driftSign*slipMagnitude
-  -- Start with zero requested body angle. Initialising this state to
-  -- requestedSlip preloaded the complete 24-39 degree target on frame one;
-  -- the controller then tried to create that angle during launch, which
-  -- explains the near-immediate spin despite the supposed gradual ramp.
+  -- Start with zero requested body angle. The test target is deliberately
+  -- limited to the 11-16 degree slide measured in the manual skidpad trace;
+  -- it is ramped in after the car has enough speed to generate lateral force.
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
   -- Establish the slide only after the car has enough forward speed for the
   -- tyres to generate a stable lateral force. The target grows gradually and
   -- remains latched once established; no launch-time yaw impulse is stored.
   local slipBuildFade,slipBuildRate
   if state.testMode then
-    -- The reference builds about 20 degrees of sideslip in its first second.
+    -- Build the trace-matched 13-16 degree slide progressively after launch.
     slipBuildFade=clamp((speed-4.0)/4.0,0,1)
     slipBuildRate=0.35
   else
@@ -851,13 +850,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       safeNumber(p.testSlipMagnitudeFiltered),math.abs(p.slipAngle),slipFilterAlpha)
     local filteredSlipDeg=math.deg(p.testSlipMagnitudeFiltered)
     local counterMagnitude=testCountersteerMagnitude(p.testSlipMagnitudeFiltered)
-    -- Countersteer direction is fixed by the requested/manual drift direction,
-    -- never by the sign of a wrong-way slide. The previous measured-slip sign
-    -- reinforced the exact opposite drift: target=-42 deg, measured=+19 deg,
-    -- yet it commanded positive steering instead of catching the car left.
-    -- Countersteer against the measured lateral slide. The requested slip
-    -- sign describes body attitude, not the steering-wheel direction; using
-    -- it directly reversed the countersteer relative to the user's trace.
+    -- The trace shows the steering wheel following the measured slide sign
+    -- during the catch phase. Use the filtered slide magnitude for authority
+    -- and its measured sign for direction; do not infer wheel direction from
+    -- the requested body-slip target.
     local measuredSlipSign=p.slipAngle>=0 and 1 or -1
     local counterSteer=measuredSlipSign*counterMagnitude
     -- Enter countersteer as the real rear slide develops, matching the
