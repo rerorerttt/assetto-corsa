@@ -838,13 +838,17 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if state.testMode then
     -- Countersteer calibration from routepilot_trace_my_test.txt, normalized
     -- by the 500-degree steering lock reported by the SDK for this car.
-    local slipDeg=math.deg(math.abs(p.slipAngle))
-    local counterMagnitude=testCountersteerMagnitude(p.slipAngle)
+    local targetSlipDeg=math.deg(math.abs(safeNumber(p.driftSlipTarget)))
+    -- The reference keeps countersteering after the slide is established.
+    -- Gating on measured slip made the command disappear whenever the rear
+    -- tyres briefly regained grip, so the car then ran off the circle.
+    -- Use the commanded attitude for both magnitude and transition; measured
+    -- slip remains feedback for the yaw controller, not an on/off switch.
+    local counterMagnitude=testCountersteerMagnitude(p.driftSlipTarget)
     local driftSign=p.driftSlipTarget>=0 and 1 or -1
     local counterSteer=driftSign*counterMagnitude
-    -- Transition from normal turn-in to countersteer by about 15 degrees,
-    -- matching the entry seen in the manual reference trace.
-    local blend=clamp((slipDeg-4.0)/11.0,0,1)
+    -- Brief turn-in only while the requested drift angle is still building.
+    local blend=clamp((targetSlipDeg-4.0)/11.0,0,1)
     blend=blend*blend*(3.0-2.0*blend)
     local pathSteer=clamp(
       desiredCurvature*CFG.CURVATURE_STEER_GAIN*0.15,-0.10,0.10)
@@ -2070,14 +2074,16 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     local targetSlip=math.abs(safeNumber(p.driftSlipTarget,0.75))
     local actualSlip=math.abs(safeNumber(p.slipAngle))
     local slipError=targetSlip-actualSlip
-    local gas=clamp(0.45+0.25*(testSpeed-speed)+0.60*slipError,0,1)
+    local gas=clamp(0.47+0.12*(testSpeed-speed)+0.55*slipError,0.28,0.75)
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
     local wheelspinTrim=1.0-0.25*clamp((wheelSlip-0.50)/0.80,0,1)
-    local speedFade=clamp((10.8-speed)/1.4,0,1)
-    gas=gas*wheelspinTrim*speedFade
-    gas=gas*(1.0-0.45*clamp(safeNumber(p.boundaryRisk),0,1))
+    -- Do not starve the rear axle merely because the car is near a circle
+    -- boundary: that was removing the wheel torque needed to hold the drift.
+    -- Reduce drive only for genuine wheelspin/spin risk or real overspeed.
+    local speedTrim=1.0-0.45*clamp((speed-11.0)/1.5,0,1)
+    gas=gas*wheelspinTrim*speedTrim
     if safeNumber(p.spinGuard)>0.80 then
-      gas=gas*(1.0-0.35*clamp((safeNumber(p.spinGuard)-0.80)/0.20,0,1))
+      gas=gas*(1.0-0.25*clamp((safeNumber(p.spinGuard)-0.80)/0.20,0,1))
     end
     if p.emergencyEscape then gas=0 end
     if p.offTrackRecovering then gas=math.min(gas,0.25) end
