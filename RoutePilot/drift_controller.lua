@@ -109,14 +109,6 @@ local function smoothstep(value)
   return t * t * (3 - 2 * t)
 end
 
-local function corridorEnvelope(car, beta)
-  local size = car and car.aabbSize
-  local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
-  local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
-  return halfWidth * math.abs(math.cos(beta)) +
-    halfLength * math.abs(math.sin(beta)) + CFG.BOUND_MARGIN
-end
-
 local function findUpcomingBend(progress, speed)
   local startDistance, finishDistance, sign, peak = nil, nil, 0, 0
   local lowRun = 0
@@ -167,8 +159,6 @@ local function buildManeuver(car, progress, speed)
 
   local requestedBeta = clamp(CFG.BETA_MIN + peak * CFG.BETA_CURVE_GAIN,
     CFG.BETA_MIN, CFG.BETA_MAX)
-  local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
-  local halfLength = math.max(1.5, safe(car.aabbSize and car.aabbSize.z, 4.5) * 0.5)
   local chosenBeta, commonMin, commonMax = 0, 0, 0
   local reductions = {1.0, 0.82, 0.64, 0.46, 0.28, 0.0}
 
@@ -528,13 +518,13 @@ function DriftController.update(carIndex, car, dt)
   -- The maneuver planner owns the committed turn phase and lateral path.
   -- The recorded curvature remains the source of the target yaw/slip schedule;
   -- no frame-local curvature fluctuation may cancel an active maneuver.
+  local k5 = Geometry.sample(route, projection.s + 5.0)
+  local k12 = Geometry.sample(route, projection.s + 12.0)
+  local k22 = Geometry.sample(route, projection.s + 22.0)
   local driftCurvature = safe(current.k) * 0.20 +
-    safe(Geometry.sample(route, projection.s + 5.0) and
-      Geometry.sample(route, projection.s + 5.0).k) * 0.25 +
-    safe(Geometry.sample(route, projection.s + 12.0) and
-      Geometry.sample(route, projection.s + 12.0).k) * 0.35 +
-    safe(Geometry.sample(route, projection.s + 22.0) and
-      Geometry.sample(route, projection.s + 22.0).k) * 0.20
+    safe(k5 and k5.k) * 0.25 +
+    safe(k12 and k12.k) * 0.35 +
+    safe(k22 and k22.k) * 0.20
 
   local driftControl = {
     targetBeta = targetBeta,
