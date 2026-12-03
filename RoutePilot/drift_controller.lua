@@ -2041,40 +2041,54 @@ end
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
   if state.testMode then
-    -- Shape-test throttle is intentionally pulsed: brief rear-axle torque
-    -- bursts followed by a real zero-throttle coast phase ("vroom-vroom").
-    -- Never hold a torque floor when the car is already above target speed.
-    local pulsePeriod=0.52
-    local pulseWidth=0.15
-    p.testThrottlePulseT=(safeNumber(p.testThrottlePulseT)+
-      math.max(0,safeNumber(dt)))%pulsePeriod
-    local pulseActive=p.testThrottlePulseT<pulseWidth
-    local gas=0
-    if pulseActive and error>0.20 then
-      gas=clamp(0.48+error*0.24,0.48,0.90)
-    end
-
+    -- Test mode uses short, high-torque ignition-like bursts to break the
+    -- rear tires loose. The burst is requested by slip deficit, not by a
+    -- tiny speed error; between bursts the throttle is exactly zero.
+    local step=math.max(0,safeNumber(dt))
+    local pulseWidth=0.09
+    local pulseCooldown=0.72
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
-    local wheelspinTrim=1.0-0.10*clamp((wheelSlip-2.0)/4.0,0,1)
-    gas=gas*wheelspinTrim
-
-    -- Progressively soften a burst near the recorded boundary.
+    local slipTarget=math.abs(safeNumber(p.driftSlipTarget))
+    local actualSlip=math.abs(safeNumber(p.slipAngle))
+    local slipDeficit=math.max(0,slipTarget-actualSlip)
+    local launchDemand=speed<2.0 and error>0.20
+    local driftDemand=slipTarget>=0.12 and slipDeficit>=0.10 and
+      wheelSlip<0.85
     local boundaryRisk=clamp(safeNumber(p.boundaryRisk),0,1)
-    local boundaryTrim=1.0-0.30*clamp((boundaryRisk-0.72)/0.28,0,1)
-    gas=gas*boundaryTrim
-    if p.offTrackRecovering or p.emergencyEscape then
-      gas=math.min(gas,0.48)
+    local safeToPulse=not p.offTrackRecovering and not p.emergencyEscape and
+      boundaryRisk<0.94 and error>-1.25
+
+    p.testThrottlePulseRemaining=math.max(0,
+      safeNumber(p.testThrottlePulseRemaining)-step)
+    p.testThrottlePulseCooldown=math.max(0,
+      safeNumber(p.testThrottlePulseCooldown)-step)
+
+    if p.testThrottlePulseRemaining<=0 and
+        p.testThrottlePulseCooldown<=0 and safeToPulse and
+        (launchDemand or driftDemand) then
+      p.testThrottlePulseRemaining=pulseWidth
+      p.testThrottlePulseCooldown=pulseCooldown
     end
 
-    local gasTarget=clamp(gas,0,0.90)
-    -- Do not low-pass the test pulse: the output itself must contain a
-    -- clearly separated zero-throttle coast interval.
+    local pulseActive=p.testThrottlePulseRemaining>0
+    local gas=pulseActive and 0.96 or 0.0
+
+    -- Keep the requested kick strong; only severe wheelspin or a nearly
+    -- exhausted boundary margin can soften it. Never add a sustaining floor.
+    local wheelspinTrim=1.0-0.08*clamp((wheelSlip-2.0)/4.0,0,1)
+    local boundaryTrim=1.0-0.30*clamp((boundaryRisk-0.72)/0.28,0,1)
+    gas=gas*wheelspinTrim*boundaryTrim
+    if p.offTrackRecovering or p.emergencyEscape then gas=0 end
+
+    local gasTarget=clamp(gas,0,0.96)
     p.gasCommand=gasTarget
     p.gas=gasTarget
     p.gasFiltered=gasTarget
     p.brake=0
-    p.testThrottlePulseActive=pulseActive and error>0.20
-    p.testThrottlePulsePhase=p.testThrottlePulseT
+    p.testThrottlePulseActive=pulseActive
+    p.testThrottlePulsePhase=safeNumber(p.testThrottlePulseCooldown)
+    p.testThrottleSlipDeficit=slipDeficit
+    p.testThrottleSlipDemand=driftDemand
     return
   end
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
@@ -2593,7 +2607,7 @@ function Drift.telemetryLine(i, car, p)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f SLIP_TARGET_DEG=%.2f CORNER_BLEND=%.2f CORNER_SIGN=%d PLAN_MODE=%s PLAN_FALLBACK=%s",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f SLIP_TARGET_DEG=%.2f CORNER_BLEND=%.2f CORNER_SIGN=%d PLAN_MODE=%s PLAN_FALLBACK=%s TEST_PULSE=%d TEST_PULSE_LEFT=%.3f TEST_PULSE_WAIT=%.3f SLIP_DEFICIT=%.3f",
     i, car.position.x, car.position.y, car.position.z,
     safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
@@ -2627,7 +2641,11 @@ function Drift.telemetryLine(i, car, p)
     safeNumber(p.coordinatedLane,-1),safeNumber(p.coordinatorLaneCount,1),
     safeNumber(p.offTrackT),math.deg(safeNumber(p.driftSlipTarget)),
     safeNumber(p.cornerWeaveBlend),safeNumber(p.cornerSign),
-    tostring(p.driftPlanMode or "NONE"),tostring(p.driftPlanFallback or "NONE"))
+    tostring(p.driftPlanMode or "NONE"),tostring(p.driftPlanFallback or "NONE"),
+    p.testThrottlePulseActive and 1 or 0,
+    safeNumber(p.testThrottlePulseRemaining),
+    safeNumber(p.testThrottlePulseCooldown),
+    safeNumber(p.testThrottleSlipDeficit))
 end
 
 
