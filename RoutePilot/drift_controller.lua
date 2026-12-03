@@ -109,10 +109,10 @@ local function smoothstep(value)
   return t * t * (3 - 2 * t)
 end
 
-local function findUpcomingBend(progress, speed)
+local function findUpcomingBend(progress, speed, scanStart)
   local startDistance, finishDistance, sign, peak = nil, nil, 0, 0
   local lowRun = 0
-  local distance = 0
+  local distance = math.max(0, safe(scanStart))
   while distance <= 90 do
     local sample = Geometry.sample(route, progress + distance)
     if not sample then break end
@@ -152,9 +152,9 @@ local function findUpcomingBend(progress, speed)
   return startDistance, finishDistance, sign, peak, prepareDistance
 end
 
-local function buildManeuver(car, progress, speed)
+local function buildManeuver(car, progress, speed, scanStart)
   local startDistance, finishDistance, sign, peak, prepareDistance =
-    findUpcomingBend(progress, speed)
+    findUpcomingBend(progress, speed, scanStart)
   if not startDistance then return nil end
 
   local requestedBeta = clamp(CFG.BETA_MIN + peak * CFG.BETA_CURVE_GAIN,
@@ -208,22 +208,47 @@ end
 
 -- A maneuver remains committed from its spatial preparation point until the
 -- vehicle has cleared the planned exit. Short straight patches cannot cancel it.
+local function logManeuverPlan(p, plan, slot)
+  H.log('DRIFT_MANEUVER_PLAN id=%d slot=%s sign=%d entry=%.1f exit=%.1f prep=%.1f offset=%.2f->%.2f beta=%.3f corridor=[%.2f,%.2f]',
+    p.carIndex or -1, slot, plan.sign, plan.entryS, plan.exitS,
+    plan.prepareDistance, plan.offsetStart, plan.offsetEnd,
+    plan.beta, plan.corridorMin, plan.corridorMax)
+end
+
+-- Keep the following bend queued while the current arc is being held. During
+-- the current maneuver's exit, the target offset transitions toward the next
+-- bend's outside setup instead of returning blindly to the route center.
 local function updateManeuver(car, p, progress, speed)
   local plan = p.maneuver
-  if plan and routeDelta(progress, plan.exitS) < -12.0 then
-    p.maneuver = nil
-    plan = nil
-  end
-  if not plan then
-    plan = buildManeuver(car, progress, speed)
-    if plan then
+  if plan then
+    local toExit = routeDelta(progress, plan.exitS)
+    local queued = p.nextManeuver
+    if queued and routeDelta(progress, queued.entryS) < -4.0 then
+      queued = nil
+      p.nextManeuver = nil
+    end
+    if not queued then
+      local scanFrom = math.max(0, toExit + 8.0)
+      queued = buildManeuver(car, progress, speed, scanFrom)
+      if queued then
+        p.nextManeuver = queued
+        logManeuverPlan(p, queued, 'NEXT')
+      end
+    end
+    if toExit < -12.0 then
+      plan = queued
       p.maneuver = plan
-      H.log('DRIFT_MANEUVER_PLAN id=%d sign=%d entry=%.1f exit=%.1f prep=%.1f offset=%.2f->%.2f beta=%.3f corridor=[%.2f,%.2f]',
-        p.carIndex or -1, plan.sign, plan.entryS, plan.exitS,
-        plan.prepareDistance, plan.offsetStart, plan.offsetEnd,
-        plan.beta, plan.corridorMin, plan.corridorMax)
+      p.nextManeuver = nil
     end
   end
+
+  if not plan then
+    plan = p.nextManeuver or buildManeuver(car, progress, speed, 0)
+    p.maneuver = plan
+    p.nextManeuver = nil
+    if plan then logManeuverPlan(p, plan, 'ACTIVE') end
+  end
+
   if not plan then
     p.maneuverPhase = 'LINE_TRACK'
     p.maneuverOffset = 0
@@ -243,15 +268,21 @@ local function updateManeuver(car, p, progress, speed)
     phase = blend < 0.995 and 'INITIATE' or 'HOLD'
     targetOffset = lerp(plan.offsetStart, plan.offsetEnd, blend)
     targetBeta = plan.sign * plan.beta * blend
-  elseif toExit >= -10.0 then
-    phase = 'EXIT'
-    local betaBlend = smoothstep(toExit / 10.0)
-    local offsetBlend = smoothstep((toExit + 10.0) / 14.0)
-    targetOffset = plan.offsetEnd * offsetBlend
-    targetBeta = plan.sign * plan.beta * betaBlend
   else
     phase = 'EXIT'
-    targetOffset, targetBeta = 0, 0
+    local betaBlend = smoothstep(toExit / 10.0)
+    targetBeta = plan.sign * plan.beta * betaBlend
+    if p.nextManeuver then
+      local gap = math.max(0, routeDelta(plan.exitS, p.nextManeuver.entryS))
+      local transitionLength = math.max(10.0,
+        gap + p.nextManeuver.prepareDistance + 10.0)
+      local transition = smoothstep((10.0 - toExit) / transitionLength)
+      targetOffset = lerp(plan.offsetEnd,
+        p.nextManeuver.offsetStart, transition)
+    else
+      local offsetBlend = smoothstep((toExit + 10.0) / 14.0)
+      targetOffset = plan.offsetEnd * offsetBlend
+    end
   end
 
   p.maneuverPhase = phase
