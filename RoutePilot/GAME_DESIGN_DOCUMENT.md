@@ -537,3 +537,6 @@ The spatial drift maneuver now begins at the center of the usable corridor. Duri
 During INITIATE/HOLD, the controller now targets sustained rear-wheel slip in the 0.22–0.28 range. Filtered wheel slip drives throttle toward 100% when below target and progressively toward 0% as wheelspin exceeds target, reaching zero at 0.18 above target. Predicted boundary risk reduces engine torque rather than applying service brake. Service braking during a committed drift is reserved for substantial overspeed or an actual outward crossing of the safe vehicle corridor. Normal LINE_TRACK/PREPARE/EXIT throttle and braking behavior remains separate.
 
 This is a control-law change requiring a new in-game run. Verify actual beta, rear wheel slip, throttle modulation, brake events, and lateral clearance; source-level changes do not establish that the car completes the skidpad.
+
+
+During an outward boundary recovery, drift yaw authority is reduced to 65% rather than switched off abruptly. The previous zero-authority gate removed counter-yaw control at the moment the car needed to rotate back toward the safe corridor. Service-brake and torque limits still handle the actual boundary excursion.
