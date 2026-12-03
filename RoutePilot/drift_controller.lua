@@ -2043,66 +2043,74 @@ end
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
   if state.testMode then
-    -- Test mode uses short, high-torque ignition-like bursts to break the
-    -- rear tires loose. The burst is requested by slip deficit, not by a
-    -- tiny speed error; between bursts the throttle is exactly zero.
-    local step=math.max(0,safeNumber(dt))
-    -- Free-rev, then reconnect the clutch to dump RPM into the rear tires.
-    local revDuration=0.16
-    local kickDuration=0.055
-    local pulseWidth=revDuration+kickDuration
-    local pulseCooldown=0.72
+    -- Closed-loop rear-axle torque control. Keep the drivetrain connected:
+    -- clutch cycling only revved the engine while disconnecting wheel torque.
+    -- Throttle is continuously adjusted from measured body slip, rear wheelspin,
+    -- speed error, yaw risk and the remaining track corridor.
+    local step=clamp(safeNumber(dt),0,0.05)
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
     local slipTarget=math.abs(safeNumber(p.driftSlipTarget))
     local actualSlip=math.abs(safeNumber(p.slipAngle))
-    local slipDeficit=math.max(0,slipTarget-actualSlip)
-    local launchDemand=speed<2.0 and error>0.20
-    local driftDemand=slipTarget>=0.12 and slipDeficit>=0.10 and
-      wheelSlip<0.85
+    local slipError=slipTarget-actualSlip
     local boundaryRisk=clamp(safeNumber(p.boundaryRisk),0,1)
-    local safeToPulse=not p.offTrackRecovering and not p.emergencyEscape and
-      boundaryRisk<0.94 and error>-1.25
+    local yawRisk=math.max(
+      clamp(safeNumber(p.spinGuardYawRisk),0,1),
+      clamp(safeNumber(p.spinGuardAccelerationRisk),0,1))
+    local rpm=safeNumber(p.rpm)
 
-    p.testThrottlePulseRemaining=math.max(0,
-      safeNumber(p.testThrottlePulseRemaining)-step)
-    p.testThrottlePulseCooldown=math.max(0,
-      safeNumber(p.testThrottlePulseCooldown)-step)
+    -- PI-like slip regulator: add torque when the car is too straight, and
+    -- progressively remove it when the rear is already sliding too much.
+    local integral=clamp(safeNumber(p.testSlipIntegral)+slipError*step,
+      -0.22,0.30)
+    if wheelSlip>0.65 or boundaryRisk>0.90 or yawRisk>0.80 then
+      integral=math.min(integral,0.04)
+    end
+    p.testSlipIntegral=integral
+    local gas=0.62+slipError*0.92+integral*0.48
+    gas=gas+clamp(error*0.055,-0.22,0.22)
 
-    if p.testThrottlePulseRemaining<=0 and
-        p.testThrottlePulseCooldown<=0 and safeToPulse and
-        (launchDemand or driftDemand) then
-      p.testThrottlePulseRemaining=pulseWidth
-      p.testThrottlePulseCooldown=pulseCooldown
-      H.log("TEST_THROTTLE_PULSE v=%.2f target=%.2f rpm=%.0f slipTargetDeg=%.1f slipDeg=%.1f slipDeficitDeg=%.1f rearWheelSlip=%.3f rev=%.2f kick=%.2f",
-        speed,targetSpeed,safeNumber(p.rpm),math.deg(slipTarget),
-        math.deg(actualSlip),math.deg(slipDeficit),wheelSlip,
-        revDuration,kickDuration)
+    -- Wheelspin is useful, but a spinning rear axle with no forward drive is
+    -- not. Regulate toward a moderate slip ratio instead of cutting all torque.
+    if wheelSlip<0.10 and slipError>0.08 then
+      gas=gas+0.14
+    elseif wheelSlip>0.45 then
+      gas=gas-0.30*clamp((wheelSlip-0.45)/0.75,0,1)
+    end
+    if actualSlip>slipTarget+0.10 then
+      gas=gas-0.75*clamp((actualSlip-slipTarget-0.10)/0.30,0,1)
     end
 
-    local pulseActive=p.testThrottlePulseRemaining>0
-    local revving=pulseActive and p.testThrottlePulseRemaining>kickDuration
-    local clutchKick=pulseActive and not revving
-    local gas=revving and 1.0 or (clutchKick and 0.88 or 0.0)
-    local clutch=revving and 1.0 or 0.0
-
-    -- A short rev phase stores engine speed; clutch engagement transfers the
-    -- burst to the rear axle. No continuous throttle between kicks.
-    local boundaryTrim=1.0-0.30*clamp((boundaryRisk-0.72)/0.28,0,1)
-    gas=gas*boundaryTrim
-    if p.offTrackRecovering or p.emergencyEscape then gas=0;clutch=0 end
+    -- Protect the engine and prevent speed overshoot without braking through
+    -- the drift. The geometric planner remains responsible for corner speed.
+    if rpm>7600 then gas=math.min(gas,0.18) end
+    if error< -1.5 then gas=math.min(gas,0.30) end
+    if error< -3.0 then gas=math.min(gas,0.08) end
+    local boundaryTrim=1.0-0.55*clamp((boundaryRisk-0.58)/0.42,0,1)
+    local yawTrim=1.0-0.48*clamp((yawRisk-0.25)/0.65,0,1)
+    gas=gas*boundaryTrim*yawTrim
+    if p.offTrackRecovering or p.emergencyEscape then gas=0 end
 
     local gasTarget=clamp(gas,0,1.0)
+    local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
+    local riseRate=2.8
+    local fallRate=(boundaryRisk>0.82 or yawRisk>0.65 or
+      actualSlip>slipTarget+0.18 or error< -2.0) and 5.0 or 2.2
+    local maxChange=(gasTarget>=previousGas and riseRate or fallRate)*step
+    p.gasFiltered=previousGas+clamp(gasTarget-previousGas,-maxChange,maxChange)
     p.gasCommand=gasTarget
-    p.gas=gasTarget
-    p.gasFiltered=gasTarget
-    p.clutch=clutch
+    p.gas=clamp(p.gasFiltered,0,1.0)
+    p.clutch=0
     p.brake=0
-    p.testThrottlePulseActive=pulseActive
-    p.testThrottlePulseRevving=revving
-    p.testThrottlePulseKick=clutchKick
-    p.testThrottlePulsePhase=safeNumber(p.testThrottlePulseCooldown)
-    p.testThrottleSlipDeficit=slipDeficit
-    p.testThrottleSlipDemand=driftDemand
+    p.testThrottlePulseActive=false
+    p.testThrottleSlipDeficit=math.max(0,slipError)
+
+    p.testDriveDiagTimer=safeNumber(p.testDriveDiagTimer)+step
+    if p.testDriveDiagTimer>=0.25 then
+      p.testDriveDiagTimer=p.testDriveDiagTimer-0.25
+      H.log("TEST_DRIVE v=%.2f targetV=%.2f rpm=%.0f slipTarget=%.1f slip=%.1f slipErr=%.1f rearSlip=%.3f gas=%.3f gasCmd=%.3f clutch=0 boundary=%.2f yawRisk=%.2f",
+        speed,targetSpeed,rpm,math.deg(slipTarget),math.deg(actualSlip),
+        math.deg(slipError),wheelSlip,p.gas,gasTarget,boundaryRisk,yawRisk)
+    end
     return
   end
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
