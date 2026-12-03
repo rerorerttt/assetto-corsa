@@ -571,3 +571,16 @@ Boundary prediction is evaluated from current lateral position plus measured lat
 Throttle arbitration uses both distinct signals: rear-wheel slip ratio measures driven-wheel spin, while absolute body-to-velocity sideslip beta measures whether the vehicle body is actually sliding. Low rear-wheel slip may request more torque only when the car has speed headroom and predicted boundary clearance. Excess rear-wheel spin reduces torque; excessive body sideslip also reduces torque. Initiation must never force 100% throttle against the speed planner: speed error, wheelspin and boundary clearance remain authoritative even before the desired beta sign is reached. Service braking in a committed drift remains reserved for an actual outward boundary crossing or a separately justified emergency, not ordinary speed regulation.
 
 DRIFT_TRACE and DRIFT_SPATIAL record the actual world velocity, spatial target point, course-heading error, desired and measured course yaw rates, predicted lateral position, safe corridor and boundary risk. Source-level checks are not proof of correct vehicle dynamics; validate on the skidpad in-game and inspect these fields before tuning gains further.
+
+
+## 14. Отдельный режим автономного кругового дрифта (2026-12-03)
+
+Режим «ДРИФТ» для текущего тестового этапа не использует записанную линию, маршрутные точки, гоночную траекторию, сохранённые границы, проекцию на сплайн или обычный Driver path follower. Это отдельная задача управления манёвром, а не вариант следования маршруту.
+
+Целевой манёвр — бесконечная окружность диаметром 30 м (радиус 15 м), непрерывное движение по касательной с устойчивым боковым скольжением. Запрещены пончики и вращение автомобиля вокруг собственной оси, остановки, сброс дрифта на каждом обороте и телепортация для восстановления круга. Центр окружности фиксируется при включении режима относительно исходного положения и направления движения автомобиля.
+
+Контроллер должен независимо оценивать фактический вектор скорости и направление кузова, угол и скорость изменения заноса, угловую скорость кузова, расстояние до центра окружности, радиальную скорость и пробуксовку задних колёс. Внешний контур удерживает радиус и касательный вектор движения; внутренний контур yaw-rate управляет поворотом кузова относительно вектора скорости; обратная связь задних колёс регулирует тягу, не подменяя пробуксовкой фактический угол заноса. Скорость должна оставаться достаточной для устойчивого скольжения, но не разгонять автомобиль до потери радиуса.
+
+Текущая реализация находится в `circle_drift_controller.lua`. Целевые параметры первого теста: радиус 15 м, скорость около 9 м/с, угол заноса 0.48 рад, задняя пробуксовка около 0.24. Это стартовые настройки контроллера, а не подтверждённые физические оптимумы для каждой машины. Режим должен запускаться без загрузки маршрута и границ. Обычный режим RoutePilot продолжает использовать маршрут отдельно; требования этого раздела относятся только к режиму «ДРИФТ».
+
+Проверка в игре обязательна: лог `CIRCLE_DRIFT_TRACE` должен показывать устойчивый радиус около 15 м, ненулевой постоянный угол заноса нужного знака, согласованную угловую скорость и отсутствие длительных провалов скорости/пробуксовки. Исходный код и подключение сами по себе не считаются подтверждением успешного проезда.
