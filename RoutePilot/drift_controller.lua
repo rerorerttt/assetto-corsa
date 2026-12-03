@@ -192,13 +192,14 @@ local function buildManeuver(car, progress, speed, scanStart)
 
   if commonMax <= commonMin then return nil end
   local width = commonMax - commonMin
-  local inset = clamp(width * 0.22, 0.25, 0.85)
-  local outsideOffset, insideOffset
-  if sign > 0 then
-    outsideOffset, insideOffset = commonMin + inset, commonMax - inset
-  else
-    outsideOffset, insideOffset = commonMax - inset, commonMin + inset
-  end
+  -- Use the center of the usable corridor as the neutral path. Drift
+  -- initiation needs only a modest setup displacement, not a run toward walls.
+  local corridorCenter = (commonMin + commonMax) * 0.5
+  local sweep = math.max(0.18, math.min(0.42, width * 0.16))
+  local outsideOffset = clamp(corridorCenter - sign * sweep,
+    commonMin + 0.22, commonMax - 0.22)
+  local insideOffset = clamp(corridorCenter + sign * sweep,
+    commonMin + 0.22, commonMax - 0.22)
   local entryS = progress + startDistance
   local exitS = progress + finishDistance
   return {
@@ -692,6 +693,27 @@ function DriftController.update(carIndex, car, dt)
   elseif boundaryRisk > 0.65 then
     gas = math.min(gas, 0.80)
   end
+  -- Rear-axle traction is part of the drift controller, not an incidental
+  -- by-product of the speed loop. Ask for modest wheelspin while initiating
+  -- and holding a slide, then progressively remove it on exit.
+  local driftDemand = clamp(math.abs(targetBeta) / math.max(0.12, CFG.BETA_MAX), 0, 1)
+  local targetRearSlip = 0.025 + driftDemand * CFG.REAR_SLIP_TARGET
+  local rearSlipError = targetRearSlip - safe(p.rearWheelSlip)
+  p.rearSlipIntegral = clamp(safe(p.rearSlipIntegral) +
+    rearSlipError * step * 0.30, -0.16, 0.20)
+  local tractionCorrection = clamp(
+    rearSlipError * 0.62 + p.rearSlipIntegral * 0.22, -0.42, 0.18)
+  local rearTyreExcess = clamp(
+    (math.abs(safe(p.rearTyreSlip)) - 14.0) / 18.0, 0, 1)
+  tractionCorrection = tractionCorrection - rearTyreExcess * 0.10
+  if brake > 0.02 then
+    gas = 0
+    p.rearSlipIntegral = math.min(0, p.rearSlipIntegral)
+  else
+    gas = clamp(gas + tractionCorrection, 0, 1)
+  end
+  p.targetRearSlip = targetRearSlip
+  p.tractionCorrection = tractionCorrection
   p.gas, p.brake = gas, brake
   p.targetBeta, p.targetSpeed = targetBeta, targetSpeed
   p.targetYawRate, p.yawError = targetYawRate, yawError
@@ -712,7 +734,7 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f latLimit=%.2f steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
+    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f latLimit=%.2f steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
       maneuver.phase, carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
       yawRate, targetYawRate, yawError, k0, driftCurvature,
@@ -720,7 +742,8 @@ function DriftController.update(carIndex, car, dt)
       planningLatAccel, p.steer, safe(pathState.rawSteer),
       p.driftAuthority, p.betaRate,
       safe(pathState.driftDesiredBetaRate), p.gas, p.brake,
-      p.rearWheelSlip, p.rearTyreSlip, boundaryRisk, boundaryError,
+      p.rearWheelSlip, p.rearTyreSlip, p.targetRearSlip,
+      p.tractionCorrection, boundaryRisk, boundaryError,
       projection.distance, maneuver.targetOffset,
       safe(maneuver.entryDistance), safe(maneuver.exitDistance),
       p.axleValid and 1 or 0)
