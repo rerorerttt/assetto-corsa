@@ -874,9 +874,8 @@ function DriftController.update(carIndex, car, dt)
     committedDrift and -0.30 or -0.12,
     committedDrift and 0.30 or 0.18)
   local tractionCorrection
+  local gasBeforeTraction = gas
   if committedDrift then
-    tractionCorrection = clamp(
-      rearSlipError * 1.65 + p.rearSlipIntegral * 0.30, -1.0, 0.35)
     local excess = measuredRearSlip - targetRearSlip
     if excess > 0 then
       gas = gas * clamp(1.0 - excess / 0.18, 0.0, 1.0)
@@ -884,6 +883,7 @@ function DriftController.update(carIndex, car, dt)
       gas = clamp(gas + (-excess) * 1.65, 0.0, 1.0)
     end
     if excess >= 0.18 then gas = 0.0 end
+    tractionCorrection = gas - gasBeforeTraction
   else
     tractionCorrection = clamp(
       rearSlipError * 0.95 + p.rearSlipIntegral * 0.18, -0.38, 0.22)
