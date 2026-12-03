@@ -1106,7 +1106,18 @@ function windowMain(dt)
           state.drift={cars={}}
           state.circleDrift={cars={}}
           state.driftFallbacks={}
-          state.status="Круговой дрифт: Ø30 м"
+          local startCar=ac.getCar(0)
+          local startOK,startReason=false,"start_capture_unavailable"
+          if DriftController.start then
+            startOK,startReason=DriftController.start(0,startCar)
+          end
+          if not startOK then
+            state.driftMode=false
+            state.status="Не удалось зафиксировать место старта: "..tostring(startReason)
+            writeLog("DRIFT_START_CAPTURE_FAIL reason=%s",tostring(startReason))
+          else
+            state.status="Круговой дрифт: Ø30 м"
+          end
           writeLog("DRIFT_MODE ON mode=CIRCLE radius=15.0 route=OFF bounds=OFF")
           flushLog()
         end
