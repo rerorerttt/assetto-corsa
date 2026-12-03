@@ -908,6 +908,13 @@ function DriftController.update(carIndex, car, dt)
     elseif measuredRearSlip > 0.75 then
       gas = gas * clamp(1.0 - (measuredRearSlip - 0.75) / 1.8, 0.55, 1.0)
     end
+    -- Reapply the predictive corridor torque ceiling after ignition demand;
+    -- power-over initiation must never override a near-boundary safety limit.
+    if outsideSafe or boundaryRisk > 0.88 then
+      gas = math.min(gas, 0.32)
+    elseif boundaryRisk > 0.70 then
+      gas = math.min(gas, 0.62)
+    end
     tractionCorrection = gas - gasBeforeTraction
   elseif committedDrift then
     local excess = measuredRearSlip - targetRearSlip
