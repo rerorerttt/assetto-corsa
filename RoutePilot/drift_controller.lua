@@ -4,6 +4,7 @@
 local DriftController = {}
 local Geometry = require('route_geometry')
 local VehicleDynamics = require('vehicle_dynamics')
+local Driver = require('driver')
 
 local CFG = {
   MIN_SPEED = 4.5,
@@ -316,16 +317,12 @@ function DriftController.update(carIndex, car, dt)
   -- Stage 1 is deliberately a conventional path follower, not a drift model.
   -- Pure-pursuit aims at a point on the recorded spline; this is the missing
   -- primary steering term that the old beta/yaw-only controller did not have.
-  local lookahead = clamp(7.0 + v * 0.45, 8.0, 24.0)
-  local target = Geometry.sample(route, projection.s + lookahead)
-  if not target then return false, 'route_target_missing' end
-  local dx, dz = target.x - car.position.x, target.z - car.position.z
-  local targetDistance = math.sqrt(dx * dx + dz * dz)
-  if targetDistance < 0.5 then targetDistance = 0.5 end
-  local hx, hz = normalize(car.look.x, car.look.z)
-  local alpha = signedAngle(hx, hz, dx / targetDistance, dz / targetDistance)
-  local pursuitCurvature = 2.0 * math.sin(alpha) / targetDistance
-
+  -- The normal RoutePilot Driver owns path tracking. Drift mode consumes its
+  -- steering result and adds only a bounded sideslip correction below.
+  local baseSteer, pathState = Driver.calculatePathSteering(carIndex, car, step)
+  if baseSteer == nil or not pathState then return false, 'classic_driver_unavailable' end
+  local lookahead = safe(pathState.lookahead, math.max(8.0, v * 0.45 + 7.0))
+  local pursuitCurvature = safe(pathState.pursuitCurvature)
   local left, right = getBounds(current)
   local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
   local safeMin = left + halfWidth + CFG.BOUND_MARGIN
@@ -350,16 +347,20 @@ function DriftController.update(carIndex, car, dt)
   local desiredCurvature = pursuitCurvature + boundaryCurvature
   local targetYawRate = v * desiredCurvature
   local yawError = targetYawRate - p.yawFiltered
-  -- Match the proven RoutePilot path follower: curvature is converted to
-  -- normalized steering with the shared 4.5 gain. Do not add yaw-error
-  -- directly to curvature; those quantities have different units and the
-  -- previous extra term drove the command into saturation.
-  local steerTarget = clamp(desiredCurvature * CFG.STEER_GAIN, -1.0, 1.0)
-  local filter = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
-  p.steerFiltered = lerp(safe(p.steerFiltered, steerTarget), steerTarget, filter)
-  local maxStep = CFG.STEER_RATE * step
-  p.steer = clamp(safe(p.steer) +
-    clamp(p.steerFiltered - safe(p.steer), -maxStep, maxStep), -1, 1)
+  -- Start from the classic controller's fully filtered and rate-limited output.
+  -- Add a small countersteer correction only for the requested drift slip angle.
+  local targetBetaForCurve = math.abs(k0) > 0.0015 and
+    (k0 >= 0 and 1 or -1) *
+      clamp(CFG.BETA_MIN + math.abs(k0) * CFG.BETA_CURVE_GAIN,
+        CFG.BETA_MIN, CFG.BETA_MAX) or 0
+  targetBeta = targetBetaForCurve
+  local betaError = beta - targetBeta
+  local driftCorrection = clamp(-betaError * CFG.BETA_KP -
+    p.betaRate * CFG.BETA_KD, -0.32, 0.32)
+  p.steer = clamp(baseSteer + driftCorrection, -1.0, 1.0)
+  p.steerFiltered = p.steer
+  p.targetBeta = targetBeta
+  p.driftCorrection = driftCorrection
 
   -- Build a stable backward speed envelope on a fixed arc-length grid.
   -- Curvature is averaged over a short spatial window to suppress spline
