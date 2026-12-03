@@ -1290,7 +1290,15 @@ function windowMain(dt)
               state.driftFallbacks={}
               local car=ac.getCar(0)
               if DriftController.start then pcall(DriftController.start,0,car) end
-              state.status="Дрифт включён; место старта будет зафиксировано при Ctrl+8"
+              if car and car.isActive and car.isAIControlled and car.position then
+                local startDirection=car.look
+                if car.velocity then
+                  local vx,vz=car.velocity.x or 0,car.velocity.z or 0
+                  if math.sqrt(vx*vx+vz*vz)>1.5 then startDirection=car.velocity end
+                end
+                test.worldPoints=makeDriftTestPoints(test.shape or "circle",car.position,startDirection)
+              end
+              state.status="Дрифт включён; старт фиксируется в момент активации автопилота"
               writeLog("DRIFT_MODE ON shape=%s route=OFF bounds=OFF",test.shape)
             else
               state.status="Drift Controller недоступен"
