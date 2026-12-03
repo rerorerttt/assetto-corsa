@@ -408,7 +408,7 @@ local function recordSecondTelemetry(sim)
   -- writing it while the isolated drift-test controller is active as well.
   local player=ac.getCar(0)
   local playerTelemetry=state.playerTelemetry
-  if not state.recLine and player and player.isActive and not player.isAIControlled and
+  if player and player.isActive and not player.isAIControlled and
      playerTelemetry and Driver and Driver.telemetryLine then
     local okLine,line=pcall(Driver.telemetryLine,0,player,playerTelemetry)
     if okLine and type(line)=="string" then
@@ -1015,7 +1015,7 @@ function script.update(dt)
     local playerAI = player and player.isActive and player.isAIControlled
     if playerAI then
       state.playerTelemetry=nil
-    elseif not state.recLine and Driver and ensureDriver() then
+    elseif Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
         -- Both observers read StateCar physical controls directly, after assists.
         local okObserve,observeError=pcall(Driver.observePlayer,player,dt)
@@ -1033,8 +1033,6 @@ function script.update(dt)
           end
         end
       end
-    elseif state.recLine then
-      state.playerTelemetry=nil
     end
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
