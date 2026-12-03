@@ -55,7 +55,7 @@ local state = {
   testDrift={shape="circle",active=false,status="Готов к тесту",geometry=nil},
 }
 local testDriftState={
-  enabled=true, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
+  enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
   p={}, spawnHints={}, steeringDiagnostics=false, testMode=true,
 }
 local logger=nil
