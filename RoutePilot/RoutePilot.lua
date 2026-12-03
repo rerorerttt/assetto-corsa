@@ -1271,6 +1271,9 @@ end
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
+      ui.tabItem("Дрифт тест", function()
+        windowTestDrift(dt)
+      end)
       ui.tabItem("Маршрут", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
         for idx=1,4 do
@@ -1406,9 +1409,6 @@ function windowMain(dt)
     else
       ui.text("Нет линии — нажмите «Запись линии»")
     end
-      end)
-      ui.tabItem("Дрифт тест", function()
-        windowTestDrift(dt)
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
