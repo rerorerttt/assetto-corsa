@@ -574,10 +574,20 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -- produces a real inward correction instead of a cosmetic target offset.
     local offsetCurvature=safeNumber(current.k)/
       math.max(0.55,1.0-safeNumber(current.k)*laneTarget)
+    -- Do not let a large cross-track error turn the drift controller into
+    -- a full-lock path follower. At speed, the old +/-0.11 correction could
+    -- demand 0.20-0.24 1/m curvature (well beyond the tyre's lateral grip),
+    -- overwhelm the requested body slip and push the velocity path outward.
+    -- Keep the circle's offset curvature as feed-forward and allow only a
+    -- small correction. The total curvature is additionally limited by a
+    -- speed-dependent lateral-acceleration envelope.
     local testPathCorrection=clamp(
-      pursuitCurvature-offsetCurvature,-0.11,0.11)
+      pursuitCurvature-offsetCurvature,-0.025,0.025)
+    local testSpeed=math.max(5.0,speed)
+    local testCurvatureLimit=math.min(0.18,10.0/(testSpeed*testSpeed))
     desiredCurvature=clamp(
-      offsetCurvature+testPathCorrection,-0.18,0.18)
+      offsetCurvature+testPathCorrection,
+      -testCurvatureLimit,testCurvatureLimit)
     p.testPathCurvature=desiredCurvature
     p.testPathCorrection=testPathCorrection
     p.testLaneError=laneTarget-projection.lateral
