@@ -8,7 +8,9 @@ local VehicleDynamics = require('vehicle_dynamics')
 local CFG = {
   MIN_SPEED = 8.0,
   MAX_SPEED = 55.0,
-  MAX_LAT_ACCEL = 11.8,
+  MAX_LAT_ACCEL = 10.8,
+  BRAKE_ACCEL = 8.5,
+  PLAN_HORIZON = 110.0,
   BETA_MIN = 0.18,
   BETA_MAX = 0.48,
   BETA_CURVE_GAIN = 5.5,
@@ -185,7 +187,7 @@ function DriftController.failSafe(carIndex, reason)
   if ok and controls then
     controls.combineAxis = false
     controls.steer = clamp(safe(p and p.steer), -0.35, 0.35)
-    controls.gas, controls.brake, controls.handbrake = 0.08, 0, 0
+    controls.gas, controls.brake, controls.handbrake = 0, 0.25, 0
   end
   if H and H.log then
     H.log('DRIFT_FAILSAFE id=%d reason=%s', carIndex, tostring(reason))
@@ -221,8 +223,9 @@ function DriftController.update(carIndex, car, dt)
     if controls then
       controls.combineAxis = false
       controls.steer = safe(p.steer)
-      controls.gas = p.lostTime < 2.0 and 0.12 or 0.08
-      controls.brake, controls.handbrake = 0, 0
+      controls.gas = 0
+      controls.brake = p.lostTime < 0.5 and 0.12 or 0.28
+      controls.handbrake = 0
     end
     return true, 'projection_reacquire'
   end
@@ -273,37 +276,50 @@ function DriftController.update(carIndex, car, dt)
   local desiredCurvature = pursuitCurvature + boundaryCurvature
   local targetYawRate = v * desiredCurvature
   local yawError = targetYawRate - p.yawFiltered
-  local yawFeedback = clamp(yawError * 1.6 / math.max(12.0, v), -0.055, 0.055)
-  local steerTarget = clamp(
-    (desiredCurvature + yawFeedback) * CFG.STEER_GAIN, -1.0, 1.0)
+  -- Match the proven RoutePilot path follower: curvature is converted to
+  -- normalized steering with the shared 4.5 gain. Do not add yaw-error
+  -- directly to curvature; those quantities have different units and the
+  -- previous extra term drove the command into saturation.
+  local steerTarget = clamp(desiredCurvature * CFG.STEER_GAIN, -1.0, 1.0)
   local filter = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
   p.steerFiltered = lerp(safe(p.steerFiltered, steerTarget), steerTarget, filter)
   local maxStep = CFG.STEER_RATE * step
   p.steer = clamp(safe(p.steer) +
     clamp(p.steerFiltered - safe(p.steer), -maxStep, maxStep), -1, 1)
 
+  -- Build a backward braking envelope from the curvature ahead. A bend must
+  -- constrain speed now according to the distance needed to reach it, not
+  -- only after the car has entered the bend.
   local targetSpeed = CFG.MAX_SPEED
-  for _, sample in ipairs({ current, preview, far }) do
+  local brakeAccel = CFG.BRAKE_ACCEL
+  local distance = 0.0
+  while distance <= CFG.PLAN_HORIZON do
+    local sample = Geometry.sample(route, projection.s + distance)
+    if not sample then break end
     local curvature = math.abs(safe(sample.k))
-    if curvature > 0.0005 then
-      targetSpeed = math.min(targetSpeed,
-        math.sqrt(CFG.MAX_LAT_ACCEL / curvature))
+    if curvature > 0.0015 then
+      local curveSpeed = math.sqrt(CFG.MAX_LAT_ACCEL / curvature)
+      local available = math.max(0.0, distance - v * 0.25)
+      local approachSpeed = math.sqrt(curveSpeed * curveSpeed +
+        2.0 * brakeAccel * available)
+      targetSpeed = math.min(targetSpeed, approachSpeed)
     end
+    distance = distance + 5.0
+    if not route.loop and projection.s + distance >= route.total then break end
   end
   targetSpeed = clamp(targetSpeed, CFG.MIN_SPEED, CFG.MAX_SPEED)
-  -- Keep route acquisition controlled while the car rejoins from outside the
-  -- saved corridor; do not brake to a crawl merely because projection is offset.
-  if projection.distance > 12.0 then
+  -- Joining from a distant initial position is a separate low-speed manoeuvre.
+  if projection.distance > 8.0 then
+    targetSpeed = math.min(targetSpeed, 8.0)
+  elseif projection.distance > 4.0 then
     targetSpeed = math.min(targetSpeed, 12.0)
-  elseif projection.distance > 5.0 then
-    targetSpeed = math.min(targetSpeed, 18.0)
   end
 
   local speedError = targetSpeed - v
-  local gas = clamp(0.36 + speedError * 0.075, 0.12, 1.0)
+  local gas = clamp(0.36 + speedError * 0.075, 0.0, 1.0)
   local brake = 0.0
-  if v > targetSpeed + 3.0 then
-    brake = clamp((v - targetSpeed - 3.0) * 0.065, 0.0, 0.35)
+  if v > targetSpeed + 0.8 then
+    brake = clamp((v - targetSpeed - 0.8) * 0.22, 0.0, 1.0)
     gas = 0.0
   end
   if boundaryRisk > 0.90 then gas = math.min(gas, 0.55) end
