@@ -7,24 +7,24 @@ local CFG = {
   RADIUS = 15.0,
   TARGET_SPEED = 9.0,
   MIN_SPEED = 6.5,
-  MAX_SPEED = 12.5,
-  TARGET_BETA = 0.48,
-  TARGET_REAR_SLIP = 0.24,
+  MAX_SPEED = 11.0,
+  TARGET_BETA = 0.65,
+  TARGET_REAR_SLIP = 0.95,
   COURSE_LOOKAHEAD_MIN = 8.0,
   COURSE_LOOKAHEAD_SPEED = 0.65,
-  COURSE_CORRECTION_LIMIT = 0.10,
-  RADIAL_P = 0.10,
-  RADIAL_D = 0.16,
-  BETA_P = 1.6,
-  BETA_D = 0.55,
-  YAW_P = 2.8,
+  COURSE_CORRECTION_LIMIT = 0.035,
+  RADIAL_P = 0.035,
+  RADIAL_D = 0.075,
+  BETA_P = 2.0,
+  BETA_D = 0.48,
+  YAW_P = 1.8,
   STEER_GAIN = 4.5,
   STEER_LIMIT = 1.0,
   STEER_RATE = 4.5,
   STEER_FILTER = 0.08,
-  GAS_BASE = 0.68,
-  GAS_SPEED_GAIN = 0.13,
-  GAS_SLIP_GAIN = 0.55,
+  GAS_BASE = 0.92,
+  GAS_SPEED_GAIN = 0.08,
+  GAS_SLIP_GAIN = 0.12,
   LOG_INTERVAL = 0.10
 }
 
@@ -124,6 +124,24 @@ function CircleDrift.setup(st, helpers)
   return true
 end
 
+function CircleDrift.start(carIndex, car)
+  if not car or not car.position or not car.look then
+    return false, "start_pose_unavailable"
+  end
+  state.circleDrift = state.circleDrift or { cars = {} }
+  state.circleDrift.cars = state.circleDrift.cars or {}
+  local p = { carIndex = carIndex }
+  local vx, vz, speed = speedVector(car)
+  initializeCircle(car, p, vx, vz, speed)
+  state.circleDrift.cars[carIndex] = p
+  if H and H.log then
+    H.log("CIRCLE_DRIFT_START_CAPTURE id=%d x=%.2f z=%.2f center=%.2f,%.2f speed=%.2f",
+      carIndex, safe(car.position.x), safe(car.position.z),
+      p.centerX, p.centerZ, speed)
+  end
+  return true
+end
+
 function CircleDrift.reset(carIndex)
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
@@ -191,7 +209,7 @@ function CircleDrift.update(carIndex, car, dt)
   local tangentX, tangentZ = -rz * p.turnSign, rx * p.turnSign
   local radialCorrection = clamp(
     radialError * CFG.RADIAL_P + radialVelocity * CFG.RADIAL_D,
-    -0.55, 0.55)
+    -0.24, 0.24)
   local courseX, courseZ = normalize(
     tangentX - rx * radialCorrection,
     tangentZ - rz * radialCorrection)
@@ -241,9 +259,14 @@ function CircleDrift.update(carIndex, car, dt)
     yawError * CFG.YAW_P / math.max(12.0, speed),
     -0.16, 0.16)
 
+  -- Explicit countersteer: as body-to-velocity slip grows, front wheels
+  -- turn against the orbit direction instead of steering into it.
+  local counterSteer = -p.turnSign * clamp(
+    math.max(0, p.betaFiltered) * 0.90 + math.max(0, betaError) * 0.28,
+    0.0, 0.72)
   local rawSteer = clamp(
-    (desiredCourseCurvature * 0.65 + yawFeedbackCurvature) *
-      CFG.STEER_GAIN,
+    desiredCourseCurvature * CFG.STEER_GAIN * 0.18 +
+      counterSteer - yawFeedbackCurvature * CFG.STEER_GAIN * 0.08,
     -CFG.STEER_LIMIT, CFG.STEER_LIMIT)
   local steerAlpha = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
   p.steerFiltered = lerp(safe(p.steerFiltered, rawSteer),
@@ -260,7 +283,7 @@ function CircleDrift.update(carIndex, car, dt)
   local gas = clamp(CFG.GAS_BASE +
     speedError * CFG.GAS_SPEED_GAIN +
     (CFG.TARGET_REAR_SLIP - rearSlip) * CFG.GAS_SLIP_GAIN,
-    0.0, 1.0)
+    0.72, 1.0)
   local brake = 0.0
   if speed > CFG.MAX_SPEED then
     gas = 0
@@ -268,8 +291,10 @@ function CircleDrift.update(carIndex, car, dt)
   elseif speed < CFG.MIN_SPEED then
     gas = math.max(gas, 0.82)
   end
-  if rearSlip > 0.85 then
-    gas = gas * clamp(1.0 - (rearSlip - 0.85) * 0.65, 0.35, 1.0)
+  -- Rear wheelspin is the requested drive source for power-over drift.
+  -- Do not cut throttle at ordinary slip levels; only soften runaway spin.
+  if rearSlip > 2.2 then
+    gas = gas * clamp(1.0 - (rearSlip - 2.2) * 0.12, 0.78, 1.0)
   end
   if brake > 0 then gas = 0 end
 
