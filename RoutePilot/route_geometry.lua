@@ -88,6 +88,29 @@ function Geometry.build(nodes, loopRoute, subdivisions)
       end
     end
   end
+  -- A degenerate Catmull-Rom span can rotate its tangent over an almost
+  -- zero arc-length interval and create an impossible curvature spike. Bound
+  -- the raw estimate, then smooth it spatially so every consumer (normal and
+  -- drift steering, plus speed planning) sees the same physically usable curve.
+  local rawCurvature={}
+  for i=1,#samples do
+    rawCurvature[i]=clamp(samples[i].k,-0.35,0.35)
+  end
+  for i=1,#samples do
+    local prev=i-1
+    local nxt=i+1
+    if loopRoute then
+      if prev<1 then prev=#samples-1 end
+      if nxt>#samples then nxt=2 end
+    else
+      prev=math.max(1,prev)
+      nxt=math.min(#samples,nxt)
+    end
+    samples[i].k=clamp(
+      rawCurvature[prev]*0.25+rawCurvature[i]*0.50+
+      rawCurvature[nxt]*0.25,-0.35,0.35)
+  end
+  if loopRoute then samples[#samples].k=samples[1].k end
   return {samples=samples,total=total,loop=loopRoute==true,nodeCount=count,steps=steps}
 end
 function Geometry.sample(route, distance)
