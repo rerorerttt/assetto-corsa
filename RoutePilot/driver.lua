@@ -547,7 +547,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   -- sideslip, so yawRate = courseRate - betaRate.
   local yawTarget=desiredCurvature*math.max(0,speed)-desiredBetaRate*driftAuthority
   local yawError=yawTarget-p.yawRateFiltered
-  local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
+  local yawSpeedFade=driftControl and
+    clamp((speed-3.5)/8.5,0.25,1) or clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
     yawFeedbackCurvature=clamp(
