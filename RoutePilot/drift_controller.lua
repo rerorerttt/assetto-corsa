@@ -654,63 +654,71 @@ function DriftController.update(carIndex, car, dt)
   p.plannedSpeed = targetSpeed
 
   local speedError = targetSpeed - v
+  local committedDrift = maneuver.phase == 'INITIATE' or
+    maneuver.phase == 'HOLD'
   local gas = clamp(0.30 + speedError * 0.085, 0.0, 1.0)
   local brake = 0.0
-  if v > targetSpeed + 0.80 then
+  if committedDrift then
+    -- Do not use the service brake to trim small speed errors during a
+    -- committed slide: it unloads the rear axle and removes the very
+    -- traction authority needed to hold the drift. Use torque modulation
+    -- first; reserve braking for a clear, sustained overspeed.
+    if v > targetSpeed + 2.5 then
+      brake = clamp((v - targetSpeed - 2.5) * 0.12, 0.0, 0.32)
+      gas = 0.0
+    else
+      gas = clamp(0.38 + speedError * 0.055, 0.12, 0.72)
+    end
+  elseif v > targetSpeed + 0.80 then
     brake = clamp((v - targetSpeed - 0.80) * 0.18, 0.0, 0.75)
     gas = 0.0
   end
 
-  -- Boundary risk alone must never hold the car stopped. Brake only while
-  -- the predicted footprint is outside the safe corridor AND lateral motion
-  -- is still carrying the car farther outward. If it is moving inward (or is
-  -- nearly stationary), let the classic path/boundary steering recover it.
-  if outsideSafe and movingOutward then
-    local overshoot = math.max(safeMin - predictedLateral,
-      predictedLateral - safeMax, 0)
+  local actualOutsideSafe = projection.lateral < safeMin or
+    projection.lateral > safeMax
+  -- Predicted clearance is an early warning, not proof that the body has
+  -- crossed the saved boundary. A prediction alone may trim torque, but it
+  -- must not apply service brake and kill rear-wheel drive mid-initiation.
+  if actualOutsideSafe and movingOutward then
+    local overshoot = math.max(safeMin - projection.lateral,
+      projection.lateral - safeMax, 0)
     local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.5)
-    -- Keep only enough braking to arrest outward motion; the steering
-    -- recovery now has priority and must not be buried under prolonged braking.
     local recoveryBrake = clamp(0.10 + overshoot * 0.08 +
       outwardSpeed * 0.05, 0.10, 0.28)
     gas = 0.0
     brake = math.max(brake, recoveryBrake)
+  elseif outsideSafe and movingOutward then
+    gas = math.min(gas, 0.42)
+    brake = 0.0
   elseif outsideSafe then
-    -- Once lateral motion is inward, restore drive progressively instead of
-    -- trapping the car at a permanent 0.35 throttle ceiling outside the line.
     local inwardRecovery = boundaryError * lateralVelocity > 0.05
-    gas = math.min(gas, inwardRecovery and 0.75 or 0.45)
+    gas = math.min(gas, inwardRecovery and 0.68 or 0.50)
     brake = 0.0
   elseif boundaryRisk > 0.82 then
-    -- Risk is predictive, not proof of an imminent departure. Limit power only
-    -- while lateral velocity is actually carrying the footprint outward.
-    if movingOutward then
-      gas = math.min(gas, 0.20)
-      brake = math.max(brake, 0.12)
-    else
-      gas = math.min(gas, 0.75)
-    end
+    gas = math.min(gas, movingOutward and 0.58 or 0.72)
   elseif boundaryRisk > 0.65 then
     gas = math.min(gas, 0.80)
   end
-  -- Rear-axle traction is part of the drift controller, not an incidental
-  -- by-product of the speed loop. Ask for modest wheelspin while initiating
-  -- and holding a slide, then progressively remove it on exit.
-  local driftDemand = clamp(math.abs(targetBeta) / math.max(0.12, CFG.BETA_MAX), 0, 1)
-  local targetRearSlip = 0.025 + driftDemand * CFG.REAR_SLIP_TARGET
+
+  -- Rear slip feedback now trims drive torque without fighting the speed
+  -- controller with premature service braking. Its target is deliberately
+  -- moderate; excessive wheelspin still removes torque immediately.
+  local driftDemand = clamp(math.abs(targetBeta) /
+    math.max(0.12, CFG.BETA_MAX), 0, 1)
+  local targetRearSlip = 0.025 + driftDemand * 0.12
   local rearSlipError = targetRearSlip - safe(p.rearWheelSlip)
   p.rearSlipIntegral = clamp(safe(p.rearSlipIntegral) +
-    rearSlipError * step * 0.30, -0.16, 0.20)
+    rearSlipError * step * 0.22, -0.12, 0.18)
   local tractionCorrection = clamp(
-    rearSlipError * 0.62 + p.rearSlipIntegral * 0.22, -0.42, 0.18)
+    rearSlipError * 0.95 + p.rearSlipIntegral * 0.18, -0.38, 0.22)
   local rearTyreExcess = clamp(
-    (math.abs(safe(p.rearTyreSlip)) - 14.0) / 18.0, 0, 1)
+    (math.abs(safe(p.rearTyreSlip)) - 18.0) / 18.0, 0, 1)
   tractionCorrection = tractionCorrection - rearTyreExcess * 0.10
   if brake > 0.02 then
     gas = 0
     p.rearSlipIntegral = math.min(0, p.rearSlipIntegral)
   else
-    gas = clamp(gas + tractionCorrection, 0, 1)
+    gas = clamp(gas + tractionCorrection, 0, 0.82)
   end
   p.targetRearSlip = targetRearSlip
   p.tractionCorrection = tractionCorrection
@@ -734,7 +742,7 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f latLimit=%.2f steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
+    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f latLimit=%.2f steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
       maneuver.phase, carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
       yawRate, targetYawRate, yawError, k0, driftCurvature,
@@ -744,6 +752,7 @@ function DriftController.update(carIndex, car, dt)
       safe(pathState.driftDesiredBetaRate), p.gas, p.brake,
       p.rearWheelSlip, p.rearTyreSlip, p.targetRearSlip,
       p.tractionCorrection, boundaryRisk, boundaryError,
+      actualOutsideSafe and 1 or 0, committedDrift and 1 or 0,
       projection.distance, maneuver.targetOffset,
       safe(maneuver.entryDistance), safe(maneuver.exitDistance),
       p.axleValid and 1 or 0)
