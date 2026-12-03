@@ -1189,6 +1189,7 @@ local function drawDriftTestMap(q0,q1)
     ui.drawLine(screen(ar),screen(br),rgbm(0.85,0.12,0.12,1),2)
     ui.drawLine(screen(a),screen(b),rgbm(1,0.82,0.05,1),3)
   end
+  ui.drawCircleFilled(screen(pts[1]),5,rgbm(0.0,0.85,1.0,1),12)
 end
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
