@@ -848,17 +848,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -- The figure test is a sustained countersteer, not a road-car path
     -- follower. Countersteer is the default steering state; path tracking
     -- enters only as a short correction when the velocity path drifts away.
-    local absTarget=math.max(0.20,math.abs(safeNumber(p.driftSlipTarget)))
-    local slipBuild=clamp(math.abs(safeNumber(p.slipAngle))/absTarget,0,1)
-    local counterMagnitude=0.42+0.12*slipBuild
-    -- Positive route curvature is the left-hand circle in RoutePilot's X/Z
-    -- frame. The body is deliberately yawed to the outside of that arc, so
-    -- the front wheels must countersteer toward the inside. The previous
-    -- minus sign steered away from the circle at launch: the trace showed
-    -- yawPhys=-0.40 rad/s while the required path yaw was positive, followed
-    -- by lateral=-3.6 m and OFFTRACK_RECOVERY. Keep the countersteer sign
-    -- opposite the requested body slip (requestedSlip = -driftSign).
-    local testCountersteer=driftSign*counterMagnitude
+    -- Countersteer is calculated from the car's measured state every
+    -- update. Never derive steering direction from the circle's curvature
+    -- sign: that made the test hold one steering direction even while the
+    -- measured slip and yaw error were changing. The body-slip feedback
+    -- changes sign with the actual slide; yaw feedback damps the measured
+    -- yaw-rate error. At launch both terms are naturally near zero.
+    local testCountersteer=clamp(
+      slipCountersteer+yawCorrectionSteer*0.55,-0.42,0.42)
     local pathCorrection=clamp(pathSteer*0.14,-0.09,0.09)
     local routeError=math.abs(safeNumber(p.crossTrackError))
     local correctionGate=clamp((routeError-0.45)/0.75,0,1)
