@@ -156,10 +156,14 @@ local function projectTestPath(points, position, velocityX, velocityZ, speed, hi
   local tangentNext=points[math.min(#points,bestIndex+3)]
   local cx,cz=normalize(tangentNext.x-tangentPrev.x,tangentNext.z-tangentPrev.z)
   local curvature=signedAngle(tangentX,tangentZ,cx,cz)/math.max(2.0,lookahead*0.55)
+  local targetDistance=math.sqrt(
+    (targetX-position.x)*(targetX-position.x)+
+    (targetZ-position.z)*(targetZ-position.z))
   return {
     targetX=targetX,targetZ=targetZ,tangentX=tangentX,tangentZ=tangentZ,
     targetDirX=tx,targetDirZ=tz,error=signedError,
     distance=math.sqrt((position.x-bestX)^2+(position.z-bestZ)^2),
+    targetDistance=targetDistance,
     index=bestIndex,curvature=clamp(curvature,-0.12,0.12),lookahead=lookahead
   }
 end
@@ -335,41 +339,53 @@ function CircleDrift.update(carIndex, car, dt)
   local courseError = signedAngle(velocityX, velocityZ, courseX, courseZ)
   local lookahead = path and path.lookahead or math.max(CFG.COURSE_LOOKAHEAD_MIN,
     speed * CFG.COURSE_LOOKAHEAD_SPEED)
-  local courseCorrectionLimit = path and 0.16 or CFG.COURSE_CORRECTION_LIMIT
-  local courseCorrection = clamp(
-    2.0 * math.sin(courseError) / lookahead,
-    -courseCorrectionLimit, courseCorrectionLimit)
-  desiredCourseCurvature = path and courseCorrection or
-    (p.turnSign / CFG.RADIUS + courseCorrection)
-  local desiredCourseYawRate = desiredCourseCurvature * math.max(speed, 2.0)
+  -- Pure pursuit must use the real distance to the lookahead point. Using
+  -- the nominal path lookahead while the car is displaced underestimates the
+  -- chord length and can command the wrong amount of curvature.
+  local targetDistance = path and math.max(1.0, safe(path.targetDistance, lookahead)) or lookahead
+  local desiredCourseCurvature = 2.0 * math.sin(courseError) / targetDistance
+  local measuredGrip = clamp(safe(car.lateralAccel, 10.5), 6.0, 16.0)
+  local maxPathCurvature = math.min(10.5, measuredGrip * 0.92) /
+    math.max(36.0, speed * speed)
+  desiredCourseCurvature = clamp(
+    desiredCourseCurvature, -maxPathCurvature, maxPathCurvature)
 
-  -- The body must rotate at the course yaw rate minus the requested change
-  -- in sideslip. This is the inner yaw loop; beta is measured from the real
-  -- velocity vector, never inferred from the car's facing direction alone.
-  if math.abs(desiredCourseCurvature) > 0.002 then
-    p.lastTurnDirection = desiredCourseCurvature >= 0 and 1 or -1
+  -- The target slip direction comes from the actual geometric turn, not the
+  -- temporary pursuit correction. Otherwise a displaced car can flip its
+  -- requested drift direction while trying to recover toward the circle.
+  local geometricTurn = path and path.curvature or
+    (p.turnSign / CFG.RADIUS)
+  if math.abs(geometricTurn) > 0.002 then
+    p.lastTurnDirection = geometricTurn >= 0 and 1 or -1
   end
-  local turnDirection = p.lastTurnDirection or
-    (desiredCourseCurvature >= 0 and 1 or -1)
+  local turnDirection = p.lastTurnDirection or 1
   local signedTargetBeta = turnDirection * CFG.TARGET_BETA
   local betaError = signedTargetBeta - p.betaFiltered
   local desiredBetaRate = clamp(
     betaError * CFG.BETA_P - p.betaRateFiltered * CFG.BETA_D,
     -0.38, 0.38)
+
+  -- Kinematic drift identity: betaRate = courseYawRate - bodyYawRate.
+  -- Therefore the required body yaw is the desired velocity-course yaw
+  -- minus the requested sideslip growth. Close the inner loop on measured
+  -- body yaw rate; never steer blindly against the turn sign.
+  local desiredCourseYawRate = desiredCourseCurvature * math.max(speed, 2.0)
   local targetYawRate = desiredCourseYawRate - desiredBetaRate
   local yawError = targetYawRate - p.yawFiltered
+  local yawCorrectionLimit = math.min(0.16,
+    math.max(0.06, maxPathCurvature * 3.2))
   local yawFeedbackCurvature = clamp(
     yawError * CFG.YAW_P / math.max(12.0, speed),
-    -0.16, 0.16)
+    -yawCorrectionLimit, yawCorrectionLimit)
 
-  -- Explicit countersteer: as body-to-velocity slip grows, front wheels
-  -- turn against the orbit direction instead of steering into it.
-  local counterSteer = -turnDirection * clamp(
-    math.abs(p.betaFiltered) * 0.90 + math.abs(betaError) * 0.28,
-    0.0, 0.72)
+  -- Feed-forward follows the velocity course; yaw feedback makes the body
+  -- reach the physically required yaw rate while the beta loop creates and
+  -- sustains the slide. The previous explicit always-on countersteer had the
+  -- wrong authority: it could oppose the entire path command and send the car
+  -- away from the circle even when the path error demanded a turn.
   local rawSteer = clamp(
-    desiredCourseCurvature * CFG.STEER_GAIN * 0.18 +
-      counterSteer - yawFeedbackCurvature * CFG.STEER_GAIN * 0.08,
+    desiredCourseCurvature * CFG.STEER_GAIN * 0.65 +
+      yawFeedbackCurvature * CFG.STEER_GAIN,
     -CFG.STEER_LIMIT, CFG.STEER_LIMIT)
   local steerAlpha = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
   p.steerFiltered = lerp(safe(p.steerFiltered, rawSteer),
@@ -406,6 +422,7 @@ function CircleDrift.update(carIndex, car, dt)
   p.radiusNow, p.radiusError = radialDistance, radialError
   p.radialVelocity, p.courseError = radialVelocity, courseError
   p.targetYawRate, p.targetBeta = targetYawRate, signedTargetBeta
+  p.courseCurvature, p.yawError = desiredCourseCurvature, yawError
   p.rearWheelSlip, p.desiredCourseYawRate = rearSlip, desiredCourseYawRate
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
@@ -419,12 +436,12 @@ function CircleDrift.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log("CIRCLE_DRIFT_TRACE shape=%s pathIndex=%d id=%d v=%.2f pathError=%.2f lateralErr=%.2f beta=%.3f betaTarget=%.3f betaRate=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseErr=%.3f courseYaw=%.3f radialV=%.2f rearSlip=%.3f steer=%.3f gas=%.3f brake=%.3f center=%.2f,%.2f pos=%.2f,%.2f vel=%.2f,%.2f",
+    H.log("CIRCLE_DRIFT_TRACE shape=%s pathIndex=%d id=%d v=%.2f pathError=%.2f lateralErr=%.2f beta=%.3f betaTarget=%.3f betaRate=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseErr=%.3f courseYaw=%.3f courseK=%.4f pathK=%.4f rearSlip=%.3f steer=%.3f gas=%.3f brake=%.3f pos=%.2f,%.2f vel=%.2f,%.2f",
       state.driftTest and state.driftTest.shape or "circle", p.pathIndex or -1,
       carIndex, speed, radialDistance, radialError, beta,
       signedTargetBeta, p.betaRateFiltered, actualYaw, targetYawRate,
-      yawError, courseError, desiredCourseYawRate, radialVelocity,
-      rearSlip, p.steer, p.gas, p.brake, p.centerX, p.centerZ,
+      yawError, courseError, desiredCourseYawRate, desiredCourseCurvature,
+      geometricTurn, rearSlip, p.steer, p.gas, p.brake,
       safe(car.position.x), safe(car.position.z), vx, vz)
   end
   return true, "circle_drift"
