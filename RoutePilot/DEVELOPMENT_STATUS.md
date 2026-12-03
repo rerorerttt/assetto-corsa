@@ -295,3 +295,10 @@ Inspected the committed `RoutePilot/routepilot_trace.txt` from the previous in-g
 Correction committed: raised target body sideslip to 0.65 rad and rear slip target to 0.95; increased baseline throttle to 0.92 and removed the severe throttle cut above rear slip 0.85 (only a mild cap remains above 2.2); reduced course/radial correction authority; added explicit countersteer proportional to measured sideslip and remaining sideslip error. Added `CircleDrift.start(0, ac.getCar(0))` on mode activation so the initial car position and facing direction define the circle immediately, before Ctrl+8 movement can shift the reference. New log marker: `CIRCLE_DRIFT_START_CAPTURE`.
 
 The old trace is diagnostic evidence for the previous controller only. A new in-game trace is required to validate the revised countersteer sign, wheelspin, sustained body sideslip and 15 m radius. No claim of a successful revised run is made yet.
+
+
+### Drift test workspace and shape paths (2026-12-03)
+
+The drift controls and visualization are isolated in the separate **Тест дрифт** tab; the normal **Маршрут** tab keeps its own route map and does not render it over the drift workspace. The test tab provides closed circle, figure-eight, and stadium oval paths. Yellow is the center trajectory; red lines are the ±2 m corridor boundaries. The same world-space points are projected through the transparent-track render callback after the player's native Ctrl+8 AI transition.
+
+The activation transition captures the current world position and prefers the actual velocity vector for the initial tangent when the car is already moving. Drift mode activation no longer fails because an optional look/pose field is unavailable; the controller can defer capture until the first valid AI physics update. The controller projects the measured velocity course onto the selected closed path, follows a forward lookahead point, and changes the signed sideslip target with path curvature so the figure-eight can alternate drift direction. This is source-level integration only; verify the UI, world projection, and all three shapes in-game.
