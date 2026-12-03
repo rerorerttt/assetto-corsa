@@ -934,9 +934,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -- Restore path authority as actual slip converges to the target.
     local pathAuthority=0.18+0.42*(1.0-slipDeficit)
     local attitudeAuthority=1.8+0.8*slipDeficit
+    -- The predictive boundary controller was calculated above but never
+    -- reached the steering actuator. On the skidpad this left the car free to
+    -- drift progressively farther outside the saved corridor. Apply it as a
+    -- separate, bounded correction on top of path and attitude control.
     rawSteer=pathSteer*pathAuthority+
       attitudeSteer*attitudeAuthority+
-      yawCorrectionSteer+slipCountersteer
+      yawCorrectionSteer+slipCountersteer+
+      boundarySteer*0.90
     p.testPathAuthority=pathAuthority
     p.testAttitudeAuthority=attitudeAuthority
   else
@@ -2204,8 +2209,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     -- Keep the test near the reference run's pace without starving the rear
     -- axle: speed excess trims torque progressively, never with the old hard
     -- 0.30/0.08 throttle ceilings that prevented wheelspin.
-    local speedExcess=math.max(0,speed-targetSpeed-1.5)
-    local speedTrim=1.0-0.12*clamp(speedExcess/5.0,0,1)
+    -- The shape test has a real speed target. A 12% torque trim allowed
+    -- the car to accelerate from the requested 8 m/s to almost 28 m/s, where
+    -- the circle's curvature became physically impossible to follow.
+    -- Remove drive torque above the target and add a progressive speed brake.
+    local speedExcess=speed-targetSpeed
+    local speedTrim=1.0-clamp((speedExcess-0.60)/1.80,0,1)
+    local overspeedBrake=clamp((speedExcess-1.0)*0.16,0,0.35)
     local boundaryTrim=1.0-0.20*boundaryRisk
     local yawTrim=1.0-0.48*clamp((yawRisk-0.25)/0.65,0,1)
     if rpm>7600 then gas=math.min(gas,0.18) end
@@ -2214,9 +2224,10 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     -- test. That created a one-way failure: the car crossed the edge, lost
     -- drive, and coasted farther away while the recovery steering kept acting.
     if p.emergencyEscape then gas=0 end
-    if p.offTrackRecovering and state.testMode then
+    if p.offTrackRecovering and state.testMode and
+        speed<targetSpeed-1.0 then
       gas=math.max(gas,0.34)
-    elseif p.offTrackRecovering then
+    elseif p.offTrackRecovering and not state.testMode then
       gas=0
     end
 
@@ -2230,7 +2241,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     p.gasCommand=gasTarget
     p.gas=clamp(p.gasFiltered,0,1.0)
     p.clutch=0
-    p.brake=0
+    p.brake=overspeedBrake
     p.testThrottlePulseActive=false
     p.testThrottleSlipDeficit=math.max(0,slipError)
 
