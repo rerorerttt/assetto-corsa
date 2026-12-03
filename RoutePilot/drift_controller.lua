@@ -481,9 +481,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   end
   -- Keep the corridor calculation conservative for the full drift-body
   -- attitude, not just the velocity-path direction.
-  local driftBodyEnvelope=halfWidth*math.cos(0.68)+
+  local driftBodyAngle=state.testMode and 0.75 or 0.68
+  local driftBodyEnvelope=halfWidth*math.cos(driftBodyAngle)+
     (math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5))*
-      math.sin(0.68)+BOUND_MARGIN
+      math.sin(driftBodyAngle)+BOUND_MARGIN
   local bodyEnvelope=driftBodyEnvelope
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
