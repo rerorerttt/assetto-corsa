@@ -1,0 +1,304 @@
+-- RoutePilot/circle_drift_controller.lua
+-- Autonomous constant-radius drift test. No recorded route, spline, racing line,
+-- track bounds, map projection or route geometry is read by this controller.
+local CircleDrift = {}
+
+local CFG = {
+  RADIUS = 15.0,
+  TARGET_SPEED = 9.0,
+  MIN_SPEED = 6.5,
+  MAX_SPEED = 12.5,
+  TARGET_BETA = 0.48,
+  TARGET_REAR_SLIP = 0.24,
+  COURSE_LOOKAHEAD_MIN = 8.0,
+  COURSE_LOOKAHEAD_SPEED = 0.65,
+  COURSE_CORRECTION_LIMIT = 0.10,
+  RADIAL_P = 0.10,
+  RADIAL_D = 0.16,
+  BETA_P = 1.6,
+  BETA_D = 0.55,
+  YAW_P = 2.8,
+  STEER_GAIN = 4.5,
+  STEER_LIMIT = 1.0,
+  STEER_RATE = 4.5,
+  STEER_FILTER = 0.08,
+  GAS_BASE = 0.68,
+  GAS_SPEED_GAIN = 0.13,
+  GAS_SLIP_GAIN = 0.55,
+  LOG_INTERVAL = 0.10
+}
+
+local state, H
+
+local function finite(v)
+  return type(v) == "number" and v == v and
+    v ~= math.huge and v ~= -math.huge
+end
+
+local function safe(v, fallback)
+  return finite(v) and v or (fallback or 0)
+end
+
+local function clamp(v, lo, hi)
+  return math.max(lo, math.min(hi, v))
+end
+
+local function lerp(a, b, t)
+  return a + (b - a) * t
+end
+
+local function normalize(x, z)
+  local length = math.sqrt(x * x + z * z)
+  if length < 1e-6 then return 0, 1 end
+  return x / length, z / length
+end
+
+local function signedAngle(ax, az, bx, bz)
+  local dot = clamp(ax * bx + az * bz, -1, 1)
+  return math.atan2(ax * bz - az * bx, dot)
+end
+
+local function speedVector(car)
+  local v = car.velocity
+  local vx, vz = safe(v and v.x), safe(v and v.z)
+  return vx, vz, math.sqrt(vx * vx + vz * vz)
+end
+
+local function rearWheelSlip(car)
+  local wheels = car.wheels
+  if not wheels then return 0 end
+  local left = wheels[2] and math.max(0, safe(wheels[2].slipRatio)) or 0
+  local right = wheels[3] and math.max(0, safe(wheels[3].slipRatio)) or 0
+  return (left + right) * 0.5
+end
+
+local function yawRate(car, p, dt, bodyX, bodyZ)
+  if car.localAngularVelocity then
+    -- Convert CSP local yaw to the X/Z signed-angle convention used here.
+    return -safe(car.localAngularVelocity.y)
+  end
+  if p.previousBodyX then
+    return signedAngle(p.previousBodyX, p.previousBodyZ, bodyX, bodyZ) /
+      math.max(0.001, dt)
+  end
+  return 0
+end
+
+local function initializeCircle(car, p, velocityX, velocityZ, speed)
+  local forwardX, forwardZ
+  if speed > 1.5 then
+    forwardX, forwardZ = normalize(velocityX, velocityZ)
+  else
+    forwardX, forwardZ = normalize(
+      safe(car.look and car.look.x), safe(car.look and car.look.z))
+  end
+
+  -- Place the circle centre 15 m to the vehicle's right. Starting tangent
+  -- then matches the current travel direction, so the first command is not
+  -- a 180-degree turn-in. The selected orbit is clockwise in X/Z space.
+  local rightX, rightZ = forwardZ, -forwardX
+  p.centerX = safe(car.position.x) + rightX * CFG.RADIUS
+  p.centerZ = safe(car.position.z) + rightZ * CFG.RADIUS
+  p.turnSign = -1
+  p.initialized = true
+  p.steer = 0
+  p.steerFiltered = 0
+  p.gas = 0
+  p.brake = 0
+  p.betaFiltered = 0
+  p.betaRateFiltered = 0
+  p.yawFiltered = 0
+  p.logTimer = 0
+  p.startedAt = safe(car.timestamp)
+  if H and H.log then
+    H.log("CIRCLE_DRIFT_INIT id=%d center=%.2f,%.2f radius=%.2f direction=CW targetBeta=%.3f targetSpeed=%.2f",
+      p.carIndex or -1, p.centerX, p.centerZ, CFG.RADIUS,
+      CFG.TARGET_BETA, CFG.TARGET_SPEED)
+  end
+end
+
+function CircleDrift.setup(st, helpers)
+  state, H = st, helpers
+  state.circleDrift = state.circleDrift or { cars = {} }
+  state.circleDrift.cars = state.circleDrift.cars or {}
+  return true
+end
+
+function CircleDrift.reset(carIndex)
+  local ok, controls = pcall(ac.overrideCarControls, carIndex)
+  if ok and controls then
+    controls.combineAxis = false
+    controls.steer, controls.gas, controls.brake, controls.handbrake = 0, 0, 0, 0
+  end
+  if state and state.circleDrift and state.circleDrift.cars then
+    state.circleDrift.cars[carIndex] = nil
+  end
+end
+
+function CircleDrift.failSafe(carIndex, reason)
+  local ok, controls = pcall(ac.overrideCarControls, carIndex)
+  if ok and controls then
+    controls.combineAxis = false
+    controls.steer = 0
+    controls.gas, controls.brake, controls.handbrake = 0, 0.18, 0
+  end
+  if H and H.log then
+    H.log("CIRCLE_DRIFT_FAILSAFE id=%d reason=%s", carIndex, tostring(reason))
+  end
+end
+
+function CircleDrift.update(carIndex, car, dt)
+  if not state or not H or not car or not car.isActive then
+    return false, "inactive"
+  end
+  if car.physicsAvailable == false or not car.position or not car.velocity or
+      not car.look then
+    return false, "physics_unavailable"
+  end
+
+  state.circleDrift = state.circleDrift or { cars = {} }
+  local cars = state.circleDrift.cars
+  cars = cars or {}
+  state.circleDrift.cars = cars
+  local p = cars[carIndex]
+  if not p then
+    p = { carIndex = carIndex }
+    cars[carIndex] = p
+  end
+
+  local step = clamp(safe(dt, 0.016), 0.001, 0.05)
+  local vx, vz, speed = speedVector(car)
+  local bodyX, bodyZ = normalize(
+    safe(car.look.x), safe(car.look.z))
+
+  if not p.initialized then
+    initializeCircle(car, p, vx, vz, speed)
+  end
+
+  local radialX = safe(car.position.x) - p.centerX
+  local radialZ = safe(car.position.z) - p.centerZ
+  local radialDistance = math.sqrt(radialX * radialX + radialZ * radialZ)
+  if radialDistance < 0.1 then
+    radialX, radialZ = -bodyZ, bodyX
+    radialDistance = 0.1
+  end
+  local rx, rz = radialX / radialDistance, radialZ / radialDistance
+  local radialError = radialDistance - CFG.RADIUS
+  local radialVelocity = vx * rx + vz * rz
+
+  -- Clockwise tangent around the fixed 15 m radius. Radial position and
+  -- radial velocity add a small smooth inward/outward course correction.
+  local tangentX, tangentZ = -rz * p.turnSign, rx * p.turnSign
+  local radialCorrection = clamp(
+    radialError * CFG.RADIAL_P + radialVelocity * CFG.RADIAL_D,
+    -0.55, 0.55)
+  local courseX, courseZ = normalize(
+    tangentX - rx * radialCorrection,
+    tangentZ - rz * radialCorrection)
+
+  local velocityX, velocityZ
+  if speed > 0.8 then
+    velocityX, velocityZ = normalize(vx, vz)
+  else
+    velocityX, velocityZ = bodyX, bodyZ
+  end
+
+  local beta = speed > 1.0 and
+    signedAngle(bodyX, bodyZ, velocityX, velocityZ) or 0
+  local betaRate = p.previousBeta ~= nil and
+    (beta - p.previousBeta) / step or 0
+  p.previousBeta = beta
+  local filterAlpha = clamp(step / (0.08 + step), 0, 1)
+  p.betaFiltered = lerp(safe(p.betaFiltered, beta), beta, filterAlpha)
+  p.betaRateFiltered = lerp(
+    safe(p.betaRateFiltered, betaRate), betaRate, filterAlpha)
+
+  local actualYaw = yawRate(car, p, step, bodyX, bodyZ)
+  p.previousBodyX, p.previousBodyZ = bodyX, bodyZ
+  p.yawFiltered = lerp(safe(p.yawFiltered, actualYaw),
+    actualYaw, filterAlpha)
+
+  local courseError = signedAngle(velocityX, velocityZ, courseX, courseZ)
+  local lookahead = math.max(CFG.COURSE_LOOKAHEAD_MIN,
+    speed * CFG.COURSE_LOOKAHEAD_SPEED)
+  local courseCorrection = clamp(
+    2.0 * math.sin(courseError) / lookahead,
+    -CFG.COURSE_CORRECTION_LIMIT, CFG.COURSE_CORRECTION_LIMIT)
+  local desiredCourseCurvature = p.turnSign / CFG.RADIUS +
+    courseCorrection
+  local desiredCourseYawRate = desiredCourseCurvature * math.max(speed, 2.0)
+
+  -- The body must rotate at the course yaw rate minus the requested change
+  -- in sideslip. This is the inner yaw loop; beta is measured from the real
+  -- velocity vector, never inferred from the car's facing direction alone.
+  local betaError = CFG.TARGET_BETA - p.betaFiltered
+  local desiredBetaRate = clamp(
+    betaError * CFG.BETA_P - p.betaRateFiltered * CFG.BETA_D,
+    -0.38, 0.38)
+  local targetYawRate = desiredCourseYawRate - desiredBetaRate
+  local yawError = targetYawRate - p.yawFiltered
+  local yawFeedbackCurvature = clamp(
+    yawError * CFG.YAW_P / math.max(12.0, speed),
+    -0.16, 0.16)
+
+  local rawSteer = clamp(
+    (desiredCourseCurvature * 0.65 + yawFeedbackCurvature) *
+      CFG.STEER_GAIN,
+    -CFG.STEER_LIMIT, CFG.STEER_LIMIT)
+  local steerAlpha = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
+  p.steerFiltered = lerp(safe(p.steerFiltered, rawSteer),
+    rawSteer, steerAlpha)
+  local maxSteerChange = CFG.STEER_RATE * step
+  p.steer = clamp(safe(p.steer) + clamp(
+    p.steerFiltered - safe(p.steer),
+    -maxSteerChange, maxSteerChange), -CFG.STEER_LIMIT, CFG.STEER_LIMIT)
+
+  -- Wheelspin is controlled from measured rear slip while vehicle speed is
+  -- regulated independently. High wheelspin is not mistaken for body drift.
+  local rearSlip = rearWheelSlip(car)
+  local speedError = CFG.TARGET_SPEED - speed
+  local gas = clamp(CFG.GAS_BASE +
+    speedError * CFG.GAS_SPEED_GAIN +
+    (CFG.TARGET_REAR_SLIP - rearSlip) * CFG.GAS_SLIP_GAIN,
+    0.0, 1.0)
+  local brake = 0.0
+  if speed > CFG.MAX_SPEED then
+    gas = 0
+    brake = clamp((speed - CFG.MAX_SPEED) * 0.22, 0.05, 0.28)
+  elseif speed < CFG.MIN_SPEED then
+    gas = math.max(gas, 0.82)
+  end
+  if rearSlip > 0.85 then
+    gas = gas * clamp(1.0 - (rearSlip - 0.85) * 0.65, 0.35, 1.0)
+  end
+  if brake > 0 then gas = 0 end
+
+  p.gas, p.brake = gas, brake
+  p.speed, p.beta, p.yawRate = speed, beta, actualYaw
+  p.radiusNow, p.radiusError = radialDistance, radialError
+  p.radialVelocity, p.courseError = radialVelocity, courseError
+  p.targetYawRate, p.targetBeta = targetYawRate, CFG.TARGET_BETA
+  p.rearWheelSlip, p.desiredCourseYawRate = rearSlip, desiredCourseYawRate
+
+  local ok, controls = pcall(ac.overrideCarControls, carIndex)
+  if not ok or not controls then return false, "control_override_failed" end
+  controls.combineAxis = false
+  controls.steer = p.steer
+  controls.gas = p.gas
+  controls.brake = p.brake
+  controls.handbrake = 0
+
+  p.logTimer = safe(p.logTimer) + step
+  if p.logTimer >= CFG.LOG_INTERVAL then
+    p.logTimer = p.logTimer - CFG.LOG_INTERVAL
+    H.log("CIRCLE_DRIFT_TRACE id=%d v=%.2f radius=%.2f radiusErr=%.2f beta=%.3f betaTarget=%.3f betaRate=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseErr=%.3f courseYaw=%.3f radialV=%.2f rearSlip=%.3f steer=%.3f gas=%.3f brake=%.3f center=%.2f,%.2f pos=%.2f,%.2f vel=%.2f,%.2f",
+      carIndex, speed, radialDistance, radialError, beta,
+      CFG.TARGET_BETA, p.betaRateFiltered, actualYaw, targetYawRate,
+      yawError, courseError, desiredCourseYawRate, radialVelocity,
+      rearSlip, p.steer, p.gas, p.brake, p.centerX, p.centerZ,
+      safe(car.position.x), safe(car.position.z), vx, vz)
+  end
+  return true, "circle_drift"
+end
+
+return CircleDrift
