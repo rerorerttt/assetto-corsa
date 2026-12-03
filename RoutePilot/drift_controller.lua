@@ -228,7 +228,7 @@ local function updateManeuver(car, p, progress, speed)
       p.nextManeuver = nil
     end
     if not queued then
-      local scanFrom = math.max(0, toExit + 8.0)
+      local scanFrom = math.max(0, toExit + 2.0)
       queued = buildManeuver(car, progress, speed, scanFrom)
       if queued then
         p.nextManeuver = queued
