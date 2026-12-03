@@ -1262,6 +1262,73 @@ function windowMain(dt)
       ui.text("Нет линии — нажмите «Запись линии»")
     end
       end)
+      ui.tabItem("Тест дрифт", function()
+        local okTab,errTab=pcall(function()
+          state.driftTest=state.driftTest or {shape="circle"}
+          local test=state.driftTest
+          ui.text("Тестовая траектория")
+          local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
+          for i,s in ipairs(shapes) do
+            if i>1 then ui.sameLine(0,5) end
+            if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26)) and not state.driftMode then
+              test.shape=s[1]
+              test.worldPoints=nil
+              writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
+            end
+          end
+          ui.sameLine(0,8)
+          if ui.button(state.driftMode and "Остановить" or "Включить дрифт",vec2(140,26)) then
+            if not state.driftMode then
+              if DriftController and ensureDriftController() then
+                state.driftMode=true
+                state.recLine=false
+                state.recBounds=false
+                state.p={}
+                state.drift={cars={}}
+                state.circleDrift={cars={}}
+                state.driftFallbacks={}
+                local car=ac.getCar(0)
+                if DriftController.start then pcall(DriftController.start,0,car) end
+                if car and car.position and (car.isAIControlled or car.isActive) then
+                  local dir=car.look
+                  if car.velocity then
+                    local vx,vz=car.velocity.x or 0,car.velocity.z or 0
+                    if math.sqrt(vx*vx+vz*vz)>1.5 then dir=car.velocity end
+                  end
+                  test.worldPoints=makeDriftTestPoints(test.shape or "circle",car.position,dir)
+                end
+                state.status="Тест дрифта включён"
+                writeLog("DRIFT_MODE ON shape=%s route=OFF bounds=OFF",test.shape)
+              else
+                state.status="Drift Controller недоступен"
+              end
+            else
+              state.driftMode=false
+              if DriftController and DriftController.reset then
+                local active={}
+                for idx in pairs(state.circleDrift and state.circleDrift.cars or {}) do active[#active+1]=idx end
+                for _,idx in ipairs(active) do pcall(DriftController.reset,idx) end
+              end
+              state.circleDrift={cars={}}
+              test.worldPoints=nil
+              writeLog("DRIFT_MODE OFF")
+            end
+            flushLog()
+          end
+          ui.text("Жёлтая — центральная линия; красные — границы коридора ±2 м.")
+          ui.text("Форма: "..(test.shape=="circle" and "круг Ø30 м" or test.shape=="eight" and "восьмёрка" or "овал"))
+          local ws=ui.windowSize()
+          local top=112
+          if ws and ws.y>top+80 then
+            local okMap,errMap=pcall(drawDriftTestMap,vec2(0,top),vec2(ws.x,ws.y))
+            if not okMap then writeLog("DRIFT_TEST_MAP_ERROR err=%s",tostring(errMap)) end
+          end
+        end)
+        if not okTab then
+          writeLog("DRIFT_TEST_UI_ERROR err=%s",tostring(errTab))
+          pcall(ui.text,"Ошибка вкладки теста дрифта — см. routepilot_trace.txt")
+        end
+      end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
         ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
