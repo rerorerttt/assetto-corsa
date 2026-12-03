@@ -2126,8 +2126,15 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     elseif wheelSlip>0.45 then
       gas=gas-0.30*clamp((wheelSlip-0.45)/0.75,0,1)
     end
-    if actualSlip>slipTarget+0.10 then
-      gas=gas-0.75*clamp((actualSlip-slipTarget-0.10)/0.30,0,1)
+    -- Do not punish the launch for slip before the controller has
+    -- actually built a drift target. In the trace this term cancelled all
+    -- launch torque while slipTarget was still zero, leaving the car at
+    -- walking speed with no throttle. Fade the overslip penalty in with
+    -- the commanded drift angle instead of treating launch slip as failure.
+    local slipControlBlend=clamp(slipTarget/0.18,0,1)
+    if actualSlip>slipTarget+0.10 and slipControlBlend>0 then
+      gas=gas-0.75*clamp((actualSlip-slipTarget-0.10)/0.30,0,1)*
+        slipControlBlend
     end
 
     -- Protect the engine and prevent speed overshoot without braking through
