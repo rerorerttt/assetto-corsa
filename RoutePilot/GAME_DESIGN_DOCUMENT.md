@@ -502,3 +502,8 @@ The planner is a first implementation and requires in-game validation on the rec
 ## Drift body-yaw authority
 
 The drift beta convention is signedAngle(bodyForward, velocityCourse), so betaRate = courseRate - bodyYawRate and the required body yaw rate is courseRate - betaRate. The grip envelope limits velocity-course curvature, not body yaw rate. Drift steering therefore allows body-yaw authority equal to the course-yaw envelope plus the scheduled beta-rate. The yaw feedback correction is bounded independently of the Pure Pursuit curvature; it must be able to countersteer against the path-following command rather than being capped below that command. DRIFT_TRACE records yawFB and yawFBMax so the actual feedback authority can be checked against beta and yaw response.
+
+
+## Predictive drift braking and corridor protection
+
+The drift speed planner uses a conservative lateral-acceleration envelope (58% of the measured grip estimate, clamped to 4.8–7.0 m/s²) rather than treating peak measured grip as a sustainable cornering limit. Service braking begins at 0.35 m/s overspeed in every maneuver phase; committed drift retains a softer ramp but can request up to 0.68 brake, so the car cannot carry excessive entry speed simply to preserve rear-wheel drive. Predicted footprint departure while lateral velocity points outward now cuts throttle and applies braking before the reference point physically crosses the saved boundary. Actual departure uses a stronger recovery brake. DRIFT_TRACE reports `planLat` and `preBrake` to verify which protection is active.
