@@ -595,9 +595,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
       -- control exactly when the car needed to rotate back into the corridor.
       driftAuthority=0.65
     end
-    -- Let power-over and path steering create the initial slide. Do not
-    -- countersteer against a sideslip angle that does not physically exist.
-    if driftControl.initiation then driftAuthority=0.0 end
   end
   -- Drift beta is signedAngle(bodyForward, velocityCourse). Its exact
   -- kinematic identity is betaRate = courseYawRate - bodyYawRate. Estimate
@@ -628,15 +625,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
     -- Pure Pursuit term was stronger than the drift yaw loop, so betaTarget
     -- rose to 0.42 rad while measured beta stayed near zero. Give the
     -- counter-yaw loop enough bounded authority to oppose path pursuit.
-    yawCorrectionLimit=math.min(0.09,
-      math.max(0.025,maxPathCurvature*2.0))
+    yawCorrectionLimit=math.min(0.16,
+      math.max(0.06,maxPathCurvature*3.2))
   end
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=driftControl and
     clamp((speed-3.5)/8.5,0.25,1) or clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
-  if yawSpeedFade>0 and not (driftControl and driftControl.initiation) then
-    local yawFeedbackGain=driftControl and 2.2 or 1.6
+  if yawSpeedFade>0 then
+    -- Drift steering must actively hold the scheduled body-yaw rate from the
+    -- first turn-in frame; suppressing this loop made the car accelerate
+    -- straight instead of rotating into the slide.
+    local yawFeedbackGain=driftControl and
+      (driftControl.initiation and 3.2 or 2.8) or 1.6
     yawFeedbackCurvature=clamp(
       yawError*yawFeedbackGain/math.max(12.0,speed)*yawSpeedFade,
       -yawCorrectionLimit,yawCorrectionLimit)
