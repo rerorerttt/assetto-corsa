@@ -322,7 +322,7 @@ local function updateManeuver(car, p, progress, speed)
     targetOffset = plan.offsetStart
     targetBeta = 0
   elseif toExit > 10.0 then
-    local blend = smoothstep((6.0 - toEntry) / 12.0)
+    local blend = smoothstep((6.0 - toEntry) / 28.0)
     phase = blend < 0.995 and 'INITIATE' or 'HOLD'
     targetOffset = lerp(plan.offsetStart, plan.offsetEnd, blend)
     targetBeta = plan.sign * plan.beta * blend
@@ -865,7 +865,7 @@ function DriftController.update(carIndex, car, dt)
     math.max(0.12, CFG.BETA_MAX), 0, 1)
   local targetRearSlip = committedDrift and
     (0.22 + driftDemand * 0.06) or (0.025 + driftDemand * 0.12)
-  local slipAlpha = clamp(step / (0.06 + step), 0, 1)
+  local slipAlpha = clamp(step / (0.12 + step), 0, 1)
   p.rearWheelSlipFiltered = lerp(
     safe(p.rearWheelSlipFiltered, p.rearWheelSlip),
     p.rearWheelSlip, slipAlpha)
@@ -880,11 +880,10 @@ function DriftController.update(carIndex, car, dt)
   if committedDrift then
     local excess = measuredRearSlip - targetRearSlip
     if excess > 0 then
-      gas = gas * clamp(1.0 - excess / 0.18, 0.0, 1.0)
+      gas = gas * clamp(1.0 - excess / 0.75, 0.18, 1.0)
     else
       gas = clamp(gas + (-excess) * 1.65, 0.0, 1.0)
     end
-    if excess >= 0.18 then gas = 0.0 end
     tractionCorrection = gas - gasBeforeTraction
   else
     tractionCorrection = clamp(
