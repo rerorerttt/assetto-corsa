@@ -223,7 +223,7 @@ function DriftController.update(carIndex, car, dt)
   local safePredicted = clamp(predictedLateral, safeMin, safeMax)
   local boundaryError = safePredicted - predictedLateral
   local clearance = math.min(safePredicted - safeMin, safeMax - safePredicted)
-  local boundaryRisk = clamp((1.7 - clearance) / 1.7, 0, 1)
+  local boundaryRisk = clamp((0.55 - clearance) / 0.55, 0, 1)
   local boundarySteer = clamp(boundaryError * 0.12 -
     lateralVelocity * 0.045 * boundaryRisk, -0.38, 0.38)
 
