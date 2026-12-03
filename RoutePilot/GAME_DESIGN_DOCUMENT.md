@@ -480,6 +480,10 @@ README и DEVELOPMENT_STATUS содержат историю предыдущи�
 **Главное правило для нейросети-разработчика:** не пытайся угадать, что пользователь имел в виду, если это уже описано здесь; не выдумывай API, файлы, функции и результаты тестов; сначала проверь текущую ветку и исходники, затем делай минимальное обоснованное изменение и доказывай его результат логами и игровым тестом.
 
 
+## Drift vector and traction control
+
+The drift controller uses a center-biased lateral setup sweep inside the usable corridor instead of targeting positions close to the recorded boundaries. The shared path follower tracks the route with the velocity-course vector while body yaw is scheduled from the target sideslip. Rear-wheel slip is fed back into throttle: excess wheelspin reduces torque, while insufficient slip permits a bounded increase. A committed maneuver retains bounded yaw-control authority through transient clearance changes and yields only when the predicted vehicle footprint is outside the safe corridor while moving farther outward.
+
 ## Spatial Drift Maneuver Planner
 
 The drift controller plans a complete corner maneuver in route space instead of deriving the slip target independently from each frame's local curvature. It detects the upcoming bend, records its entry and exit progress, and computes a shared safe lateral interval across the preparation, corner, and exit samples. The interval includes the vehicle's rotated rectangular footprint (half-width and half-length projected using the planned sideslip angle) plus the boundary margin. If the requested slip angle does not fit, the planner reduces it until a safe corridor exists; if no usable interval remains, it does not initiate that maneuver.
