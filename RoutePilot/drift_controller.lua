@@ -848,8 +848,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       safeNumber(p.testSlipMagnitudeFiltered),math.abs(p.slipAngle),slipFilterAlpha)
     local filteredSlipDeg=math.deg(p.testSlipMagnitudeFiltered)
     local counterMagnitude=testCountersteerMagnitude(p.testSlipMagnitudeFiltered)
-    local driftSign=p.slipAngle>=0 and 1 or -1
-    local counterSteer=driftSign*counterMagnitude
+    -- Countersteer direction is fixed by the requested/manual drift direction,
+    -- never by the sign of a wrong-way slide. The previous measured-slip sign
+    -- reinforced the exact opposite drift: target=-42 deg, measured=+19 deg,
+    -- yet it commanded positive steering instead of catching the car left.
+    local targetSlipSign=p.driftSlipTarget>=0 and 1 or -1
+    local counterSteer=targetSlipSign*counterMagnitude
     -- Enter countersteer as the real rear slide develops, matching the
     -- reference: turn in first, catch the slide around 10-15 degrees.
     local blend=clamp((filteredSlipDeg-4.0)/11.0,0,1)
