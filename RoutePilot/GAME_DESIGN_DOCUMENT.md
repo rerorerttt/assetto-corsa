@@ -514,3 +514,10 @@ The drift speed planner uses a conservative lateral-acceleration envelope (58% o
 The drift maneuver setup now uses 32% of the available safe corridor width for its lateral sweep (bounded to 0.65–1.35 m and clipped by the actual safe interval). The planner has already subtracted the rotated rectangular vehicle footprint and the boundary margin across the full preparation/corner/exit interval, so the larger sweep remains inside the computed corridor rather than placing the vehicle center near a wall by guesswork.
 
 Drift traces also emit a `DRIFT_SPATIAL` survey every 0.75 seconds. It records the car's world X/Z position, projected route center, steering target in world coordinates, route progress, lateral error, speed, sideslip, yaw, controls, and a 5 m-spaced world-space road survey from 10 m behind to 100 m ahead. Each survey station contains route center X/Z, left boundary X/Z, right boundary X/Z, and curvature. A one-time `DRIFT_ROUTE_MAP_BEGIN` plus chunked `DRIFT_ROUTE_MAP` records also serialize the complete recorded route and both saved boundaries at 5 m intervals. Together with `DRIFT_SPATIAL` and `DRIFT_MANEUVER_PLAN`, these records allow the full route, local road corridor, and vehicle's actual path to be reconstructed from the log.
+
+
+## Drift corner detection: spatial heading accumulation
+
+Corner detection no longer starts a drift maneuver from an isolated spline-curvature sample. It estimates signed curvature from the tangent change across a 12 m spatial window, groups sustained same-direction samples, bridges short weak gaps, and requires a minimum active length, accumulated heading change, and peak curvature before accepting a corner. An opposite-direction bend closes the previous segment instead of being merged into it. The speed planner uses the same spatially filtered curvature so small spline fluctuations do not create false corner speed limits.
+
+Queued maneuvers remain committed until their complete exit is more than 12 m behind the vehicle. Passing a queued maneuver's entry point no longer deletes it and creates duplicate plans while the active maneuver is finishing.
