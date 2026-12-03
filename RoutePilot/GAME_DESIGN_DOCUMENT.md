@@ -497,3 +497,8 @@ Each committed maneuver has spatial phases: PREPARE moves toward the outside set
 In drift mode, the planned lateral offset is authoritative for the shared path follower; the normal racing-line optimizer must not replace it during a committed maneuver. The shared follower still clamps the offset to its previewed safe corridor and retains boundary recovery, yaw feedback, steering filtering, and steering rate limits. Trace output includes maneuver phase, planned offset, distance to entry/exit, and a DRIFT_MANEUVER_PLAN record.
 
 The planner is a first implementation and requires in-game validation on the recorded skidpad route and a route containing consecutive opposite-direction turns. Do not treat source-level checks as proof of stable vehicle dynamics or track completion.
+
+
+## Drift body-yaw authority
+
+The drift beta convention is signedAngle(bodyForward, velocityCourse), so betaRate = courseRate - bodyYawRate and the required body yaw rate is courseRate - betaRate. The grip envelope limits velocity-course curvature, not body yaw rate. Drift steering therefore allows body-yaw authority equal to the course-yaw envelope plus the scheduled beta-rate. The yaw feedback correction is bounded independently of the Pure Pursuit curvature; it must be able to countersteer against the path-following command rather than being capped below that command. DRIFT_TRACE records yawFB and yawFBMax so the actual feedback authority can be checked against beta and yaw response.
