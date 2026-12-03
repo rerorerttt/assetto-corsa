@@ -235,19 +235,21 @@ local function buildManeuver(car, progress, speed, scanStart)
   -- rotated vehicle footprint has already been removed from commonMin/Max,
   -- so these offsets move the car body, not merely its reference point,
   -- while preserving the same clearance at every sampled point of the bend.
-  local corridorCenter = (commonMin + commonMax) * 0.5
-  local sweep = clamp(width * 0.32, 0.65, 1.35)
-  sweep = math.min(sweep, math.max(0, width * 0.5 - 0.18))
-  local outsideOffset = clamp(corridorCenter - sign * sweep,
-    commonMin + 0.16, commonMax - 0.16)
-  local insideOffset = clamp(corridorCenter + sign * sweep,
-    commonMin + 0.16, commonMax - 0.16)
+  -- Start from the center of the usable road, not from an outside-edge
+  -- staging line. Then move toward the inside half of the bend. The vehicle's
+  -- velocity course can drift outward while the body counter-rotates, but the
+  -- reference path itself never asks the car to scrape along a boundary.
+  local corridorCenter = clamp(0.0, commonMin + 0.25, commonMax - 0.25)
+  local sweep = clamp(width * 0.28, 0.55, 1.10)
+  sweep = math.min(sweep, math.max(0, width * 0.5 - 0.30))
+  local insideOffset = clamp(corridorCenter + sign * sweep * 0.68,
+    commonMin + 0.25, commonMax - 0.25)
   local entryS = progress + startDistance
   local exitS = progress + finishDistance
   return {
     sign = sign, entryS = entryS, exitS = exitS,
     prepareDistance = prepareDistance,
-    offsetStart = outsideOffset, offsetEnd = insideOffset,
+    offsetStart = corridorCenter, offsetEnd = insideOffset,
     beta = chosenBeta, peakCurvature = peak,
     corridorMin = commonMin, corridorMax = commonMax,
     createdAt = progress
@@ -786,75 +788,113 @@ function DriftController.update(carIndex, car, dt)
   local gas = clamp(0.30 + speedError * 0.085, 0.0, 1.0)
   local brake = 0.0
   local overspeed = v - targetSpeed
-  -- Do not wait for a 2.5 m/s overspeed: by then the car has crossed the
-  -- turn-in point. Brake from a small speed error in every maneuver phase.
-  if overspeed > 0.35 then
-    local brakeGain = committedDrift and 0.30 or 0.34
-    local brakeMax = committedDrift and 0.68 or 0.85
-    brake = clamp((overspeed - 0.35) * brakeGain, 0.10, brakeMax)
+  -- During INITIATE/HOLD, speed is primarily controlled with rear-wheel
+  -- torque. Service brake is reserved for a substantial sustained overspeed;
+  -- small speed errors must not extinguish the drift.
+  if committedDrift then
+    gas = clamp(0.88 + speedError * 0.035, 0.58, 1.0)
+    if overspeed > 2.0 then
+      brake = clamp((overspeed - 2.0) * 0.22, 0.08, 0.42)
+      gas = 0.0
+    end
+  elseif overspeed > 0.35 then
+    brake = clamp((overspeed - 0.35) * 0.34, 0.10, 0.85)
     gas = 0.0
-  elseif committedDrift then
-    gas = clamp(0.38 + speedError * 0.055, 0.12, 0.72)
   end
 
   local actualOutsideSafe = projection.lateral < safeMin or
     projection.lateral > safeMax
-  -- Predicted clearance is an early warning, not proof that the body has
-  -- crossed the saved boundary. A prediction alone may trim torque, but it
-  -- must not apply service brake and kill rear-wheel drive mid-initiation.
+  -- In a committed drift, predicted boundary risk modulates engine torque;
+  -- it does not apply the service brake. Braking while still inside the
+  -- recorded corridor was repeatedly killing rear slip and collapsing beta.
   local boundaryPreBrake = false
-  if outsideSafe and movingOutward then
-    -- Predicted corridor crossing is already a braking event. Waiting until
-    -- the physical reference point crosses the boundary is too late at speed.
-    local predictedOvershoot = math.max(safeMin - predictedLateral,
-      predictedLateral - safeMax, 0)
-    local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.35)
-    local recoveryBrake = clamp(0.18 + predictedOvershoot * 0.12 +
-      outwardSpeed * 0.09, 0.18, 0.68)
-    gas = 0.0
-    brake = math.max(brake, recoveryBrake)
-    boundaryPreBrake = true
-  elseif actualOutsideSafe and movingOutward then
-    local overshoot = math.max(safeMin - projection.lateral,
-      projection.lateral - safeMax, 0)
-    local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.35)
-    local recoveryBrake = clamp(0.22 + overshoot * 0.12 +
-      outwardSpeed * 0.09, 0.22, 0.72)
-    gas = 0.0
-    brake = math.max(brake, recoveryBrake)
-    boundaryPreBrake = true
-  elseif boundaryRisk > 0.82 and movingOutward then
-    gas = 0.0
-    brake = math.max(brake, 0.14 + (boundaryRisk - 0.82) * 0.55)
-    boundaryPreBrake = true
-  elseif outsideSafe then
-    local inwardRecovery = boundaryError * lateralVelocity > 0.05
-    gas = math.min(gas, inwardRecovery and 0.58 or 0.35)
-  elseif boundaryRisk > 0.82 then
-    gas = math.min(gas, movingOutward and 0.35 or 0.58)
-  elseif boundaryRisk > 0.65 then
-    gas = math.min(gas, 0.65)
+  if committedDrift then
+    if actualOutsideSafe and movingOutward then
+      local overshoot = math.max(safeMin - projection.lateral,
+        projection.lateral - safeMax, 0)
+      local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.35)
+      local recoveryBrake = clamp(0.18 + overshoot * 0.10 +
+        outwardSpeed * 0.08, 0.18, 0.48)
+      gas = 0.0
+      brake = math.max(brake, recoveryBrake)
+      boundaryPreBrake = true
+    elseif outsideSafe or boundaryRisk > 0.88 then
+      gas = math.min(gas, 0.32)
+    elseif boundaryRisk > 0.70 then
+      gas = math.min(gas, 0.62)
+    end
+  else
+    if outsideSafe and movingOutward then
+      local predictedOvershoot = math.max(safeMin - predictedLateral,
+        predictedLateral - safeMax, 0)
+      local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.35)
+      local recoveryBrake = clamp(0.18 + predictedOvershoot * 0.12 +
+        outwardSpeed * 0.09, 0.18, 0.68)
+      gas = 0.0
+      brake = math.max(brake, recoveryBrake)
+      boundaryPreBrake = true
+    elseif actualOutsideSafe and movingOutward then
+      local overshoot = math.max(safeMin - projection.lateral,
+        projection.lateral - safeMax, 0)
+      local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.35)
+      local recoveryBrake = clamp(0.22 + overshoot * 0.12 +
+        outwardSpeed * 0.09, 0.22, 0.72)
+      gas = 0.0
+      brake = math.max(brake, recoveryBrake)
+      boundaryPreBrake = true
+    elseif boundaryRisk > 0.82 and movingOutward then
+      gas = 0.0
+      brake = math.max(brake, 0.14 + (boundaryRisk - 0.82) * 0.55)
+      boundaryPreBrake = true
+    elseif outsideSafe then
+      local inwardRecovery = boundaryError * lateralVelocity > 0.05
+      gas = math.min(gas, inwardRecovery and 0.58 or 0.35)
+    elseif boundaryRisk > 0.82 then
+      gas = math.min(gas, movingOutward and 0.35 or 0.58)
+    elseif boundaryRisk > 0.65 then
+      gas = math.min(gas, 0.65)
+    end
   end
 
-  -- Rear slip feedback now trims drive torque without fighting the speed
-  -- controller with premature service braking. Its target is deliberately
-  -- moderate; excessive wheelspin still removes torque immediately.
+  -- Filter wheel-slip feedback to reject one-frame tyre noise. In committed
+  -- drift, deliberately demand sustained rear wheelspin: under target, open
+  -- throttle toward 100%; above target, progressively close it to zero.
   local driftDemand = clamp(math.abs(targetBeta) /
     math.max(0.12, CFG.BETA_MAX), 0, 1)
-  local targetRearSlip = 0.025 + driftDemand * 0.12
-  local rearSlipError = targetRearSlip - safe(p.rearWheelSlip)
+  local targetRearSlip = committedDrift and
+    (0.22 + driftDemand * 0.06) or (0.025 + driftDemand * 0.12)
+  local slipAlpha = clamp(step / (0.06 + step), 0, 1)
+  p.rearWheelSlipFiltered = lerp(
+    safe(p.rearWheelSlipFiltered, p.rearWheelSlip),
+    p.rearWheelSlip, slipAlpha)
+  local measuredRearSlip = safe(p.rearWheelSlipFiltered, p.rearWheelSlip)
+  local rearSlipError = targetRearSlip - measuredRearSlip
   p.rearSlipIntegral = clamp(safe(p.rearSlipIntegral) +
-    rearSlipError * step * 0.22, -0.12, 0.18)
-  local tractionCorrection = clamp(
-    rearSlipError * 0.95 + p.rearSlipIntegral * 0.18, -0.38, 0.22)
-  local rearTyreExcess = clamp(
-    (math.abs(safe(p.rearTyreSlip)) - 18.0) / 18.0, 0, 1)
-  tractionCorrection = tractionCorrection - rearTyreExcess * 0.10
+    rearSlipError * step * (committedDrift and 0.55 or 0.22),
+    committedDrift and -0.30 or -0.12,
+    committedDrift and 0.30 or 0.18)
+  local tractionCorrection
+  if committedDrift then
+    tractionCorrection = clamp(
+      rearSlipError * 1.65 + p.rearSlipIntegral * 0.30, -1.0, 0.35)
+    local excess = measuredRearSlip - targetRearSlip
+    if excess > 0 then
+      gas = gas * clamp(1.0 - excess / 0.18, 0.0, 1.0)
+    else
+      gas = clamp(gas + (-excess) * 1.65, 0.0, 1.0)
+    end
+    if excess >= 0.18 then gas = 0.0 end
+  else
+    tractionCorrection = clamp(
+      rearSlipError * 0.95 + p.rearSlipIntegral * 0.18, -0.38, 0.22)
+    local rearTyreExcess = clamp(
+      (math.abs(safe(p.rearTyreSlip)) - 18.0) / 18.0, 0, 1)
+    tractionCorrection = tractionCorrection - rearTyreExcess * 0.10
+    gas = clamp(gas + tractionCorrection, 0, 0.82)
+  end
   if brake > 0.02 then
     gas = 0
     p.rearSlipIntegral = math.min(0, p.rearSlipIntegral)
-  else
-    gas = clamp(gas + tractionCorrection, 0, 0.82)
   end
   p.targetRearSlip = targetRearSlip
   p.tractionCorrection = tractionCorrection
@@ -885,7 +925,7 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
+    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearSlipFiltered=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
       maneuver.phase, carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
       yawRate, targetYawRate, yawError,
@@ -896,7 +936,7 @@ function DriftController.update(carIndex, car, dt)
       p.steer, safe(pathState.rawSteer),
       p.driftAuthority, p.betaRate,
       safe(pathState.driftDesiredBetaRate), p.gas, p.brake,
-      p.rearWheelSlip, p.rearTyreSlip, p.targetRearSlip,
+      p.rearWheelSlip, safe(p.rearWheelSlipFiltered), p.rearTyreSlip, p.targetRearSlip,
       p.tractionCorrection, boundaryRisk, boundaryError,
       actualOutsideSafe and 1 or 0, committedDrift and 1 or 0,
       projection.distance, maneuver.targetOffset,
