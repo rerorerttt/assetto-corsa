@@ -899,11 +899,12 @@ function script.update(dt)
       end
     else
       for idx in pairs(state.p) do releaseCar(idx) end
-      if state.drift and state.drift.cars and DriftController and DriftController.reset then
+      if state.circleDrift and state.circleDrift.cars and DriftController and DriftController.reset then
         local active={}
-        for idx in pairs(state.drift.cars) do active[#active+1]=idx end
+        for idx in pairs(state.circleDrift.cars) do active[#active+1]=idx end
         for _,idx in ipairs(active) do DriftController.reset(idx) end
       end
+      state.circleDrift={cars={}}
     end
     state.logAccum=state.logAccum+dt
     if state.logAccum>=CFG.LOG_INTERVAL then
@@ -1100,6 +1101,7 @@ function windowMain(dt)
           state.driftMode=true
           state.p={}
           state.drift={cars={}}
+          state.circleDrift={cars={}}
           state.driftFallbacks={}
           state.status="Круговой дрифт: Ø30 м"
           writeLog("DRIFT_MODE ON mode=CIRCLE radius=15.0 route=OFF bounds=OFF")
@@ -1109,10 +1111,11 @@ function windowMain(dt)
         state.driftMode=false
         if DriftController and DriftController.reset then
           local active={}
-          for idx in pairs(state.drift and state.drift.cars or {}) do active[#active+1]=idx end
+          for idx in pairs(state.circleDrift and state.circleDrift.cars or {}) do active[#active+1]=idx end
           for _,idx in ipairs(active) do DriftController.reset(idx) end
         end
         state.drift={cars={}}
+        state.circleDrift={cars={}}
         state.p={}
         writeLog("DRIFT_MODE OFF")
         flushLog()
@@ -1212,6 +1215,11 @@ end
 if ac.onRelease then
   ac.onRelease(function()
     for idx in pairs(state.p) do releaseCar(idx) end
+    if state.circleDrift and state.circleDrift.cars and DriftController and DriftController.reset then
+      local active={}
+      for idx in pairs(state.circleDrift.cars) do active[#active+1]=idx end
+      for _,idx in ipairs(active) do DriftController.reset(idx) end
+    end
     if logger and logger.shutdown then
       pcall(logger.shutdown,logger,"RoutePilot released")
     end
