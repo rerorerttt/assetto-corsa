@@ -355,7 +355,7 @@ local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
   return safeMin,safeMax,maxEnvelope,deficit
 end
 
-local function calculateSteering(car, p, speed, fx, fz, dt)
+local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route then
@@ -451,7 +451,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
 
   -- Pure-pursuit curvature from the preview point, plus modest curvature
   -- feed-forward to begin rotating into the bend before heading error grows.
-  local alpha=signedAngle(fx,fz,dx/targetDist,dz/targetDist)
+  -- Drift tracks the recorded path with the velocity vector, not body heading.
+  local pursuitFx=driftControl and driftControl.courseX or fx
+  local pursuitFz=driftControl and driftControl.courseZ or fz
+  local alpha=signedAngle(pursuitFx,pursuitFz,dx/targetDist,dz/targetDist)
   local pursuitCurvature=2.0*math.sin(alpha)/targetDist
   p.steeringAlpha=alpha
   -- Pure pursuit already calculates the curvature needed to reach this
@@ -530,7 +533,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
   local yawAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
   p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
-  local yawTarget=desiredCurvature*math.max(0,speed)
+  local desiredBetaRate=0
+  local driftAuthority=0
+  if driftControl then
+    desiredBetaRate=clamp(
+      (safeNumber(driftControl.targetBeta)-safeNumber(driftControl.beta))*1.8-
+      safeNumber(driftControl.betaRate)*0.25,-0.90,0.90)
+    driftAuthority=clamp((0.68-boundaryRisk)/0.43,0,1)
+    if (predictedLateral<safeMin or predictedLateral>safeMax) and
+        boundaryError*lateralVelocity < -0.05 then driftAuthority=0 end
+  end
+  -- Course curvature rotates the velocity vector; body yaw also builds/releases
+  -- sideslip, so yawRate = courseRate - betaRate.
+  local yawTarget=desiredCurvature*math.max(0,speed)-desiredBetaRate*driftAuthority
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
@@ -556,6 +571,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.yawStabilitySteer=yawStabilitySteer
   p.yawRateTarget=yawTarget
   p.yawRateFeedbackError=yawError
+  p.driftAuthority=driftAuthority
+  p.driftDesiredBetaRate=desiredBetaRate
+  p.driftTargetYawRate=driftControl and yawTarget or nil
   if p.emergencyEscape and p.emergencyTargetOffset~=nil then
     local escapeTarget=clamp(p.emergencyTargetOffset,
       corridorMin or safeMin,corridorMax or safeMax)
@@ -611,7 +629,7 @@ end
 -- Shared path-following entry point for specialised controllers. It deliberately
 -- reuses the exact normal Driver projection, racing-line target, boundary guard,
 -- yaw feedback, steering filter and rate limiter instead of cloning them.
-function Driver.calculatePathSteering(carIndex, car, dt)
+function Driver.calculatePathSteering(carIndex, car, dt, driftControl)
   if not CFG or not state or not H or not car then return nil, nil end
   local p = state.p[carIndex]
   if not p then
@@ -620,7 +638,16 @@ function Driver.calculatePathSteering(carIndex, car, dt)
   end
   local step = clamp(safeNumber(dt, 0.016), 0.001, 0.05)
   local speed, fx, fz = readVehicleDynamics(car, p, step)
-  local target = calculateSteering(car, p, speed, fx, fz, step)
+  if driftControl and speed > 2.0 and car.velocity then
+    local vx,vz=safeNumber(car.velocity.x),safeNumber(car.velocity.z)
+    local courseLength=math.sqrt(vx*vx+vz*vz)
+    if courseLength>0.5 then
+      driftControl.courseX,driftControl.courseZ=vx/courseLength,vz/courseLength
+    else
+      driftControl.courseX,driftControl.courseZ=fx,fz
+    end
+  end
+  local target = calculateSteering(car, p, speed, fx, fz, step, driftControl)
   p.steerTarget = target
   return filterSteering(p, target, step), p, target
 end
