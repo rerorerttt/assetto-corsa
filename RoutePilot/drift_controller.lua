@@ -1,6 +1,6 @@
 -- RoutePilot/drift_controller.lua
--- Independent closed-loop drift controller. Uses only the recorded route and
--- saved boundaries; it never reads AC fastline or reuses ordinary Driver logic.
+-- Closed-loop drift controller. Uses the recorded route and saved boundaries,
+-- while reusing the normal Driver path follower as its steering foundation.
 local DriftController = {}
 local Geometry = require('route_geometry')
 local VehicleDynamics = require('vehicle_dynamics')
@@ -325,8 +325,13 @@ function DriftController.update(carIndex, car, dt)
   local pursuitCurvature = safe(pathState.pursuitCurvature)
   local left, right = getBounds(current)
   local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
-  local safeMin = left + halfWidth + CFG.BOUND_MARGIN
-  local safeMax = right - halfWidth - CFG.BOUND_MARGIN
+  -- The classic Driver has already transformed the saved boundaries into the
+  -- spline frame and accounted for the complete vehicle footprint. Reuse its
+  -- corridor instead of applying raw segment bounds in a different frame.
+  local safeMin = finite(pathState.boundarySafeMin) and
+    pathState.boundarySafeMin or (left + halfWidth + CFG.BOUND_MARGIN)
+  local safeMax = finite(pathState.boundarySafeMax) and
+    pathState.boundarySafeMax or (right - halfWidth - CFG.BOUND_MARGIN)
   if safeMin > safeMax then
     local center = (safeMin + safeMax) * 0.5
     safeMin, safeMax = center, center
@@ -337,30 +342,35 @@ function DriftController.update(carIndex, car, dt)
   local boundaryError = safePredicted - predictedLateral
   local clearance = math.min(safePredicted - safeMin, safeMax - safePredicted)
   local boundaryRisk = clamp((1.5 - clearance) / 1.5, 0, 1)
-  -- Boundary recovery is predictive and progressively stronger as the
-  -- projected vehicle footprint approaches or crosses the safe corridor.
-  -- Keep it bounded so it cannot reverse the path follower on every frame.
-  local boundaryGain = 1.8 + boundaryRisk * 1.2
-  local boundaryCurvature = clamp(
-    boundaryGain * boundaryError / (lookahead * lookahead), -0.12, 0.12)
-
-  local desiredCurvature = pursuitCurvature + boundaryCurvature
+  -- The classic Driver already closes the path/yaw loop and applies its own
+  -- boundary steering. Keep its steering untouched as the base command.
+  local desiredCurvature = pursuitCurvature
   local targetYawRate = v * desiredCurvature
   local yawError = targetYawRate - p.yawFiltered
-  -- Start from the classic controller's fully filtered and rate-limited output.
-  -- Add a small countersteer correction only for the requested drift slip angle.
+
+  -- Signed beta is the angle from the vehicle's forward axis to its velocity.
+  -- On a positive-curvature (left) bend, positive beta means the nose points
+  -- to the right of the velocity vector. To build that slip, steering must
+  -- initially move right (negative in the RoutePilot steering convention).
+  -- The previous negative feedback sign did exactly the opposite and erased
+  -- the requested drift angle.
   local targetBetaForCurve = math.abs(k0) > 0.0015 and
     (k0 >= 0 and 1 or -1) *
       clamp(CFG.BETA_MIN + math.abs(k0) * CFG.BETA_CURVE_GAIN,
         CFG.BETA_MIN, CFG.BETA_MAX) or 0
   targetBeta = targetBetaForCurve
   local betaError = beta - targetBeta
-  local driftCorrection = clamp(-betaError * CFG.BETA_KP -
-    p.betaRate * CFG.BETA_KD, -0.32, 0.32)
-  p.steer = clamp(baseSteer + driftCorrection, -1.0, 1.0)
-  p.steerFiltered = p.steer
+  local driftCorrectionTarget = clamp(
+    betaError * CFG.BETA_KP + p.betaRate * CFG.BETA_KD, -0.32, 0.32)
+  local correctionAlpha = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
+  p.driftCorrectionFiltered = lerp(
+    safe(p.driftCorrectionFiltered), driftCorrectionTarget, correctionAlpha)
+  local correctionStep = CFG.STEER_RATE * step * 0.65
+  p.driftCorrection = safe(p.driftCorrection) + clamp(
+    p.driftCorrectionFiltered - safe(p.driftCorrection),
+    -correctionStep, correctionStep)
+  p.steer = clamp(baseSteer + p.driftCorrection, -0.95, 0.95)
   p.targetBeta = targetBeta
-  p.driftCorrection = driftCorrection
 
   -- Build a stable backward speed envelope on a fixed arc-length grid.
   -- Curvature is averaged over a short spatial window to suppress spline
@@ -417,19 +427,29 @@ function DriftController.update(carIndex, car, dt)
     gas = 0.0
   end
 
-  -- If the predicted footprint is outside the safe corridor, stop driving
-  -- deeper into the edge. Brake only when the car is moving farther outward
-  -- or has already crossed the safe limit.
+  -- Boundary risk alone must never hold the car stopped. Brake only while
+  -- the predicted footprint is outside the safe corridor AND lateral motion
+  -- is still carrying the car farther outward. If it is moving inward (or is
+  -- nearly stationary), let the classic path/boundary steering recover it.
   local outsideSafe = predictedLateral < safeMin or predictedLateral > safeMax
   local movingOutward = boundaryError * lateralVelocity < -0.05
-  if outsideSafe then
+  if outsideSafe and movingOutward then
+    local overshoot = math.max(safeMin - predictedLateral,
+      predictedLateral - safeMax, 0)
+    local outwardSpeed = math.max(0, math.abs(lateralVelocity) - 0.5)
+    local recoveryBrake = clamp(0.18 + overshoot * 0.12 +
+      outwardSpeed * 0.08, 0.18, 0.45)
     gas = 0.0
-    brake = math.max(brake, movingOutward and 0.55 or 0.25)
+    brake = math.max(brake, recoveryBrake)
+  elseif outsideSafe then
+    -- Do not keep braking after the vehicle has started returning inward.
+    gas = math.min(gas, 0.35)
+    brake = 0.0
   elseif boundaryRisk > 0.82 then
-    gas = math.min(gas, 0.25)
-    if movingOutward then brake = math.max(brake, 0.18); gas = 0.0 end
+    gas = math.min(gas, 0.35)
+    if movingOutward then brake = math.max(brake, 0.16); gas = 0.0 end
   elseif boundaryRisk > 0.65 then
-    gas = math.min(gas, 0.55)
+    gas = math.min(gas, 0.65)
   end
   p.gas, p.brake = gas, brake
   p.targetBeta, p.targetSpeed = targetBeta, targetSpeed
