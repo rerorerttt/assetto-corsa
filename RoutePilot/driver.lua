@@ -575,9 +575,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
     -- Keep a committed maneuver alive through transient clearance changes.
     -- Only suppress drift authority when the footprint is already outside the
     -- safe corridor and lateral velocity is still carrying it farther outward.
-    driftAuthority=clamp((0.86-boundaryRisk)/0.58,0.25,1.0)
-    if (predictedLateral<safeMin or predictedLateral>safeMax) and
-        boundaryError*lateralVelocity < -0.05 then driftAuthority=0 end
+    -- Predictive clearance must not progressively cancel the committed
+    -- sideslip request while the physical vehicle footprint is still inside
+    -- the safe corridor. Only remove drift authority after the actual
+    -- footprint has crossed the safe envelope and is still moving outward.
+    driftAuthority=1.0
+    local actualOutsideSafe=projection.lateral<safeMin or
+      projection.lateral>safeMax
+    if actualOutsideSafe and boundaryError*lateralVelocity < -0.05 then
+      driftAuthority=0
+    end
   end
   -- Course curvature rotates the velocity vector; body yaw also builds/releases
   -- sideslip, so yawRate = courseRate - betaRate.
