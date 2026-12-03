@@ -431,6 +431,7 @@ local function estimate(car, p, dt, sample)
   p.previousBeta = beta
   local alpha = clamp(dt / (0.08 + dt), 0, 1)
   p.betaFiltered = lerp(safe(p.betaFiltered, beta), beta, alpha)
+  p.betaRateFiltered = lerp(safe(p.betaRateFiltered, betaRate), betaRate, alpha)
   p.yawFiltered = lerp(safe(p.yawFiltered, yawRate), yawRate, alpha)
   p.lateralVelocity = lateralVelocity
   p.beta = beta
@@ -697,7 +698,7 @@ function DriftController.update(carIndex, car, dt)
     targetBeta = targetBeta,
     targetOffset = maneuver.targetOffset,
     beta = beta,
-    betaRate = p.betaRate,
+    betaRate = p.betaRateFiltered,
     courseX = nil,
     courseZ = nil
   }
@@ -725,6 +726,7 @@ function DriftController.update(carIndex, car, dt)
   local movingOutward = boundaryError * lateralVelocity < -0.05
   local targetYawRate = safe(pathState.driftTargetYawRate, pursuitCurvature * v)
   local yawError = safe(pathState.yawRateFeedbackError)
+  local courseYawRate = safe(pathState.driftCourseYawRate)
 
   -- Build a stable backward speed envelope on a fixed arc-length grid.
   -- Curvature is averaged over a short spatial window to suppress spline
@@ -925,10 +927,11 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearSlipFiltered=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
+    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseRate=%.3f betaRateFilt=%.3f betaErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearSlipFiltered=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
       maneuver.phase, carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
-      yawRate, targetYawRate, yawError,
+      yawRate, targetYawRate, yawError, courseYawRate,
+      safe(p.betaRateFiltered), safe(pathState.driftBetaError),
       safe(pathState.driftYawFeedbackCurvature),
       safe(pathState.driftYawCorrectionLimit), k0, driftCurvature,
       safe(pathState.rawPursuitCurvature), safe(pathState.driftMaxPathCurvature),
