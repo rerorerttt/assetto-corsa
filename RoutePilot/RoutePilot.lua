@@ -379,6 +379,52 @@ local function carAheadFull(carIndex,car,lateralWidth)
   end
   return bestGap,bestSpeed,bestIndex
 end
+-- Manual player recording must not depend on the AI driver module or Ctrl+8.
+-- Read the live StateCar directly and write world-space coordinates/velocities.
+local function recordManualPlayerTrace(car,dt)
+  if not car or not car.isActive or car.isAIControlled then
+    state.playerTraceAccum=0
+    return false
+  end
+  local pos=car.position
+  local look=car.look
+  local vel=car.velocity
+  local localVel=car.localVelocity
+  local omega=car.localAngularVelocity
+  if not pos or not vel or not look then
+    writeLog("PLAYER_TRACE_INVALID pos=%s vel=%s look=%s",
+      tostring(pos~=nil),tostring(vel~=nil),tostring(look~=nil))
+    return false
+  end
+  state.playerTraceAccum=(state.playerTraceAccum or 0)+math.max(0,safeNumber(dt,0.016))
+  if state.playerTraceAccum<0.05 then return true end
+  local sampleDt=state.playerTraceAccum
+  state.playerTraceAccum=state.playerTraceAccum-0.05
+  if state.playerTraceAccum>0.10 then state.playerTraceAccum=0 end
+
+  local fx,fz=look.x,look.z
+  local fl=math.sqrt(fx*fx+fz*fz)
+  if fl>0.0001 then fx,fz=fx/fl,fz/fl else fx,fz=0,1 end
+  local vx,vz=safeNumber(vel.x),safeNumber(vel.z)
+  local forward=vx*fx+vz*fz
+  local lateral=vx*(-fz)+vz*fx
+  local slip=math.deg(math.atan2(lateral,math.max(0.5,forward)))
+  writeLog("PLAYER_DYN_TRACE ref=NONE source=STATE_CAR dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) speed=%.4f forwardV=%.4f lateralV=%.4f slipDeg=%.3f steerDeg=%.4f gas=%.4f brake=%.4f clutch=%.4f handbrake=%.4f gear=%d rpm=%.1f",
+    sampleDt,
+    safeNumber(pos.x),safeNumber(pos.y),safeNumber(pos.z),
+    safeNumber(look.x),safeNumber(look.y),safeNumber(look.z),
+    vx,safeNumber(vel.y),vz,
+    safeNumber(localVel and localVel.x),safeNumber(localVel and localVel.y),
+    safeNumber(localVel and localVel.z),
+    safeNumber(omega and omega.x),safeNumber(omega and omega.y),
+    safeNumber(omega and omega.z),
+    math.sqrt(vx*vx+safeNumber(vel.y)^2+vz*vz),forward,lateral,slip,
+    safeNumber(car.steer),safeNumber(car.gas),safeNumber(car.brake),
+    safeNumber(car.clutch),safeNumber(car.handbrake),
+    math.floor(safeNumber(car.gear)),safeNumber(car.rpm))
+  return true
+end
+
 local function recordSecondTelemetry(sim)
   local any=false
   local testActive=state.testDrift and state.testDrift.active
@@ -984,6 +1030,7 @@ function script.update(dt)
     local sim=ac.getSim()
     if not sim then return end
     local player=ac.getCar(0)
+    recordManualPlayerTrace(player,dt)
     if state.testDrift.active then updateTestDrift(player,dt) end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
