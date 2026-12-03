@@ -2045,7 +2045,10 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     -- rear tires loose. The burst is requested by slip deficit, not by a
     -- tiny speed error; between bursts the throttle is exactly zero.
     local step=math.max(0,safeNumber(dt))
-    local pulseWidth=0.09
+    -- Free-rev, then reconnect the clutch to dump RPM into the rear tires.
+    local revDuration=0.16
+    local kickDuration=0.055
+    local pulseWidth=revDuration+kickDuration
     local pulseCooldown=0.72
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
     local slipTarget=math.abs(safeNumber(p.driftSlipTarget))
@@ -2068,27 +2071,33 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
         (launchDemand or driftDemand) then
       p.testThrottlePulseRemaining=pulseWidth
       p.testThrottlePulseCooldown=pulseCooldown
-      H.log("TEST_THROTTLE_PULSE v=%.2f target=%.2f speedError=%.2f slipTargetDeg=%.1f slipDeg=%.1f slipDeficitDeg=%.1f rearWheelSlip=%.3f gas=0.96",
-        speed,targetSpeed,error,math.deg(slipTarget),math.deg(actualSlip),
-        math.deg(slipDeficit),wheelSlip)
+      H.log("TEST_THROTTLE_PULSE v=%.2f target=%.2f rpm=%.0f slipTargetDeg=%.1f slipDeg=%.1f slipDeficitDeg=%.1f rearWheelSlip=%.3f rev=%.2f kick=%.2f",
+        speed,targetSpeed,safeNumber(p.rpm),math.deg(slipTarget),
+        math.deg(actualSlip),math.deg(slipDeficit),wheelSlip,
+        revDuration,kickDuration)
     end
 
     local pulseActive=p.testThrottlePulseRemaining>0
-    local gas=pulseActive and 0.96 or 0.0
+    local revving=pulseActive and p.testThrottlePulseRemaining>kickDuration
+    local clutchKick=pulseActive and not revving
+    local gas=revving and 1.0 or (clutchKick and 0.88 or 0.0)
+    local clutch=revving and 1.0 or 0.0
 
-    -- Keep the requested kick strong; only severe wheelspin or a nearly
-    -- exhausted boundary margin can soften it. Never add a sustaining floor.
-    local wheelspinTrim=1.0-0.08*clamp((wheelSlip-2.0)/4.0,0,1)
+    -- A short rev phase stores engine speed; clutch engagement transfers the
+    -- burst to the rear axle. No continuous throttle between kicks.
     local boundaryTrim=1.0-0.30*clamp((boundaryRisk-0.72)/0.28,0,1)
-    gas=gas*wheelspinTrim*boundaryTrim
-    if p.offTrackRecovering or p.emergencyEscape then gas=0 end
+    gas=gas*boundaryTrim
+    if p.offTrackRecovering or p.emergencyEscape then gas=0;clutch=0 end
 
-    local gasTarget=clamp(gas,0,0.96)
+    local gasTarget=clamp(gas,0,1.0)
     p.gasCommand=gasTarget
     p.gas=gasTarget
     p.gasFiltered=gasTarget
+    p.clutch=clutch
     p.brake=0
     p.testThrottlePulseActive=pulseActive
+    p.testThrottlePulseRevving=revving
+    p.testThrottlePulseKick=clutchKick
     p.testThrottlePulsePhase=safeNumber(p.testThrottlePulseCooldown)
     p.testThrottleSlipDeficit=slipDeficit
     p.testThrottleSlipDemand=driftDemand
@@ -2475,6 +2484,7 @@ function Drift.update(carIndex, car, dt)
   p.targetSpeed=targetSpeed
   local steer = filterSteering(p, steerTarget, dt)
 
+  p.rpm=safeNumber(car.rpm)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
 
@@ -2484,6 +2494,7 @@ function Drift.update(carIndex, car, dt)
     controls.steer = steer
     controls.gas = p.gas
     controls.brake = p.brake
+    controls.clutch = state.testMode and safeNumber(p.clutch) or 0
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
