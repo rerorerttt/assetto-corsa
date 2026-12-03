@@ -2391,7 +2391,7 @@ function Drift.update(carIndex, car, dt)
   else
     if p.offTrackRecovering then
       H.log("OFFTRACK_RECOVERY_COMPLETE id=%d time=%.2f lateral=%.2f",
-        carIndex,safeNumber(p.offTrackT),p.player and "NONE" or "ROUTE",p.player and "DEG" or "NORMALIZED",safeNumber(projectedLateral))
+        carIndex,safeNumber(p.offTrackT),safeNumber(projectedLateral))
     end
     p.offTrackT=0
     p.offTrackRecovering=false
@@ -2646,7 +2646,7 @@ function Drift.telemetryLine(i, car, p)
     p.testThrottlePulseActive and 1 or 0,
     safeNumber(p.testThrottlePulseRemaining),
     safeNumber(p.testThrottlePulseCooldown),
-    safeNumber(p.testThrottleSlipDeficit))
+    safeNumber(p.testThrottleSlipDeficit),p.player and "NONE" or "ROUTE",p.player and "DEG" or "NORMALIZED")
 end
 
 
