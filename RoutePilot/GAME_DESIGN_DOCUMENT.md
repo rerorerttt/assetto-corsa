@@ -480,6 +480,10 @@ README и DEVELOPMENT_STATUS содержат историю предыдущи�
 **Главное правило для нейросети-разработчика:** не пытайся угадать, что пользователь имел в виду, если это уже описано здесь; не выдумывай API, файлы, функции и результаты тестов; сначала проверь текущую ветку и исходники, затем делай минимальное обоснованное изменение и доказывай его результат логами и игровым тестом.
 
 
+## Unified drift speed and traction control
+
+During committed INITIATE/HOLD phases, small speed-plan errors are handled by drive-torque modulation rather than service braking. The service brake is reserved for sustained overspeed or a physically crossed safe envelope while lateral motion continues outward. Predicted boundary clearance may trim throttle, but cannot by itself apply emergency braking. Rear-wheel slip feedback remains active in this phase and its target is moderate to avoid both zero-drive drift cancellation and excessive wheelspin. Drift yaw authority remains fully active while the actual vehicle footprint is inside the safe corridor; predictive risk alone no longer fades the requested sideslip.
+
 ## Drift vector and traction control
 
 The drift controller uses a center-biased lateral setup sweep inside the usable corridor instead of targeting positions close to the recorded boundaries. The shared path follower tracks the route with the velocity-course vector while body yaw is scheduled from the target sideslip. Rear-wheel slip is fed back into throttle: excess wheelspin reduces torque, while insufficient slip permits a bounded increase. A committed maneuver retains bounded yaw-control authority through transient clearance changes and yields only when the predicted vehicle footprint is outside the safe corridor while moving farther outward.
