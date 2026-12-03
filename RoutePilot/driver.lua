@@ -2071,7 +2071,7 @@ end
 -- Observe the human-driven car without touching its controls.
 -- Called every update frame so route progress remains continuous; the shared
 -- one-second logger writes the latest snapshot using the AI telemetry schema.
-function Driver.observePlayer(car, dt, steerInput)
+function Driver.observePlayer(car, dt)
   if not car or not car.isActive then return nil end
   refreshRouteMetrics()
   if not state.routeGeometry then return nil end
