@@ -683,7 +683,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- remains latched once established; no launch-time yaw impulse is stored.
   local slipBuildFade=state.testMode and
     clamp((speed-2.5)/4.5,0,1) or clamp((speed-8.0)/8.0,0,1)
-  local slipBuildRate=state.testMode and 0.08 or 0.10
+  local slipBuildRate=state.testMode and 0.16 or 0.10
   local slipStep=slipBuildRate*math.max(0.0,dt)*slipBuildFade
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
@@ -698,8 +698,17 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- slip correction was too weak to catch a developing spin; use a meaningful
   -- slip-angle rate demand so steering starts correcting before the target
   -- angle is crossed, not after the car has already rotated past it.
-  local slipRateCommand=clamp(slipTargetRate+
-    clamp(slipError*0.75,-0.30,0.30),-0.35,0.35)
+  local slipRateCommand
+  if state.testMode then
+    -- The shape test must deliberately establish a rear-led slide. The old
+    -- 0.30 rad/s cap and 0.75 gain let path tracking cancel most of the
+    -- requested body/velocity separation before it became visible.
+    slipRateCommand=clamp(slipTargetRate+
+      clamp(slipError*1.10,-0.48,0.48),-0.55,0.55)
+  else
+    slipRateCommand=clamp(slipTargetRate+
+      clamp(slipError*0.75,-0.30,0.30),-0.35,0.35)
+  end
 
   -- slipAngle is measured from body-forward toward the vehicle's lateral
   -- velocity, using the body's right axis. It is the NEGATIVE of beta
@@ -783,8 +792,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Countersteer is a continuous stability actuator, not a tiny trim.
   -- Its authority rises with spin risk and is sufficient to oppose a growing
   -- yaw rate before the body passes the commanded drift angle.
-  local yawFeedbackGain=0.78+0.32*p.spinGuard
-  local yawFeedbackLimit=0.075
+  local yawFeedbackGain=state.testMode and
+    (1.10+0.25*p.spinGuard) or (0.78+0.32*p.spinGuard)
+  local yawFeedbackLimit=state.testMode and 0.12 or 0.075
   local yawFeedbackCurvature=clamp(
     yawOverspeed*yawFeedbackGain/math.max(10.0,speed)*yawSpeedFade,
     -yawFeedbackLimit,yawFeedbackLimit)
@@ -1996,6 +2006,32 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
+  if state.testMode then
+    -- A drift car is powered by rear-axle torque, not by cruise-control
+    -- braking. The previous speed hold applied brake for a 0.2 m/s overspeed,
+    -- immediately killing wheelspin and collapsing the sideslip.
+    local overspeed=math.max(0,-error)
+    local gas=clamp(0.78+error*0.10,0.62,1.0)
+    local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
+    local wheelspinTrim=1.0-0.18*clamp((wheelSlip-1.5)/3.0,0,1)
+    gas=gas*wheelspinTrim
+    if speed<2.5 then gas=math.max(gas,0.90) end
+    local brake=overspeed>2.0 and
+      clamp((overspeed-2.0)*0.22,0,0.35) or 0
+    if safeNumber(p.boundaryRisk)>0.98 then
+      gas=math.min(gas,0.55)
+    end
+    local gasTarget=clamp(gas,0,1)
+    local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
+    local rate=gasTarget>=previousGas and 3.0 or 5.0
+    p.gasFiltered=previousGas+clamp(gasTarget-previousGas,
+      -rate*math.max(0,safeNumber(dt)),rate*math.max(0,safeNumber(dt)))
+    if brake>0.02 then p.gasFiltered=math.min(p.gasFiltered,0.02) end
+    p.gasCommand=gasTarget
+    p.gas=clamp(p.gasFiltered,0,1)
+    p.brake=brake
+    return
+  end
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
 
