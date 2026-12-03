@@ -419,7 +419,8 @@ function CircleDrift.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log("CIRCLE_DRIFT_TRACE id=%d v=%.2f pathError=%.2f lateralErr=%.2f beta=%.3f betaTarget=%.3f betaRate=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseErr=%.3f courseYaw=%.3f radialV=%.2f rearSlip=%.3f steer=%.3f gas=%.3f brake=%.3f center=%.2f,%.2f pos=%.2f,%.2f vel=%.2f,%.2f",
+    H.log("CIRCLE_DRIFT_TRACE shape=%s pathIndex=%d id=%d v=%.2f pathError=%.2f lateralErr=%.2f beta=%.3f betaTarget=%.3f betaRate=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseErr=%.3f courseYaw=%.3f radialV=%.2f rearSlip=%.3f steer=%.3f gas=%.3f brake=%.3f center=%.2f,%.2f pos=%.2f,%.2f vel=%.2f,%.2f",
+      state.driftTest and state.driftTest.shape or "circle", p.pathIndex or -1,
       carIndex, speed, radialDistance, radialError, beta,
       CFG.TARGET_BETA, p.betaRateFiltered, actualYaw, targetYawRate,
       yawError, courseError, desiredCourseYawRate, radialVelocity,
