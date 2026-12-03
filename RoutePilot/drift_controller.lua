@@ -2510,7 +2510,7 @@ function Drift.observePlayer(car, dt, steerInput)
   -- AI-only steering diagnostics above would otherwise never run for CAR=0.
   -- Keep the ordinary one-second CAR= snapshot unchanged and emit a separate,
   -- higher-rate observation record when the Dev switch is enabled.
-  if state.steeringDiagnostics then
+  if state.steeringDiagnostics or state.playerTelemetryDiagnostics then
     local diagDt=math.max(0,safeNumber(dt,0.016))
     p.playerDiagTimer=(p.playerDiagTimer or 0)+diagDt
     local localVelocity=car.localVelocity
@@ -2526,7 +2526,7 @@ function Drift.observePlayer(car, dt, steerInput)
     if p.playerDiagTimer+1e-6>=interval then
       p.playerDiagTimer=p.playerDiagTimer-interval
       if p.playerDiagTimer>interval then p.playerDiagTimer=0 end
-      H.log("PLAYER_DYN_TRACE id=0 v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f wheelSlip=%.5f steerInput=%.5f gas=%.4f brake=%.4f projection=%d",
+      H.log("PLAYER_DYN_TRACE id=0 v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f wheelSlip=%.5f frontSlip=%.4f rearSlip=%.4f frontND=%.4f rearND=%.4f frontTireDeg=%.2f rearTireDeg=%.2f wheelbase=%.3f steerInput=%.5f gas=%.4f brake=%.4f projection=%d",
         speedAbs,diagDt,
         safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
         safeNumber(car.position and car.position.z),
@@ -2541,7 +2541,11 @@ function Drift.observePlayer(car, dt, steerInput)
         safeNumber(p.routeProgress),safeNumber(p.latOff),safeNumber(p.crossTrackError),
         safeNumber(p.headingError),safeNumber(p.pathCurvature),safeNumber(p.slipAngle),
         safeNumber(p.lateralVelocity),safeNumber(p.yawRate),safeNumber(p.measuredYawRate),
-        safeNumber(p.wheelSlip),safeNumber(steerInput),safeNumber(car.gas),safeNumber(car.brake),
+        safeNumber(p.wheelSlip),safeNumber(p.frontAxleSlip),
+        safeNumber(p.rearAxleSlip),safeNumber(p.frontNdSlip),
+        safeNumber(p.rearNdSlip),safeNumber(p.frontTireSlipDeg),
+        safeNumber(p.rearTireSlipDeg),safeNumber(p.measuredWheelbase),
+        safeNumber(steerInput),safeNumber(car.gas),safeNumber(car.brake),
         p.routeLocked and 1 or 0)
     end
   end
