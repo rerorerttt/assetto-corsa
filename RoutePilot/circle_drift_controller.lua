@@ -84,7 +84,7 @@ local function yawRate(car, p, dt, bodyX, bodyZ)
   return 0
 end
 
-local function projectTestPath(points, position, velocityX, velocityZ, speed)
+local function projectTestPath(points, position, velocityX, velocityZ, speed, hintIndex)
   if type(points)~="table" or #points<8 then return nil end
   local bestIndex,bestT,bestDistanceSq=1,0,math.huge
   local bestX,bestZ=0,0
@@ -97,8 +97,14 @@ local function projectTestPath(points, position, velocityX, velocityZ, speed)
       local x,z=a.x+dx*t,a.z+dz*t
       local ex,ez=position.x-x,position.z-z
       local d=ex*ex+ez*ez
-      if d<bestDistanceSq then
-        bestDistanceSq,bestIndex,bestT,bestX,bestZ=d,i,t,x,z
+      local score=d
+      if hintIndex then
+        local delta=math.abs(i-hintIndex)
+        local wrapped=math.min(delta,(#points-1)-delta)
+        score=score+wrapped*wrapped*0.035
+      end
+      if score<bestDistanceSq then
+        bestDistanceSq,bestIndex,bestT,bestX,bestZ=score,i,t,x,z
       end
     end
   end
@@ -153,8 +159,8 @@ local function projectTestPath(points, position, velocityX, velocityZ, speed)
   return {
     targetX=targetX,targetZ=targetZ,tangentX=tangentX,tangentZ=tangentZ,
     targetDirX=tx,targetDirZ=tz,error=signedError,
-    distance=math.sqrt(bestDistanceSq),curvature=clamp(curvature,-0.12,0.12),
-    lookahead=lookahead
+    distance=math.sqrt((position.x-bestX)^2+(position.z-bestZ)^2),
+    index=bestIndex,curvature=clamp(curvature,-0.12,0.12),lookahead=lookahead
   }
 end
 
@@ -274,10 +280,11 @@ function CircleDrift.update(carIndex, car, dt)
 
   local path = projectTestPath(
     state.driftTest and state.driftTest.worldPoints,
-    car.position, vx, vz, speed)
+    car.position, vx, vz, speed, p.pathIndex)
   local radialDistance,radialError,radialVelocity
   local courseX,courseZ,desiredCourseCurvature
   if path then
+    p.pathIndex=path.index
     radialDistance=path.distance
     radialError=path.error
     local nx,nz=-path.tangentZ,path.tangentX
