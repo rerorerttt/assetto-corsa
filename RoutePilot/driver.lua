@@ -586,28 +586,37 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
       driftAuthority=0
     end
   end
-  -- Course curvature rotates the velocity vector; body yaw also builds/releases
-  -- sideslip, so yawRate = courseRate - betaRate.
+  -- Drift beta is signedAngle(bodyForward, velocityCourse): positive beta
+  -- means the course is rotated positively from the body. Therefore
+  -- betaRate = courseRate - bodyYawRate, i.e. bodyYawRate = courseRate - betaRate.
   local yawTarget=desiredCurvature*math.max(0,speed)-desiredBetaRate*driftAuthority
+  local yawCorrectionLimit=0.055
   if driftControl then
-    -- Body yaw must remain inside the measured lateral-acceleration envelope.
-    -- The sideslip-rate term is included before this final physical limit.
-    local maxYawRate=clamp(
-      driftLateralAccelLimit/math.max(6.0,speed),0.30,1.10)
-    yawTarget=clamp(yawTarget,-maxYawRate,maxYawRate)
+    -- The grip envelope limits velocity-course curvature, not body yaw rate:
+    -- during a drift the body must counter-rotate relative to the velocity.
+    -- Bound body yaw by course yaw authority plus the scheduled beta-rate.
+    local maxCourseYawRate=driftLateralAccelLimit/math.max(6.0,speed)
+    local betaRateLimit=clamp(0.42+speed*0.008,0.45,0.60)
+    local maxBodyYawRate=maxCourseYawRate+betaRateLimit
+    yawTarget=clamp(yawTarget,-maxBodyYawRate,maxBodyYawRate)
+    -- The old 0.78 * path-curvature cap prevented yaw feedback from opposing
+    -- Pure Pursuit at all: it could only cancel 78% of the path command. The
+    -- controller needs enough bounded authority to create the requested slip.
+    yawCorrectionLimit=math.min(0.12,
+      math.max(0.025,maxPathCurvature*2.6))
   end
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=driftControl and
     clamp((speed-3.5)/8.5,0.25,1) or clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
-    local yawCorrectionLimit=driftControl and
-      math.max(0.003,maxPathCurvature*0.78) or 0.055
     local yawFeedbackGain=driftControl and 2.25 or 1.6
     yawFeedbackCurvature=clamp(
       yawError*yawFeedbackGain/math.max(12.0,speed)*yawSpeedFade,
       -yawCorrectionLimit,yawCorrectionLimit)
   end
+  p.driftYawFeedbackCurvature=driftControl and yawFeedbackCurvature or nil
+  p.driftYawCorrectionLimit=driftControl and yawCorrectionLimit or nil
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
