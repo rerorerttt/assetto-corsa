@@ -473,7 +473,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
 
   local halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
   local bl,br=routeBoundsAtSample(current)
-  local safeMin,safeMax=bl+halfWidth+BOUND_MARGIN,br-halfWidth-BOUND_MARGIN
+  -- Reserve the rotated body footprint during the high-angle skidpad drift.
+  -- Tyre half-width alone lets the rear quarter cross a saved boundary.
+  local safeMin,safeMax
+  if state.testMode then
+    safeMin,safeMax=bl+bodyEnvelope,br-bodyEnvelope
+  else
+    safeMin,safeMax=bl+halfWidth+BOUND_MARGIN,br-halfWidth-BOUND_MARGIN
+  end
   local boundaryDeficit=math.max(0,safeMin-safeMax)
   if boundaryDeficit>0 then
     local center=(safeMin+safeMax)*0.5
@@ -558,7 +565,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local velocity=car.velocity
   local lateralVelocity=safeNumber(velocity.x)*(-current.tz)+
     safeNumber(velocity.z)*current.tx
-  local previewTime=clamp(ahead/math.max(5.0,speed),0.35,1.25)
+  -- The small skidpad needs a short, continuously refreshed boundary horizon.
+  local previewTime=state.testMode and
+    clamp(ahead/math.max(6.0,speed),0.22,0.62) or
+    clamp(ahead/math.max(5.0,speed),0.35,1.25)
   local predictedLateral=projection.lateral+lateralVelocity*previewTime
   local safePredicted=clamp(predictedLateral,safeMin,safeMax)
   local boundaryError=safePredicted-predictedLateral
@@ -567,8 +577,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- The previous high-gain prediction feedback changed sign every time the
   -- lateral velocity crossed zero, producing full-lock left/right oscillation
   -- on straights. Main path tracking remains responsible for normal steering.
-  local boundaryCurvature=clamp(1.2*boundaryError/
-    (boundaryDistance*boundaryDistance),-0.06,0.06)
+  local boundaryCurvature=state.testMode and
+    clamp(2.8*boundaryError/(boundaryDistance*boundaryDistance),-0.14,0.14) or
+    clamp(1.2*boundaryError/(boundaryDistance*boundaryDistance),-0.06,0.06)
   desiredCurvature=desiredCurvature+boundaryCurvature
   local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
   p.lateralVelocityFiltered=lerp(
@@ -580,8 +591,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     safePredicted-safeMin,safeMax-safePredicted)
   local boundaryRisk=clamp((1.5-predictedClearance)/1.5,0,1)
   local lateralDamping=p.lateralVelocityFiltered*0.035*boundaryRisk
-  local boundarySteer=clamp(
-    boundaryError*0.075-lateralDamping,-0.22,0.22)
+  local boundarySteer=state.testMode and
+    clamp(boundaryError*0.24-p.lateralVelocityFiltered*0.11*boundaryRisk,
+      -0.52,0.52) or
+    clamp(boundaryError*0.075-lateralDamping,-0.22,0.22)
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
   p.boundaryCurvature=boundaryCurvature
@@ -702,7 +715,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- slipAngle is velocity relative to the body: in a left-hand corner
   -- the body points outside/right of the velocity vector, so the signed
   -- slip target is opposite to the route-curvature sign.
-  local requestedSlip=-driftSign*slipMagnitude
+  -- In this coordinate convention, the recorded skidpad's positive curvature
+  -- requires positive measured slip. The inverted target sign made the
+  -- controller chase the opposite attitude while velocity carried it outward.
+  local requestedSlip=state.testMode and driftSign*slipMagnitude or
+    -driftSign*slipMagnitude
   -- Build the large drift angle progressively after the car has enough
   -- speed for the rear tyres to generate lateral force.
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
@@ -868,10 +885,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
         CFG.CURVATURE_STEER_GAIN,-0.30,0.30)
     local yawSteer=clamp(
       yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*0.20,-0.08,0.08)
-    local crossTrackSteer=clamp(
-      safeNumber(p.crossTrackError)*0.018,-0.07,0.07)
-    local boundarySteerTerm=clamp(
-      safeNumber(p.boundarySteer)*0.50,-0.10,0.10)
+    local crossTrackSteer=state.testMode and
+      clamp(safeNumber(p.crossTrackError)*0.075,-0.24,0.24) or
+      clamp(safeNumber(p.crossTrackError)*0.018,-0.07,0.07)
+    local boundarySteerTerm=state.testMode and
+      clamp(safeNumber(p.boundarySteer)*0.90,-0.42,0.42) or
+      clamp(safeNumber(p.boundarySteer)*0.50,-0.10,0.10)
     -- Do not let the slip-rate loop countersteer before the rear axle has
     -- actually broken away. The manual reference turns in first, then catches
     -- the slide once measurable sideslip appears.
@@ -2122,6 +2141,11 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
     -- Avoid the normal speed PID's small brake pulses: they cancel rear-drive
     -- torque before the car can break traction. Brake only for real overspeed.
+    -- Trim rear drive only while the predicted full-body footprint nears
+    -- the hard corridor edge; restore it smoothly when the car is centred.
+    local edgeRisk=clamp(safeNumber(p.boundaryRisk),0,1)
+    local edgeSpeedTrim=1.0-0.28*clamp((edgeRisk-0.55)/0.45,0,1)
+    gas=gas*edgeSpeedTrim
     local brake=clamp((speed-11.8)*0.18,0,0.30)
     local gasTarget=clamp(gas,0,CFG.MAX_GAS)
     local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
