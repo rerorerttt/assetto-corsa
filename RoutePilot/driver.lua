@@ -2115,9 +2115,12 @@ function Driver.observePlayer(car, dt, steerInput)
     p.pathCurvature=0
   end
 
-  p.steer=safeNumber(steerInput)
+  -- StateCar values are post-assist physical controls, not raw gamepad axes.
+  p.steer=safeNumber(car.steer)
   p.gas=clamp(safeNumber(car.gas),0,1)
   p.brake=clamp(safeNumber(car.brake),0,1)
+  p.clutch=clamp(safeNumber(car.clutch),0,1)
+  p.handbrake=clamp(safeNumber(car.handbrake),0,1)
   p.targetSpeed=-1 -- not applicable to a manually driven car
   p.overtakeSide=0
   p.laneOffsetCurrent=0
@@ -2146,12 +2149,12 @@ function Driver.observePlayer(car, dt, steerInput)
     local lateral=math.abs(safeNumber(p.lateralVelocity))
     local yaw=math.abs(safeNumber(p.measuredYawRate))
     local unstable=slip>0.035 or lateral>0.8 or yaw>0.20 or
-      math.abs(safeNumber(steerInput))>0.05
+      math.abs(safeNumber(car.steer))>0.5
     local interval=unstable and 0.05 or 0.10
     if p.playerDiagTimer+1e-6>=interval then
       p.playerDiagTimer=p.playerDiagTimer-interval
       if p.playerDiagTimer>interval then p.playerDiagTimer=0 end
-      H.log("PLAYER_DYN_TRACE id=0 v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f wheelSlip=%.5f steerInput=%.5f gas=%.4f brake=%.4f projection=%d",
+      H.log("PLAYER_DYN_TRACE id=0 v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f wheelSlip=%.5f steerDeg=%.4f gas=%.4f brake=%.4f clutch=%.4f handbrake=%.4f gear=%d rpm=%.1f projection=%d",
         speedAbs,diagDt,
         safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
         safeNumber(car.position and car.position.z),
@@ -2166,8 +2169,9 @@ function Driver.observePlayer(car, dt, steerInput)
         safeNumber(p.routeProgress),safeNumber(p.latOff),safeNumber(p.crossTrackError),
         safeNumber(p.headingError),safeNumber(p.pathCurvature),safeNumber(p.slipAngle),
         safeNumber(p.lateralVelocity),safeNumber(p.yawRate),safeNumber(p.measuredYawRate),
-        safeNumber(p.wheelSlip),safeNumber(steerInput),safeNumber(car.gas),safeNumber(car.brake),
-        p.routeLocked and 1 or 0)
+        safeNumber(p.wheelSlip),safeNumber(car.steer),safeNumber(car.gas),safeNumber(car.brake),
+        safeNumber(car.clutch),safeNumber(car.handbrake),math.floor(safeNumber(car.gear)),
+        safeNumber(car.rpm),p.routeLocked and 1 or 0)
     end
   end
   return p
