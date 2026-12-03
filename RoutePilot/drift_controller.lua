@@ -967,13 +967,12 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
-  local mode=reserved and "RESERVED" or "DRIFT"
-  -- Keep traffic reservations fixed, but let the dedicated drift planner
-  -- build its own long, smooth lateral line when the road is unreserved.
-  -- Locking this to base forced every ordinary drift run onto the route
-  -- centreline, removing the lateral path component and leaving only a brief
-  -- steering twitch before straight-line wheelspin.
-  local fixedOffset=reserved and base or nil
+  -- The dedicated figure-test mode follows the generated centreline exactly.
+  -- It reuses the full drift physics/controller, but disables the normal
+  -- lateral racing-line optimizer so no periodic sweep or weave is introduced.
+  local testShapeMode=state.testMode==true
+  local mode=testShapeMode and "TEST_SHAPE" or (reserved and "RESERVED" or "DRIFT")
+  local fixedOffset=(testShapeMode or reserved) and base or nil
   local fixedTransitionDistance=22.0
   if p.driftPlanTimer>0 and p.driftPlanMode==mode and
       ((fixedOffset==nil and p.driftPlanTargetOffset==nil) or
