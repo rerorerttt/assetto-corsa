@@ -23,7 +23,11 @@ local CFG = {
   BOUND_MARGIN = 0.35,
   BOUND_LOOKAHEAD = 0.85,
   REAR_SLIP_TARGET = 0.16,
-  LOG_INTERVAL = 0.10
+  LOG_INTERVAL = 0.10,
+  JOIN_SPEED = 5.5,
+  JOIN_DISTANCE = 1.4,
+  JOIN_LATERAL = 1.1,
+  JOIN_HEADING = 0.3141592653589793
 }
 
 local state, H
@@ -206,7 +210,7 @@ function DriftController.update(carIndex, car, dt)
   state.drift.cars = state.drift.cars or {}
   local p = state.drift.cars[carIndex]
   if not p then
-    p = { routeLocked = false, steer = 0, gas = 0, brake = 0,
+    p = { routeLocked = false, joining = true, steer = 0, gas = 0, brake = 0,
       betaFiltered = 0, yawFiltered = 0, logTimer = 0 }
     state.drift.cars[carIndex] = p
   end
@@ -242,6 +246,66 @@ function DriftController.update(carIndex, car, dt)
   local v, beta, yawRate, lateralVelocity = estimate(car, p, step, current)
   local k0 = safe(current.k)
   local targetBeta = 0.0
+
+  -- Ctrl+8 leaves the player's car at the player's actual position. It must
+  -- first join the recorded route; treating the nearest projection as if the
+  -- car were already on the route makes the normal preview controller cut
+  -- diagonally across the track at an unsafe speed.
+  if p.joining then
+    local hx, hz = normalize(car.look.x, car.look.z)
+    local alignment = clamp(hx * projection.tx + hz * projection.tz, -1, 1)
+    local headingError = math.abs(signedAngle(hx, hz, projection.tx, projection.tz))
+    if projection.distance <= CFG.JOIN_DISTANCE and
+        math.abs(projection.lateral) <= CFG.JOIN_LATERAL and
+        headingError <= CFG.JOIN_HEADING then
+      p.joining = false
+      p.joinedAt = projection.s
+      p.steerFiltered = p.steer
+      H.log('ROUTE_JOIN_COMPLETE id=%d distance=%.2f lateral=%.2f heading=%.3f',
+        carIndex, projection.distance, projection.lateral, headingError)
+    else
+      -- Aim at a short point ahead of the nearest route projection. The
+      -- preview grows with the distance to the line, but remains short enough
+      -- to make the connector converge instead of driving parallel to it.
+      local joinLookahead = clamp(4.0 + projection.distance * 0.35 +
+        v * 0.20, 5.0, 10.0)
+      local joinTarget = Geometry.sample(route, projection.s + joinLookahead)
+      if not joinTarget then return false, 'join_target_missing' end
+      local dx, dz = joinTarget.x - car.position.x, joinTarget.z - car.position.z
+      local targetDistance = math.max(0.5, math.sqrt(dx * dx + dz * dz))
+      local alpha = signedAngle(hx, hz, dx / targetDistance, dz / targetDistance)
+      local joinCurvature = 2.0 * math.sin(alpha) / targetDistance
+      local steerTarget = clamp(joinCurvature * CFG.STEER_GAIN, -0.72, 0.72)
+      local filter = clamp(step / (CFG.STEER_FILTER + step), 0, 1)
+      p.steerFiltered = lerp(safe(p.steerFiltered, steerTarget), steerTarget, filter)
+      local maxStep = CFG.STEER_RATE * step
+      p.steer = clamp(safe(p.steer) +
+        clamp(p.steerFiltered - safe(p.steer), -maxStep, maxStep), -0.72, 0.72)
+
+      local targetSpeed = CFG.JOIN_SPEED
+      local speedError = targetSpeed - v
+      local gas = clamp(0.28 + speedError * 0.12, 0.0, 0.42)
+      local brake = v > targetSpeed + 0.45 and
+        clamp((v - targetSpeed - 0.45) * 0.35, 0.0, 1.0) or 0.0
+      if brake > 0 then gas = 0 end
+      p.gas, p.brake = gas, brake
+      local ok, controls = pcall(ac.overrideCarControls, carIndex)
+      if not ok or not controls then return false, 'join_control_override_failed' end
+      controls.combineAxis = false
+      controls.steer, controls.gas, controls.brake, controls.handbrake =
+        p.steer, p.gas, p.brake, 0
+
+      p.logTimer = safe(p.logTimer) + step
+      if p.logTimer >= CFG.LOG_INTERVAL then
+        p.logTimer = p.logTimer - CFG.LOG_INTERVAL
+        H.log('DRIFT_TRACE phase=ROUTE_JOIN id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f distance=%.2f heading=%.3f align=%.3f lookahead=%.2f steer=%.3f gas=%.3f brake=%.3f',
+          carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
+          safe(projection.lateral), safe(projection.distance), headingError,
+          alignment, joinLookahead, p.steer, p.gas, p.brake)
+      end
+      return true, 'route_join'
+    end
+  end
 
   -- Stage 1 is deliberately a conventional path follower, not a drift model.
   -- Pure-pursuit aims at a point on the recorded spline; this is the missing
