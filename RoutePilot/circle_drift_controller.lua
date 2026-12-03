@@ -84,6 +84,72 @@ local function yawRate(car, p, dt, bodyX, bodyZ)
   return 0
 end
 
+local function projectTestPath(points, position, velocityX, velocityZ, speed)
+  if type(points)~="table" or #points<8 then return nil end
+  local bestIndex,bestT,bestDistanceSq=1,0,math.huge
+  local bestX,bestZ=0,0
+  for i=1,#points-1 do
+    local a,b=points[i],points[i+1]
+    local dx,dz=b.x-a.x,b.z-a.z
+    local lengthSq=dx*dx+dz*dz
+    if lengthSq>1e-5 then
+      local t=clamp(((position.x-a.x)*dx+(position.z-a.z)*dz)/lengthSq,0,1)
+      local x,z=a.x+dx*t,a.z+dz*t
+      local ex,ez=position.x-x,position.z-z
+      local d=ex*ex+ez*ez
+      if d<bestDistanceSq then
+        bestDistanceSq,bestIndex,bestT,bestX,bestZ=d,i,t,x,z
+      end
+    end
+  end
+  local lookahead=clamp(7.0+speed*0.55,8.0,14.0)
+  local remaining=lookahead
+  local targetX,targetZ=bestX,bestZ
+  local tangentX,tangentZ=0,1
+  local i=bestIndex
+  local a,b=points[i],points[i+1]
+  local dx,dz=b.x-a.x,b.z-a.z
+  local segmentLength=math.sqrt(dx*dx+dz*dz)
+  local t=bestT
+  while i<#points and segmentLength>1e-4 do
+    local available=segmentLength*(1-t)
+    if available>=remaining then
+      local q=(segmentLength*t+remaining)/segmentLength
+      targetX=a.x+dx*q
+      targetZ=a.z+dz*q
+      tangentX,tangentZ=normalize(dx,dz)
+      remaining=0
+      break
+    end
+    remaining=remaining-available
+    i=i+1
+    if i>=#points then i=#points-1 end
+    a,b=points[i],points[i+1]
+    dx,dz=b.x-a.x,b.z-a.z
+    segmentLength=math.sqrt(dx*dx+dz*dz)
+    t=0
+  end
+  if remaining>0 then
+    tangentX,tangentZ=normalize(dx,dz)
+    targetX,targetZ=points[#points].x,points[#points].z
+  end
+  local tx,tz=normalize(targetX-position.x,targetZ-position.z)
+  local ex,ez=position.x-bestX,position.z-bestZ
+  local nx,nz=-tangentZ,tangentX
+  local signedError=ex*nx+ez*nz
+  local tangentPrev=points[math.max(1,bestIndex-3)]
+  local tangentNext=points[math.min(#points,bestIndex+3)]
+  local cx,cz=normalize(tangentNext.x-tangentPrev.x,tangentNext.z-tangentPrev.z)
+  local tangent=normalize(dx,dz)
+  local curvature=signedAngle(tangentX,tangentZ,cx,cz)/math.max(2.0,lookahead*0.55)
+  return {
+    targetX=targetX,targetZ=targetZ,tangentX=tangentX,tangentZ=tangentZ,
+    targetDirX=tx,targetDirZ=tz,error=signedError,
+    distance=math.sqrt(bestDistanceSq),curvature=clamp(curvature,-0.12,0.12),
+    lookahead=lookahead
+  }
+end
+
 local function initializeCircle(car, p, velocityX, velocityZ, speed)
   local forwardX, forwardZ
   if speed > 1.5 then
@@ -198,26 +264,36 @@ function CircleDrift.update(carIndex, car, dt)
     initializeCircle(car, p, vx, vz, speed)
   end
 
-  local radialX = safe(car.position.x) - p.centerX
-  local radialZ = safe(car.position.z) - p.centerZ
-  local radialDistance = math.sqrt(radialX * radialX + radialZ * radialZ)
-  if radialDistance < 0.1 then
-    radialX, radialZ = -bodyZ, bodyX
-    radialDistance = 0.1
+  local path = projectTestPath(
+    state.driftTest and state.driftTest.worldPoints,
+    car.position, vx, vz, speed)
+  local radialDistance,radialError,radialVelocity
+  local courseX,courseZ,desiredCourseCurvature
+  if path then
+    radialDistance=path.distance
+    radialError=path.error
+    local nx,nz=-path.tangentZ,path.tangentX
+    radialVelocity=vx*nx+vz*nz
+    courseX,courseZ=path.targetDirX,path.targetDirZ
+  else
+    local radialX = safe(car.position.x) - p.centerX
+    local radialZ = safe(car.position.z) - p.centerZ
+    radialDistance = math.sqrt(radialX * radialX + radialZ * radialZ)
+    if radialDistance < 0.1 then
+      radialX, radialZ = -bodyZ, bodyX
+      radialDistance = 0.1
+    end
+    local rx, rz = radialX / radialDistance, radialZ / radialDistance
+    radialError = radialDistance - CFG.RADIUS
+    radialVelocity = vx * rx + vz * rz
+    local tangentX, tangentZ = -rz * p.turnSign, rx * p.turnSign
+    local radialCorrection = clamp(
+      radialError * CFG.RADIAL_P + radialVelocity * CFG.RADIAL_D,
+      -0.24, 0.24)
+    courseX, courseZ = normalize(
+      tangentX - rx * radialCorrection,
+      tangentZ - rz * radialCorrection)
   end
-  local rx, rz = radialX / radialDistance, radialZ / radialDistance
-  local radialError = radialDistance - CFG.RADIUS
-  local radialVelocity = vx * rx + vz * rz
-
-  -- Clockwise tangent around the fixed 15 m radius. Radial position and
-  -- radial velocity add a small smooth inward/outward course correction.
-  local tangentX, tangentZ = -rz * p.turnSign, rx * p.turnSign
-  local radialCorrection = clamp(
-    radialError * CFG.RADIAL_P + radialVelocity * CFG.RADIAL_D,
-    -0.24, 0.24)
-  local courseX, courseZ = normalize(
-    tangentX - rx * radialCorrection,
-    tangentZ - rz * radialCorrection)
 
   local velocityX, velocityZ
   if speed > 0.8 then
@@ -242,13 +318,14 @@ function CircleDrift.update(carIndex, car, dt)
     actualYaw, filterAlpha)
 
   local courseError = signedAngle(velocityX, velocityZ, courseX, courseZ)
-  local lookahead = math.max(CFG.COURSE_LOOKAHEAD_MIN,
+  local lookahead = path and path.lookahead or math.max(CFG.COURSE_LOOKAHEAD_MIN,
     speed * CFG.COURSE_LOOKAHEAD_SPEED)
   local courseCorrection = clamp(
     2.0 * math.sin(courseError) / lookahead,
     -CFG.COURSE_CORRECTION_LIMIT, CFG.COURSE_CORRECTION_LIMIT)
-  local desiredCourseCurvature = p.turnSign / CFG.RADIUS +
-    courseCorrection
+  desiredCourseCurvature = path and
+    clamp(path.curvature * 0.55 + courseCorrection, -0.16, 0.16) or
+    (p.turnSign / CFG.RADIUS + courseCorrection)
   local desiredCourseYawRate = desiredCourseCurvature * math.max(speed, 2.0)
 
   -- The body must rotate at the course yaw rate minus the requested change
@@ -266,8 +343,9 @@ function CircleDrift.update(carIndex, car, dt)
 
   -- Explicit countersteer: as body-to-velocity slip grows, front wheels
   -- turn against the orbit direction instead of steering into it.
-  local counterSteer = -p.turnSign * clamp(
-    math.max(0, p.betaFiltered) * 0.90 + math.max(0, betaError) * 0.28,
+  local turnDirection = desiredCourseYawRate >= 0 and 1 or -1
+  local counterSteer = -turnDirection * clamp(
+    math.abs(p.betaFiltered) * 0.90 + math.abs(betaError) * 0.28,
     0.0, 0.72)
   local rawSteer = clamp(
     desiredCourseCurvature * CFG.STEER_GAIN * 0.18 +
