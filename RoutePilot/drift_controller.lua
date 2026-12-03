@@ -2047,6 +2047,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     if p.brake>0.02 then p.gas=math.min(p.gas,0.08) end
     p.targetSpeed=-1
     return
+  end
   local error=targetSpeed-speed
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
