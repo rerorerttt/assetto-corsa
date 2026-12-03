@@ -793,8 +793,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Its authority rises with spin risk and is sufficient to oppose a growing
   -- yaw rate before the body passes the commanded drift angle.
   local yawFeedbackGain=state.testMode and
-    (1.10+0.25*p.spinGuard) or (0.78+0.32*p.spinGuard)
-  local yawFeedbackLimit=state.testMode and 0.12 or 0.075
+    (1.65+0.35*p.spinGuard) or (0.78+0.32*p.spinGuard)
+  -- A figure test needs enough countersteer authority to regulate the actual
+  -- body/velocity separation. The former 0.12 curvature cap saturated the
+  -- steering output while leaving the slip-angle error largely uncorrected.
+  local yawFeedbackLimit=state.testMode and 0.22 or 0.075
   local yawFeedbackCurvature=clamp(
     yawOverspeed*yawFeedbackGain/math.max(10.0,speed)*yawSpeedFade,
     -yawFeedbackLimit,yawFeedbackLimit)
@@ -2007,29 +2010,38 @@ end
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
   if state.testMode then
-    -- A drift car is powered by rear-axle torque, not by cruise-control
-    -- braking. The previous speed hold applied brake for a 0.2 m/s overspeed,
-    -- immediately killing wheelspin and collapsing the sideslip.
-    local overspeed=math.max(0,-error)
-    local gas=clamp(0.78+error*0.10,0.62,1.0)
+    -- A shape-test drift is driven by steady rear-axle torque. Do not use
+    -- service-brake speed control here: even a small brake pulse unloads the
+    -- rear axle, kills wheelspin and makes the steering controller chase a
+    -- suddenly disappearing slide. Regulate speed with a smooth throttle
+    -- demand instead, keeping enough torque in reserve to sustain the drift.
+    local gas=clamp(0.76+error*0.16,0.42,0.92)
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
-    local wheelspinTrim=1.0-0.18*clamp((wheelSlip-1.5)/3.0,0,1)
+    local wheelspinTrim=1.0-0.08*clamp((wheelSlip-2.0)/4.0,0,1)
     gas=gas*wheelspinTrim
-    if speed<2.5 then gas=math.max(gas,0.90) end
-    local brake=overspeed>2.0 and
-      clamp((overspeed-2.0)*0.22,0,0.35) or 0
-    if safeNumber(p.boundaryRisk)>0.98 then
-      gas=math.min(gas,0.55)
+
+    -- Boundary protection is progressive; it must not abruptly cut engine
+    -- torque while the car is still inside the recorded corridor.
+    local boundaryRisk=clamp(safeNumber(p.boundaryRisk),0,1)
+    local boundaryTrim=1.0-0.22*clamp((boundaryRisk-0.82)/0.18,0,1)
+    gas=gas*boundaryTrim
+    if speed<2.5 then gas=math.max(gas,0.88) end
+    if p.offTrackRecovering or p.emergencyEscape then
+      gas=math.min(gas,0.48)
     end
-    local gasTarget=clamp(gas,0,1)
+
+    local gasTarget=clamp(gas,0.30,0.92)
     local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
-    local rate=gasTarget>=previousGas and 3.0 or 5.0
-    p.gasFiltered=previousGas+clamp(gasTarget-previousGas,
-      -rate*math.max(0,safeNumber(dt)),rate*math.max(0,safeNumber(dt)))
-    if brake>0.02 then p.gasFiltered=math.min(p.gasFiltered,0.02) end
+    -- Slow, continuous changes prevent the repeated torque on/off cycle.
+    local riseRate=1.8
+    local fallRate=1.25
+    local maxChange=(gasTarget>=previousGas and riseRate or fallRate)*
+      math.max(0,safeNumber(dt))
+    p.gasFiltered=previousGas+
+      clamp(gasTarget-previousGas,-maxChange,maxChange)
     p.gasCommand=gasTarget
     p.gas=clamp(p.gasFiltered,0,1)
-    p.brake=brake
+    p.brake=0
     return
   end
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
