@@ -846,7 +846,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     local blend=clamp((slipDeg-4.0)/11.0,0,1)
     blend=blend*blend*(3.0-2.0*blend)
     local pathSteer=clamp(
-      yawFeedforwardCurvature*CFG.CURVATURE_STEER_GAIN*0.12,-0.10,0.10)
+      desiredCurvature*CFG.CURVATURE_STEER_GAIN*0.15,-0.10,0.10)
     local yawSteer=clamp(
       yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*0.20,-0.08,0.08)
     local crossTrackSteer=clamp(
