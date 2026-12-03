@@ -404,7 +404,7 @@ function DriftController.update(carIndex, car, dt)
   local previousLimit = safe(p.plannedSpeed, plannedLimit)
   local maxRise = CFG.SPEED_RISE_RATE * step
   local maxFall = CFG.SPEED_FALL_RATE * step
-  targetSpeed = previousLimit + clamp(
+  local targetSpeed = previousLimit + clamp(
     plannedLimit - previousLimit, -maxFall, maxRise)
   targetSpeed = clamp(targetSpeed, CFG.MIN_SPEED, CFG.MAX_SPEED)
   p.plannedSpeed = targetSpeed
