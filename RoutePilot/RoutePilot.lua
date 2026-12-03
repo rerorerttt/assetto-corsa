@@ -785,7 +785,7 @@ function script.update(dt)
     local player=ac.getCar(0)
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    if state.enabled and state.loaded and #state.nodes>=2 then
+    if state.enabled and not state.driftMode and state.loaded and #state.nodes>=2 then
       trySpawnTeleport(sim,dt)
     end
     -- Ctrl+8 switches the player car into Assetto Corsa's native AI state.
@@ -922,6 +922,7 @@ end
 -- (data is written only under the car; the loop segment is never shown far).
 -- Finished track ("Показать линии"): the whole route at long distance.
 render.on('main.track.transparent', function()
+  if state.driftMode then return end
   local n=#state.nodes
   if n<2 then return end
   local isRec=state.recLine or state.recBounds
@@ -1099,6 +1100,8 @@ function windowMain(dt)
           state.status="Drift Controller недоступен"
         else
           state.driftMode=true
+          state.recLine=false
+          state.recBounds=false
           state.p={}
           state.drift={cars={}}
           state.circleDrift={cars={}}
