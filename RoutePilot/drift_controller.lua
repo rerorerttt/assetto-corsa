@@ -192,14 +192,17 @@ local function buildManeuver(car, progress, speed, scanStart)
 
   if commonMax <= commonMin then return nil end
   local width = commonMax - commonMin
-  -- Use the center of the usable corridor as the neutral path. Drift
-  -- initiation needs only a modest setup displacement, not a run toward walls.
+  -- Use the full usable road width to shape a visible drift arc. The
+  -- rotated vehicle footprint has already been removed from commonMin/Max,
+  -- so these offsets move the car body, not merely its reference point,
+  -- while preserving the same clearance at every sampled point of the bend.
   local corridorCenter = (commonMin + commonMax) * 0.5
-  local sweep = math.max(0.18, math.min(0.42, width * 0.16))
+  local sweep = clamp(width * 0.32, 0.65, 1.35)
+  sweep = math.min(sweep, math.max(0, width * 0.5 - 0.18))
   local outsideOffset = clamp(corridorCenter - sign * sweep,
-    commonMin + 0.22, commonMax - 0.22)
+    commonMin + 0.16, commonMax - 0.16)
   local insideOffset = clamp(corridorCenter + sign * sweep,
-    commonMin + 0.22, commonMax - 0.22)
+    commonMin + 0.16, commonMax - 0.16)
   local entryS = progress + startDistance
   local exitS = progress + finishDistance
   return {
@@ -215,10 +218,12 @@ end
 -- A maneuver remains committed from its spatial preparation point until the
 -- vehicle has cleared the planned exit. Short straight patches cannot cancel it.
 local function logManeuverPlan(p, plan, slot)
-  H.log('DRIFT_MANEUVER_PLAN id=%d slot=%s sign=%d entry=%.1f exit=%.1f prep=%.1f offset=%.2f->%.2f beta=%.3f corridor=[%.2f,%.2f]',
+  H.log('DRIFT_MANEUVER_PLAN id=%d slot=%s sign=%d entry=%.1f exit=%.1f prep=%.1f offset=%.2f->%.2f sweep=%.2f beta=%.3f corridor=[%.2f,%.2f] width=%.2f',
     p.carIndex or -1, slot, plan.sign, plan.entryS, plan.exitS,
     plan.prepareDistance, plan.offsetStart, plan.offsetEnd,
-    plan.beta, plan.corridorMin, plan.corridorMax)
+    math.abs(plan.offsetEnd - plan.offsetStart) * 0.5,
+    plan.beta, plan.corridorMin, plan.corridorMax,
+    plan.corridorMax - plan.corridorMin)
 end
 
 -- Keep the following bend queued while the current arc is being held. During
@@ -398,6 +403,44 @@ local function estimate(car, p, dt, sample)
   p.rearWheelSlip = wheelSlip(car)
   p.yawRate = yawRate
   return speed, beta, yawRate, lateralVelocity
+end
+
+-- Emit a compact world-space survey of the road around the car. Each
+-- station contains center, left edge, right edge and curvature in world X/Z.
+-- This makes the saved corridor and the car's actual path reconstructable
+-- from the trace without relying on screenshots or guessing from lateral error.
+local function logSpatial(carIndex, car, p, projection, maneuver, beta, yawRate)
+  local pos = car.position
+  local current = Geometry.sample(route, projection.s)
+  local previewDistance = math.max(8.0, safe(car.speedMs) * 0.45 + 7.0)
+  local targetSample = Geometry.sample(route, projection.s + previewDistance)
+  if not current or not targetSample then return end
+  local targetOffset = safe(maneuver and maneuver.targetOffset)
+  local targetX = targetSample.x - targetSample.tz * targetOffset
+  local targetZ = targetSample.z + targetSample.tx * targetOffset
+  local stations = {}
+  local distance = -10.0
+  while distance <= 100.001 do
+    local sample = Geometry.sample(route, projection.s + distance)
+    if sample then
+      local left, right = getBounds(sample)
+      local lx, lz = sample.x - sample.tz * left,
+        sample.z + sample.tx * left
+      local rx, rz = sample.x - sample.tz * right,
+        sample.z + sample.tx * right
+      stations[#stations + 1] = string.format(
+        '%.0f:%.1f,%.1f,%.1f,%.1f,%.1f,%.1f,%.4f',
+        distance, sample.x, sample.z, lx, lz, rx, rz, safe(sample.k))
+    end
+    distance = distance + 5.0
+  end
+  H.log('DRIFT_SPATIAL id=%d phase=%s s=%.2f seg=%d car=%.2f,%.2f center=%.2f,%.2f target=%.2f,%.2f targetOff=%.2f lateral=%.2f v=%.2f beta=%.3f betaT=%.3f yaw=%.3f steer=%.3f gas=%.2f brake=%.2f stations=%s',
+    carIndex, maneuver and maneuver.phase or 'NONE',
+    projection.s, projection.seg, safe(pos and pos.x), safe(pos and pos.z),
+    current.x, current.z, targetX, targetZ, targetOffset,
+    projection.lateral, safe(car.speedMs), beta, safe(p.targetBeta),
+    yawRate, safe(p.steer), safe(p.gas), safe(p.brake),
+    table.concat(stations, ';'))
 end
 
 function DriftController.setup(st, helpers)
@@ -750,6 +793,12 @@ function DriftController.update(carIndex, car, dt)
     controls.handbrake = 0
   else
     return false, 'control_override_failed'
+  end
+
+  p.spatialLogTimer = safe(p.spatialLogTimer) + step
+  if p.spatialLogTimer >= 0.75 then
+    p.spatialLogTimer = p.spatialLogTimer - 0.75
+    logSpatial(carIndex, car, p, projection, maneuver, beta, yawRate)
   end
 
   p.logTimer = safe(p.logTimer) + step
