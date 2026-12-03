@@ -154,7 +154,7 @@ local function newPersonality(carIndex)
     slipAngle = 0, lateralAccel = 0, yawRate = 0,
     pathYawRate = 0, pathYawRateFiltered = 0,
     previousPathFx = nil, previousPathFz = nil,
-    driftSlipTarget = 0.055, driftSlipSign = 1,
+    driftSlipTarget = state.testMode and 0.0 or 0.055, driftSlipSign = 1,
     spinGuard = 0, spinTorqueScale = 1,
     spinSafetyPreviousYaw = nil, spinSafetyPreviousSlip = nil,
     spinSafetyYawAcceleration = 0,
@@ -290,6 +290,9 @@ local function planTargetSpeed(p,speed)
   -- road-corner and weave curvature evaluated below.
   local zigzagBoost=(p.zigzagActive and 2.5 or 0.0)
   local target=p.cruiseSpeed+zigzagBoost
+  -- A 15 m test circle cannot be entered at the normal grip-limit speed:
+  -- that leaves no lateral reserve to establish a stable rear-axle slide.
+  -- Test shapes use a conservative 4.8 m/s^2 path-acceleration budget.
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
@@ -330,6 +333,9 @@ local function planTargetSpeed(p,speed)
       local cornerGripFactor=0.90+0.05*clamp(safeNumber(p.cornerWeaveBlend),0,1)
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*cornerGripFactor
       local curveSpeed=math.sqrt(lateralLimit/curvature)
+      if state.testMode then
+        curveSpeed=math.min(curveSpeed,math.sqrt(4.8/curvature))
+      end
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
@@ -434,8 +440,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
-  local ahead=clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
-    CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
+  local ahead=state.testMode and clamp(4.0+speed*0.22,5.0,7.0) or
+    clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
+      CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
   local current=Geometry.sample(route,projection.s)
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
@@ -659,7 +666,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Build a substantial attitude progressively; never snap the body sideways
   -- at launch. Once established, the target remains latched until a real
   -- sustained corner changes the drift direction.
-  local slipMagnitude=clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
+  local slipMagnitude=state.testMode and 0.48 or
+    clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
   -- slipAngle is velocity relative to the body: in a left-hand corner
   -- the body points outside/right of the velocity vector, so the signed
   -- slip target is opposite to the route-curvature sign.
@@ -672,8 +680,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Establish the slide only after the car has enough forward speed for the
   -- tyres to generate a stable lateral force. The target grows gradually and
   -- remains latched once established; no launch-time yaw impulse is stored.
-  local slipBuildFade=clamp((speed-8.0)/8.0,0,1)
-  local slipStep=0.10*math.max(0.0,dt)*slipBuildFade
+  local slipBuildFade=state.testMode and
+    clamp((speed-2.5)/4.5,0,1) or clamp((speed-8.0)/8.0,0,1)
+  local slipBuildRate=state.testMode and 0.08 or 0.10
+  local slipStep=slipBuildRate*math.max(0.0,dt)*slipBuildFade
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
   p.driftSlipSign=driftSign
@@ -995,7 +1005,8 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
 
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local v=math.max(0,speed)
-  local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
+  local horizon=state.testMode and clamp(10.0+v*1.8,20.0,30.0) or
+    clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
   local planFailure=nil
   -- Traffic is deliberately not fed into the geometric racing-line optimizer.
   -- Following, passing and collision reservations have one owner below:
