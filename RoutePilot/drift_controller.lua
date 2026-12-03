@@ -688,13 +688,32 @@ function DriftController.update(carIndex, car, dt)
   end
   if maneuver.phase == 'PREPARE' or maneuver.phase == 'LINE_TRACK' then
     p.driftIgnited = false
-  elseif (maneuver.phase == 'INITIATE' or maneuver.phase == 'HOLD') and
-      not p.driftIgnited and measuredRearSlip >= 0.18 and math.abs(beta) >= 0.08 then
-    p.driftIgnited = true
-    H.log('DRIFT_IGNITION id=%d entry=%.1f rearSlip=%.3f beta=%.3f',
-      carIndex, safe(maneuver.entryDistance), measuredRearSlip, beta)
+    p.driftIgnitionLostTimer = 0
+  elseif maneuver.phase == 'INITIATE' or maneuver.phase == 'HOLD' then
+    local signedBeta = beta * safe(p.maneuver and p.maneuver.sign, 1)
+    if not p.driftIgnited then
+      if measuredRearSlip >= 0.18 and signedBeta >= 0.08 then
+        p.driftIgnited = true
+        p.driftIgnitionLostTimer = 0
+        H.log('DRIFT_IGNITION id=%d entry=%.1f rearSlip=%.3f beta=%.3f signedBeta=%.3f',
+          carIndex, safe(maneuver.entryDistance), measuredRearSlip, beta, signedBeta)
+      end
+    else
+      if measuredRearSlip < 0.12 or signedBeta < 0.05 then
+        p.driftIgnitionLostTimer = safe(p.driftIgnitionLostTimer) + step
+        if p.driftIgnitionLostTimer >= 0.25 then
+          p.driftIgnited = false
+          p.driftIgnitionLostTimer = 0
+          H.log('DRIFT_REIGNITE id=%d entry=%.1f rearSlip=%.3f beta=%.3f signedBeta=%.3f',
+            carIndex, safe(maneuver.entryDistance), measuredRearSlip, beta, signedBeta)
+        end
+      else
+        p.driftIgnitionLostTimer = 0
+      end
+    end
   elseif maneuver.phase == 'EXIT' then
     p.driftIgnited = false
+    p.driftIgnitionLostTimer = 0
   end
   local ignitionActive = (maneuver.phase == 'INITIATE' or
     maneuver.phase == 'HOLD') and not p.driftIgnited
@@ -822,8 +841,10 @@ function DriftController.update(carIndex, car, dt)
     if ignitionActive then
       gas = 1.0
     elseif overspeed > 2.0 then
-      brake = clamp((overspeed - 2.0) * 0.22, 0.08, 0.42)
-      gas = 0.0
+      -- Do not use the service brake to regulate a committed slide: it
+      -- unloads rear drive torque and extinguishes wheelspin. Reduce engine
+      -- torque progressively; boundary recovery remains the brake authority.
+      gas = clamp(0.72 - (overspeed - 2.0) * 0.12, 0.35, 0.72)
     end
   elseif overspeed > 0.35 then
     brake = clamp((overspeed - 0.35) * 0.34, 0.10, 0.85)
@@ -890,7 +911,7 @@ function DriftController.update(carIndex, car, dt)
   local driftDemand = clamp(math.abs(targetBeta) /
     math.max(0.12, CFG.BETA_MAX), 0, 1)
   local targetRearSlip = committedDrift and
-    (0.22 + driftDemand * 0.06) or (0.025 + driftDemand * 0.12)
+    (0.32 + driftDemand * 0.08) or (0.025 + driftDemand * 0.12)
   local rearSlipError = targetRearSlip - measuredRearSlip
   p.rearSlipIntegral = clamp(safe(p.rearSlipIntegral) +
     rearSlipError * step * (committedDrift and 0.55 or 0.22),
@@ -919,9 +940,11 @@ function DriftController.update(carIndex, car, dt)
   elseif committedDrift then
     local excess = measuredRearSlip - targetRearSlip
     if excess > 0 then
-      gas = gas * clamp(1.0 - excess / 0.75, 0.18, 1.0)
+      -- Wheelspin is expected during a power-over drift. Modulate torque
+      -- gently instead of collapsing it when a wheel briefly spins fast.
+      gas = gas * clamp(1.0 - excess / 1.20, 0.55, 1.0)
     else
-      gas = clamp(gas + (-excess) * 1.65, 0.0, 1.0)
+      gas = clamp(gas + (-excess) * 1.25, 0.55, 1.0)
     end
     tractionCorrection = gas - gasBeforeTraction
   else
@@ -931,6 +954,15 @@ function DriftController.update(carIndex, car, dt)
       (math.abs(safe(p.rearTyreSlip)) - 18.0) / 18.0, 0, 1)
     tractionCorrection = tractionCorrection - rearTyreExcess * 0.10
     gas = clamp(gas + tractionCorrection, 0, 0.82)
+  end
+  if committedDrift then
+    -- Reapply corridor torque ceilings after slip feedback; traction control
+    -- must never undo a safety reduction near the saved track boundaries.
+    if outsideSafe or boundaryRisk > 0.88 then
+      gas = math.min(gas, 0.32)
+    elseif boundaryRisk > 0.70 then
+      gas = math.min(gas, 0.62)
+    end
   end
   if brake > 0.02 then
     gas = 0
