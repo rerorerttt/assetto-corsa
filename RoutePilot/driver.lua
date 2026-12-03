@@ -415,11 +415,20 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
+  -- Drift maneuvers own a spatially planned offset. Do not let the normal
+  -- racing-line optimizer silently replace it halfway through a committed arc.
+  local driftOffset=driftControl and
+    safeNumber(driftControl.targetOffset,nil) or nil
+  if driftOffset~=nil then
+    laneTarget=clamp(driftOffset,corridorMin or safeMin,corridorMax or safeMax)
+  end
   local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,projection.s) or 0
-  local currentRace=p.racingPlan and planAdvance<=p.racingPlan.horizon and
+  local currentRace=not driftControl and p.racingPlan and
+    planAdvance<=p.racingPlan.horizon and
     RacingLine.sample(p.racingPlan,math.max(0,planAdvance)) or nil
   local targetPlanDistance=ahead+math.max(0,planAdvance)
-  local raceTarget=p.racingPlan and targetPlanDistance<=p.racingPlan.horizon and
+  local raceTarget=not driftControl and p.racingPlan and
+    targetPlanDistance<=p.racingPlan.horizon and
     RacingLine.sample(p.racingPlan,targetPlanDistance) or nil
   if raceTarget then
     p.raceOffsetRaw=raceTarget.offset
