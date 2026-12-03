@@ -664,13 +664,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  -- Drift uses a cascaded vector controller: the desired course curvature
-  -- is already inside yawTarget, so adding full Pure Pursuit steering again
-  -- would double-count the same trajectory and overpower beta control.
-  -- Normal driving keeps its original feed-forward steering path.
+  -- Drift uses the velocity-course target as its outer loop and yaw-rate
+  -- feedback as its inner loop. Retain damped curvature feed-forward so the
+  -- tyres receive the steering needed to sustain a turn at steady state;
+  -- yaw feedback corrects the actual body response and tracks requested beta.
+  -- Reduced feed-forward preserves counter-yaw authority during initiation.
   local rawSteer
   if driftControl then
-    rawSteer=yawStabilitySteer+boundarySteer
+    rawSteer=pursuitSteer*0.65+boundaryCurvatureSteer*0.65+
+      yawStabilitySteer+boundarySteer
   else
     rawSteer=pursuitSteer+boundaryCurvatureSteer+
       yawStabilitySteer+boundarySteer
