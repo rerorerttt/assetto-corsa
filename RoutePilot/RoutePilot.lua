@@ -843,7 +843,11 @@ function script.update(dt)
       for i=0,sim.carsCount-1 do
         local car=ac.getCar(i)
         local shouldDrive=car and car.isActive and car.isAIControlled
-        if i==0 then shouldDrive=shouldDrive and playerAI end
+        if state.driftMode then
+          shouldDrive=(i==0 and playerAI) or false
+        elseif i==0 then
+          shouldDrive=shouldDrive and playerAI
+        end end
         if shouldDrive then
           driveOrder[#driveOrder+1]=i
         elseif state.p[i] then
