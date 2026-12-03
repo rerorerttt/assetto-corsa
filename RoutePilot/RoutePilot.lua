@@ -1277,7 +1277,11 @@ function windowMain(dt)
           local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
           if idx>1 then ui.sameLine(0,4) end
           if ui.button(label,vec2(92,22)) then
-            applyWidthPreset(idx)
+            if state.testDrift.active then
+              state.status="Остановите тест перед изменением основных границ"
+            else
+              applyWidthPreset(idx)
+            end
           end
         end
         ui.sameLine(0,4)
@@ -1320,22 +1324,28 @@ function windowMain(dt)
           end
         end
         if ui.button(state.recLine and "СТОП запись линии" or "Запись линии",vec2(-0.5,24)) then
-          if not state.recLine then
-            stopDriftMode("Drift Mode выключен: запись линии")
-            invalidateDriftPath()
-          end
-          state.recLine=not state.recLine
-          if state.recLine then
-            state.nodes={}; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
-            state.loaded=false; state.recBounds=false
-            state.status="Запись линии и границ..."
+          if state.testDrift.active then
+            state.status="Остановите тест перед записью основного маршрута"
           else
-            state.status="Записано точек: "..#state.nodes
+            if not state.recLine then
+              stopDriftMode("Drift Mode выключен: запись линии")
+              invalidateDriftPath()
+            end
+            state.recLine=not state.recLine
+            if state.recLine then
+              state.nodes={}; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
+              state.loaded=false; state.recBounds=false
+              state.status="Запись линии и границ..."
+            else
+              state.status="Записано точек: "..#state.nodes
+            end
           end
         end
         ui.sameLine(0,4)
         if ui.button(state.recBounds and "СТОП запись границ" or "Запись границ",vec2(-0.5,24)) then
-          if state.recBounds then
+          if state.testDrift.active then
+            state.status="Остановите тест перед записью основных границ"
+          elseif state.recBounds then
             state.recBounds=false; state.status="Границы записаны"
           else
             local player=ac.getCar(0)
@@ -1351,21 +1361,35 @@ function windowMain(dt)
         end
         ui.sameLine(0,4)
         if ui.button(state.loopRoute and "Круг: ВКЛ" or "Круг: ВЫКЛ",vec2(-0.5,22)) then
-          stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
-          invalidateDriftPath()
-          state.loopRoute=not state.loopRoute
-          state.p={}
+          if state.testDrift.active then
+            state.status="Остановите тест перед изменением основного маршрута"
+          else
+            stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
+            invalidateDriftPath()
+            state.loopRoute=not state.loopRoute
+            state.p={}
+          end
         end
         if ui.button("Сохранить",vec2(-0.25,22)) then saveLine() end
         ui.sameLine(0,4)
-        if ui.button("Загрузить",vec2(-0.25,22)) then loadLine() end
+        if ui.button("Загрузить",vec2(-0.25,22)) then
+          if state.testDrift.active then
+            state.status="Остановите тест перед загрузкой основного маршрута"
+          else
+            loadLine()
+          end
+        end
         ui.sameLine(0,4)
         if ui.button("Очистить",vec2(-0.25,22)) then
-          if state.driftMode and Drift then Drift.releaseAll() end
-          state.driftMode=false
-          invalidateDriftPath()
-          state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
-          state.status="Очищено"; state.loaded=false
+          if state.testDrift.active then
+            state.status="Остановите тест перед очисткой основного маршрута"
+          else
+            if state.driftMode and Drift then Drift.releaseAll() end
+            state.driftMode=false
+            invalidateDriftPath()
+            state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
+            state.status="Очищено"; state.loaded=false
+          end
         end
     ui.separator()
     if #state.nodes>=2 then
