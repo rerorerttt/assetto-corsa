@@ -500,8 +500,14 @@ local function logSpatial(carIndex, car, p, projection, maneuver, beta, yawRate)
   local targetSample = Geometry.sample(route, projection.s + previewDistance)
   if not current or not targetSample then return end
   local targetOffset = safe(maneuver and maneuver.targetOffset)
-  local targetX = targetSample.x - targetSample.tz * targetOffset
-  local targetZ = targetSample.z + targetSample.tx * targetOffset
+  local targetX = safe(p.steeringTargetX,
+    targetSample.x - targetSample.tz * targetOffset)
+  local targetZ = safe(p.steeringTargetZ,
+    targetSample.z + targetSample.tx * targetOffset)
+  local velocity = car.velocity
+  local vx, vz = safe(velocity and velocity.x), safe(velocity and velocity.z)
+  local courseError = signedAngle(vx, vz,
+    targetX - safe(pos and pos.x), targetZ - safe(pos and pos.z))
   local stations = {}
   local distance = -10.0
   while distance <= 100.001 do
@@ -518,12 +524,15 @@ local function logSpatial(carIndex, car, p, projection, maneuver, beta, yawRate)
     end
     distance = distance + 5.0
   end
-  H.log('DRIFT_SPATIAL id=%d phase=%s s=%.2f seg=%d car=%.2f,%.2f center=%.2f,%.2f target=%.2f,%.2f targetOff=%.2f lateral=%.2f v=%.2f beta=%.3f betaT=%.3f yaw=%.3f steer=%.3f gas=%.2f brake=%.2f stations=%s',
+  H.log('DRIFT_SPATIAL id=%d phase=%s s=%.2f seg=%d car=%.2f,%.2f center=%.2f,%.2f target=%.2f,%.2f targetOff=%.2f lateral=%.2f v=%.2f beta=%.3f betaT=%.3f yaw=%.3f courseErr=%.3f courseYaw=%.3f/%.3f courseYawErr=%.3f vel=%.2f,%.2f safe=[%.2f,%.2f] predLat=%.2f risk=%.2f steer=%.3f gas=%.2f brake=%.2f stations=%s',
     carIndex, maneuver and maneuver.phase or 'NONE',
     projection.s, projection.seg, safe(pos and pos.x), safe(pos and pos.z),
     current.x, current.z, targetX, targetZ, targetOffset,
     projection.lateral, safe(car.speedMs), beta, safe(p.targetBeta),
-    yawRate, safe(p.steer), safe(p.gas), safe(p.brake),
+    yawRate, courseError, safe(p.courseYawActual), safe(p.courseYawDesired),
+    safe(p.courseYawError), vx, vz, safe(p.safeMin), safe(p.safeMax),
+    safe(p.predictedLateral), safe(p.boundaryRisk),
+    safe(p.steer), safe(p.gas), safe(p.brake),
     table.concat(stations, ';'))
 end
 
@@ -752,6 +761,16 @@ function DriftController.update(carIndex, car, dt)
   end
   p.steer = steerTarget
   p.baseSteer = safe(pathState.rawSteer, rawSteer)
+  p.steeringTargetX = safe(pathState.steeringTargetX)
+  p.steeringTargetZ = safe(pathState.steeringTargetZ)
+  p.courseYawActual = safe(pathState.driftCourseYawRate)
+  p.courseYawDesired = safe(pathState.driftDesiredCourseYawRate)
+  p.courseYawError = safe(pathState.driftCourseYawError)
+  p.safeMin = safe(pathState.boundarySafeMin)
+  p.safeMax = safe(pathState.boundarySafeMax)
+  p.predictedLateral = projection.lateral +
+    lateralVelocity * clamp(safe(pathState.lookahead, lookahead) /
+      math.max(5.0, v), 0.35, 1.25)
   p.driftCorrection = 0
   p.driftAuthority = safe(pathState.driftAuthority)
   p.targetBeta = targetBeta
@@ -1011,7 +1030,7 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseRate=%.3f betaRateFilt=%.3f betaErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f ignition=%d ignited=%d betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearSlipFiltered=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
+    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseRate=%.3f betaRateFilt=%.3f betaErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f ignition=%d ignited=%d betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearSlipFiltered=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d courseYaw=%.3f/%.3f courseYawErr=%.3f target=%.2f,%.2f vel=%.2f,%.2f',
       maneuver.phase, carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
       yawRate, targetYawRate, yawError, courseYawRate,
@@ -1029,7 +1048,12 @@ function DriftController.update(carIndex, car, dt)
       actualOutsideSafe and 1 or 0, committedDrift and 1 or 0,
       projection.distance, maneuver.targetOffset,
       safe(maneuver.entryDistance), safe(maneuver.exitDistance),
-      p.axleValid and 1 or 0)
+      p.axleValid and 1 or 0,
+      safe(p.courseYawActual), safe(p.courseYawDesired),
+      safe(p.courseYawError), safe(p.steeringTargetX),
+      safe(p.steeringTargetZ),
+      safe(car.velocity and car.velocity.x),
+      safe(car.velocity and car.velocity.z))
   end
   return true
 end
