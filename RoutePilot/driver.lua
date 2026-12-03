@@ -385,8 +385,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
-  local ahead=clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
-    CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
+  -- Drift needs a short velocity-course preview: the normal 17–25 m
+  -- racing lookahead lets a sideways car run wide before the path error
+  -- produces enough curvature. Keep normal driving's longer preview intact.
+  local ahead=driftControl and
+    clamp(6.0+speed*0.22,7.0,11.0) or
+    clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
+      CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
   local current=Geometry.sample(route,projection.s)
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
@@ -568,9 +573,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   local driftAuthority=0
   if driftControl then
     local betaRateLimit=clamp(0.42+speed*0.008,0.45,0.60)
+    local betaError=safeNumber(driftControl.targetBeta)-
+      safeNumber(driftControl.beta)
+    local betaRateMeasured=safeNumber(driftControl.betaRate)
     desiredBetaRate=clamp(
-      (safeNumber(driftControl.targetBeta)-safeNumber(driftControl.beta))*2.2-
-      safeNumber(driftControl.betaRate)*0.30,
+      betaError*2.8-betaRateMeasured*0.45,
       -betaRateLimit,betaRateLimit)
     -- Keep a committed maneuver alive through transient clearance changes.
     -- Only suppress drift authority when the footprint is already outside the
@@ -589,10 +596,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
       driftAuthority=0.65
     end
   end
-  -- Drift beta is signedAngle(bodyForward, velocityCourse): positive beta
-  -- means the course is rotated positively from the body. Therefore
-  -- betaRate = courseRate - bodyYawRate, i.e. bodyYawRate = courseRate - betaRate.
-  local yawTarget=desiredCurvature*math.max(0,speed)-desiredBetaRate*driftAuthority
+  -- Drift beta is signedAngle(bodyForward, velocityCourse). Its exact
+  -- kinematic identity is betaRate = courseYawRate - bodyYawRate. Estimate
+  -- the ACTUAL course yaw rate from measured body yaw + filtered beta rate.
+  -- Using desired path curvature here was the previous fundamental error:
+  -- when the car understeers and its velocity course fails to follow the road,
+  -- the controller still assumed the course was already turning at route rate,
+  -- commanding the body to rotate too quickly and driving beta the wrong way.
+  local courseYawRate=desiredCurvature*math.max(0,speed)
+  if driftControl then
+    courseYawRate=p.yawRateFiltered+
+      safeNumber(driftControl.betaRate)
+  end
+  local yawTarget=courseYawRate-desiredBetaRate*driftAuthority
   local yawCorrectionLimit=0.055
   if driftControl then
     -- The grip envelope limits velocity-course curvature, not body yaw rate:
@@ -645,6 +661,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt, driftControl)
   p.driftAuthority=driftAuthority
   p.driftDesiredBetaRate=desiredBetaRate
   p.driftTargetYawRate=driftControl and yawTarget or nil
+  p.driftCourseYawRate=driftControl and courseYawRate or nil
+  p.driftBetaError=driftControl and (safeNumber(driftControl.targetBeta)-safeNumber(driftControl.beta)) or nil
   if p.emergencyEscape and p.emergencyTargetOffset~=nil then
     local escapeTarget=clamp(p.emergencyTargetOffset,
       corridorMin or safeMin,corridorMax or safeMax)
