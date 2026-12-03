@@ -62,6 +62,7 @@ local function refreshRoute()
   routeCount, routeLoop, routeNodes = #state.nodes, state.loopRoute, state.nodes
   state.drift = state.drift or {}
   state.drift.cars = {}
+  state.drift.routeMapLogged = false
   return route
 end
 local function routeDelta(fromS, toS)
