@@ -847,7 +847,7 @@ function script.update(dt)
           shouldDrive=(i==0 and playerAI) or false
         elseif i==0 then
           shouldDrive=shouldDrive and playerAI
-        end end
+        end
         if shouldDrive then
           driveOrder[#driveOrder+1]=i
         elseif state.p[i] then
@@ -1200,8 +1200,6 @@ function windowMain(dt)
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Маршрут", function()
     ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
-    ui.sameLine(0,6)
-    ui.text(state.driftMode and "Тест дрифта активен" or "Обычный режим маршрута")
     for idx=1,4 do
       local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
       if idx>1 then ui.sameLine(0,4) end
@@ -1212,7 +1210,6 @@ function windowMain(dt)
     if ui.button(state.recLine and "СТОП запись линии" or "Запись линии",vec2(-0.5,24)) then
       state.recLine=not state.recLine
       if state.recLine then
-        state.driftMode=false
         state.nodes={}; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
         state.loaded=false; state.recBounds=false
         state.status="Запись линии и границ..."
@@ -1227,7 +1224,6 @@ function windowMain(dt)
       else
         local player=ac.getCar(0)
         if player then
-          state.driftMode=false
           state.recLine=false
           startBoundsRecording(player)
         end
@@ -1247,12 +1243,11 @@ function windowMain(dt)
     if ui.button("Загрузить",vec2(-0.25,22)) then loadLine() end
     ui.sameLine(0,4)
     if ui.button("Очистить",vec2(-0.25,22)) then
-      state.driftMode=false
       state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
       state.status="Очищено"; state.loaded=false
     end
     ui.separator()
-    if #state.nodes>=2 and not state.driftMode then
+    if #state.nodes>=2 then
       local ws=ui.windowSize()
       if ws.y>CFG.MAP_TOP+60 then
         if ui.pushClipRect and ui.popClipRect then
@@ -1263,70 +1258,76 @@ function windowMain(dt)
           ui.popClipRect()
         end
       end
-    elseif state.driftMode then
-      ui.text("Автономный круговой дрифт: диаметр 30 м, постоянный занос, без маршрута и границ")
     else
       ui.text("Нет линии — нажмите «Запись линии»")
     end
       end)
       ui.tabItem("Тест дрифт", function()
-        state.driftTest=state.driftTest or {shape="circle"}
-        local test=state.driftTest
-        ui.text("Геометрия тестового манёвра")
-        local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
-        for i,s in ipairs(shapes) do
-          if i>1 then ui.sameLine(0,5) end
-          local shapeClicked=ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26))
-          if shapeClicked and not state.driftMode then
-            test.shape=s[1]
-            test.worldPoints=nil
-            writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
+        local okTab,errTab=pcall(function()
+          state.driftTest=state.driftTest or {shape="circle"}
+          local test=state.driftTest
+          ui.text("Тестовая траектория")
+          local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
+          for i,s in ipairs(shapes) do
+            if i>1 then ui.sameLine(0,5) end
+            if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26)) and not state.driftMode then
+              test.shape=s[1]
+              test.worldPoints=nil
+              writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
+            end
           end
-        end
-        ui.sameLine(0,8)
-        if ui.button(state.driftMode and "Остановить" or "Включить дрифт",vec2(140,26)) then
-          if not state.driftMode then
-            if DriftController and ensureDriftController() then
-              state.driftMode=true
-              state.recLine=false
-              state.recBounds=false
-              state.p={}
-              state.drift={cars={}}
-              state.circleDrift={cars={}}
-              state.driftFallbacks={}
-              local car=ac.getCar(0)
-              if DriftController.start then pcall(DriftController.start,0,car) end
-              if car and car.isActive and car.isAIControlled and car.position then
-                local startDirection=car.look
-                if car.velocity then
-                  local vx,vz=car.velocity.x or 0,car.velocity.z or 0
-                  if math.sqrt(vx*vx+vz*vz)>1.5 then startDirection=car.velocity end
+          ui.sameLine(0,8)
+          if ui.button(state.driftMode and "Остановить" or "Включить дрифт",vec2(140,26)) then
+            if not state.driftMode then
+              if DriftController and ensureDriftController() then
+                state.driftMode=true
+                state.recLine=false
+                state.recBounds=false
+                state.p={}
+                state.drift={cars={}}
+                state.circleDrift={cars={}}
+                state.driftFallbacks={}
+                local car=ac.getCar(0)
+                if DriftController.start then pcall(DriftController.start,0,car) end
+                if car and car.position and (car.isAIControlled or car.isActive) then
+                  local dir=car.look
+                  if car.velocity then
+                    local vx,vz=car.velocity.x or 0,car.velocity.z or 0
+                    if math.sqrt(vx*vx+vz*vz)>1.5 then dir=car.velocity end
+                  end
+                  test.worldPoints=makeDriftTestPoints(test.shape or "circle",car.position,dir)
                 end
-                test.worldPoints=makeDriftTestPoints(test.shape or "circle",car.position,startDirection)
+                state.status="Тест дрифта включён"
+                writeLog("DRIFT_MODE ON shape=%s route=OFF bounds=OFF",test.shape)
+              else
+                state.status="Drift Controller недоступен"
               end
-              state.status="Дрифт включён; старт фиксируется в момент активации автопилота"
-              writeLog("DRIFT_MODE ON shape=%s route=OFF bounds=OFF",test.shape)
             else
-              state.status="Drift Controller недоступен"
+              state.driftMode=false
+              if DriftController and DriftController.reset then
+                local active={}
+                for idx in pairs(state.circleDrift and state.circleDrift.cars or {}) do active[#active+1]=idx end
+                for _,idx in ipairs(active) do pcall(DriftController.reset,idx) end
+              end
+              state.circleDrift={cars={}}
+              test.worldPoints=nil
+              writeLog("DRIFT_MODE OFF")
             end
-          else
-            state.driftMode=false
-            if DriftController and DriftController.reset then
-              local active={}
-              for idx in pairs(state.circleDrift and state.circleDrift.cars or {}) do active[#active+1]=idx end
-              for _,idx in ipairs(active) do DriftController.reset(idx) end
-            end
-            state.circleDrift={cars={}}
-            test.worldPoints=nil
-            writeLog("DRIFT_MODE OFF")
+            flushLog()
           end
-          flushLog()
+          ui.text("Жёлтая — центральная линия; красные — границы коридора ±2 м.")
+          ui.text("Форма: "..(test.shape=="circle" and "круг Ø30 м" or test.shape=="eight" and "восьмёрка" or "овал"))
+          local ws=ui.windowSize()
+          local top=112
+          if ws and ws.y>top+80 then
+            local okMap,errMap=pcall(drawDriftTestMap,vec2(0,top),vec2(ws.x,ws.y))
+            if not okMap then writeLog("DRIFT_TEST_MAP_ERROR err=%s",tostring(errMap)) end
+          end
+        end)
+        if not okTab then
+          writeLog("DRIFT_TEST_UI_ERROR err=%s",tostring(errTab))
+          pcall(ui.text,"Ошибка вкладки теста дрифта — см. routepilot_trace.txt")
         end
-        ui.text("Жёлтая — центр траектории; красные — границы коридора ±2 м.")
-        ui.text("Выбранная форма: "..(test.shape=="circle" and "круг Ø30 м" or test.shape=="eight" and "восьмёрка" or "овал с прямыми участками"))
-        local ws=ui.windowSize()
-        local top=112
-        if ws.y>top+80 then drawDriftTestMap(vec2(0,top),vec2(ws.x,ws.y)) end
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
