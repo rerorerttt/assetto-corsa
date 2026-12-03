@@ -22,6 +22,8 @@ local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
+local okDrift, DriftController = pcall(require, "drift_controller")
+if not okDrift or type(DriftController) ~= "table" or not DriftController.update then DriftController = nil end
 
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
@@ -42,7 +44,7 @@ local CFG = {
 local WIDTH_PRESETS = {3, 7, 11, 15}
 
 local state = {
-  enabled=true, recLine=false, recBounds=false, loopRoute=true,
+  enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=1,
   boundsL={}, boundsR={}, recBoundsSeg=0, showWorldLines=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
@@ -174,6 +176,7 @@ local function saveLine()
   if ac.storage then pcall(ac.storage,"RP_LINE_DATA_"..getTrackTag(),data) end
   saveBounds()
   if wroteFile then
+    state.loaded=true
     state.status=string.format("Сохранено: %d точек",#state.nodes)
     writeLog("SAVE_ROUTE points=%d",#state.nodes)
     flushLog()
@@ -751,6 +754,14 @@ local function releaseCar(carIndex)
   state.p[carIndex]=nil
 end
 local driverReady=false
+local driftReady=false
+local function ensureDriftController()
+  if driftReady or not DriftController then return DriftController~=nil end
+  if type(DriftController.setup)~="function" then return false end
+  DriftController.setup(state,{boundsAt=boundsAt,log=writeLog})
+  driftReady=true
+  return true
+end
 local function ensureDriver()
   if driverReady or not Driver then return Driver~=nil end
   if type(Driver.setup)~="function" then return false end
@@ -810,7 +821,9 @@ function script.update(dt)
 
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
-    if state.enabled and #state.nodes>=2 and Driver and ensureDriver() then
+    if state.enabled and #state.nodes>=2 and
+      ((state.driftMode and DriftController and ensureDriftController()) or
+       (not state.driftMode and Driver and ensureDriver())) then
       local driveOrder={}
       for i=0,sim.carsCount-1 do
         local car=ac.getCar(i)
@@ -825,7 +838,7 @@ function script.update(dt)
       -- Resolve every car's lane and near-future traffic conflicts as one batch.
       -- The coordinator runs before controls are written, so requests cannot
       -- race against per-car update order.
-      if Driver.prepareTraffic then
+      if not state.driftMode and Driver.prepareTraffic then
         local okTraffic,errTraffic=pcall(Driver.prepareTraffic,sim,driveOrder,dt)
         if not okTraffic then writeLog("TRAFFIC_COORDINATOR_ERROR err=%s",tostring(errTraffic)) end
       end
@@ -850,7 +863,26 @@ function script.update(dt)
         if car and car.isActive and car.isAIControlled then
           local rescued=updateRescueWatchdog(i,car,dt)
           if not rescued then
-            local okc,erc=pcall(Driver.update,i,car,dt)
+            local okc,erc
+            if state.driftMode and DriftController then
+              local driftOk,driftResult,driftReason=pcall(DriftController.update,i,car,dt)
+              if driftOk and driftResult then
+                okc,erc=true,nil
+                state.driftFallbacks=state.driftFallbacks or {}
+                state.driftFallbacks[i]=nil
+              else
+                local reason=driftOk and driftReason or driftResult
+                state.driftFallbacks=state.driftFallbacks or {}
+                if state.driftFallbacks[i]~=reason then
+                  state.driftFallbacks[i]=reason
+                  writeLog("DRIFT_FALLBACK id=%d reason=%s",i,tostring(reason))
+                end
+                if not driverReady then ensureDriver() end
+                okc,erc=pcall(Driver.update,i,car,dt)
+              end
+            else
+              okc,erc=pcall(Driver.update,i,car,dt)
+            end
             if not okc then
               writeLog("DRIVER_ERROR id=%d err=%s",i,tostring(erc))
               releaseCar(i)
@@ -860,6 +892,11 @@ function script.update(dt)
       end
     else
       for idx in pairs(state.p) do releaseCar(idx) end
+      if state.drift and state.drift.cars and DriftController and DriftController.reset then
+        local active={}
+        for idx in pairs(state.drift.cars) do active[#active+1]=idx end
+        for _,idx in ipairs(active) do DriftController.reset(idx) end
+      end
     end
     state.logAccum=state.logAccum+dt
     if state.logAccum>=CFG.LOG_INTERVAL then
@@ -1047,6 +1084,34 @@ function windowMain(dt)
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Маршрут", function()
     ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
+    ui.sameLine(0,6)
+    if ui.button(state.driftMode and "ДРИФТ: ВКЛ" or "ДРИФТ: ВЫКЛ",vec2(112,22)) then
+      if not state.driftMode then
+        if #state.nodes<3 or not state.loaded then
+          state.status="Для дрифта загрузите сохранённую линию и границы"
+        elseif not DriftController or not ensureDriftController() then
+          state.status="Drift Controller недоступен"
+        else
+          state.driftMode=true
+          state.p={}
+          state.drift={cars={}}
+          state.driftFallbacks={}
+          writeLog("DRIFT_MODE ON route_points=%d",#state.nodes)
+          flushLog()
+        end
+      else
+        state.driftMode=false
+        if DriftController and DriftController.reset then
+          local active={}
+          for idx in pairs(state.drift and state.drift.cars or {}) do active[#active+1]=idx end
+          for _,idx in ipairs(active) do DriftController.reset(idx) end
+        end
+        state.drift={cars={}}
+        state.p={}
+        writeLog("DRIFT_MODE OFF")
+        flushLog()
+      end
+    end
     for idx=1,4 do
       local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
       if idx>1 then ui.sameLine(0,4) end
