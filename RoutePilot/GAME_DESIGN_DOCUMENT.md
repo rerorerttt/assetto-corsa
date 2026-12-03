@@ -521,3 +521,10 @@ Drift traces also emit a `DRIFT_SPATIAL` survey every 0.75 seconds. It records t
 Corner detection no longer starts a drift maneuver from an isolated spline-curvature sample. It estimates signed curvature from the tangent change across a 12 m spatial window, groups sustained same-direction samples, bridges short weak gaps, and requires a minimum active length, accumulated heading change, and peak curvature before accepting a corner. An opposite-direction bend closes the previous segment instead of being merged into it. The speed planner uses the same spatially filtered curvature so small spline fluctuations do not create false corner speed limits.
 
 Queued maneuvers remain committed until their complete exit is more than 12 m behind the vehicle. Passing a queued maneuver's entry point no longer deletes it and creates duplicate plans while the active maneuver is finishing.
+
+
+## Drift yaw-loop authority and non-overlapping maneuver queue
+
+Recent skidpad telemetry showed that the scheduled sideslip reached 0.42 rad while measured sideslip stayed close to zero. The path-following yaw command was overpowering the drift yaw-rate correction. The drift-only yaw feedback gain is therefore raised from 2.25 to 4.0, with its correction curvature bounded by 0.18 and scaled by the available path-curvature envelope. Normal driving retains its original gain and correction limit. This is a bounded control-authority change, not proof that the vehicle will reach the requested sideslip; verify the measured beta, yaw error, steering, and boundary clearance in the next run.
+
+The next-corner scan now begins 18 m beyond the current maneuver exit. This accounts for the 12 m centered curvature window and the detector's backward entry expansion, preventing a queued same-direction corner from starting before the active maneuver has ended.
