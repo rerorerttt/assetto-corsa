@@ -281,7 +281,10 @@ local function updateManeuver(car, p, progress, speed)
       p.nextManeuver = nil
     end
     if not queued then
-      local scanFrom = math.max(0, toExit + 2.0)
+      -- Curvature is evaluated over a 12 m centered window and the
+      -- detected entry is expanded backward by 4.2 m. Start scanning well
+      -- beyond the active exit so the next plan cannot overlap this one.
+      local scanFrom = math.max(0, toExit + 18.0)
       queued = buildManeuver(car, progress, speed, scanFrom)
       if queued then
         p.nextManeuver = queued
