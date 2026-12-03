@@ -336,7 +336,10 @@ local function planTargetSpeed(p,speed)
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*cornerGripFactor
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       if state.testMode then
-        curveSpeed=math.min(curveSpeed,math.sqrt(4.8/curvature))
+        -- A sustained figure drift needs enough speed to keep the rear axle
+        -- loaded. 7.0 m/s² gives roughly 10.2 m/s on the 15 m test circle,
+        -- close to the pace of the reference manual laps.
+        curveSpeed=math.min(curveSpeed,math.sqrt(7.0/curvature))
       end
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -474,6 +477,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     p.baseLaneOffset or roadCenter)
   p.laneOffset=p.baseLaneOffset
   local laneTarget=p.laneOffset or roadCenter
+  if state.testMode then
+    -- Bias the velocity path to the inside of the generated figure. The car
+    -- still follows a closed circle, but it no longer rides the outer edge.
+    local innerSign=safeNumber(current.k)>=0 and 1 or -1
+    local wantedInnerOffset=innerSign*1.25
+    local offsetAlpha=clamp(math.max(0,dt)*1.8,0,1)
+    p.testInnerOffset=lerp(safeNumber(p.testInnerOffset),wantedInnerOffset,offsetAlpha)
+    laneTarget=laneTarget+p.testInnerOffset
+  end
   local corridorMin,corridorMax=safeCorridorForPreview(
     route,projection.s,ahead,car,fx,fz)
   if corridorMin and corridorMax then
@@ -831,8 +843,40 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     state.testMode and 0.30 or 0.22)
   -- A countersteer demand is added to route and attitude steering; it is not
   -- an alternate steering mode and never takes ownership of the actuator.
-  local rawSteer=pathSteer+attitudeSteer+
-    yawCorrectionSteer+slipCountersteer
+  local rawSteer
+  if state.testMode then
+    -- The figure test is a sustained countersteer, not a road-car path
+    -- follower. Countersteer is the default steering state; path tracking
+    -- enters only as a short correction when the velocity path drifts away.
+    local absTarget=math.max(0.20,math.abs(safeNumber(p.driftSlipTarget)))
+    local slipBuild=clamp(math.abs(safeNumber(p.slipAngle))/absTarget,0,1)
+    local counterMagnitude=0.42+0.12*slipBuild
+    local testCountersteer=-driftSign*counterMagnitude
+    local pathCorrection=clamp(pathSteer*0.14,-0.09,0.09)
+    local routeError=math.abs(safeNumber(p.crossTrackError))
+    local correctionGate=clamp((routeError-0.45)/0.75,0,1)
+    correctionGate=math.max(correctionGate,
+      clamp((boundaryRisk-0.58)/0.30,0,1))
+    local routeCorrection=clamp(
+      (safeNumber(p.crossTrackError)*0.18+
+       safeNumber(p.headingError)*0.12)*correctionGate,-0.26,0.26)
+    local boundaryCorrection=clamp(boundarySteer*1.6,-0.18,0.18)
+    local yawTrim=clamp(yawCorrectionSteer*0.25,-0.08,0.08)
+    rawSteer=testCountersteer+pathCorrection+
+      routeCorrection+boundaryCorrection+yawTrim
+    p.testCountersteerCommand=testCountersteer
+    p.testRouteCorrection=routeCorrection
+    p.testInnerOffset=safeNumber(p.testInnerOffset)
+    -- Preserve the diagnostic field name, but now report the dominant
+    -- countersteer command rather than the old weak slip-angle trim.
+    p.slipCountersteerCommand=testCountersteer
+    p.frontAxleSteer=testCountersteer
+  else
+    rawSteer=pathSteer+attitudeSteer+
+      yawCorrectionSteer+slipCountersteer
+    p.testCountersteerCommand=0
+    p.testRouteCorrection=0
+  end
   local pursuitSteer=pursuitCurvature*steeringGain
   local boundaryCurvatureSteer=boundaryCurvature*steeringGain
   local yawStabilitySteer=yawCorrectionSteer
@@ -2066,7 +2110,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       integral=math.min(integral,0.04)
     end
     p.testSlipIntegral=integral
-    local gas=0.62+slipError*0.92+integral*0.48
+    local gas=0.72+slipError*0.92+integral*0.48
     gas=gas+clamp(error*0.055,-0.22,0.22)
 
     -- Wheelspin is useful, but a spinning rear axle with no forward drive is
