@@ -883,8 +883,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.pathSteerCommand=pathSteer
   p.attitudeSteerCommand=attitudeSteer
   p.yawCorrectionSteer=yawCorrectionSteer
-  p.slipCountersteerCommand=slipCountersteer
-  p.frontAxleSteer=slipCountersteer
+  if not state.testMode then
+    p.slipCountersteerCommand=slipCountersteer
+    p.frontAxleSteer=slipCountersteer
+  end
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -2336,7 +2338,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   elseif math.abs(target)>0.004 or math.abs(final)>0.004 then interval=0.25 end
   if p.steerDiagTimer>=interval then
     p.steerDiagTimer=p.steerDiagTimer-interval
-    H.log("STEER_DIAG id=%d v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.2f projDist=%.3f routeDelta=%.3f steerProjDelta=%.3f lateral=%.3f cross=%.3f head=%.5f latV=%.3f slip=%.4f yawEst=%.4f yawPhys=%.4f yawTarget=%.4f yawErr=%.4f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.2f,%.2f) targetDist=%.2f alpha=%.5f targetOffset=%.3f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d path=%.4f attitude=%.4f slipCounter=%.4f yawCorrection=%.4f",
+    H.log("STEER_DIAG id=%d v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.2f projDist=%.3f routeDelta=%.3f steerProjDelta=%.3f lateral=%.3f cross=%.3f head=%.5f latV=%.3f slip=%.4f yawEst=%.4f yawPhys=%.4f yawTarget=%.4f yawErr=%.4f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.2f,%.2f) targetDist=%.2f alpha=%.5f targetOffset=%.3f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d path=%.4f attitude=%.4f slipCounter=%.4f yawCorrection=%.4f testCounter=%.4f testCorrection=%.4f innerOffset=%.3f",
       carIndex,safeNumber(car.speedMs),dt,p.roadStraight and 1 or 0,
       safeNumber(p.roadCurvature0),safeNumber(p.roadCurvature15),safeNumber(p.roadCurvature30),safeNumber(p.roadCurvature50),
       safeNumber(p.routeProgress),safeNumber(p.lineDist),progressDelta,steerProjectionDelta,
@@ -2354,7 +2356,9 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
       p.steerRateLimited and 1 or 0,final,safeNumber(p.laneOffsetCurrent),safeNumber(p.raceOffsetRaw),
       safeNumber(p.overtakeSide),0,controlWriteOk and 1 or 0,
       safeNumber(p.pathSteerCommand),safeNumber(p.attitudeSteerCommand),
-      safeNumber(p.slipCountersteerCommand),safeNumber(p.yawCorrectionSteer))
+      safeNumber(p.slipCountersteerCommand),safeNumber(p.yawCorrectionSteer),
+       safeNumber(p.testCountersteerCommand),safeNumber(p.testRouteCorrection),
+       safeNumber(p.testInnerOffset))
   end
   p.diagPreviousTarget=target
   p.diagPreviousFinal=final
