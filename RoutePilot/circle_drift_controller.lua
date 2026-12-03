@@ -111,27 +111,37 @@ local function projectTestPath(points, position, velocityX, velocityZ, speed)
   local dx,dz=b.x-a.x,b.z-a.z
   local segmentLength=math.sqrt(dx*dx+dz*dz)
   local t=bestT
-  while i<#points and segmentLength>1e-4 do
-    local available=segmentLength*(1-t)
-    if available>=remaining then
-      local q=(segmentLength*t+remaining)/segmentLength
-      targetX=a.x+dx*q
-      targetZ=a.z+dz*q
-      tangentX,tangentZ=normalize(dx,dz)
-      remaining=0
-      break
+  local guard=0
+  while remaining>0 and guard<#points+2 do
+    guard=guard+1
+    if segmentLength<1e-4 then
+      i=(i%(#points-1))+1
+      a,b=points[i],points[i+1]
+      dx,dz=b.x-a.x,b.z-a.z
+      segmentLength=math.sqrt(dx*dx+dz*dz)
+      t=0
+    else
+      local available=segmentLength*(1-t)
+      if available>=remaining then
+        local q=(segmentLength*t+remaining)/segmentLength
+        targetX=a.x+dx*q
+        targetZ=a.z+dz*q
+        tangentX,tangentZ=normalize(dx,dz)
+        remaining=0
+      else
+        remaining=remaining-available
+        i=(i%(#points-1))+1
+        a,b=points[i],points[i+1]
+        dx,dz=b.x-a.x,b.z-a.z
+        segmentLength=math.sqrt(dx*dx+dz*dz)
+        t=0
+      end
     end
-    remaining=remaining-available
-    i=i+1
-    if i>=#points then i=#points-1 end
-    a,b=points[i],points[i+1]
-    dx,dz=b.x-a.x,b.z-a.z
-    segmentLength=math.sqrt(dx*dx+dz*dz)
-    t=0
   end
   if remaining>0 then
     tangentX,tangentZ=normalize(dx,dz)
-    targetX,targetZ=points[#points].x,points[#points].z
+    targetX,targetZ=a.x+dx
+    targetZ=b.z
   end
   local tx,tz=normalize(targetX-position.x,targetZ-position.z)
   local ex,ez=position.x-bestX,position.z-bestZ
