@@ -110,47 +110,85 @@ local function smoothstep(value)
   return t * t * (3 - 2 * t)
 end
 
+-- Estimate curvature from the signed change of route tangent over a
+-- spatial window. This rejects point-to-point spline noise that made tiny
+-- straight-line wiggles look like separate corners.
+local function smoothedCurvature(progress, window)
+  local half = (window or 10.0) * 0.5
+  local before = Geometry.sample(route, progress - half)
+  local after = Geometry.sample(route, progress + half)
+  if not before or not after then return 0 end
+  local angle = signedAngle(before.tx, before.tz, after.tx, after.tz)
+  return angle / math.max(1.0, half * 2.0)
+end
+
+-- A corner is a sustained, same-direction change of route heading, not a
+-- single curvature spike. Short weak gaps are bridged; an opposite turn
+-- closes the current corner and begins a new one. The total heading change
+-- and active length must both be meaningful before a maneuver is accepted.
 local function findUpcomingBend(progress, speed, scanStart)
-  local startDistance, finishDistance, sign, peak = nil, nil, 0, 0
-  local lowRun = 0
   local distance = math.max(0, safe(scanStart))
-  while distance <= 90 do
-    local sample = Geometry.sample(route, progress + distance)
-    if not sample then break end
-    local curvature = safe(sample.k)
-    local magnitude = math.abs(curvature)
-    if not startDistance then
-      if magnitude >= 0.0032 then
-        startDistance = distance
-        sign = curvature >= 0 and 1 or -1
-        peak = magnitude
-      end
-    else
-      if magnitude > peak then peak = magnitude end
-      if curvature * sign < -0.0005 and magnitude >= 0.0045 then
-        finishDistance = math.max(startDistance + 8.0, distance - 2.0)
-        break
-      end
-      if magnitude < 0.0019 then
-        lowRun = lowRun + 2.0
-        if lowRun >= 8.0 then
-          finishDistance = math.max(startDistance + 8.0, distance - lowRun)
-          break
+  local step = 2.0
+  local window = 12.0
+  local threshold = 0.0065
+  local minPeak = 0.010
+  local minHeading = 0.22
+  local minSpan = 14.0
+  local gapLimit = 8.0
+  local run = nil
+
+  local function finishRun(candidate)
+    if not candidate then return nil end
+    local span = candidate.lastActive - candidate.first
+    if span >= minSpan and math.abs(candidate.heading) >= minHeading and
+        candidate.peak >= minPeak then
+      local first = math.max(0, candidate.first - window * 0.35)
+      local last = candidate.lastActive + window * 0.35
+      if last - first >= minSpan then
+        local prepareDistance = clamp(speed * 1.35, 16.0, 30.0)
+        if first <= prepareDistance + 8.0 then
+          return first, last, candidate.sign, candidate.peak, prepareDistance
         end
-      else
-        lowRun = 0
       end
     end
-    distance = distance + 2.0
+    return nil
+  end
+
+  while distance <= 90.0 do
+    local curvature = smoothedCurvature(progress + distance, window)
+    local magnitude = math.abs(curvature)
+    local sign = curvature >= 0 and 1 or -1
+    if magnitude >= threshold then
+      if not run then
+        run = {
+          first = distance, lastActive = distance,
+          sign = sign, peak = magnitude, heading = curvature * step
+        }
+      elseif sign == run.sign then
+        run.lastActive = distance
+        run.peak = math.max(run.peak, magnitude)
+        run.heading = run.heading + curvature * step
+      else
+        local a, b, c, d, e = finishRun(run)
+        if a then return a, b, c, d, e end
+        run = {
+          first = distance, lastActive = distance,
+          sign = sign, peak = magnitude, heading = curvature * step
+        }
+      end
+    elseif run and distance - run.lastActive > gapLimit then
+      local a, b, c, d, e = finishRun(run)
+      if a then return a, b, c, d, e end
+      run = nil
+    end
+
+    distance = distance + step
     if not route.loop and progress + distance >= route.total then break end
   end
-  if startDistance and not finishDistance then
-    finishDistance = math.min(90.0, math.max(startDistance + 12.0, distance - 2.0))
-  end
-  if not startDistance or not finishDistance then return nil end
-  local prepareDistance = clamp(speed * 1.35, 16.0, 30.0)
-  if startDistance > prepareDistance + 8.0 then return nil end
-  return startDistance, finishDistance, sign, peak, prepareDistance
+
+  local a, b, c, d, e = finishRun(run)
+  if a then return a, b, c, d, e end
+  return nil
 end
 
 local function buildManeuver(car, progress, speed, scanStart)
@@ -234,8 +272,11 @@ local function updateManeuver(car, p, progress, speed)
   local plan = p.maneuver
   if plan then
     local toExit = routeDelta(progress, plan.exitS)
+    -- Keep a queued corner after its entry point has passed. It is the
+    -- next committed spatial maneuver, not a disposable preview; only discard
+    -- it if its entire exit is already more than 12 m behind the car.
     local queued = p.nextManeuver
-    if queued and routeDelta(progress, queued.entryS) < -4.0 then
+    if queued and routeDelta(progress, queued.exitS) < -12.0 then
       queued = nil
       p.nextManeuver = nil
     end
@@ -701,11 +742,10 @@ function DriftController.update(carIndex, car, dt)
     local after = Geometry.sample(route, projection.s + distance + 2.0)
     if not center or not before or not after then break end
 
-    local curvature = (
-      math.abs(safe(before.k)) +
-      2.0 * math.abs(safe(center.k)) +
-      math.abs(safe(after.k))
-    ) * 0.25
+    -- Use the same spatially filtered curvature as the maneuver
+    -- detector, so isolated spline spikes cannot trigger sudden braking.
+    local curvature = math.abs(smoothedCurvature(
+      projection.s + distance, 10.0))
 
     if curvature > 0.0015 then
       local curveSpeed = math.sqrt(planningLatAccel / curvature)
