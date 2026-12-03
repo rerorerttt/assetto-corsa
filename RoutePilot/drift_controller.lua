@@ -2041,31 +2041,37 @@ end
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
   if state.testMode then
-    -- A shape-test drift is driven by steady rear-axle torque. Do not use
-    -- service-brake speed control here: even a small brake pulse unloads the
-    -- rear axle, kills wheelspin and makes the steering controller chase a
-    -- suddenly disappearing slide. Regulate speed with a smooth throttle
-    -- demand instead, keeping enough torque in reserve to sustain the drift.
-    local gas=clamp(0.76+error*0.16,0.42,0.92)
+    -- Shape-test throttle is intentionally pulsed: brief rear-axle torque
+    -- bursts followed by a real zero-throttle coast phase ("vroom-vroom").
+    -- Never hold a torque floor when the car is already above target speed.
+    local pulsePeriod=0.52
+    local pulseWidth=0.15
+    p.testThrottlePulseT=(safeNumber(p.testThrottlePulseT)+
+      math.max(0,safeNumber(dt)))%pulsePeriod
+    local pulseActive=p.testThrottlePulseT<pulseWidth
+    local gas=0
+    if pulseActive and error>0.20 then
+      gas=clamp(0.48+error*0.24,0.48,0.90)
+    end
+
     local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
-    local wheelspinTrim=1.0-0.08*clamp((wheelSlip-2.0)/4.0,0,1)
+    local wheelspinTrim=1.0-0.10*clamp((wheelSlip-2.0)/4.0,0,1)
     gas=gas*wheelspinTrim
 
-    -- Boundary protection is progressive; it must not abruptly cut engine
-    -- torque while the car is still inside the recorded corridor.
+    -- Progressively soften a burst near the recorded boundary.
     local boundaryRisk=clamp(safeNumber(p.boundaryRisk),0,1)
-    local boundaryTrim=1.0-0.22*clamp((boundaryRisk-0.82)/0.18,0,1)
+    local boundaryTrim=1.0-0.30*clamp((boundaryRisk-0.72)/0.28,0,1)
     gas=gas*boundaryTrim
-    if speed<2.5 then gas=math.max(gas,0.88) end
     if p.offTrackRecovering or p.emergencyEscape then
       gas=math.min(gas,0.48)
     end
 
-    local gasTarget=clamp(gas,0.30,0.92)
+    local gasTarget=clamp(gas,0,0.90)
     local previousGas=safeNumber(p.gasFiltered,safeNumber(p.gas))
-    -- Slow, continuous changes prevent the repeated torque on/off cycle.
-    local riseRate=1.8
-    local fallRate=1.25
+    -- Fast attack and release preserve distinct short pulses instead of
+    -- smoothing them into a continuous high-RPM command.
+    local riseRate=7.0
+    local fallRate=12.0
     local maxChange=(gasTarget>=previousGas and riseRate or fallRate)*
       math.max(0,safeNumber(dt))
     p.gasFiltered=previousGas+
@@ -2073,6 +2079,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     p.gasCommand=gasTarget
     p.gas=clamp(p.gasFiltered,0,1)
     p.brake=0
+    p.testThrottlePulseActive=pulseActive and error>0.20
     return
   end
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
