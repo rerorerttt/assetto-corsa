@@ -660,8 +660,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.boundaryEmergency=math.abs(boundaryError)>0.45 or boundaryDeficit>0.15
 
   -- Align physical body yaw rate with the route's signed X/Z convention.
-  -- CG sideslip is tracked as a target; front-axle velocity residual later
-  -- supplies the corresponding countersteer feed-forward.
+  -- CG sideslip is tracked as a target. The dedicated test mode adds a
+  -- reference-calibrated countersteer blend once measurable slide develops.
   local yawActual=p.vehicleDynamicsValid and
     -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
   local yawAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
@@ -806,9 +806,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- allowed the slip target to build while steering was inactive, then
   -- released the entire accumulated error in one step.
   local yawSpeedFade=clamp((speed-2.0)/5.0,0,1)
-  -- The body-attitude loop is the only drift initiation/countersteer authority.
-  -- Keep its curvature envelope bounded: increasing the steering limit when
-  -- spin risk rises was feeding the very snap rotation it was meant to stop.
+  -- In normal mode the body-attitude loop owns drift initiation. Test mode
+  -- supplements it with the measured-slip countersteer reference, gated until
+  -- the rear axle has actually broken away. Keep yaw feedback bounded.
   -- A modest gain builds the target slip; excess yaw is opposed by the same
   -- signed error, without a second front-axle servo fighting the drift.
   local yawOverspeed=yawError
