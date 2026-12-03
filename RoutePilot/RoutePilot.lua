@@ -43,6 +43,7 @@ local CFG = {
 }
 local WIDTH_PRESETS = {3, 7, 11, 15}
 
+local makeDriftTestPoints
 local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=1,
@@ -1113,7 +1114,7 @@ end
 
 -- Independent drift-test geometry. Local X follows the activation heading;
 -- local Z is lateral. The same generated points feed the test map and 3D view.
-local function makeDriftTestPoints(shape, origin, forward)
+makeDriftTestPoints = function(shape, origin, forward)
   local raw={}
   local count=160
   if shape=="circle" then
@@ -1265,7 +1266,7 @@ function windowMain(dt)
         local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
         for i,s in ipairs(shapes) do
           if i>1 then ui.sameLine(0,5) end
-          if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26)) then
+          if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,26),state.driftMode) then
             test.shape=s[1]
             test.worldPoints=nil
             writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
