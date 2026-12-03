@@ -674,7 +674,30 @@ function DriftController.update(carIndex, car, dt)
   -- Do not commit a corner maneuver until the Ctrl+8 connector has actually
   -- joined the recorded route. The join controller owns that initial motion.
   p.carIndex = carIndex
+  local slipAlpha = clamp(step / (0.12 + step), 0, 1)
+  p.rearWheelSlipFiltered = lerp(
+    safe(p.rearWheelSlipFiltered, p.rearWheelSlip),
+    p.rearWheelSlip, slipAlpha)
+  local measuredRearSlip = safe(p.rearWheelSlipFiltered, p.rearWheelSlip)
+
   local maneuver = updateManeuver(car, p, projection.s, v)
+  local maneuverKey = p.maneuver and p.maneuver.entryS or nil
+  if maneuverKey ~= p.driftIgnitionEntryS then
+    p.driftIgnitionEntryS = maneuverKey
+    p.driftIgnited = false
+  end
+  if maneuver.phase == 'PREPARE' or maneuver.phase == 'LINE_TRACK' then
+    p.driftIgnited = false
+  elseif (maneuver.phase == 'INITIATE' or maneuver.phase == 'HOLD') and
+      not p.driftIgnited and measuredRearSlip >= 0.18 and math.abs(beta) >= 0.08 then
+    p.driftIgnited = true
+    H.log('DRIFT_IGNITION id=%d entry=%.1f rearSlip=%.3f beta=%.3f',
+      carIndex, safe(maneuver.entryDistance), measuredRearSlip, beta)
+  elseif maneuver.phase == 'EXIT' then
+    p.driftIgnited = false
+  end
+  local ignitionActive = (maneuver.phase == 'INITIATE' or
+    maneuver.phase == 'HOLD') and not p.driftIgnited
   local targetBeta = maneuver.targetBeta
 
   -- A single path/yaw controller owns the steering command. It tracks the
@@ -699,6 +722,7 @@ function DriftController.update(carIndex, car, dt)
     targetOffset = maneuver.targetOffset,
     beta = beta,
     betaRate = p.betaRateFiltered,
+    initiation = ignitionActive,
     courseX = nil,
     courseZ = nil
   }
@@ -795,7 +819,9 @@ function DriftController.update(carIndex, car, dt)
   -- small speed errors must not extinguish the drift.
   if committedDrift then
     gas = clamp(0.88 + speedError * 0.035, 0.58, 1.0)
-    if overspeed > 2.0 then
+    if ignitionActive then
+      gas = 1.0
+    elseif overspeed > 2.0 then
       brake = clamp((overspeed - 2.0) * 0.22, 0.08, 0.42)
       gas = 0.0
     end
@@ -865,11 +891,6 @@ function DriftController.update(carIndex, car, dt)
     math.max(0.12, CFG.BETA_MAX), 0, 1)
   local targetRearSlip = committedDrift and
     (0.22 + driftDemand * 0.06) or (0.025 + driftDemand * 0.12)
-  local slipAlpha = clamp(step / (0.12 + step), 0, 1)
-  p.rearWheelSlipFiltered = lerp(
-    safe(p.rearWheelSlipFiltered, p.rearWheelSlip),
-    p.rearWheelSlip, slipAlpha)
-  local measuredRearSlip = safe(p.rearWheelSlipFiltered, p.rearWheelSlip)
   local rearSlipError = targetRearSlip - measuredRearSlip
   p.rearSlipIntegral = clamp(safe(p.rearSlipIntegral) +
     rearSlipError * step * (committedDrift and 0.55 or 0.22),
@@ -877,7 +898,18 @@ function DriftController.update(carIndex, car, dt)
     committedDrift and 0.30 or 0.18)
   local tractionCorrection
   local gasBeforeTraction = gas
-  if committedDrift then
+  if ignitionActive then
+    -- First create rear-wheelspin and a real body/velocity slip angle.
+    -- Do not close the throttle for being below the slip target before the
+    -- tyres have broken traction. Keep drive torque high; only soften truly
+    -- excessive wheelspin, never snap to zero throttle during initiation.
+    if measuredRearSlip < 0.18 then
+      gas = math.max(gas, 0.98)
+    elseif measuredRearSlip > 0.75 then
+      gas = gas * clamp(1.0 - (measuredRearSlip - 0.75) / 1.8, 0.55, 1.0)
+    end
+    tractionCorrection = gas - gasBeforeTraction
+  elseif committedDrift then
     local excess = measuredRearSlip - targetRearSlip
     if excess > 0 then
       gas = gas * clamp(1.0 - excess / 0.75, 0.18, 1.0)
@@ -926,7 +958,7 @@ function DriftController.update(carIndex, car, dt)
   p.logTimer = safe(p.logTimer) + step
   if p.logTimer >= CFG.LOG_INTERVAL then
     p.logTimer = p.logTimer - CFG.LOG_INTERVAL
-    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseRate=%.3f betaRateFilt=%.3f betaErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearSlipFiltered=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
+    H.log('DRIFT_TRACE phase=%s id=%d v=%.2f targetV=%.2f route=%.2f seg=%d lateral=%.2f bounds=[%.2f,%.2f] beta=%.3f betaTarget=%.3f yaw=%.3f yawTarget=%.3f yawErr=%.3f courseRate=%.3f betaRateFilt=%.3f betaErr=%.3f yawFB=%.4f yawFBMax=%.4f k=%.5f kPlan=%.5f ppRaw=%.5f ppLimit=%.5f planLat=%.2f preBrake=%d steer=%.3f rawSteer=%.3f driftAuth=%.2f ignition=%d ignited=%d betaRate=%.3f betaRateTarget=%.3f gas=%.3f brake=%.3f rearSlip=%.3f rearSlipFiltered=%.3f rearTyre=%.2f targetRearSlip=%.3f tractionCorr=%.3f boundaryRisk=%.2f boundaryErr=%.2f outsideNow=%d committed=%d projection=%.2f maneuverOffset=%.2f entry=%.1f exit=%.1f axleValid=%d',
       maneuver.phase, carIndex, v, targetSpeed, safe(p.routeProgress), safe(p.segment),
       safe(p.lateral), safe(left), safe(right), beta, targetBeta,
       yawRate, targetYawRate, yawError, courseYawRate,
@@ -936,7 +968,8 @@ function DriftController.update(carIndex, car, dt)
       safe(pathState.rawPursuitCurvature), safe(pathState.driftMaxPathCurvature),
       planningLatAccel, boundaryPreBrake and 1 or 0,
       p.steer, safe(pathState.rawSteer),
-      p.driftAuthority, p.betaRate,
+      p.driftAuthority, ignitionActive and 1 or 0,
+      p.driftIgnited and 1 or 0, p.betaRate,
       safe(pathState.driftDesiredBetaRate), p.gas, p.brake,
       p.rearWheelSlip, safe(p.rearWheelSlipFiltered), p.rearTyreSlip, p.targetRearSlip,
       p.tractionCorrection, boundaryRisk, boundaryError,
