@@ -42,13 +42,14 @@ end
 -- follows the reserved passing corridor instead.
 function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
-    fixedTransitionDistance,lateralAccelLimit)
+    fixedTransitionDistance,lateralAccelLimit,driftAngleLimit)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
   local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
+  local commandedDriftAngle=clamp(safe(driftAngleLimit,0.68),0.0,0.9)
   local step = math.max(6.0, spacing or 7.5)
   local length = math.min(135.0, math.max(35.0, horizon or 95.0))
   local count = math.floor(length / step) + 1
@@ -82,7 +83,7 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
     -- drift attitude as well as the path's own cornering angle. The old
     -- envelope only followed the velocity-path tangent and underestimated
     -- the swept body width during a sustained sideways slide.
-    local totalBodyAngle=math.min(math.pi*0.5,angle+0.68)
+    local totalBodyAngle=math.min(math.pi*0.5,angle+commandedDriftAngle)
     local bodyEnvelope = halfWidth * math.abs(math.cos(totalBodyAngle)) +
       halfLength * math.abs(math.sin(totalBodyAngle)) + margin
     local lo, hi = left + bodyEnvelope, right - bodyEnvelope
@@ -125,7 +126,7 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
         local bodyZ=point.z+hz*longitudinal
         local headingAlignment=clamp(math.abs(hx*sample.tx+hz*sample.tz),0,1)
         local pathAngle=math.acos(headingAlignment)
-        local totalBodyAngle=math.min(math.pi*0.5,pathAngle+0.68)
+        local totalBodyAngle=math.min(math.pi*0.5,pathAngle+commandedDriftAngle)
         local envelope=halfWidth*math.cos(totalBodyAngle)+
           halfLength*math.sin(totalBodyAngle)+margin
         local nx,nz=-sample.tz,sample.tx
