@@ -176,7 +176,7 @@ local function newPersonality(carIndex)
     slipAngle = 0, lateralAccel = 0, yawRate = 0,
     pathYawRate = 0, pathYawRateFiltered = 0,
     previousPathFx = nil, previousPathFz = nil,
-    driftSlipTarget = 0.055, driftSlipSign = 1,
+    driftSlipTarget = 0.0, driftSlipSign = 1, testSlipMagnitudeFiltered = 0.0,
     spinGuard = 0, spinTorqueScale = 1,
     spinSafetyPreviousYaw = nil, spinSafetyPreviousSlip = nil,
     spinSafetyYawAcceleration = 0,
@@ -838,17 +838,21 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if state.testMode then
     -- Countersteer calibration from routepilot_trace_my_test.txt, normalized
     -- by the 500-degree steering lock reported by the SDK for this car.
-    local targetSlipDeg=math.deg(math.abs(safeNumber(p.driftSlipTarget)))
-    -- The reference keeps countersteering after the slide is established.
-    -- Gating on measured slip made the command disappear whenever the rear
-    -- tyres briefly regained grip, so the car then ran off the circle.
-    -- Use the commanded attitude for both magnitude and transition; measured
-    -- slip remains feedback for the yaw controller, not an on/off switch.
-    local counterMagnitude=testCountersteerMagnitude(p.driftSlipTarget)
-    local driftSign=p.driftSlipTarget>=0 and 1 or -1
+    -- Countersteer follows the measured slide, not the requested angle.
+    -- The previous target-driven version applied ~0.72 lock while actual slip
+    -- was still near zero; that prevented turn-in and drove the car off-course.
+    -- Filter measured slip so a single grip fluctuation cannot drop the
+    -- countersteer branch instantly, while preserving the manual trace mapping.
+    local slipFilterAlpha=clamp(math.max(0,dt)/(0.45+math.max(0,dt)),0,1)
+    p.testSlipMagnitudeFiltered=lerp(
+      safeNumber(p.testSlipMagnitudeFiltered),math.abs(p.slipAngle),slipFilterAlpha)
+    local filteredSlipDeg=math.deg(p.testSlipMagnitudeFiltered)
+    local counterMagnitude=testCountersteerMagnitude(p.testSlipMagnitudeFiltered)
+    local driftSign=p.slipAngle>=0 and 1 or -1
     local counterSteer=driftSign*counterMagnitude
-    -- Brief turn-in only while the requested drift angle is still building.
-    local blend=clamp((targetSlipDeg-4.0)/11.0,0,1)
+    -- Enter countersteer as the real rear slide develops, matching the
+    -- reference: turn in first, catch the slide around 10-15 degrees.
+    local blend=clamp((filteredSlipDeg-4.0)/11.0,0,1)
     blend=blend*blend*(3.0-2.0*blend)
     local pathSteer=clamp(
       desiredCurvature*CFG.CURVATURE_STEER_GAIN*0.15,-0.10,0.10)
@@ -2086,7 +2090,9 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       gas=gas*(1.0-0.25*clamp((safeNumber(p.spinGuard)-0.80)/0.20,0,1))
     end
     if p.emergencyEscape then gas=0 end
-    if p.offTrackRecovering then gas=math.min(gas,0.25) end
+    -- Test mode must retain enough rear drive to recover toward the circle;
+    -- the normal recovery throttle cap would pin it at 0.25 after a boundary
+    -- excursion and make re-entry physically impossible.
 
     -- Avoid the normal speed PID's small brake pulses: they cancel rear-drive
     -- torque before the car can break traction. Brake only for real overspeed.
