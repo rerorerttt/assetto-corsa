@@ -404,8 +404,8 @@ local function recordSecondTelemetry(sim)
 
     local player=ac.getCar(0)
     local playerTelemetry=state.playerTelemetry
-    if not state.p[0] and not state.recLine and
-       player and player.isActive and playerTelemetry and Driver and Driver.telemetryLine then
+    if not state.recLine and player and player.isActive and not player.isAIControlled and
+       playerTelemetry and Driver and Driver.telemetryLine then
       writeLog(Driver.telemetryLine(0,player,playerTelemetry))
       any=true
     end
