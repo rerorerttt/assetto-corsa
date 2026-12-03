@@ -813,12 +813,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Countersteer is a continuous stability actuator, not a tiny trim.
   -- Its authority rises with spin risk and is sufficient to oppose a growing
   -- yaw rate before the body passes the commanded drift angle.
-  local yawFeedbackGain=state.testMode and
-    (1.65+0.35*p.spinGuard) or (0.78+0.32*p.spinGuard)
-  -- A figure test needs enough countersteer authority to regulate the actual
-  -- body/velocity separation. The former 0.12 curvature cap saturated the
-  -- steering output while leaving the slip-angle error largely uncorrected.
-  local yawFeedbackLimit=state.testMode and 0.22 or 0.075
+  -- One measured-state yaw controller for every mode. The test mode
+  -- must not install its own steering gains, limits, direction or offsets.
+  local yawFeedbackGain=0.78+0.32*p.spinGuard
+  local yawFeedbackLimit=0.075
   local yawFeedbackCurvature=clamp(
     yawOverspeed*yawFeedbackGain/math.max(10.0,speed)*yawSpeedFade,
     -yawFeedbackLimit,yawFeedbackLimit)
@@ -838,59 +836,23 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- of its body-forward axis. Countersteering must therefore steer LEFT
   -- (negative), not add steering in the direction of the slide.
   local slipCountersteer=clamp(
-    -safeNumber(p.slipAngle)*(state.testMode and 0.62 or 0.42),
-    state.testMode and -0.30 or -0.22,
-    state.testMode and 0.30 or 0.22)
-  -- A countersteer demand is added to route and attitude steering; it is not
-  -- an alternate steering mode and never takes ownership of the actuator.
-  local rawSteer
-  if state.testMode then
-    -- The figure test is a sustained countersteer, not a road-car path
-    -- follower. Countersteer is the default steering state; path tracking
-    -- enters only as a short correction when the velocity path drifts away.
-    -- Countersteer is calculated from the car's measured state every
-    -- update. Never derive steering direction from the circle's curvature
-    -- sign: that made the test hold one steering direction even while the
-    -- measured slip and yaw error were changing. The body-slip feedback
-    -- changes sign with the actual slide; yaw feedback damps the measured
-    -- yaw-rate error. At launch both terms are naturally near zero.
-    local testCountersteer=clamp(
-      slipCountersteer+yawCorrectionSteer*0.55,-0.42,0.42)
-    local pathCorrection=clamp(pathSteer*0.14,-0.09,0.09)
-    local routeError=math.abs(safeNumber(p.crossTrackError))
-    local correctionGate=clamp((routeError-0.45)/0.75,0,1)
-    correctionGate=math.max(correctionGate,
-      clamp((boundaryRisk-0.58)/0.30,0,1))
-    local routeCorrection=clamp(
-      (safeNumber(p.crossTrackError)*0.18+
-       safeNumber(p.headingError)*0.12)*correctionGate,-0.26,0.26)
-    local boundaryCorrection=clamp(boundarySteer*1.6,-0.18,0.18)
-    local yawTrim=clamp(yawCorrectionSteer*0.25,-0.08,0.08)
-    rawSteer=testCountersteer+pathCorrection+
-      routeCorrection+boundaryCorrection+yawTrim
-    p.testCountersteerCommand=testCountersteer
-    p.testRouteCorrection=routeCorrection
-    p.testInnerOffset=safeNumber(p.testInnerOffset)
-    -- Preserve the diagnostic field name, but now report the dominant
-    -- countersteer command rather than the old weak slip-angle trim.
-    p.slipCountersteerCommand=testCountersteer
-    p.frontAxleSteer=testCountersteer
-  else
-    rawSteer=pathSteer+attitudeSteer+
-      yawCorrectionSteer+slipCountersteer
-    p.testCountersteerCommand=0
-    p.testRouteCorrection=0
-  end
+    -safeNumber(p.slipAngle)*0.42,-0.22,0.22)
+  -- Identical closed-loop steering in normal drift and drift-test modes:
+  -- route curvature, requested slip-rate, measured yaw error and measured
+  -- sideslip all contribute continuously. No test-only steering command,
+  -- fixed countersteer direction, preset angle or correction offset.
+  local rawSteer=pathSteer+attitudeSteer+
+    yawCorrectionSteer+slipCountersteer
+  p.testCountersteerCommand=slipCountersteer+yawCorrectionSteer
+  p.testRouteCorrection=0
   local pursuitSteer=pursuitCurvature*steeringGain
   local boundaryCurvatureSteer=boundaryCurvature*steeringGain
   local yawStabilitySteer=yawCorrectionSteer
   p.pathSteerCommand=pathSteer
   p.attitudeSteerCommand=attitudeSteer
   p.yawCorrectionSteer=yawCorrectionSteer
-  if not state.testMode then
-    p.slipCountersteerCommand=slipCountersteer
-    p.frontAxleSteer=slipCountersteer
-  end
+  p.slipCountersteerCommand=slipCountersteer
+  p.frontAxleSteer=slipCountersteer
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
