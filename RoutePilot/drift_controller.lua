@@ -258,18 +258,21 @@ function DriftController.update(carIndex, car, dt)
     clamp(p.steerFiltered - safe(p.steer), -maxStep, maxStep), -1, 1)
 
   local speedError = targetSpeed - v
-  local gas = clamp(0.38 + speedError * 0.065, 0.12, 1.0)
-  local rearSlipError = CFG.REAR_SLIP_TARGET - p.rearWheelSlip
-  gas = clamp(gas + clamp(rearSlipError * 0.65, -0.24, 0.18), 0.08, 1.0)
-  if math.abs(targetBeta) > 0.12 and math.abs(beta) < 0.08 then
-    gas = math.min(1.0, gas + 0.08)
-  end
-  if p.rearWheelSlip > 0.42 then
-    gas = math.max(0.12, gas - clamp((p.rearWheelSlip - 0.42) * 0.9, 0, 0.38))
-  end
+  local gas = clamp(0.32 + speedError * 0.070, 0, 1.0)
   local brake = 0
-  if v > targetSpeed + 4.0 then
+  if v <= targetSpeed + 1.0 then
+    local rearSlipError = CFG.REAR_SLIP_TARGET - p.rearWheelSlip
+    gas = clamp(gas + clamp(rearSlipError * 0.65, -0.24, 0.18), 0.08, 1.0)
+    if math.abs(targetBeta) > 0.12 and math.abs(beta) < 0.08 then
+      gas = math.min(1.0, gas + 0.08)
+    end
+    if p.rearWheelSlip > 0.42 then
+      gas = math.max(0.12, gas - clamp((p.rearWheelSlip - 0.42) * 0.9, 0, 0.38))
+    end
+  else
     gas = 0
+  end
+  if v > targetSpeed + 4.0 then
     brake = clamp((v - targetSpeed - 4.0) * 0.055, 0, 0.28)
   end
 
