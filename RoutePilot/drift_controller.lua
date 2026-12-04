@@ -672,7 +672,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Build a substantial attitude progressively; never snap the body sideways
   -- at launch. Once established, the target remains latched until a real
   -- sustained corner changes the drift direction.
-  local slipMagnitude=clamp(0.42+math.abs(cueK)*14.0,0.42,0.68)
+  -- The requested drift attitude is a sustained large angle, not a value
+  -- that shrinks on shallow sections of the AI line. Keep 0.68 rad (~39 deg)
+  -- latched through straights and corners; only a confirmed turn reversal
+  -- changes the drift side.
+  local slipMagnitude=0.68
   -- slipAngle is velocity relative to the body: in a left-hand corner
   -- the body points outside/right of the velocity vector, so the signed
   -- slip target is opposite to the route-curvature sign.
