@@ -2338,7 +2338,11 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- a small steering trim; it must not turn the controller into point-chasing.
   local lateralVelocity=vx*(-current.tz)+vz*current.tx
   local previewTime=clamp(lookahead/math.max(4.0,speed),0.25,0.65)
-  local predictedLateral=projection.lateral+lateralVelocity*previewTime
+  -- All lateral errors are measured from the selected Driver lane centre,
+  -- not from the yellow road axis. On the circle this is the right lane;
+  -- on the eight the lane offset is zero.
+  local laneError=projection.lateral-laneOffsetCurrent
+  local predictedLateral=laneError+lateralVelocity*previewTime
   local lateralCorrection=clamp(-predictedLateral*0.025,-0.10,0.10)
 
   -- Turn planning follows signed route curvature, not the velocity-to-target
