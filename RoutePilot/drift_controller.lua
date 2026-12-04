@@ -2193,29 +2193,15 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local route=state.routeGeometry
   if not route or not car.position then return false end
 
-  -- Track the FRONT AXLE on the recorded yellow centreline, not the car
-  -- centre. During drift the body centre can trail the front axle by metres;
-  -- projecting it made progress and steering corrections arrive too late.
-  local frontX,frontZ
-  local wheels=car.wheels
-  if wheels and wheels[0] and wheels[1] and
-      wheels[0].position and wheels[1].position then
-    frontX=(wheels[0].position.x+wheels[1].position.x)*0.5
-    frontZ=(wheels[0].position.z+wheels[1].position.z)*0.5
-  else
-    local wheelbase=math.max(1.5,safeNumber(p.measuredWheelbase,2.6))
-    frontX=car.position.x+fx*wheelbase*0.5
-    frontZ=car.position.z+fz*wheelbase*0.5
-  end
-  local frontPosition=vec3(frontX,car.position.y,frontZ)
-
-  -- Project by route continuity only; never use body heading because the car
-  -- is expected to be yawed while drifting.
+  -- The path belongs to the vehicle CG, not the front axle. During a drift
+  -- the nose can be several metres away from the CG path; tracking the front
+  -- axle made the controller chase a false lateral error and amplify yaw.
+  local position=car.position
   local locked=p.routeLocked==true and p.routeProgress~=nil
-  local projection=Geometry.project(route,frontPosition,p.routeProgress,
+  local projection=Geometry.project(route,position,p.routeProgress,
     nil,speed,dt,locked)
   if not projection and locked then
-    local candidate=Geometry.project(route,frontPosition,nil,nil,speed,dt,false)
+    local candidate=Geometry.project(route,position,nil,nil,speed,dt,false)
     if candidate and candidate.distance<=20.0 then
       local delta=routeGap(p.routeProgress,candidate.s)
       if math.abs(delta)<=math.max(18.0,speed*dt*5.0+10.0) then
@@ -2250,61 +2236,110 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     routeGap(p.previousTestProgress,projection.s) or 0
   p.previousTestProgress=projection.s
 
-  -- Look far enough ahead to start turning BEFORE the bend reaches the
-  -- front axle. Very short preview caused late steering and overshoot.
-  -- Curvature shortens the horizon modestly, but never below 2.0 m.
-  local lineHere=Geometry.sample(route,projection.s)
-  local localCurvature=math.abs(safeNumber(lineHere and lineHere.k))
-  local lookahead=clamp(2.4+speed*0.10,2.4,5.0)
-  lookahead=math.max(2.0,lookahead/(1.0+localCurvature*2.0))
-  local lineAhead=Geometry.sample(route,projection.s+lookahead)
-  if not lineHere or not lineAhead then return true end
+  local current=Geometry.sample(route,projection.s)
+  if not current then return true end
 
-  -- The front axle is the controlled point. It is projected onto the yellow
-  -- line every physics update, so cross-track error is measured at the tyres.
-  local toLineX,toLineZ=normalize2(
-    lineAhead.x-frontX,lineAhead.z-frontZ)
-  local tangentX,tangentZ=normalize2(lineAhead.tx,lineAhead.tz)
-  local lateralError=safeNumber(projection.lateral)
-  -- Always aim at the actual centreline preview point. No lateral target
-  -- offset, blend, smoothing or delayed recovery.
-  local aimX,aimZ=toLineX,toLineZ
-
-  local wheelAngle=signedAngle(fx,fz,aimX,aimZ)
-  local steerLockDeg=math.abs(safeNumber(p.measuredSteerLock,0))
-  if steerLockDeg<5.0 then
-    steerLockDeg=math.abs(safeNumber(car.steerLock,0))
+  -- Track the velocity vector along the recorded centreline. Body heading is
+  -- intentionally different during a drift and must never be used as the
+  -- route-following direction.
+  local velocity=car.velocity
+  local vx,vz=safeNumber(velocity and velocity.x),safeNumber(velocity and velocity.z)
+  local pathFx,pathFz=fx,fz
+  if speed>1.5 then
+    local velocityLength=math.sqrt(vx*vx+vz*vz)
+    if velocityLength>1.0 then
+      pathFx,pathFz=vx/velocityLength,vz/velocityLength
+    end
   end
-  if steerLockDeg<5.0 then steerLockDeg=30.0 end
-  local steerLock=math.max(0.10,math.rad(steerLockDeg))
-  -- Apply full, immediate steering authority. A small overdrive factor
-  -- makes the controller reach full lock promptly on abrupt line reversals;
-  -- output remains clamped to CSP's normalized [-1, 1] input range.
-  -- More authority for early correction; clamp only at physical full lock.
-  local steer=clamp((wheelAngle/steerLock)*1.45,-1,1)
+
+  local lookahead=clamp(3.0+speed*0.32,3.0,6.5)
+  lookahead=math.max(2.6,lookahead/(1.0+math.abs(safeNumber(current.k))*1.2))
+  local target=Geometry.sample(route,projection.s+lookahead)
+  if not target then return true end
+  local dx,dz=target.x-position.x,target.z-position.z
+  local targetDistance=math.max(0.5,math.sqrt(dx*dx+dz*dz))
+  local targetX,targetZ=dx/targetDistance,dz/targetDistance
+  local pathAlpha=signedAngle(pathFx,pathFz,targetX,targetZ)
+  local pursuitCurvature=2.0*math.sin(pathAlpha)/targetDistance
+
+  -- The lateral error is measured at the CG. Pure pursuit turns the actual
+  -- velocity vector back toward the centreline; it does not try to point the
+  -- body at the line. This remains well-defined while the car is sideways.
+  local lateralVelocity=vx*(-current.tz)+vz*current.tx
+  local previewTime=clamp(lookahead/math.max(4.0,speed),0.30,0.85)
+  local predictedLateral=projection.lateral+lateralVelocity*previewTime
+  local lateralCorrection=clamp(-predictedLateral*0.012,-0.045,0.045)
+  local desiredCurvature=pursuitCurvature+lateralCorrection
+  local pathYawTarget=desiredCurvature*math.max(0,speed)
+
+  -- Request a committed drift angle from the sign of the ROAD curvature,
+  -- never from the sign of tracking error. The latter flips at every
+  -- centreline crossing and creates the observed left/right oscillation.
+  local roadK=safeNumber(current.k)
+  local driftSign=p.driftSlipSign or 0
+  if math.abs(roadK)>0.004 then
+    driftSign=roadK>0 and 1 or -1
+    p.driftSlipSign=driftSign
+  end
+  if driftSign==0 then driftSign=1 end
+  local requestedSlip=-driftSign*0.42
+  local oldSlipTarget=safeNumber(p.driftSlipTarget,0)
+  local slipBuildRate=0.38*clamp((speed-2.0)/3.0,0,1)
+  local slipStep=slipBuildRate*math.max(0,dt)
+  p.driftSlipTarget=oldSlipTarget+
+    clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
+  local slipError=p.driftSlipTarget-safeNumber(p.slipAngle)
+  local slipRateCommand=clamp(slipError*0.85,-0.55,0.55)
+
+  -- Convert desired path rotation plus drift-angle correction into a yaw-rate
+  -- target. Use the measured physical yaw rate (sign-converted to the route
+  -- coordinate frame), then countersteer against yaw-rate error. This is the
+  -- same actuator model used by the full drift driver, not body-to-point
+  -- pursuit steering.
+  local yawActual=p.vehicleDynamicsValid and
+    -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
+  local yawAlpha=clamp(dt/(0.07+math.max(0,dt)),0,1)
+  p.testYawRateFiltered=lerp(
+    safeNumber(p.testYawRateFiltered,yawActual),yawActual,yawAlpha)
+  local yawTarget=pathYawTarget+slipRateCommand
+  local yawError=yawTarget-p.testYawRateFiltered
+  local speedFade=clamp((speed-0.5)/2.5,0.20,1.0)
+  local feedForward=desiredCurvature
+  local feedback=clamp(yawError*0.82/math.max(5.0,speed),-0.085,0.085)
+  local steer=clamp((feedForward+feedback)*CFG.CURVATURE_STEER_GAIN*
+    speedFade,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
 
   p.testWheelAimValid=true
-  p.testWheelAimAngleDeg=math.deg(wheelAngle)
-  p.testWheelAimLateral=lateralError
-  p.testWheelAimParallel=math.abs(lateralError)<=0.03
-  p.testWheelAimX,p.testWheelAimZ=aimX,aimZ
-  p.steeringTargetX,p.steeringTargetZ=lineAhead.x,lineAhead.z
-  p.steeringTargetDistance=math.sqrt(
-    (lineAhead.x-frontX)^2+(lineAhead.z-frontZ)^2)
-  p.steeringTargetSource="DRIFT_TEST_CENTERLINE_DIRECT"
-  p.headingError=signedAngle(fx,fz,tangentX,tangentZ)
-  p.crossTrackError=-lateralError
+  p.testWheelAimAngleDeg=math.deg(pathAlpha)
+  p.testWheelAimLateral=projection.lateral
+  p.testWheelAimParallel=math.abs(projection.lateral)<=0.03
+  p.testWheelAimX,p.testWheelAimZ=targetX,targetZ
+  p.steeringTargetX,p.steeringTargetZ=target.x,target.z
+  p.steeringTargetDistance=targetDistance
+  p.steeringTargetSource="DRIFT_TEST_VELOCITY_PATH"
+  p.headingError=signedAngle(pathFx,pathFz,current.tx,current.tz)
+  p.crossTrackError=-projection.lateral
   p.rawSteer=steer
   p.steerTarget=steer
   p.steer=steer
   p.steerFiltered=steer
   p.steerRateLimited=false
-  p.steerCurvature=0
-  p.pursuitCurvature=0
-  p.pursuitSteer=0
+  p.steerCurvature=desiredCurvature
+  p.pursuitCurvature=pursuitCurvature
+  p.pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   p.boundarySteer=0
   p.boundaryCurvatureSteer=0
-  p.yawStabilitySteer=0
+  p.yawStabilitySteer=feedback*CFG.CURVATURE_STEER_GAIN
+  p.yawRateTarget=yawTarget
+  p.yawRateFeedbackError=yawError
+  p.lateralVelocity=lateralVelocity
+  p.lateralVelocityFiltered=lerp(
+    safeNumber(p.lateralVelocityFiltered),lateralVelocity,
+    clamp(dt/(0.10+math.max(0,dt)),0,1))
+  p.lookahead=lookahead
+  p.pathCurvature=roadK
+  p.corneringCurvature=math.abs(roadK)
+  p.cornerWeaveBlend=1
   p.emergencyEscape=false
   p.emergencyTargetOffset=nil
   p.passTargetIndex=nil
@@ -2315,16 +2350,20 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.driftPlanBlockedDistance=nil
   p.offTrackRecovering=false
   p.offTrackT=0
-  p.boundaryRisk=0
-  p.spinGuard=0
-  p.cornerWeaveBlend=1
-  p.corneringCurvature=math.abs(safeNumber(lineHere.k))
-  p.targetSpeed=clamp(planTargetSpeed(p,speed),8.0,20.0)
+  p.boundaryRisk=clamp(math.abs(predictedLateral)/3.0,0,1)
+  p.spinGuard=clamp((math.abs(yawError)-0.35)/1.0,0,1)
+
+  -- A 15 m radius skidpad at 13 m/s asks for over 11 m/s² lateral
+  -- acceleration before allowing any rear slip. Cap test speed by curvature
+  -- so the car can sustain a controlled slide instead of entering an
+  -- unrecoverable high-speed spin.
+  local plannedSpeed=planTargetSpeed(p,speed)
+  local curveSpeed=math.sqrt(6.0/math.max(0.002,math.abs(roadK)))
+  p.targetSpeed=math.min(plannedSpeed,curveSpeed)
+  p.targetSpeed=clamp(p.targetSpeed,5.5,20.0)
   readWheelSlip(car,p)
   calculateThrottle(p,speed,p.targetSpeed,dt)
 
-  -- Write once, directly. No smoothing, slew limiter, traffic planner,
-  -- boundary controller, drift optimiser or second steering writer.
   local ok,controls=pcall(ac.overrideCarControls,carIndex)
   if ok and controls then
     controls.combineAxis=false
@@ -2337,11 +2376,14 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f frontLateral=%.3f frontDistance=%.3f bodyToWheel=%.2f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
-      carIndex,safeNumber(projection.s),lateralError,
-      safeNumber(projection.distance),safeNumber(p.testWheelAimAngleDeg),
-      steer,lookahead,speed,safeNumber(p.targetSpeed),safeNumber(p.gas),
-      safeNumber(p.brake),p.controlWriteOk and 1 or 0)
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f centerLateral=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+      carIndex,safeNumber(projection.s),safeNumber(projection.lateral),
+      safeNumber(projection.distance),math.deg(pathAlpha),
+      math.deg(safeNumber(p.slipAngle)),
+      math.deg(safeNumber(p.driftSlipTarget)),yawTarget,
+      p.testYawRateFiltered,yawError,roadK,steer,lookahead,speed,
+      safeNumber(p.targetSpeed),safeNumber(p.gas),safeNumber(p.brake),
+      p.controlWriteOk and 1 or 0)
   end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
