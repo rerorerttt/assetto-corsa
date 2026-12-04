@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.11 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.12 (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -24,8 +24,6 @@ local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
-local okDriftTest, DriftTest = pcall(require, "drift_test")
-if not okDriftTest or type(DriftTest) ~= "table" or not DriftTest.build then DriftTest = nil end
 local okDriftTestController, DriftTestController = pcall(require, "drift_test_controller")
 if not okDriftTestController or type(DriftTestController) ~= "table" or
     not DriftTestController.build or not DriftTestController.update then
@@ -889,7 +887,7 @@ end
 local function startTestDrift()
   local test=state.testDrift
   if test.active then return true end
-  if not DriftTest or not DriftTestController then
+  if not DriftTestController then
     test.status="Новый модуль тестового дрифта недоступен"
     writeLog("DRIFT_TEST_BUILD_FAIL reason=NEW_CONTROLLER_UNAVAILABLE")
     return false
@@ -1553,5 +1551,5 @@ if ac.onRelease then
 end
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.11 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
+writeLog("ROUTEPILOT 0.9.12 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
 flushLog()
