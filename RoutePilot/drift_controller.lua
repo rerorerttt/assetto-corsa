@@ -572,8 +572,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     predictedOutside or predictedClearance<0.75
   local boundarySteer=clamp(
     boundaryError*0.55-p.lateralVelocityFiltered*0.12,-0.85,0.85)
-  if boundaryHardRisk and math.abs(boundarySteer)<0.12 then
-    boundarySteer=clamp(-p.lateralVelocityFiltered*0.20,-0.55,0.55)
+  if boundaryHardRisk then
+    local boundaryReference=(predictedOutside and predictedLateral or
+      (currentOutside and projection.lateral or predictedLateral))
+    local corridorCenter=(safeMin+safeMax)*0.5
+    local edgePush=(boundaryReference>=corridorCenter and -1 or 1)*
+      clamp((0.75-predictedClearance)*0.70,0,0.70)
+    boundarySteer=clamp(boundarySteer+edgePush,-0.90,0.90)
+    if math.abs(boundarySteer)<0.12 then
+      boundarySteer=clamp(-p.lateralVelocityFiltered*0.25,-0.65,0.65)
+    end
   end
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
