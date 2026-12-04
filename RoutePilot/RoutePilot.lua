@@ -895,12 +895,21 @@ local function startTestDrift()
     return false
   end
 
-  -- Use the OTHER lane: opposite the currently used right-hand offset.
-  -- The controller route is shifted 1.75 m to the opposite side of the
-  -- yellow centreline for the entire test, not only at the target point.
+  -- Build a real two-lane road around the yellow divider.
+  -- The selected lane is always the inside lane: its centre is 1.75 m
+  -- toward the geometric interior of the closed course.
   local laneNodes={}
-  local laneOffset=-1.75
   local nodeCount=#geometry.nodes
+  local twiceArea=0
+  for i=1,nodeCount do
+    local j=i%nodeCount+1
+    local a,b=geometry.nodes[i],geometry.nodes[j]
+    twiceArea=twiceArea+a.x*b.z-b.x*a.z
+  end
+  -- Positive signed area means the left normal points inward; negative
+  -- means the right normal points inward.
+  local inwardSign=twiceArea>=0 and 1 or -1
+  local laneOffset=1.75
   for i=1,nodeCount do
     local prev=geometry.nodes[(i-2)%nodeCount+1]
     local nextNode=geometry.nodes[i%nodeCount+1]
@@ -908,17 +917,27 @@ local function startTestDrift()
     local tz=nextNode.z-prev.z
     local length=math.sqrt(tx*tx+tz*tz)
     if length<0.00001 then tx,tz=1,0 else tx,tz=tx/length,tz/length end
+    local inwardX,inwardZ=-tz*inwardSign,tx*inwardSign
     laneNodes[i]=vec3(
-      geometry.nodes[i].x+tz*laneOffset,
+      geometry.nodes[i].x+inwardX*laneOffset,
       geometry.nodes[i].y,
-      geometry.nodes[i].z-tx*laneOffset)
+      geometry.nodes[i].z+inwardZ*laneOffset)
   end
+  geometry.laneNodes=laneNodes
+  geometry.laneName="INNER"
+
 
   -- This is a separate controller state. The saved route, saved boundaries,
   -- traffic state and normal Drift Mode state remain untouched.
   testDriftState.nodes=laneNodes
-  testDriftState.boundsL=geometry.boundsL
-  testDriftState.boundsR=geometry.boundsR
+  -- Bounds are local to the selected lane centre: one 3.5 m lane,
+  -- with the yellow divider on one side and the road edge on the other.
+  testDriftState.boundsL={}
+  testDriftState.boundsR={}
+  for i=1,nodeCount do
+    testDriftState.boundsL[i]=-1.75
+    testDriftState.boundsR[i]=1.75
+  end
   testDriftState.loopRoute=true
   testDriftState.p={}
   testDriftState.spawnHints={}
@@ -944,8 +963,9 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=DRIFT",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 selected=INNER lane_offset=%.2f area=%.3f controller=DRIFT",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width,
+    laneOffset,twiceArea*0.5)
   flushLog()
   return true
 end
@@ -1139,11 +1159,13 @@ render.on('main.track.transparent', function()
       local g=test.geometry
       local yellow=rgbm(1.0,0.82,0.05,1)
       local red=rgbm(0.85,0.12,0.12,1)
+      local green=rgbm(0.15,1.0,0.35,1)
       for i=1,#g.nodes do
         local j=i%#g.nodes+1
         render.debugLine(g.nodes[i],g.nodes[j],yellow)
         if g.leftVisible[i] then render.debugLine(g.left[i],g.left[j],red) end
         if g.rightVisible[i] then render.debugLine(g.right[i],g.right[j],red) end
+        if g.laneNodes then render.debugLine(g.laneNodes[i],g.laneNodes[j],green) end
       end
     end)
   end
@@ -1511,6 +1533,9 @@ local function drawDriftTestMap(q0,q1)
       ui.drawLine(screen(g.right[i]),screen(g.right[j]),rgbm(0.85,0.12,0.12,1),2)
     end
     ui.drawLine(screen(g.nodes[i]),screen(g.nodes[j]),rgbm(1,0.82,0.05,1),3)
+    if g.laneNodes then
+      ui.drawLine(screen(g.laneNodes[i]),screen(g.laneNodes[j]),rgbm(0.15,1.0,0.35,1),2)
+    end
   end
   if test.active then
     local car=ac.getCar(0)
@@ -1541,8 +1566,8 @@ function windowTestDrift(dt)
       else startTestDrift() end
     end
     ui.text("Состояние: "..tostring(test.status))
-    ui.text("Коридор: 7 м общей ширины (±3,5 м от центральной линии)")
-    ui.text("Жёлтая — траектория; красные — внешние границы. В зоне пересечения восьмёрки коридоры объединены.")
+    ui.text("Две полосы по 3,5 м | общая ширина 7 м")
+    ui.text("Жёлтая — разделитель полос; красные — края дороги; зелёная — центр внутренней полосы (к центру круга).")
     ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
       "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
