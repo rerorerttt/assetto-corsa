@@ -1223,7 +1223,7 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
   return true
 end
 
-function Driver.prepareTraffic(sim,driveOrder,dt)
+function Driver.prepareTraffic(sim,driveOrder,dt,preferredLane)
   refreshRouteMetrics()
   if not sim or not state.routeGeometry then return end
   local records={}
@@ -1338,8 +1338,9 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     end
   end
   for rank,rec in ipairs(unassigned) do
-    local preferred=rec.lanes.count
-    if #unassigned>1 then
+    local preferred=clamp(
+      tonumber(preferredLane) or rec.lanes.count,1,rec.lanes.count)
+    if #unassigned>1 and preferredLane==nil then
       preferred=clamp(rec.lanes.count-
         math.floor((rank-1)*rec.lanes.count/#unassigned),1,rec.lanes.count)
     end
