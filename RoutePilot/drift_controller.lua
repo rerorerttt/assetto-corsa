@@ -2271,8 +2271,11 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   end
 
   local wheelAngle=signedAngle(fx,fz,aimX,aimZ)
-  local steerLockDeg=math.abs(safeNumber(
-    p.measuredSteerLock,safeNumber(car.steerLock,30.0)))
+  local steerLockDeg=math.abs(safeNumber(p.measuredSteerLock,0))
+  if steerLockDeg<5.0 then
+    steerLockDeg=math.abs(safeNumber(car.steerLock,0))
+  end
+  if steerLockDeg<5.0 then steerLockDeg=30.0 end
   local steerLock=math.max(0.10,math.rad(steerLockDeg))
   local steer=clamp(wheelAngle/steerLock,-1,1)
 
@@ -2327,6 +2330,15 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     controls.handbrake=0
   end
   p.controlWriteOk=ok and controls~=nil
+  p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
+  if p.testDiagTimer>=0.25 then
+    p.testDiagTimer=p.testDiagTimer-0.25
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f lateral=%.3f distance=%.3f bodyToWheel=%.2f steer=%.3f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+      carIndex,safeNumber(projection.s),lateralError,
+      safeNumber(projection.distance),safeNumber(p.testWheelAimAngleDeg),
+      steer,speed,safeNumber(p.targetSpeed),safeNumber(p.gas),
+      safeNumber(p.brake),p.controlWriteOk and 1 or 0)
+  end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
   return true
