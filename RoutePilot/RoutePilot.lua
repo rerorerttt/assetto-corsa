@@ -1127,7 +1127,7 @@ function script.update(dt)
         -- Drift owns every AI control channel while active; no second writer.
         local driftControlStatus=Drift.updateAll(sim,dt,writeLog,teleportHome)
         if driftControlStatus then state.status=driftControlStatus end
-      elseif Driver and ensureDriver() then
+      elseif Driver and ensureDriver() and not state.testDrift.active then
         local driveOrder={}
         for i=0,sim.carsCount-1 do
           local car=ac.getCar(i)
