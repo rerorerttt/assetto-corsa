@@ -382,7 +382,11 @@ local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
   while distance<=last+0.001 do
     local sample=Geometry.sample(route,progress+distance)
     if sample then
-      local angle=signedAngle(fx,fz,sample.tx,sample.tz)
+      -- The route is the velocity path, while the body is deliberately yawed
+      -- during a drift. Reserve at least the full 0.68 rad target even before
+      -- the slide is established; if the measured body angle is larger, use it.
+      local angle=math.abs(signedAngle(fx,fz,sample.tx,sample.tz))
+      angle=math.min(math.pi*0.5,math.max(angle,0.68))
       local envelope=halfWidth*math.abs(math.cos(angle))+
         halfLength*math.abs(math.sin(angle))+BOUND_MARGIN
       local bl,br=routeBoundsAtSample(sample)
@@ -442,19 +446,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if not current or not future or not curvePreview then return 0 end
 
   local halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
+  local halfLength=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5)
   local bl,br=routeBoundsAtSample(current)
-  local safeMin,safeMax=bl+halfWidth+BOUND_MARGIN,br-halfWidth-BOUND_MARGIN
+  -- A 39-degree drift rotates the vehicle footprint across the road. Using
+  -- width alone here made the planner look safe while the front/rear corners
+  -- were already outside the recorded corridor.
+  local bodyEnvelope=halfWidth*math.abs(math.cos(0.68))+
+    halfLength*math.abs(math.sin(0.68))+BOUND_MARGIN
+  local safeMin,safeMax=bl+bodyEnvelope,br-bodyEnvelope
   local boundaryDeficit=math.max(0,safeMin-safeMax)
   if boundaryDeficit>0 then
     local center=(safeMin+safeMax)*0.5
     safeMin,safeMax=center,center
   end
-  -- Keep the corridor calculation conservative for the full drift-body
-  -- attitude, not just the velocity-path direction.
-  local driftBodyEnvelope=halfWidth*math.cos(0.68)+
-    (math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5))*
-      math.sin(0.68)+BOUND_MARGIN
-  local bodyEnvelope=driftBodyEnvelope
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
   -- Ordinary driving and the post-pass return target the racing corridor,
@@ -464,10 +468,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     p.baseLaneOffset or roadCenter)
   p.laneOffset=p.baseLaneOffset
   local laneTarget=p.laneOffset or roadCenter
-  local corridorMin,corridorMax=safeCorridorForPreview(
-    route,projection.s,ahead,car,fx,fz)
+  local corridorMin,corridorMax,corridorEnvelope,corridorDeficit=
+    safeCorridorForPreview(route,projection.s,ahead,car,fx,fz)
   if corridorMin and corridorMax then
-    laneTarget=clamp(laneTarget,corridorMin,corridorMax)
+    -- Use the same full-body preview interval for both target selection and
+    -- boundary prediction. Previously the target was clamped to this interval,
+    -- but predictedLateral was checked against a looser width-only interval.
+    safeMin,safeMax=corridorMin,corridorMax
+    bodyEnvelope=math.max(bodyEnvelope,safeNumber(corridorEnvelope,bodyEnvelope))
+    boundaryDeficit=math.max(boundaryDeficit,safeNumber(corridorDeficit))
+    laneTarget=clamp(laneTarget,safeMin,safeMax)
   end
   local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,projection.s) or 0
   local currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
@@ -536,8 +546,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- The previous high-gain prediction feedback changed sign every time the
   -- lateral velocity crossed zero, producing full-lock left/right oscillation
   -- on straights. Main path tracking remains responsible for normal steering.
-  local boundaryCurvature=clamp(1.2*boundaryError/
-    (boundaryDistance*boundaryDistance),-0.06,0.06)
+  -- Boundary error is a hard path-tracking correction, not a cosmetic trim.
+  -- Apply enough curvature to bring the velocity path back inside the
+  -- full-body-safe interval before the car reaches the edge.
+  local boundaryCurvature=clamp(2.4*boundaryError/
+    (boundaryDistance*boundaryDistance),-0.10,0.10)
   desiredCurvature=desiredCurvature+boundaryCurvature
   local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
   p.lateralVelocityFiltered=lerp(
@@ -967,12 +980,13 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
-  -- The dedicated figure-test mode follows the generated centreline exactly.
-  -- It reuses the full drift physics/controller, but disables the normal
-  -- lateral racing-line optimizer so no periodic sweep or weave is introduced.
+  -- The AI line is the velocity path in drift mode. Do not let the racing-line
+  -- optimizer invent a lateral sweep across the road: that moves the car away
+  -- from the yellow reference line and spends the boundary reserve for no
+  -- driving reason. Only an explicit traffic reservation may shift the line.
   local testShapeMode=state.testMode==true
   local mode=testShapeMode and "TEST_SHAPE" or (reserved and "RESERVED" or "DRIFT")
-  local fixedOffset=(testShapeMode or reserved) and base or nil
+  local fixedOffset=base
   local fixedTransitionDistance=22.0
   if p.driftPlanTimer>0 and p.driftPlanMode==mode and
       ((fixedOffset==nil and p.driftPlanTargetOffset==nil) or
@@ -989,9 +1003,9 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
       math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
         (safeNumber(p.emergencyUntil)>0 and 0.45 or 1.0))
   end
-  -- In RACE mode fixedOffset=nil: every candidate across the recorded
-  -- full-body-safe road width remains available to the trajectory optimizer.
-  -- Explicit traffic reservations alone use a fixed corridor.
+  -- Every drift plan now remains on the saved AI-line corridor centre (or an
+  -- explicitly reserved traffic lane). The optimiser still validates the
+  -- swept vehicle footprint, but cannot choose an unrelated road-wide path.
 
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local v=math.max(0,speed)
