@@ -144,11 +144,11 @@ function Controller.update(carIndex, car, dt, state)
   local predictedLateral=p.lateral+tangentLateralVelocity*0.55
   -- Track the centreline using the predicted position, not just the current
   -- projection. Keep a substantial reserve for the car body inside +/-3.5 m.
-  -- Geometry.project defines positive lateral along the route's left normal.
-  -- Positive error therefore requires a negative velocity-angle correction.
-  -- The previous sign steered farther away from the circle and created the
-  -- growing spiral seen in the test trace.
-  local pathCorrection=clamp(-math.atan(predictedLateral/math.max(2.0,lookAhead*0.45)),-0.70,0.70)
+  -- Geometry.project reports positive lateral on the LEFT side of the
+  -- centreline. headingAngle() uses atan2(x, z), where positive angles point
+  -- RIGHT. Therefore a car left of the line needs a POSITIVE heading-angle
+  -- correction to point its velocity back to the right, toward the line.
+  local pathCorrection=clamp(math.atan(predictedLateral/math.max(2.0,lookAhead*0.45)),-0.70,0.70)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
   local turnSign=p.turnSign or 1
@@ -167,7 +167,10 @@ function Controller.update(carIndex, car, dt, state)
   end
   p.turnSign=turnSign
   local driftAngle=math.rad(32)
-  local desiredBodyAngle=wrapAngle(desiredVelocityAngle+turnSign*driftAngle)
+  -- Curvature sign follows Geometry.angle(): positive means a LEFT turn.
+  -- headingAngle() has the opposite numeric orientation (positive is RIGHT),
+  -- so the body must rotate by -turnSign*driftAngle from the velocity vector.
+  local desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
 
   local bodyAngle=headingAngle(look)
   local velocityAngle=headingAngle({x=vx,z=vz})
@@ -180,7 +183,9 @@ function Controller.update(carIndex, car, dt, state)
   local yawRate=-finite(localYaw and localYaw.y)
   local targetBodyX,targetBodyZ=math.sin(desiredBodyAngle),math.cos(desiredBodyAngle)
   local headingError=signedAngle(hx,hz,targetBodyX,targetBodyZ)
-  local targetSlipAngle=-turnSign*driftAngle
+  -- Slip is velocityAngle - bodyAngle. With the body angled INSIDE the
+  -- turn, a left drift has positive measured slip and a right drift negative.
+  local targetSlipAngle=turnSign*driftAngle
   local slipError=wrapAngle(targetSlipAngle-measuredSlip)
   local targetYawRate=speed*curvature
   local yawRateError=targetYawRate-yawRate
@@ -250,6 +255,9 @@ function Controller.update(carIndex, car, dt, state)
   p.safeMax=safeMax
   p.boundaryError=boundaryError
   p.targetAngle=desiredBodyAngle
+  p.desiredVelocityAngle=desiredVelocityAngle
+  p.pathCorrection=pathCorrection
+  p.headingError=headingError
   p.targetYawRate=targetYawRate
   p.steer=steer
   p.gas=gas
@@ -269,10 +277,10 @@ end
 function Controller.telemetryLine(carIndex, car, p)
   if not p then return string.format("DRIFT_TEST car=%d state=NO_STATE",carIndex or 0) end
   return string.format(
-    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
+    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg path_corr=%.1fdeg head_err=%.1fdeg body_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
     carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
-    math.deg(finite(p.targetSlipAngle)),finite(p.yawRate),finite(p.targetYawRate),
-    finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
+    math.deg(finite(p.targetSlipAngle)),math.deg(finite(p.pathCorrection)),math.deg(finite(p.headingError)),math.deg(finite(p.targetAngle)),
+    finite(p.yawRate),finite(p.targetYawRate),finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
     tostring(p.slipValid),finite(p.progress),finite(p.stable))
 end
 
