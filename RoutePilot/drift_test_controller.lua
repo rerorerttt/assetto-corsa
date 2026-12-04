@@ -64,9 +64,11 @@ function Controller.build(geometry, state)
   if not geometry or not geometry.nodes or #geometry.nodes < 32 then
     return nil, "INVALID_TEST_GEOMETRY"
   end
-  local route=Geometry.build(geometry.nodes,true,12)
+  local route=Geometry.build(geometry.nodes,geometry.loop~=false,12)
   if not route or route.total < 20 then return nil, "INVALID_TEST_ROUTE" end
   state.controllerRoute=route
+  state.testBoundsL=geometry.boundsL or {}
+  state.testBoundsR=geometry.boundsR or {}
   state.p={}
   state.testMode=true
   return route
@@ -112,6 +114,23 @@ function Controller.update(carIndex, car, dt, state)
   p.lateral=projected.lateral
   local current=Geometry.sample(route,p.progress)
   if not current then return false,"ROUTE_SAMPLE_FAILED" end
+
+  -- Read the actual saved corridor limits at the projected segment. Bounds
+  -- are lateral offsets from the yellow centreline, not map/world coordinates.
+  local boundIndex=clamp(projected.seg or 1,1,#route.samples)
+  local bi=clamp(math.floor(boundIndex),1,#state.testBoundsL)
+  local bj=bi%#state.testBoundsL+1
+  local bt=clamp(finite(projected.t),0,1)
+  local rawMin=finite(state.testBoundsL[bi],-1.5)*(1-bt)+finite(state.testBoundsL[bj],-1.5)*bt
+  local rawMax=finite(state.testBoundsR[bi],1.5)*(1-bt)+finite(state.testBoundsR[bj],1.5)*bt
+  if rawMin>rawMax then rawMin,rawMax=rawMax,rawMin end
+  local bodyMargin=1.85
+  local safeMin=rawMin+bodyMargin
+  local safeMax=rawMax-bodyMargin
+  if safeMin>=safeMax then
+    safeMin=(rawMin+rawMax)*0.5-0.20
+    safeMax=(rawMin+rawMax)*0.5+0.20
+  end
 
   local lookAhead=clamp(3.5+speed*0.28,5.0,9.0)
   local target=Geometry.sample(route,p.progress+lookAhead)
@@ -184,21 +203,22 @@ function Controller.update(carIndex, car, dt, state)
     brake=clamp((speed-targetSpeed-2.5)*0.12,0,0.35)
     gas=math.min(gas,0.25)
   end
-  -- Hard inner safety envelope: the visible course edges are +/-3.5 m, but
-  -- the vehicle centre is kept within +/-2.45 m to leave room for the body.
-  -- Predict lateral travel before applying power; cut torque and brake if the
-  -- car is heading toward the edge. This is deliberately fail-safe.
-  local boundaryRisk=math.abs(predictedLateral)
-  local movingOutward=p.lateral*tangentLateralVelocity>0
-  if boundaryRisk>2.25 and movingOutward then
-    gas=math.min(gas,0.18)
-    brake=math.max(brake,clamp((boundaryRisk-2.10)*0.75,0.18,0.85))
+  -- Enforce the recorded corridor, including a footprint reserve for the
+  -- car body at the requested drift angle. Predict the centre's lateral
+  -- position before the next control interval; never use a map-edge radius.
+  local safeLateral=clamp(predictedLateral,safeMin,safeMax)
+  local boundaryError=predictedLateral-safeLateral
+  local movingOutward=(predictedLateral>safeMax and tangentLateralVelocity>0) or
+    (predictedLateral<safeMin and tangentLateralVelocity<0)
+  if math.abs(boundaryError)>0.05 then
+    gas=math.min(gas,0.12)
+    brake=math.max(brake,clamp(math.abs(boundaryError)*0.9,0.20,1.0))
+  elseif movingOutward and
+      (predictedLateral>safeMax-0.35 or predictedLateral<safeMin+0.35) then
+    gas=math.min(gas,0.20)
+    brake=math.max(brake,0.18)
   end
-  if math.abs(p.lateral)>2.65 then
-    gas=0
-    brake=math.max(brake,0.85)
-  end
-  if math.abs(p.lateral)>3.05 then
+  if p.lateral>safeMax or p.lateral<safeMin then
     gas=0
     brake=1.0
   end
@@ -219,6 +239,9 @@ function Controller.update(carIndex, car, dt, state)
   p.targetSlipAngle=targetSlipAngle
   p.lateralVelocity=tangentLateralVelocity
   p.predictedLateral=predictedLateral
+  p.safeMin=safeMin
+  p.safeMax=safeMax
+  p.boundaryError=boundaryError
   p.targetAngle=desiredBodyAngle
   p.targetYawRate=targetYawRate
   p.steer=steer
@@ -239,9 +262,9 @@ end
 function Controller.telemetryLine(carIndex, car, p)
   if not p then return string.format("DRIFT_TEST car=%d state=NO_STATE",carIndex or 0) end
   return string.format(
-    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
-    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
-    math.deg(finite(p.targetSlipAngle)),math.deg(finite(p.targetAngle)),finite(p.yawRate),finite(p.targetYawRate),
+    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
+    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
+    math.deg(finite(p.targetSlipAngle)),finite(p.yawRate),finite(p.targetYawRate),
     finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
     tostring(p.slipValid),finite(p.progress),finite(p.stable))
 end
