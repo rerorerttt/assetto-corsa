@@ -2297,6 +2297,7 @@ function Drift.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
 
+  p.controlWrittenSteer=-999
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
     controls.combineAxis = false
