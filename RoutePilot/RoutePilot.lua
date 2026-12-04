@@ -405,6 +405,12 @@ local function recordSecondTelemetry(sim)
     end
 
     local player=ac.getCar(0)
+    local hybridState=state.hybridMode and state.p[0] or nil
+    if hybridState and player and player.isActive and Driver and Driver.telemetryLine then
+      writeLog("%s HYBRID=RIGHT_LANE pedals=USER target_offset=%.3f",
+        Driver.telemetryLine(0,player,hybridState),safeNumber(hybridState.coordinatorOffset))
+      any=true
+    end
     local playerTelemetry=state.playerTelemetry
     if not state.p[0] and #state.nodes>=2 and not state.recLine and
        player and player.isActive and playerTelemetry and Driver and Driver.telemetryLine then
