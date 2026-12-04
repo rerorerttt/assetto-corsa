@@ -2516,7 +2516,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   if p.brake>0.04 then p.gas=math.min(p.gas,0.10) end
   -- Apply the production coordinator's speed cap when every lane is blocked
   -- or a safe passing slot is not yet available.
-  if state.testLaneMode==true and p.coordinatorConflictSpeed~=nil then
+  if state.testMode==true and p.coordinatorConflictSpeed~=nil then
     local laneSpeed=math.max(0,safeNumber(p.coordinatorConflictSpeed))
     if laneSpeed<=0.5 then
       p.gas=0
