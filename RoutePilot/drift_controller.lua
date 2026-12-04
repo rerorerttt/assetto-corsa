@@ -2068,7 +2068,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   if p.steerRateLimited then flag("STEER_RATE_LIMITED") end
   if p.projectionLost then flag("PROJECTION_LOST") end
   if p.overtakeSide and p.overtakeSide~=0 then flag("OVERTAKE_STEERING_CONTEXT") end
-  if not controlWriteOk then flag("CONTROL_WRITE_FAILED") end
+  if controlWriteOk==false then flag("CONTROL_WRITE_FAILED") end
   if math.abs(safeNumber(p.pursuitSteer))>0.01 then flag("PURE_PURSUIT_ACTIVE") end
   if math.abs(safeNumber(p.boundaryCurvatureSteer))>0.01 then flag("BOUNDARY_CURVATURE_ACTIVE") end
   if math.abs(safeNumber(p.boundarySteer))>0.01 then flag("BOUNDARY_STEER_ACTIVE") end
@@ -2096,12 +2096,17 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   end
 
   local interval=0.50
-  if p.roadStraight and (math.abs(target)>0.004 or math.abs(final)>0.004) then interval=0.10
+  if state.testMode or p.player then interval=0.05
+  elseif p.roadStraight and (math.abs(target)>0.004 or math.abs(final)>0.004) then interval=0.10
   elseif math.abs(target)>0.004 or math.abs(final)>0.004 then interval=0.25 end
   if p.steerDiagTimer>=interval then
     p.steerDiagTimer=p.steerDiagTimer-interval
-    H.log("STEER_DIAG id=%d v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.2f projDist=%.3f routeDelta=%.3f steerProjDelta=%.3f lateral=%.3f cross=%.3f head=%.5f latV=%.3f slip=%.4f yawEst=%.4f yawPhys=%.4f yawTarget=%.4f yawErr=%.4f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.2f,%.2f) targetDist=%.2f alpha=%.5f targetOffset=%.3f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d",
-      carIndex,safeNumber(car.speedMs),dt,p.roadStraight and 1 or 0,
+    H.log("STEER_DIAG id=%d mode=%s frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) inputSteer=%.5f v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.2f projDist=%.3f routeDelta=%.3f steerProjDelta=%.3f lateral=%.3f cross=%.3f head=%.5f latV=%.3f slip=%.4f yawEst=%.4f yawPhys=%.4f yawTarget=%.4f yawErr=%.4f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.2f,%.2f) targetDist=%.2f alpha=%.5f targetOffset=%.3f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d",
+      carIndex,tostring(p.player and "PLAYER_INPUT" or (state.testMode and "DRIFT_TEST_AI" or "AI_DRIFT")),
+      safeNumber(state.diagFrame),safeNumber(state.diagTime),
+      safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
+      safeNumber(car.position and car.position.z),safeNumber(p.player and p.steer or 0),
+      safeNumber(car.speedMs),dt,p.roadStraight and 1 or 0,
       safeNumber(p.roadCurvature0),safeNumber(p.roadCurvature15),safeNumber(p.roadCurvature30),safeNumber(p.roadCurvature50),
       safeNumber(p.routeProgress),safeNumber(p.lineDist),progressDelta,steerProjectionDelta,
       safeNumber(p.latOff),safeNumber(p.crossTrackError),safeNumber(p.headingError),
@@ -2116,7 +2121,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
        p.deadbandActive and 1 or 0,target,
       safeNumber(p.steerFiltered),safeNumber(p.steerRateLimitDemand),safeNumber(p.steerRateLimitApplied),
       p.steerRateLimited and 1 or 0,final,safeNumber(p.laneOffsetCurrent),safeNumber(p.raceOffsetRaw),
-      safeNumber(p.overtakeSide),0,controlWriteOk and 1 or 0)
+      safeNumber(p.overtakeSide),0,controlWriteOk==nil and -1 or (controlWriteOk and 1 or 0))
   end
   p.diagPreviousTarget=target
   p.diagPreviousFinal=final
@@ -2360,45 +2365,16 @@ function Drift.observePlayer(car, dt, steerInput)
   p.pace=0
   p.player=true
 
-  -- Manual player driving does not pass through Drift.update(), so the
-  -- AI-only steering diagnostics above would otherwise never run for CAR=0.
-  -- Keep the ordinary one-second CAR= snapshot unchanged and emit a separate,
-  -- higher-rate observation record when the Dev switch is enabled.
-  if state.steeringDiagnostics then
-    local diagDt=math.max(0,safeNumber(dt,0.016))
-    p.playerDiagTimer=(p.playerDiagTimer or 0)+diagDt
-    local localVelocity=car.localVelocity
-    local angular=car.localAngularVelocity
-    local velocity=car.velocity
-    local speedAbs=math.abs(safeNumber(car.speedMs))
-    local slip=math.abs(safeNumber(p.slipAngle))
-    local lateral=math.abs(safeNumber(p.lateralVelocity))
-    local yaw=math.abs(safeNumber(p.measuredYawRate))
-    local unstable=slip>0.035 or lateral>0.8 or yaw>0.20 or
-      math.abs(safeNumber(steerInput))>0.05
-    local interval=unstable and 0.05 or 0.10
-    if p.playerDiagTimer+1e-6>=interval then
-      p.playerDiagTimer=p.playerDiagTimer-interval
-      if p.playerDiagTimer>interval then p.playerDiagTimer=0 end
-      H.log("PLAYER_DYN_TRACE id=0 v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f wheelSlip=%.5f steerInput=%.5f gas=%.4f brake=%.4f projection=%d",
-        speedAbs,diagDt,
-        safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
-        safeNumber(car.position and car.position.z),
-        safeNumber(car.look and car.look.x),safeNumber(car.look and car.look.y),
-        safeNumber(car.look and car.look.z),
-        safeNumber(velocity and velocity.x),safeNumber(velocity and velocity.y),
-        safeNumber(velocity and velocity.z),
-        safeNumber(localVelocity and localVelocity.x),safeNumber(localVelocity and localVelocity.y),
-        safeNumber(localVelocity and localVelocity.z),
-        safeNumber(angular and angular.x),safeNumber(angular and angular.y),
-        safeNumber(angular and angular.z),
-        safeNumber(p.routeProgress),safeNumber(p.latOff),safeNumber(p.crossTrackError),
-        safeNumber(p.headingError),safeNumber(p.pathCurvature),safeNumber(p.slipAngle),
-        safeNumber(p.lateralVelocity),safeNumber(p.yawRate),safeNumber(p.measuredYawRate),
-        safeNumber(p.wheelSlip),safeNumber(steerInput),safeNumber(car.gas),safeNumber(car.brake),
-        p.routeLocked and 1 or 0)
-    end
-  end
+  -- Manual test-circle driving is observed through the exact same diagnostic
+  -- pipeline as the AI controller; it never writes or overrides player controls.
+  p.steerTarget=safeNumber(steerInput)
+  p.rawSteer=safeNumber(steerInput)
+  p.steerFiltered=safeNumber(steerInput)
+  p.steerRateLimitDemand=0
+  p.steerRateLimitApplied=0
+  p.player=true
+  logSteeringDiagnostics(0,car,p,dt,nil,"PLAYER")
+  logDynamicsTrace(0,car,p,dt,nil,"PLAYER",steerInput)
   return p
 end
 
