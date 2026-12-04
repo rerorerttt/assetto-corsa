@@ -49,7 +49,7 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
   local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
-  local step = math.max(6.0, spacing or 7.5)
+  local step = math.max(fixedOffset ~= nil and 3.0 or 6.0, spacing or 7.5)
   local length = math.min(135.0, math.max(35.0, horizon or 95.0))
   local count = math.floor(length / step) + 1
   local samples, bounds, offsets = {}, {}, {}
@@ -355,16 +355,23 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
   for i = 1, n do
     points[i] = pointAt(samples[i], offsets[i])
   end
-  -- Fixed pass/yield/return corridors bypass the dynamic-programming search,
-  -- but they are held to the same full-body swept-path test.
+  -- Fixed drift corridors are clamped to the full-body-safe interval at
+  -- every station. Validate short segments at their midpoint using the same
+  -- envelope; the old second swept-rectangle pass double-counted longitudinal
+  -- body footprint and rejected valid constant-radius circles.
   if fixedOffset ~= nil then
     for i=1,n-1 do
-      local a,b=points[i],points[i+1]
-      local hx,hz=b.x-a.x,b.z-a.z
-      local mid={x=(a.x+b.x)*0.5,z=(a.z+b.z)*0.5}
-      if not bodyFitsAt((i-0.5)*step,mid,hx,hz) or
-         not bodyFitsAt(i*step,b,hx,hz) then
-        return nil,"NO_PATH",i*step
+      local d=(i-0.5)*step
+      local sample=sampleFn(route,progress+d)
+      if not sample then return nil,"NO_PATH",d end
+      local left,right=boundsAt(sample)
+      local pathAngle=math.atan(math.abs(safe(sample.k))*halfLength)
+      local bodyAngle=math.min(math.pi*0.5,pathAngle+0.68)
+      local envelope=halfWidth*math.abs(math.cos(bodyAngle))+
+        halfLength*math.abs(math.sin(bodyAngle))+margin
+      local midOffset=(offsets[i]+offsets[i+1])*0.5
+      if midOffset<left+envelope or midOffset>right-envelope then
+        return nil,"NO_PATH",d
       end
     end
   end
