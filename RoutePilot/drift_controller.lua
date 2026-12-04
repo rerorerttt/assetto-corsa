@@ -789,7 +789,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
 
   p.frontAxleSteer=countersteer
   p.countersteerCommand=countersteer
-  p.pursuitSteer=pathCorrection
+  p.pursuitSteer=pathSteer
+  p.pathYawRateError=pathYawTarget-safeNumber(p.pathYawRateFiltered)
   p.boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   p.yawStabilitySteer=yawFeedbackSteer
   p.yawRateTarget=yawTarget
