@@ -958,19 +958,22 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
+  -- Test routes are already constructed on their required path: circle =
+  -- right-lane centre, eight = yellow centreline. Keep the planner at offset
+  -- zero relative to that path; never recenter the circle into the left lane.
+  local testShapeMode=state.testMode==true
   -- This is a dedicated drift trajectory, stored separately from the normal
-  -- driver's racingPlan. It uses the full recorded corridor for outside-in-out
-  -- arcs; traffic reservations constrain it only during an active manoeuvre.
+  -- driver's racingPlan. Traffic reservations constrain it only during an
+  -- active manoeuvre.
   local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.coordinatorReturn==true
-  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid
+  local base=testShapeMode and 0.0 or
+    (reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
-  -- The dedicated figure-test mode follows the generated centreline exactly.
-  -- It reuses the full drift physics/controller, but disables the normal
-  -- lateral racing-line optimizer so no periodic sweep or weave is introduced.
-  local testShapeMode=state.testMode==true
+  -- The dedicated test mode disables the normal lateral racing-line
+  -- optimizer, so no periodic sweep or weave can move it off its path.
   local mode=testShapeMode and "TEST_SHAPE" or (reserved and "RESERVED" or "DRIFT")
   local fixedOffset=(testShapeMode or reserved) and base or nil
   local fixedTransitionDistance=22.0
@@ -2193,9 +2196,9 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local route=state.routeGeometry
   if not route or not car.position then return false end
 
-  -- The path belongs to the vehicle CG, not the front axle. During a drift
-  -- the nose can be several metres away from the CG path; tracking the front
-  -- axle made the controller chase a false lateral error and amplify yaw.
+  -- The path belongs to the vehicle CG, not the front axle. Circle geometry
+  -- is the right-lane centre; figure-eight geometry is the yellow centreline.
+  -- The nose may be several metres away during a drift and is not the target.
   local position=car.position
   local locked=p.routeLocked==true and p.routeProgress~=nil
   -- Keep the projection on the next few metres of route progress. At the
@@ -2256,10 +2259,9 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     end
   end
 
-  -- state.routeGeometry is the yellow centreline itself. Projection,
-  -- velocity-path error and curvature all refer to that exact line.
-  -- Read the next bend along route progress, not by nearest world position:
-  -- the figure-eight crossing has two nearby branches and must retain topology.
+  -- Projection and curvature use the selected path: right-lane centre on
+  -- the circle, yellow centreline on the eight. Preview strictly by route
+  -- progress, never nearest world position, so the crossover keeps its branch.
   local roadK=safeNumber(current.k)
   local cornerDistance=math.huge
   local previewRoadK=0
@@ -2267,9 +2269,12 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local previewOppositeDistance=math.huge
   local previewMagnitude=0
   local previewPeakDistance=math.huge
-  local previewStart=math.max(2.0, speed*0.18)
-  local previewEnd=clamp(7.0+speed*0.85,12.0,24.0)
-  local previewStep=2.0
+  local referenceK=roadK
+  local previewStart=math.max(1.0, speed*0.08)
+  -- Look 1.3-2.7 seconds ahead, with enough distance to see the next lobe
+  -- before the eight's crossover instead of waiting until the bend is missed.
+  local previewEnd=clamp(12.0+speed*1.35,28.0,48.0)
+  local previewStep=1.5
   local d=previewStart
   while d<=previewEnd do
     local aheadSample=Geometry.sample(route,projection.s+d)
@@ -2279,8 +2284,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
       cornerDistance=d
       previewRoadK=k
     end
-    if math.abs(roadK)>0.0022 and roadK*k<0 and
-        previewOppositeDistance==math.huge and magnitude>0.0022 then
+    if math.abs(referenceK)<=0.0022 and magnitude>0.0022 then
+      referenceK=k
+    elseif referenceK*k<0 and previewOppositeDistance==math.huge and
+        magnitude>0.0022 then
       previewOppositeK=k
       previewOppositeDistance=d
     end
@@ -2315,16 +2322,25 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local driftSign=p.driftSlipSign or 0
   local turnInK=roadK
   local turnInDistance=cornerDistance
-  local oppositeTurnWindow=clamp(4.0+speed*0.50,8.0,14.0)
+  -- Begin preparing the opposite lobe roughly 1.3-2.0 seconds before
+  -- turn-in. Blend the signed curvature progressively, then commit fully
+  -- before the crossover; this avoids both late square turns and a sudden
+  -- full-lock command at one arbitrary distance.
+  local oppositeTurnWindow=clamp(10.0+speed*0.95,22.0,40.0)
+  local turnAnticipation=0
   if previewOppositeDistance<=oppositeTurnWindow then
-    turnInK=previewOppositeK
+    turnAnticipation=clamp(
+      (oppositeTurnWindow-previewOppositeDistance)/
+        math.max(1.0,oppositeTurnWindow*0.55),0,1)
+    turnInK=roadK+(previewOppositeK-roadK)*turnAnticipation
     turnInDistance=previewOppositeDistance
   elseif math.abs(roadK)<0.0032 and math.abs(previewRoadK)>0.0022 then
     turnInK=previewRoadK
   elseif math.abs(roadK)<math.abs(previewRoadK)*0.55 and
-      cornerDistance<=clamp(5.0+speed*0.75,9.0,18.0) then
+      cornerDistance<=clamp(8.0+speed*0.95,18.0,30.0) then
     turnInK=previewRoadK
   end
+  p.testTurnAnticipation=turnAnticipation
   if math.abs(turnInK)>0.0022 then
     driftSign=turnInK>0 and 1 or -1
     p.driftSlipSign=driftSign
@@ -2483,7 +2499,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local previewYawTarget=turnInK*speed
   local previewYawError=previewYawTarget-p.testYawRateFiltered
   local previewTurnNear=turnInDistance<math.huge and
-    turnInDistance<=clamp(6.0+speed*0.90,10.0,20.0)
+    turnInDistance<=clamp(10.0+speed*1.0,18.0,30.0)
   local anticipatoryDemand=0
   if previewTurnNear and turnInK*previewYawError>0 then
     anticipatoryDemand=clamp((math.abs(previewYawError)-0.12)/0.75,0,1)*
@@ -2516,14 +2532,14 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f wheelspinTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f hbDemand=%.2f roadK=%.5f nextK=%.5f nextTurn=%.1f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f wheelspinTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f hbDemand=%.2f roadK=%.5f nextK=%.5f nextTurn=%.1f turnAhead=%.2f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
       carIndex,safeNumber(projection.s),safeNumber(projection.lateral),
       safeNumber(projection.distance),math.deg(pathAlpha),
       math.deg(safeNumber(p.slipAngle)),
       math.deg(safeNumber(p.driftSlipTarget)),rearSlip,wheelspinTarget,yawTarget,
       p.testYawRateFiltered,yawError,courseRisk,stuck and 1 or 0,
       handbrake,handbrakeDemand,roadK,turnInK,
-      turnInDistance<math.huge and turnInDistance or -1,steer,lookahead,speed,
+      turnInDistance<math.huge and turnInDistance or -1,turnAnticipation,steer,lookahead,speed,
       safeNumber(p.targetSpeed),safeNumber(p.gas),safeNumber(p.brake),
       p.controlWriteOk and 1 or 0)
   end
