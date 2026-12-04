@@ -144,7 +144,7 @@ function Controller.update(carIndex, car, dt, state)
   local predictedLateral=p.lateral+tangentLateralVelocity*0.55
   -- Track the centreline using the predicted position, not just the current
   -- projection. Keep a substantial reserve for the car body inside +/-3.5 m.
-  local pathCorrection=clamp(math.atan(predictedLateral/math.max(2.5,lookAhead*0.65)),-0.48,0.48)
+  local pathCorrection=clamp(math.atan(predictedLateral/math.max(2.0,lookAhead*0.45)),-0.85,0.85)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
   local turnSign=p.turnSign or 1
@@ -183,7 +183,10 @@ function Controller.update(carIndex, car, dt, state)
   -- The primary attitude loop must create and hold the requested body/velocity
   -- angle. Yaw-rate feedback is only a smaller stabilizing term; it must not
   -- cancel the drift-angle demand and turn the manoeuvre into grip driving.
-  local steer=clamp(slipError*0.88+yawRateError*0.07,-0.58,0.58)
+  -- Positive route yaw must be commanded when the body needs to rotate outward
+  -- relative to the velocity vector. The old slipError sign commanded the
+  -- opposite yaw, turning the car away from the circle.
+  local steer=clamp(-slipError*0.88+yawRateError*0.07,-0.58,0.58)
 
   local rearSlip=wheelSlip(car)
   local targetSpeed=math.sqrt(9.0/math.max(0.025,math.abs(curvature)))
@@ -210,17 +213,19 @@ function Controller.update(carIndex, car, dt, state)
   local boundaryError=predictedLateral-safeLateral
   local movingOutward=(predictedLateral>safeMax and tangentLateralVelocity>0) or
     (predictedLateral<safeMin and tangentLateralVelocity<0)
+  -- A boundary error is corrected by steering back toward the centreline.
+  -- Braking here used to kill all drive just as the car needed to recover,
+  -- leaving it stopped outside the circle. Keep the rear wheels driven and
+  -- reserve braking for genuine overspeed above.
   if math.abs(boundaryError)>0.05 then
-    gas=math.min(gas,0.12)
-    brake=math.max(brake,clamp(math.abs(boundaryError)*0.9,0.20,1.0))
+    gas=math.min(gas,0.48)
   elseif movingOutward and
       (predictedLateral>safeMax-0.35 or predictedLateral<safeMin+0.35) then
-    gas=math.min(gas,0.20)
-    brake=math.max(brake,0.18)
+    gas=math.min(gas,0.52)
   end
   if p.lateral>safeMax or p.lateral<safeMin then
-    gas=0
-    brake=1.0
+    gas=math.min(math.max(gas,0.40),0.48)
+    brake=0
   end
 
   local ok,controls=pcall(ac.overrideCarControls,carIndex)
