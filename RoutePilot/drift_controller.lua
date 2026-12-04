@@ -490,7 +490,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     end
   end
   local currentRace,raceTarget
-  local targetX,targetZ
+  local targetX,targetZ,targetPlanDistance
   if state.testMode then
     -- Drift-shape test has one immutable reference: the generated AI
     -- centreline. Do not pass it through DriftLine's transition/optimizer.
@@ -508,7 +508,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       routeGap(p.driftPlanStartProgress,projection.s) or 0
     currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
       DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
-    local targetPlanDistance=ahead+math.max(0,planAdvance)
+    targetPlanDistance=ahead+math.max(0,planAdvance)
     raceTarget=p.driftPlan and targetPlanDistance<=p.driftPlan.horizon and
       DriftLine.sample(p.driftPlan,targetPlanDistance) or nil
     if raceTarget then
