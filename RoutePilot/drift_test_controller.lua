@@ -133,14 +133,14 @@ function Controller.update(carIndex, car, dt, state)
   local tangentAngle=math.atan2(target.tx,target.tz)
   local tangentLateralVelocity=finite(car.velocity and car.velocity.x)*(-current.tz)+
     finite(car.velocity and car.velocity.z)*current.tx
-  local predictedLateral=p.lateral+tangentLateralVelocity*0.55
+  local predictedLateral=p.lateral+tangentLateralVelocity*0.85
   -- Track the centreline using the predicted position, not just the current
   -- projection. Keep a substantial reserve for the car body inside +/-3.5 m.
   -- Geometry.project reports positive lateral on the LEFT side of the
   -- centreline. headingAngle() uses atan2(x, z), where positive angles point
   -- RIGHT. Therefore a car left of the line needs a POSITIVE heading-angle
   -- correction to point its velocity back to the right, toward the line.
-  local pathCorrection=clamp(math.atan(predictedLateral/math.max(2.0,lookAhead*0.45)),-0.70,0.70)
+  local pathCorrection=clamp(math.atan(predictedLateral/math.max(5.0,lookAhead*0.70)),-0.22,0.22)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
   local turnSign=p.turnSign or 1
@@ -158,14 +158,14 @@ function Controller.update(carIndex, car, dt, state)
     end
   end
   p.turnSign=turnSign
-  local driftAngle=math.rad(39)
+  local driftAngle=math.rad(55)
   -- Curvature sign follows Geometry.angle(): positive means a LEFT turn.
   -- headingAngle() has the opposite numeric orientation (positive is RIGHT),
   -- so the body must rotate by -turnSign*driftAngle from the velocity vector.
   local bodyAngle=headingAngle(look)
   local velocityAngle=headingAngle({x=vx,z=vz})
   local measuredSlip=wrapAngle(velocityAngle-bodyAngle)
-  local desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
+  local desiredBodyAngle=wrapAngle(tangentAngle-turnSign*driftAngle)
 
   -- Reserve the actual rotated rectangle, not a fixed 1.85 m guess. The
   -- target body angle includes the path correction; the measured angle is
@@ -239,14 +239,20 @@ function Controller.update(carIndex, car, dt, state)
   local currentOutside=p.lateral<safeMin or p.lateral>safeMax
   local predictedOutside=predictedLateral<safeMin or predictedLateral>safeMax
   local boundaryHardRisk=not corridorFit or currentOutside or predictedOutside or
-    finalClearance<0.75
+    finalClearance<0.90
+  local boundarySteeringActive=boundaryHardRisk or finalClearance<1.50
+  -- Positive route lateral means LEFT of the yellow line. Positive steering
+  -- turns the velocity vector RIGHT, back toward the line: recovery must use
+  -- the SAME sign as lateral error (the previous edge push used the opposite).
   local boundarySteer=clamp(
-    boundaryError*0.65-tangentLateralVelocity*0.18,-0.85,0.85)
-  if finalClearance<0.75 then
-    local center=(safeMin+safeMax)*0.5
-    local edgePush=(predictedLateral>=center and -1 or 1)*
-      clamp((0.75-finalClearance)*0.55,0,0.55)
-    boundarySteer=clamp(boundarySteer+edgePush,-0.85,0.85)
+    boundaryError*0.95-tangentLateralVelocity*0.32,-1.0,1.0)
+  local center=(safeMin+safeMax)*0.5
+  if finalClearance<1.50 then
+    local side=predictedLateral>=center and 1 or -1
+    local outwardSpeed=side>0 and math.max(0,tangentLateralVelocity) or
+      math.max(0,-tangentLateralVelocity)
+    local edgePush=clamp((1.50-finalClearance)*0.55+outwardSpeed*0.12,0,0.85)
+    boundarySteer=clamp(boundarySteer+side*edgePush,-1.0,1.0)
   end
 
   local targetYawRate=speed*curvature
@@ -256,9 +262,13 @@ function Controller.update(carIndex, car, dt, state)
   -- target by almost 10x, producing a stationary donut. Heading error points
   -- toward the desired body orientation; yaw feedback damps excess rotation.
   local steer=clamp(headingError*0.68+yawRateError*0.16,-0.50,0.50)
-  if boundaryHardRisk then
-    -- Boundary recovery is more important than maintaining 39 degrees.
-    steer=clamp(steer*0.20+boundarySteer*0.80,-0.75,0.75)
+  if boundarySteeringActive then
+    -- Immediate route recovery owns steering before the body reaches the edge.
+    if boundaryHardRisk then
+      steer=boundarySteer
+    else
+      steer=clamp(steer*0.25+boundarySteer*0.75,-1.0,1.0)
+    end
   end
 
   local rearSlip=wheelSlip(car)
@@ -274,11 +284,13 @@ function Controller.update(carIndex, car, dt, state)
     gas=clamp(0.62+speedError*0.025,0.42,0.76)
   end
   local brake=0
-  if boundaryHardRisk then
-    -- No throttle floor is permitted in the boundary danger zone.
+  if boundarySteeringActive then
+    -- Cut drive torque as soon as the predicted body-safe corridor is close.
     gas=0
     if predictedOutside or currentOutside or not corridorFit then
-      brake=0.18
+      brake=0.35
+    elseif finalClearance<0.55 then
+      brake=0.22
     end
   end
   if speed>targetSpeed+2.5 then
@@ -294,10 +306,12 @@ function Controller.update(carIndex, car, dt, state)
     (predictedLateral<safeMin and tangentLateralVelocity<0)
   -- Final hard interlock: boundary protection cannot be overridden by the
   -- drift throttle floor, overspeed logic or later control smoothing.
-  if boundaryHardRisk then
+  if boundarySteeringActive then
     gas=0
     if predictedOutside or currentOutside or not corridorFit then
-      brake=math.max(brake,0.18)
+      brake=math.max(brake,0.35)
+    elseif finalClearance<0.55 then
+      brake=math.max(brake,0.22)
     end
   end
 
@@ -324,6 +338,7 @@ function Controller.update(carIndex, car, dt, state)
   p.targetBodyOffset=targetBodyOffset
   p.boundaryError=boundaryError
   p.boundaryHardRisk=boundaryHardRisk
+  p.boundarySteeringActive=boundarySteeringActive
   p.boundaryClearance=finalClearance
   p.boundarySteer=boundarySteer
   p.targetAngle=desiredBodyAngle
@@ -349,8 +364,8 @@ end
 function Controller.telemetryLine(carIndex, car, p)
   if not p then return string.format("DRIFT_TEST car=%d state=NO_STATE",carIndex or 0) end
   return string.format(
-    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] body_env=%.2f boundary_risk=%s clearance=%.2f boundary_steer=%.3f body_offset=%.1fdeg target_body_offset=%.1fdeg bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg path_corr=%.1fdeg head_err=%.1fdeg body_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
-    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.bodyEnvelope),tostring(p.boundaryHardRisk),finite(p.boundaryClearance),finite(p.boundarySteer),math.deg(finite(p.actualBodyOffset)),math.deg(finite(p.targetBodyOffset)),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
+    "DRIFT_TEST v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] body_env=%.2f boundary_risk=%s boundary_steer_active=%s clearance=%.2f boundary_steer=%.3f body_offset=%.1fdeg target_body_offset=%.1fdeg bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg path_corr=%.1fdeg head_err=%.1fdeg body_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
+    finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.bodyEnvelope),tostring(p.boundaryHardRisk),tostring(p.boundarySteeringActive),finite(p.boundaryClearance),finite(p.boundarySteer),math.deg(finite(p.actualBodyOffset)),math.deg(finite(p.targetBodyOffset)),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
     math.deg(finite(p.targetSlipAngle)),math.deg(finite(p.pathCorrection)),math.deg(finite(p.headingError)),math.deg(finite(p.targetAngle)),
     finite(p.yawRate),finite(p.targetYawRate),finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
     tostring(p.slipValid),finite(p.progress),finite(p.stable))
