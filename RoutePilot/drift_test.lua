@@ -126,40 +126,16 @@ function DriftTest.build(shape, origin, forward, halfWidth, driverLanes)
   local leftVisible, rightVisible =
     corridorEdgeVisibility(nodes, left, right, halfWidth)
 
-  -- Reuse the production Driver's lane geometry. Lane 1 is the rightmost
-  -- slot: its centre is negative in the route's signed lateral frame.
-  -- The circle follows that slot centre; the eight follows nodes unchanged.
-  local laneNodes, laneBoundsL, laneBoundsR = {}, {}, {}
-  local rightLaneCenter=driverLanes and driverLanes.centers and
-    driverLanes.centers[1] or 0
-  local rightLaneOuter=driverLanes and driverLanes.left or -halfWidth
-  local roadLeft=driverLanes and driverLanes.left or -halfWidth
-  local roadRight=driverLanes and driverLanes.right or halfWidth
-  local laneOffset=-rightLaneCenter
-  for i = 1, #nodes do
-    local prev = nodes[(i - 2) % #nodes + 1]
-    local nextNode = nodes[i % #nodes + 1]
-    local tx, tz = normalize(nextNode.x - prev.x, nextNode.z - prev.z)
-    local rightX, rightZ = tz, -tx
-    laneNodes[i] = vec3(
-      nodes[i].x + rightX * laneOffset,
-      nodes[i].y,
-      nodes[i].z + rightZ * laneOffset)
-    -- Bounds are the exact right-lane slot from Driver, translated into
-    -- the shifted path's lateral frame (outer edge .. yellow divider).
-    -- Keep the complete two-lane road available to the production
-    -- coordinator; the route itself starts at the right-lane centre.
-    laneBoundsL[i] = roadLeft-rightLaneCenter
-    laneBoundsR[i] = roadRight-rightLaneCenter
-  end
+  -- Keep one canonical route on the yellow road axis. The production
+  -- Driver coordinator selects the right lane through its shared state;
+  -- geometry must not pre-shift the circle or manufacture a second lane route.
+  local laneCount=driverLanes and driverLanes.count or 1
+  local laneWidth=driverLanes and driverLanes.slotWidth or halfWidth*2
 
   return {
     shape = shape,
     nodes = nodes,
-    laneNodes = laneNodes,
-    laneBoundsL = laneBoundsL,
-    laneBoundsR = laneBoundsR,
-    laneOffset = laneOffset,
+    laneOffset = 0,
     laneName = "RIGHT",
     laneIndex = 1,
     laneCount = driverLanes and driverLanes.count or 1,
