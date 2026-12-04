@@ -895,49 +895,19 @@ local function startTestDrift()
     return false
   end
 
-  -- Build a real two-lane road around the yellow divider.
-  -- The selected lane is always the inside lane: its centre is 1.75 m
-  -- toward the geometric interior of the closed course.
-  local laneNodes={}
+  -- drift_test.lua constructs both lanes and their local boundaries.
+  -- Follow the centre of its inner lane, toward the course centre.
+  local laneNodes=geometry.laneNodes
+  local laneOffset=geometry.laneOffset
   local nodeCount=#geometry.nodes
-  local twiceArea=0
-  for i=1,nodeCount do
-    local j=i%nodeCount+1
-    local a,b=geometry.nodes[i],geometry.nodes[j]
-    twiceArea=twiceArea+a.x*b.z-b.x*a.z
-  end
-  -- Positive signed area means the left normal points inward; negative
-  -- means the right normal points inward.
-  local inwardSign=twiceArea>=0 and 1 or -1
-  local laneOffset=1.75
-  for i=1,nodeCount do
-    local prev=geometry.nodes[(i-2)%nodeCount+1]
-    local nextNode=geometry.nodes[i%nodeCount+1]
-    local tx=nextNode.x-prev.x
-    local tz=nextNode.z-prev.z
-    local length=math.sqrt(tx*tx+tz*tz)
-    if length<0.00001 then tx,tz=1,0 else tx,tz=tx/length,tz/length end
-    local inwardX,inwardZ=-tz*inwardSign,tx*inwardSign
-    laneNodes[i]=vec3(
-      geometry.nodes[i].x+inwardX*laneOffset,
-      geometry.nodes[i].y,
-      geometry.nodes[i].z+inwardZ*laneOffset)
-  end
-  geometry.laneNodes=laneNodes
-  geometry.laneName="INNER"
-
 
   -- This is a separate controller state. The saved route, saved boundaries,
   -- traffic state and normal Drift Mode state remain untouched.
   testDriftState.nodes=laneNodes
   -- Bounds are local to the selected lane centre: one 3.5 m lane,
   -- with the yellow divider on one side and the road edge on the other.
-  testDriftState.boundsL={}
-  testDriftState.boundsR={}
-  for i=1,nodeCount do
-    testDriftState.boundsL[i]=-1.75
-    testDriftState.boundsR[i]=1.75
-  end
+  testDriftState.boundsL=geometry.laneBoundsL
+  testDriftState.boundsR=geometry.laneBoundsR
   testDriftState.loopRoute=true
   testDriftState.p={}
   testDriftState.spawnHints={}
