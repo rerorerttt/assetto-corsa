@@ -532,9 +532,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local targetDist=math.sqrt(dx*dx+dz*dz)
   p.steeringTargetX,p.steeringTargetZ=targetX,targetZ
   p.steeringTargetDistance=targetDist
-  p.steeringTargetSource=raceTarget and "DRIFT_PLAN" or "ROUTE_SPLINE"
-  p.steeringTargetPlanDistance=targetPlanDistance
-  p.steeringTargetOffset=raceTarget and raceTarget.offset or laneTarget
+  p.steeringTargetSource=state.testMode and "TEST_CENTERLINE" or
+    (raceTarget and "DRIFT_PLAN" or "ROUTE_SPLINE")
+  p.steeringTargetPlanDistance=state.testMode and ahead or targetPlanDistance
+  p.steeringTargetOffset=state.testMode and 0.0 or
+    (raceTarget and raceTarget.offset or laneTarget)
   p.zigzagActive=false
   p.zigzagAmplitude=0
   p.zigzagTargetOffset=p.steeringTargetOffset
