@@ -216,6 +216,18 @@ function Controller.update(carIndex, car, dt, state)
   pathCorrection=clamp(pathCorrection+boundaryCorrection,-0.70,0.70)
   desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
+  -- Re-evaluate the footprint after the boundary correction changes the
+  -- desired body heading; the final safety interval must match the command.
+  targetBodyOffset=wrapAngle(desiredBodyAngle-routeAngle)
+  bodyEnvelope=math.max(
+    footprintEnvelope(actualBodyOffset),footprintEnvelope(targetBodyOffset))
+  safeMin=rawMin+bodyEnvelope
+  safeMax=rawMax-bodyEnvelope
+  corridorFit=safeMin<safeMax
+  if not corridorFit then
+    local center=(rawMin+rawMax)*0.5
+    safeMin,safeMax=center,center
+  end
   headingError=signedAngle(hx,hz,math.sin(desiredBodyAngle),math.cos(desiredBodyAngle))
 
   local targetYawRate=speed*curvature
