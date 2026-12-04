@@ -895,9 +895,29 @@ local function startTestDrift()
     return false
   end
 
+  -- Build a separate centreline for the RIGHT lane. In route coordinates
+  -- positive lateral is left, therefore the right normal is (tz, -tx).
+  -- Shift the actual route nodes, rather than asking steering to chase an
+  -- offset point while still projecting onto the yellow centreline.
+  local laneNodes={}
+  local laneOffset=1.75
+  local nodeCount=#geometry.nodes
+  for i=1,nodeCount do
+    local prev=geometry.nodes[(i-2)%nodeCount+1]
+    local nextNode=geometry.nodes[i%nodeCount+1]
+    local tx=nextNode.x-prev.x
+    local tz=nextNode.z-prev.z
+    local length=math.sqrt(tx*tx+tz*tz)
+    if length<0.00001 then tx,tz=1,0 else tx,tz=tx/length,tz/length end
+    laneNodes[i]=vec3(
+      geometry.nodes[i].x+tz*laneOffset,
+      geometry.nodes[i].y,
+      geometry.nodes[i].z-tx*laneOffset)
+  end
+
   -- This is a separate controller state. The saved route, saved boundaries,
   -- traffic state and normal Drift Mode state remain untouched.
-  testDriftState.nodes=geometry.nodes
+  testDriftState.nodes=laneNodes
   testDriftState.boundsL=geometry.boundsL
   testDriftState.boundsR=geometry.boundsR
   testDriftState.loopRoute=true
