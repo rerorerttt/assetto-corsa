@@ -1928,13 +1928,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local speedError=safeNumber(targetSpeed)-safeNumber(speed)
   local rearSpin=math.max(0,safeNumber(p.wheelSlip))
   p.rearWheelSpinMetric=rearSpin
-  p.rearWheelSpinTarget=0.18
+  p.rearWheelSpinTarget=0.24
 
   -- Drift throttle is a sustained rear-axle torque controller, not a cruise
   -- controller that alternates between zero throttle and short full-gas pulses.
-  local gas=clamp(0.58+speedError*0.10,0.38,0.82)
+  local gas=clamp(0.72+speedError*0.08,0.52,0.96)
   local wheelspinError=p.rearWheelSpinTarget-rearSpin
-  gas=gas+clamp(wheelspinError*0.95,-0.28,0.26)
+  gas=gas+clamp(wheelspinError*0.70,-0.18,0.20)
   local slipDeficit=math.max(0,
     math.abs(safeNumber(p.driftSlipTarget))-math.abs(safeNumber(p.slipAngle)))
   gas=gas+clamp(slipDeficit*0.22,0,0.16)
@@ -1942,14 +1942,14 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- Do not brake for a small speed overshoot while the car is committed to
   -- the slide. Brake only when the speed error is large enough to threaten
   -- the planned corner or the vehicle is in a recovery state.
-  local brake=clamp((-speedError-2.2)*0.30,0,0.55)
+  local brake=clamp((-speedError-4.0)*0.20,0,0.38)
   local spinRisk=clamp(safeNumber(p.spinGuard),0,1)
   local torqueRisk=math.max(safeNumber(p.spinGuardYawRisk),
     safeNumber(p.spinGuardAccelerationRisk))
   local boundaryRisk=clamp(safeNumber(p.boundaryRisk),0,1)
-  gas=gas*(1.0-0.58*clamp((torqueRisk-0.28)/0.62,0,1))
-  gas=gas*(1.0-0.42*clamp((boundaryRisk-0.78)/0.22,0,1))
-  gas=gas*(1.0-0.65*clamp((rearSpin-0.42)/0.48,0,1))
+  gas=gas*(1.0-0.15*clamp((torqueRisk-0.28)/0.62,0,1))
+  gas=gas*(1.0-0.12*clamp((boundaryRisk-0.88)/0.12,0,1))
+  gas=gas*(1.0-0.22*clamp((rearSpin-0.55)/0.45,0,1))
 
   if p.offTrackRecovering or p.projectionLost then
     gas=math.min(gas,0.18)
