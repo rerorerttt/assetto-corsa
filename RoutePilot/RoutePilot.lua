@@ -23,9 +23,19 @@ if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 local okDrift, Drift = pcall(require, "drift_controller")
-if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
+local driftLoadError = not okDrift and tostring(Drift) or nil
+if not okDrift or type(Drift) ~= "table" or
+    type(Drift.build) ~= "function" or type(Drift.updateAll) ~= "function" then
+  driftLoadError = driftLoadError or "drift_controller missing build/updateAll"
+  Drift = nil
+end
 local okDriftTest, DriftTest = pcall(require, "drift_test")
-if not okDriftTest or type(DriftTest) ~= "table" or not DriftTest.build then DriftTest = nil end
+local driftTestLoadError = not okDriftTest and tostring(DriftTest) or nil
+if not okDriftTest or type(DriftTest) ~= "table" or
+    type(DriftTest.build) ~= "function" then
+  driftTestLoadError = driftTestLoadError or "drift_test missing build"
+  DriftTest = nil
+end
 
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
@@ -867,8 +877,35 @@ end
 local function startTestDrift()
   local test=state.testDrift
   if test.active then return true end
+  -- Retry both requires on demand and retain the actual loader error. This
+  -- avoids silently collapsing a syntax/dependency failure into a generic
+  -- "module unavailable" message.
+  if not Drift then
+    local ok,module=pcall(require,"drift_controller")
+    if ok and type(module)=="table" and type(module.build)=="function" and
+        type(module.updateAll)=="function" then
+      Drift=module
+      driftLoadError=nil
+    else
+      driftLoadError=tostring(module)
+    end
+  end
+  if not DriftTest then
+    local ok,module=pcall(require,"drift_test")
+    if ok and type(module)=="table" and type(module.build)=="function" then
+      DriftTest=module
+      driftTestLoadError=nil
+    else
+      driftTestLoadError=tostring(module)
+    end
+  end
   if not Drift or not DriftTest then
-    test.status="Модуль тестового дрифта недоступен"
+    test.status="Ошибка загрузки: "..tostring(not Drift and
+      ("drift_controller: "..tostring(driftLoadError)) or
+      ("drift_test: "..tostring(driftTestLoadError)))
+    writeLog("DRIFT_TEST_MODULE_UNAVAILABLE drift=%s drift_test=%s",
+      tostring(driftLoadError),tostring(driftTestLoadError))
+    flushLog()
     return false
   end
   if state.driftMode then
@@ -1526,6 +1563,12 @@ function windowTestDrift(dt)
   local ok,err=pcall(function()
     local test=state.testDrift
     ui.text("Автономный тест дрифта по геометрическим фигурам")
+    if not Drift then
+      ui.text("drift_controller: "..tostring(driftLoadError or "не загружен"))
+    end
+    if not DriftTest then
+      ui.text("drift_test: "..tostring(driftTestLoadError or "не загружен"))
+    end
     local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
     for i,s in ipairs(shapes) do
       if i>1 then ui.sameLine(0,5) end
