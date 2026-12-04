@@ -963,6 +963,7 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   -- arcs; traffic reservations constrain it only during an active manoeuvre.
   local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.coordinatorReturn==true
+  local testShapeMode=state.testMode==true
   local base=(testShapeMode and p.hybridRightLane) and
     safeNumber(p.coordinatorOffset,mid) or
     (reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid)
@@ -972,7 +973,6 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   -- The dedicated figure-test mode follows the generated centreline exactly.
   -- It reuses the full drift physics/controller, but disables the normal
   -- lateral racing-line optimizer so no periodic sweep or weave is introduced.
-  local testShapeMode=state.testMode==true
   local mode=testShapeMode and "TEST_SHAPE" or (reserved and "RESERVED" or "DRIFT")
   local fixedOffset=(testShapeMode or reserved) and base or nil
   local fixedTransitionDistance=22.0
