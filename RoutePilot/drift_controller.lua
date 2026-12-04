@@ -477,7 +477,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     safeMin,safeMax=corridorMin,corridorMax
     bodyEnvelope=math.max(bodyEnvelope,safeNumber(corridorEnvelope,bodyEnvelope))
     boundaryDeficit=math.max(boundaryDeficit,safeNumber(corridorDeficit))
-    laneTarget=clamp(laneTarget,safeMin,safeMax)
+    -- Never move the drift path sideways to make the footprint fit. The recorded yellow line is authoritative; if the body cannot fit at speed, boundary control slows the car instead.
+    laneTarget=reserved and laneTarget or 0.0
   end
   local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,projection.s) or 0
   local currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
@@ -490,10 +491,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
     p.laneOffsetCurrent=p.raceOffsetCurrent
   else
-    local maxStep=1.8*math.max(0,dt or 0)
-    local previousOffset=p.laneOffsetCurrent or laneTarget
-    p.laneOffsetCurrent=previousOffset+
-      clamp(laneTarget-previousOffset,-maxStep,maxStep)
+    -- Exact route lock: no smoothed lateral offset is allowed in drift mode.
+    p.laneOffsetCurrent=laneTarget
   end
 
   -- The drift trajectory is the velocity path. Keep it on its dedicated
@@ -537,57 +536,96 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local velocity=car.velocity
   local lateralVelocity=safeNumber(velocity.x)*(-current.tz)+
     safeNumber(velocity.z)*current.tx
-  local previewTime=clamp(ahead/math.max(5.0,speed),0.35,1.25)
+  local previewTime=clamp(ahead/math.max(5.0,speed),0.20,1.25)
   local predictedLateral=projection.lateral+lateralVelocity*previewTime
-  local safePredicted=clamp(predictedLateral,safeMin,safeMax)
-  local boundaryError=safePredicted-predictedLateral
-  local boundaryDistance=math.max(6.0,ahead*0.50)
-  -- Boundary recovery is deliberately a low-authority damping term.
-  -- The previous high-gain prediction feedback changed sign every time the
-  -- lateral velocity crossed zero, producing full-lock left/right oscillation
-  -- on straights. Main path tracking remains responsible for normal steering.
-  -- Boundary error is a hard path-tracking correction, not a cosmetic trim.
-  -- Apply enough curvature to bring the velocity path back inside the
-  -- full-body-safe interval before the car reaches the edge.
-  local boundaryCurvature=clamp(2.4*boundaryError/
-    (boundaryDistance*boundaryDistance),-0.10,0.10)
-  desiredCurvature=desiredCurvature+boundaryCurvature
-  local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
+  local velocityAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
   p.lateralVelocityFiltered=lerp(
     safeNumber(p.lateralVelocityFiltered),lateralVelocity,velocityAlpha)
-  -- Lateral-velocity damping is boundary protection, not a permanent
-  -- straight-line steering input. Fade it in only as the predicted vehicle
-  -- footprint approaches either safe corridor edge.
-  local predictedClearance=math.min(
-    safePredicted-safeMin,safeMax-safePredicted)
-  local boundaryRisk=clamp((1.5-predictedClearance)/1.5,0,1)
-  -- HARD BOUNDARY INTERLOCK: when the predicted full-body footprint enters
-  -- the 0.75 m danger reserve, stop feeding rear-wheel torque and make
-  -- boundary recovery the dominant steering command. This is intentionally
-  -- stronger than drift-angle tracking; staying inside the recorded corridor
-  -- has absolute priority over holding the requested yaw angle.
-  local currentOutside=projection.lateral<safeMin or projection.lateral>safeMax
-  local predictedOutside=predictedLateral<safeMin or predictedLateral>safeMax
-  local boundaryHardRisk=boundaryDeficit>0.001 or currentOutside or
-    predictedOutside or predictedClearance<0.75
-  local boundarySteer=clamp(
-    boundaryError*0.55-p.lateralVelocityFiltered*0.12,-0.85,0.85)
-  if boundaryHardRisk then
-    local boundaryReference=(predictedOutside and predictedLateral or
-      (currentOutside and projection.lateral or predictedLateral))
-    local corridorCenter=(safeMin+safeMax)*0.5
-    local edgePush=(boundaryReference>=corridorCenter and -1 or 1)*
-      clamp((0.75-predictedClearance)*0.70,0,0.70)
-    boundarySteer=clamp(boundarySteer+edgePush,-0.90,0.90)
-    if math.abs(boundarySteer)<0.12 then
-      boundarySteer=clamp(-p.lateralVelocityFiltered*0.25,-0.65,0.65)
+
+  -- Sample the recorded corridor ahead at short intervals. The old guard
+  -- collapsed every future boundary into one shared offset interval; on a
+  -- curved loop that could move the target away from the recorded line and
+  -- still react too late to the actual edge. Here every station is checked
+  -- independently against the predicted lateral motion of the car.
+  local boundaryHorizon=clamp(math.max(ahead+8.0,speed*1.15),12.0,42.0)
+  local criticalClearance=math.huge
+  local criticalDistance=boundaryHorizon
+  local criticalLateral=predictedLateral
+  local criticalMin,criticalMax=safeMin,safeMax
+  local corridorImpossible=false
+  local criticalOutside=false
+  local footprintEnvelope=halfWidth*math.abs(math.cos(0.68))+
+    halfLength*math.abs(math.sin(0.68))+BOUND_MARGIN
+  for distance=0,boundaryHorizon,2.0 do
+    local q=Geometry.sample(route,projection.s+distance)
+    if q then
+      local qLeft,qRight=routeBoundsAtSample(q)
+      local qMin,qMax=qLeft+footprintEnvelope,qRight-footprintEnvelope
+      if qMin>qMax then
+        corridorImpossible=true
+        qMin,qMax=(qLeft+qRight)*0.5,(qLeft+qRight)*0.5
+      end
+      local t=distance/math.max(5.0,speed)
+      local qPredicted=projection.lateral+lateralVelocity*t
+      local qSafe=clamp(qPredicted,qMin,qMax)
+      local qClearance=math.min(qSafe-qMin,qMax-qSafe)
+      if qClearance<criticalClearance then
+        criticalClearance=qClearance
+        criticalDistance=math.max(2.0,distance)
+        criticalLateral=qPredicted
+        criticalMin,criticalMax=qMin,qMax
+        criticalOutside=qPredicted<qMin or qPredicted>qMax
+      end
     end
+  end
+  if criticalClearance==math.huge then
+    criticalClearance=math.min(predictedLateral-safeMin,safeMax-predictedLateral)
+    criticalLateral=predictedLateral
+    criticalMin,criticalMax=safeMin,safeMax
+    criticalOutside=criticalClearance<0
+  end
+
+  -- Calculate an early correction from the first predicted dangerous station.
+  -- The response grows as the boundary gets closer; it does not wait for the
+  -- current car centre to cross the saved edge.
+  local safePredicted=clamp(criticalLateral,criticalMin,criticalMax)
+  local boundaryError=safePredicted-criticalLateral
+  local boundaryCurvature=clamp(
+    2.0*boundaryError/(criticalDistance*criticalDistance),-0.18,0.18)
+  desiredCurvature=desiredCurvature+boundaryCurvature
+  local predictedClearance=criticalClearance
+  local currentLeft,currentRight=routeBoundsAtSample(current)
+  local currentSafeMin=currentLeft+footprintEnvelope
+  local currentSafeMax=currentRight-footprintEnvelope
+  local currentOutside=projection.lateral<currentSafeMin or
+    projection.lateral>currentSafeMax
+  local predictedOutside=criticalOutside
+  local boundaryRisk=clamp((1.75-predictedClearance)/1.75,0,1)
+  -- A one-metre reserve is the hard intervention threshold. Boundary steering
+  -- takes control before the footprint reaches the saved boundary.
+  local boundaryHardRisk=corridorImpossible or currentOutside or
+    predictedOutside or predictedClearance<1.0
+  local boundarySteer=clamp(
+    boundaryError*0.80-p.lateralVelocityFiltered*0.20,-0.95,0.95)
+  if predictedClearance<1.75 then
+    local center=(criticalMin+criticalMax)*0.5
+    local away=(criticalLateral>=center and -1 or 1)
+    local outwardSpeed=(criticalLateral>=center and
+      math.max(0,lateralVelocity) or math.max(0,-lateralVelocity))
+    local edgePush=clamp((1.75-predictedClearance)*0.55+
+      outwardSpeed*0.10,0,0.90)
+    boundarySteer=clamp(boundarySteer+away*edgePush,-0.98,0.98)
+  end
+  if boundaryHardRisk and math.abs(boundarySteer)<0.10 then
+    boundarySteer=clamp(-p.lateralVelocityFiltered*0.35,-0.75,0.75)
   end
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
   p.boundaryHardRisk=boundaryHardRisk
-  p.boundaryBrake=(predictedOutside or currentOutside or boundaryDeficit>0.001)
-    and 0.18 or 0.0
+  p.boundaryBrake=(predictedOutside or currentOutside or corridorImpossible)
+    and 0.22 or 0.0
+  p.boundaryCriticalDistance=criticalDistance
+  p.boundaryCriticalClearance=predictedClearance
   p.boundaryCurvature=boundaryCurvature
   p.lookahead=ahead
   p.pursuitCurvature=pursuitCurvature
