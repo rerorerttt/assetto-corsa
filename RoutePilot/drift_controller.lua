@@ -1989,7 +1989,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 end
 
 -- High-rate dynamics trace. This is observation-only: it never changes controls.
--- Stable running is sampled at 10 Hz; suspected instability is sampled at 20 Hz.
+-- Test-circle AI and manual-player traces are sampled at 20 Hz, including at rest.
+-- Outside the test, stable running is 10 Hz and suspected instability is 20 Hz.
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk,mode,steerInput)
   if not state.steeringDiagnostics then return end
   local speed=math.abs(safeNumber(car.speedMs))
