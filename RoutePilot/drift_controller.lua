@@ -2091,7 +2091,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagWasSteeringOnStraight=p.roadStraight and math.abs(target)>0.01
 
   if #flags>0 and p.steerEventCooldown<=0 then
-    H.log("STEER_EVENT id=%d frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) flags=%s v=%.2f target=%.4f final=%.4f raw=%.4f pp=%.4f boundK=%.4f bound=%.4f cross=%.3f head=%.4f latV=%.3f yaw=%.4f yawTarget=%.4f routeDelta=%.3f steerProjDelta=%.3f expected=%.3f targetOffset=%.3f targetAlpha=%.5f planGen=%d",
+    H.log("STEER_EVENT id=%d frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) flags=%s v=%.3f target=%.5f final=%.5f raw=%.5f pp=%.5f boundK=%.6f bound=%.5f cross=%.5f head=%.6f latV=%.5f yaw=%.6f yawTarget=%.6f routeDelta=%.5f steerProjDelta=%.5f expected=%.5f targetOffset=%.5f targetAlpha=%.6f planGen=%d",
       carIndex,safeNumber(state.diagFrame),safeNumber(state.diagTime),
       safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
       safeNumber(car.position and car.position.z),
@@ -2109,7 +2109,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   elseif math.abs(target)>0.004 or math.abs(final)>0.004 then interval=0.25 end
   if p.steerDiagTimer>=interval then
     p.steerDiagTimer=p.steerDiagTimer-interval
-    H.log("STEER_DIAG id=%d mode=%s frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) inputSteer=%.5f v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.2f projDist=%.3f routeDelta=%.3f steerProjDelta=%.3f lateral=%.3f cross=%.3f head=%.5f latV=%.3f slip=%.4f yawEst=%.4f yawPhys=%.4f yawTarget=%.4f yawErr=%.4f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.2f,%.2f) targetDist=%.2f alpha=%.5f targetOffset=%.3f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d",
+    H.log("STEER_DIAG id=%d mode=%s frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) inputSteer=%.5f v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.5f projDist=%.5f routeDelta=%.5f steerProjDelta=%.5f lateral=%.5f cross=%.5f head=%.6f latV=%.5f slip=%.6f yawEst=%.6f yawPhys=%.6f yawTarget=%.6f yawErr=%.6f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.6f,%.6f) targetDist=%.5f alpha=%.6f targetOffset=%.5f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d",
       carIndex,tostring(p.player and "PLAYER_INPUT" or (state.testMode and "DRIFT_TEST_AI" or "AI_DRIFT")),
       safeNumber(state.diagFrame),safeNumber(state.diagTime),
       safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
