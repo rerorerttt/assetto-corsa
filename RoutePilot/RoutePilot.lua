@@ -26,6 +26,11 @@ local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
 local okDriftTest, DriftTest = pcall(require, "drift_test")
 if not okDriftTest or type(DriftTest) ~= "table" or not DriftTest.build then DriftTest = nil end
+local okDriftTestController, DriftTestController = pcall(require, "drift_test_controller")
+if not okDriftTestController or type(DriftTestController) ~= "table" or
+    not DriftTestController.build or not DriftTestController.update then
+  DriftTestController = nil
+end
 
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
@@ -387,9 +392,9 @@ local function recordSecondTelemetry(sim)
     -- table and use the exact same one-second CAR snapshot format as Drift Mode.
     local car=ac.getCar(0)
     local p=testDriftState.p[0]
-    if car and car.isActive and p and Drift and Drift.telemetryLine then
+    if car and car.isActive and p and DriftTestController and DriftTestController.telemetryLine then
       writeLog("%s TEST_MODE=DRIFT_TEST TEST_SHAPE=%s",
-        Drift.telemetryLine(0,car,p),tostring(state.testDrift.shape))
+        DriftTestController.telemetryLine(0,car,p),tostring(state.testDrift.shape))
       any=true
     end
   else
@@ -851,24 +856,12 @@ local function testDriftHelpers()
   }
 end
 
-local function restoreMainDriftController()
-  if not Drift or not driftReady then return end
-  Drift.setup(CFG,state,driverHelpers())
-  if #state.nodes>=3 then
-    local route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
-      state.loopRoute,ac.getSim())
-    if not route then
-      state.driftPathError=reason
-      writeLog("DRIFT_RESTORE_BUILD_FAIL reason=%s",tostring(reason))
-    end
-  end
-end
-
 local function startTestDrift()
   local test=state.testDrift
   if test.active then return true end
-  if not Drift or not DriftTest then
-    test.status="Модуль тестового дрифта недоступен"
+  if not DriftTest or not DriftTestController then
+    test.status="Новый модуль тестового дрифта недоступен"
+    writeLog("DRIFT_TEST_BUILD_FAIL reason=NEW_CONTROLLER_UNAVAILABLE")
     return false
   end
   if state.driftMode then
@@ -905,15 +898,8 @@ local function startTestDrift()
   testDriftState.spawnHints={}
   testDriftState.testMode=true
 
-  if not ensureDrift() then
-    test.status="Drift Controller недоступен"
-    return false
-  end
-  Drift.setup(CFG,testDriftState,testDriftHelpers())
-  local route,buildReason=Drift.build(testDriftState.nodes,
-    testDriftState.boundsL,testDriftState.boundsR,true,ac.getSim())
+  local route,buildReason=DriftTestController.build(geometry,testDriftState)
   if not route then
-    restoreMainDriftController()
     test.status="Не удалось построить фигуру: "..tostring(buildReason)
     writeLog("DRIFT_TEST_BUILD_FAIL shape=%s reason=%s",
       tostring(test.shape),tostring(buildReason))
@@ -925,7 +911,7 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=DRIFT",
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=INDEPENDENT_PHYSICS",
     tostring(test.shape),#geometry.nodes,route.total,geometry.width)
   flushLog()
   return true
@@ -934,12 +920,12 @@ end
 local function stopTestDrift(reason)
   local test=state.testDrift
   if not test.active then return end
-  if Drift then pcall(Drift.releaseCar,0) end
+  if DriftTestController then pcall(DriftTestController.release,0,testDriftState) end
   testDriftState.p={}
+  testDriftState.controllerRoute=nil
   test.active=false
   test.geometry=nil
   test.status=reason or "Тест дрифта остановлен"
-  restoreMainDriftController()
   writeLog("DRIFT_TEST_OFF reason=%s",tostring(reason or "user"))
   flushLog()
 end
@@ -952,18 +938,20 @@ local function updateTestDrift(player,dt)
     return
   end
   if not player.isAIControlled then
-    if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0) end
+    if testDriftState.p[0] and DriftTestController then
+      pcall(DriftTestController.release,0,testDriftState)
+    end
     test.status="Тест готов — включите Ctrl+8"
     return
   end
-  local ok,result,reason=pcall(Drift.update,0,player,dt)
+  local ok,result,reason=pcall(DriftTestController.update,0,player,dt,testDriftState)
   if not ok then
     test.status="Ошибка контроллера: "..tostring(result)
     writeLog("DRIFT_TEST_UPDATE_ERROR err=%s",tostring(result))
-    if Drift.failSafe then pcall(Drift.failSafe,0,result) end
+    if DriftTestController then pcall(DriftTestController.release,0,testDriftState) end
   elseif result==false then
     test.status="Контроллер: "..tostring(reason or "ожидание")
-    if Drift.failSafe then pcall(Drift.failSafe,0,reason) end
+    if DriftTestController then pcall(DriftTestController.release,0,testDriftState) end
   else
     test.status="Дрифт-тест активен | "..tostring(test.shape)
   end
