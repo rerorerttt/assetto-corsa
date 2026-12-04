@@ -41,9 +41,9 @@ local function wheelSlip(car)
   if not wheels then return nil end
   local a,b=wheels[2],wheels[3]
   if not a or not b then return nil end
-  local sa=finite(a.slipRatio,nil)
-  local sb=finite(b.slipRatio,nil)
-  if sa==nil or sb==nil then return nil end
+  if type(a.slipRatio)~="number" or type(b.slipRatio)~="number" then return nil end
+  local sa=finite(a.slipRatio)
+  local sb=finite(b.slipRatio)
   return (math.abs(sa)+math.abs(sb))*0.5
 end
 local function release(carIndex)
@@ -121,7 +121,21 @@ function Controller.update(carIndex, car, dt, state)
   local pathCorrection=clamp(math.atan(p.lateral/math.max(5.0,lookAhead)),-0.24,0.24)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
-  local turnSign=curvature>=0 and 1 or -1
+  local turnSign=p.turnSign or 1
+  if math.abs(curvature)>0.0015 then
+    turnSign=curvature>0 and 1 or -1
+  else
+    -- Keep the established drift side on straights; at a transition, look
+    -- ahead for the next real bend instead of choosing a random sign.
+    for d=5.0,25.0,5.0 do
+      local upcoming=Geometry.sample(route,p.progress+d)
+      if upcoming and math.abs(finite(upcoming.k))>0.003 then
+        turnSign=upcoming.k>0 and 1 or -1
+        break
+      end
+    end
+  end
+  p.turnSign=turnSign
   local driftAngle=math.rad(24)
   local desiredBodyAngle=wrapAngle(desiredVelocityAngle+turnSign*driftAngle)
 
