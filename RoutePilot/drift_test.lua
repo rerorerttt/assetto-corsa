@@ -141,9 +141,9 @@ function DriftTest.build(shape, origin, forward, halfWidth)
       nodes[i].x + rightX * laneOffset,
       nodes[i].y,
       nodes[i].z + rightZ * laneOffset)
-    -- Relative to the right-lane centre: road edges remain at -3.5/+3.5 m
-    -- from the yellow centreline, so this interval is [-1.75,+5.25].
-    laneBoundsL[i], laneBoundsR[i] = -laneOffset, halfWidth + laneOffset
+    -- Keep the controller inside the RIGHT lane: its boundaries are the
+    -- yellow divider and the outer road edge, 3.5 m apart.
+    laneBoundsL[i], laneBoundsR[i] = -laneOffset, laneOffset
   end
 
   return {
