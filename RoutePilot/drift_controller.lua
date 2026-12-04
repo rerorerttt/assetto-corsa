@@ -956,6 +956,24 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
     p.driftPlanBlockedDistance=nil
     return
   end
+  if state.testMode and p.hybridRightLane then
+    -- Keep the requested right-lane target, but let calculateSteering() clamp
+    -- it to the full-body-safe interval for the current drift attitude. A
+    -- fixed-offset drift plan would reject a 3.5 m half-road when the car is
+    -- sideways, even though a safe rightmost route-spline target exists.
+    local bl,br=H.boundsAt(p.segIdx)
+    local base=safeNumber(p.coordinatorOffset,(bl+br)*0.5)
+    p.baseLaneOffset=base
+    p.laneOffset=base
+    p.driftPlan=nil
+    p.driftPlanBlocked=false
+    p.driftPlanFailure=nil
+    p.driftPlanFallback="RIGHT_LANE_SAFE_SPLINE"
+    p.driftPlanTargetOffset=base
+    p.driftPlanMode="TEST_HYBRID_RIGHT"
+    p.driftPlanTimer=0.25
+    return
+  end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
   -- This is a dedicated drift trajectory, stored separately from the normal
