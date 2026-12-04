@@ -708,7 +708,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if not p.vehicleDynamicsValid then
     frontAxleAngle=safeNumber(p.slipAngle)*0.55
   end
-  local countersteer=clamp(frontAxleAngle/steerLockRad*0.98,-0.85,0.85)
+  local countersteer=clamp(-frontAxleAngle/steerLockRad*1.12,-0.98,0.98)
   local yawError=yawTarget-predictedYawRate
   local yawFeedbackCurvature=clamp(
     yawError*1.35/math.max(6.0,speed),-0.17,0.17)
