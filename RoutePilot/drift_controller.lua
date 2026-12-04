@@ -459,13 +459,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     local center=(safeMin+safeMax)*0.5
     safeMin,safeMax=center,center
   end
-  local laneLeft,laneRight=H.boundsAt(p.segIdx)
-  local roadCenter=(laneLeft+laneRight)*0.5
-  -- Ordinary driving and the post-pass return target the racing corridor,
-  -- not the legacy left-lane slot. A discrete lane offset is active only
-  -- while a pass or an explicit yield reservation is in progress.
-  p.baseLaneOffset=safeNumber(p.coordinatorOffset,
-    p.baseLaneOffset or roadCenter)
+  -- Bounds are measured relative to the saved yellow AI line. Their
+  -- midpoint is not necessarily the AI line, so the unreserved drift target
+  -- must remain exactly at lateral offset zero.
+  local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+    p.coordinatorReturn==true
+  local roadCenter=0.0
+  p.baseLaneOffset=reserved and safeNumber(p.coordinatorOffset,0.0) or 0.0
   p.laneOffset=p.baseLaneOffset
   local laneTarget=p.laneOffset or roadCenter
   local corridorMin,corridorMax,corridorEnvelope,corridorDeficit=
@@ -969,14 +969,11 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
     p.driftPlanBlockedDistance=nil
     return
   end
-  local bl,br=H.boundsAt(p.segIdx)
-  local mid=(bl+br)*0.5
-  -- This is a dedicated drift trajectory, stored separately from the normal
-  -- driver's racingPlan. It uses the full recorded corridor for outside-in-out
-  -- arcs; traffic reservations constrain it only during an active manoeuvre.
+  -- Saved bounds are offsets from the yellow AI line. Never substitute
+  -- the midpoint of asymmetric boundaries for that recorded reference.
   local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.coordinatorReturn==true
-  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid
+  local base=reserved and safeNumber(p.coordinatorOffset,0.0) or 0.0
   p.baseLaneOffset=base
   p.laneOffset=base
   p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
