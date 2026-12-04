@@ -743,9 +743,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Preserve countersteer, but prevent it from cancelling the route-curvature
   -- command when both demand opposite steering directions.
   if pathCorrection*secondarySteer<0 then
-    secondarySteer=secondarySteer*clamp(
-      1.0-math.abs(pathCorrection)/(math.abs(secondarySteer)+0.001)*0.55,
-      0.25,1.0)
+    -- Opposing body-yaw/countersteer demand may remain, but is bounded so
+    -- the net command still follows the required velocity-path curvature.
+    secondarySteer=-(pathCorrection>0 and 1 or -1)*
+      math.min(math.abs(secondarySteer),math.abs(pathCorrection)*0.65)
   end
   local rawSteer=secondarySteer+pathCorrection+boundaryGuardSteer
 
