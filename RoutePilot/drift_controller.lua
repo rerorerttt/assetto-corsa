@@ -295,9 +295,8 @@ local function planTargetSpeed(p,speed)
   -- only then allow the slightly higher sustained-circle speed.
   if state.testMode then
     local measuredSlip=math.abs(safeNumber(p.slipAngle))
-    -- Test speed is an explicit drift-test target, not a cap below the
-    -- application's ordinary cruise speed. Enter at 9.5 m/s, then sustain
-    -- 11 m/s once measurable chassis slip has developed.
+    -- Enter at a controllable speed, then raise speed after the chassis
+    -- has actually established measurable sideslip.
     target=measuredSlip<0.20 and 10.5 or 11.5
   end
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
@@ -444,8 +443,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
-  local ahead=clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
-    CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
+  -- Short, speed-scaled preview keeps the CG tightly on the recorded line;
+  -- long racing lookahead cuts across the inside of a drift circle.
+  local ahead=clamp(4.5+speed*0.22,5.5,8.0)
   local current=Geometry.sample(route,projection.s)
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
@@ -655,13 +655,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   end
   p.driftSlipSign=driftSign
 
-  -- Target the user's measured operating window: roughly 40-47 degrees of
-  -- body sideslip on a sustained circle. Ramp it in after the car is moving.
+  -- Hold a clearly visible 24-32 degree chassis angle while the velocity
+  -- vector remains constrained to the centreline. Ramp in after launch.
   local cueK=detectedCorner and math.abs(safeNumber(p.corneringCurvature)) or
     math.abs(safeNumber(current.k))
-  -- The circle test must establish a visible sustained drift, not merely a
-  -- small slip-angle deviation. Use the same physically meaningful 0.70-0.82
-  -- rad target as Drift Mode, based on the measured circle curvature.
+  -- A 15 m circle requests about 30 degrees of sustained body sideslip.
   local slipMagnitude=clamp(0.42+cueK*1.6,0.42,0.55)
   -- Positive route curvature is a left turn. The chassis nose must point
   -- toward the inside of that turn while the velocity vector stays on-line.
@@ -800,7 +798,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.yawRateTarget=yawTarget
   p.yawRateFeedbackError=yawError
   p.yawRateError=yawError
-  p.steeringTargetSource="DRIFT_VECTOR"
+  p.steeringTargetSource="DRIFT_CENTERLINE_VECTOR"
   p.rearWheelSpinMetric=math.max(0,safeNumber(p.wheelSlip))
   local deadbandActive=false
   if math.abs(p.driftSlipTarget)<0.10 and
