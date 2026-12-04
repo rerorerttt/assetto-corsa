@@ -726,14 +726,28 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawFeedbackCurvature=clamp(
     yawError*2.10/math.max(5.0,speed),-0.30,0.30)
   local yawFeedforwardCurvature=pathYawTarget/math.max(6.0,speed)
-  local pathCorrection=pursuitCurvature*CFG.CURVATURE_STEER_GAIN*0.16
+  -- Close the curvature error of the velocity vector itself. Body yaw
+  -- feedback is intentionally secondary: in a sustained drift it must not
+  -- cancel the steering needed to bend the actual travel path around the loop.
+  local pathYawError=pathYawTarget-safeNumber(p.pathYawRateFiltered)
+  local pathYawFeedbackCurvature=clamp(
+    pathYawError*0.55/math.max(5.0,speed),-0.12,0.12)
+  local pathCorrection=(pursuitCurvature+pathYawFeedbackCurvature)*
+    CFG.CURVATURE_STEER_GAIN*0.34
   local yawFeedbackSteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
   local yawFeedforwardSteer=yawFeedforwardCurvature*
     CFG.CURVATURE_STEER_GAIN*0.22
   local boundaryGuardSteer=boundarySteer*
     (0.25+0.75*boundaryRisk)
-  local rawSteer=countersteer+yawFeedbackSteer+
-    yawFeedforwardSteer+pathCorrection+boundaryGuardSteer
+  local secondarySteer=countersteer+yawFeedbackSteer+yawFeedforwardSteer
+  -- Preserve countersteer, but prevent it from cancelling the route-curvature
+  -- command when both demand opposite steering directions.
+  if pathCorrection*secondarySteer<0 then
+    secondarySteer=secondarySteer*clamp(
+      1.0-math.abs(pathCorrection)/(math.abs(secondarySteer)+0.001)*0.55,
+      0.25,1.0)
+  end
+  local rawSteer=secondarySteer+pathCorrection+boundaryGuardSteer
 
   p.frontAxleSteer=countersteer
   p.countersteerCommand=countersteer
@@ -1964,9 +1978,16 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   gas=gas*(1.0-0.12*clamp((boundaryRisk-0.88)/0.12,0,1))
   gas=gas*(1.0-0.22*clamp((rearSpin-0.55)/0.45,0,1))
 
-  if p.offTrackRecovering or p.projectionLost then
-    gas=math.min(gas,0.18)
-    brake=math.max(brake,0.22)
+  if p.projectionLost then
+    -- Without a valid route projection there is no safe direction to recover.
+    gas=0
+    brake=1
+  elseif p.offTrackRecovering then
+    -- Recovery already has a nearby, heading-compatible route projection.
+    -- Do not command permanent braking: it traps the car outside the bounds
+    -- at zero speed before it can steer back onto the recorded route.
+    gas=math.min(gas,0.55)
+    brake=math.min(brake,0.08)
   elseif p.emergencyEscape then
     gas=math.min(gas,0.28)
   end
