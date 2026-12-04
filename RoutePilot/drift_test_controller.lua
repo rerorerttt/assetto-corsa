@@ -41,9 +41,11 @@ local function wheelSlip(car)
   if not wheels then return nil end
   local a,b=wheels[2],wheels[3]
   if not a or not b then return nil end
-  if type(a.slipRatio)~="number" or type(b.slipRatio)~="number" then return nil end
-  local sa=finite(a.slipRatio)
-  local sb=finite(b.slipRatio)
+  -- ndSlip is the normalized tyre slip used by the rest of RoutePilot.
+  -- slipRatio is a different raw quantity and can reach double digits.
+  if type(a.ndSlip)~="number" or type(b.ndSlip)~="number" then return nil end
+  local sa=finite(a.ndSlip)
+  local sb=finite(b.ndSlip)
   return (math.abs(sa)+math.abs(sb))*0.5
 end
 local function release(carIndex)
@@ -118,7 +120,7 @@ function Controller.update(carIndex, car, dt, state)
   -- Correct the velocity direction toward the centreline. The correction is
   -- deliberately small and distance-based; it never creates a lateral weave.
   local tangentAngle=math.atan2(target.tx,target.tz)
-  local pathCorrection=clamp(-math.atan(p.lateral/math.max(5.0,lookAhead)),-0.24,0.24)
+  local pathCorrection=clamp(math.atan(p.lateral/math.max(5.0,lookAhead)),-0.24,0.24)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
   local turnSign=p.turnSign or 1
@@ -159,8 +161,8 @@ function Controller.update(carIndex, car, dt, state)
   local speedError=targetSpeed-speed
   local gas
   if rearSlip~=nil then
-    -- slipRatio is a ratio, not a percentage. A value above 0.3 is already
-    -- substantial wheelspin; reduce torque instead of feeding the spin.
+    -- ndSlip is the normalized tyre-slip signal (same scale as RoutePilot TC).
+    -- Reduce torque as rear slip grows instead of feeding uncontrolled spin.
     local slipError=0.16-rearSlip
     gas=clamp(0.42+slipError*0.42+clamp(speedError*0.035,-0.12,0.12),0.06,0.78)
   else
