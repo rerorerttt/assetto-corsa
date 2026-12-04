@@ -137,11 +137,14 @@ function Geometry.distanceAt(route, segment, parameter)
   local t=span>1e-8 and clamp((u-before.t)/span,0,1) or 0
   return before.s+(after.s-before.s)*t
 end
-function Geometry.project(route, position, hintS, heading, speed, dt, locked)
+function Geometry.project(route, position, hintS, heading, speed, dt, locked, maxForwardOverride)
   if not route then return nil end
   local samples,total=route.samples,route.total
   local best,bestScore=nil,math.huge
   local maxForward=math.max(12,(speed or 0)*(dt or 0)*4+6)
+  if locked and type(maxForwardOverride)=="number" then
+    maxForward=math.max(2.0,maxForwardOverride)
+  end
   local back=3.5
   local function scanEdge(i)
     if i<1 or i>=#samples then return end
