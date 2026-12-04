@@ -2285,26 +2285,26 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   end
   p.testCornerDistance=cornerDistance<math.huge and cornerDistance or -1
   p.testCornerK=previewRoadK
-  local lookahead=clamp(4.0+speed*0.40,4.0,10.0)
-  lookahead=math.max(3.2,lookahead/(1.0+math.abs(safeNumber(current.k))*0.55))
+  -- Short preview prevents chord-cutting on a circle and gives the
+  -- eight's crossover a decisive, early turn-in instead of a late square line.
+  local lookahead=clamp(2.5+speed*0.16,2.8,4.8)
   local target=Geometry.sample(route,projection.s+lookahead)
   if not target then return true end
   local dx,dz=target.x-position.x,target.z-position.z
   local targetDistance=math.max(0.5,math.sqrt(dx*dx+dz*dz))
   local targetX,targetZ=dx/targetDistance,dz/targetDistance
   local pathAlpha=signedAngle(pathFx,pathFz,targetX,targetZ)
-  local pursuitCurvature=2.0*math.sin(pathAlpha)/targetDistance
 
-  -- Track the centre of the shifted right-lane route using both predicted
-  -- cross-track error and lateral velocity. This is the actual lane path.
+  -- The rear axle creates and sustains the slide. Lateral position is only
+  -- a small steering trim; it must not turn the controller into point-chasing.
   local lateralVelocity=vx*(-current.tz)+vz*current.tx
-  local previewTime=clamp(lookahead/math.max(4.0,speed),0.30,0.85)
+  local previewTime=clamp(lookahead/math.max(4.0,speed),0.25,0.65)
   local predictedLateral=projection.lateral+lateralVelocity*previewTime
-  local lateralCorrection=clamp(-predictedLateral*0.055,-0.24,0.24)
-  local desiredCurvature=pursuitCurvature+lateralCorrection
-  local pathYawTarget=desiredCurvature*math.max(0,speed)
+  local lateralCorrection=clamp(-predictedLateral*0.025,-0.10,0.10)
 
-  -- Drift direction and speed planning use the shifted lane curvature.
+  -- Turn planning follows signed route curvature, not the velocity-to-target
+  -- chord. This keeps circular motion continuous and lets the eight switch
+  -- direction before the crossover.
   local roadK=safeNumber(current.k)
   local driftSign=p.driftSlipSign or 0
   -- Commit to the next turn before reaching its apex. Keep the current bend's
@@ -2322,8 +2322,12 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     p.driftSlipSign=driftSign
   end
   if driftSign==0 then driftSign=1 end
-  -- Hold a committed 34-38 degree body angle; the velocity path, not the nose,
-  -- remains locked to the inner lane centre.
+  -- Use the predicted signed bend as the yaw target. Steering is primarily
+  -- yaw-rate countersteer; curvature feed-forward is deliberately small.
+  local desiredCurvature=turnInK+lateralCorrection
+  local pathYawTarget=desiredCurvature*math.max(0,speed)
+  -- Hold a committed 34-38 degree body angle while the velocity vector stays
+  -- on the yellow centreline.
   local requestedSlip=-driftSign*0.62
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0)
   local slipBuildRate=0.30*clamp((speed-4.0)/4.0,0,1)
@@ -2346,10 +2350,11 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local yawTarget=pathYawTarget+slipRateCommand
   local yawError=yawTarget-p.testYawRateFiltered
   local speedFade=clamp((speed-0.5)/2.5,0.20,1.0)
-  local feedForward=desiredCurvature
-  local feedback=clamp(yawError*0.82/math.max(5.0,speed),-0.085,0.085)
-  local steer=clamp((feedForward+feedback)*CFG.CURVATURE_STEER_GAIN*
-    speedFade,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
+  local feedForward=turnInK*0.18
+  local feedback=clamp(yawError*1.10/math.max(4.0,speed),-0.13,0.13)
+  local lateralSteer=clamp(-predictedLateral*0.012,-0.035,0.035)
+  local steer=clamp((feedForward+feedback+lateralSteer)*
+    CFG.CURVATURE_STEER_GAIN*speedFade,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
 
   p.testWheelAimValid=true
   p.testWheelAimAngleDeg=math.deg(pathAlpha)
@@ -2367,8 +2372,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.steerFiltered=steer
   p.steerRateLimited=false
   p.steerCurvature=desiredCurvature
-  p.pursuitCurvature=pursuitCurvature
-  p.pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
+  p.pursuitCurvature=turnInK
+  p.pursuitSteer=turnInK*0.18*CFG.CURVATURE_STEER_GAIN
   p.boundarySteer=0
   p.boundaryCurvatureSteer=0
   p.yawStabilitySteer=feedback*CFG.CURVATURE_STEER_GAIN
@@ -2433,11 +2438,12 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- continuous wheelspin band; do not kill the slide for ordinary slip.
   local rearSlip=math.max(0,safeNumber(p.wheelSlip))
   local speedError=p.targetSpeed-speed
-  local gas=clamp(0.78+speedError*0.045,0.28,0.96)
-  local wheelspinTarget=0.32
-  -- Proportional torque correction around the desired rear-wheel slip:
-  -- slightly add torque below target and progressively remove it above target.
-  local wheelspinTrim=clamp(1.0+(wheelspinTarget-rearSlip)*0.55,0.45,1.14)
+  local gas=clamp(0.88+speedError*0.05,0.34,1.0)
+  local wheelspinTarget=0.38
+  -- Keep the rear axle driving through a controlled wheelspin band. The
+  -- throttle is the primary drift actuator; trim it only when rear slip runs
+  -- materially above target or the car is no longer making route progress.
+  local wheelspinTrim=clamp(1.0+(wheelspinTarget-rearSlip)*0.48,0.58,1.18)
   gas=gas*wheelspinTrim
 
   -- A growing cross-track error or a yaw response that cannot hold the
