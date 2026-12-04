@@ -133,8 +133,8 @@ function DriftTest.build(shape, origin, forward, halfWidth, driverLanes)
   local rightLaneCenter=driverLanes and driverLanes.centers and
     driverLanes.centers[1] or 0
   local rightLaneOuter=driverLanes and driverLanes.left or -halfWidth
-  local rightLaneInner=driverLanes and
-    (driverLanes.left+(driverLanes.slotWidth or 0)) or halfWidth
+  local roadLeft=driverLanes and driverLanes.left or -halfWidth
+  local roadRight=driverLanes and driverLanes.right or halfWidth
   local laneOffset=-rightLaneCenter
   for i = 1, #nodes do
     local prev = nodes[(i - 2) % #nodes + 1]
@@ -147,8 +147,10 @@ function DriftTest.build(shape, origin, forward, halfWidth, driverLanes)
       nodes[i].z + rightZ * laneOffset)
     -- Bounds are the exact right-lane slot from Driver, translated into
     -- the shifted path's lateral frame (outer edge .. yellow divider).
-    laneBoundsL[i] = rightLaneOuter-rightLaneCenter
-    laneBoundsR[i] = rightLaneInner-rightLaneCenter
+    -- Keep the complete two-lane road available to the production
+    -- coordinator; the route itself starts at the right-lane centre.
+    laneBoundsL[i] = roadLeft-rightLaneCenter
+    laneBoundsR[i] = roadRight-rightLaneCenter
   end
 
   return {
