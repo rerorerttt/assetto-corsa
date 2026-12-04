@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.6 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.7 (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -52,7 +52,7 @@ local state = {
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
-  testDrift={shape="circle",active=false,status="Готов к тесту",geometry=nil},
+  testDrift={shape="circle",active=false,hybrid=false,status="Готов к тесту",geometry=nil},
 }
 local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
@@ -390,6 +390,14 @@ local function recordSecondTelemetry(sim)
     if car and car.isActive and p and Drift and Drift.telemetryLine then
       writeLog("%s TEST_MODE=DRIFT_TEST TEST_SHAPE=%s",
         Drift.telemetryLine(0,car,p),tostring(state.testDrift.shape))
+      if state.testDrift.hybrid then
+        writeLog("DRIFT_TEST_HYBRID v=%.2f target=%.2f actual=%.2f lane_error=%.2f steer=%.3f gas=%.3f brake=%.3f slip=%.2fdeg safe=[%.2f,%.2f] clearance=%.2f projection_lost=%d",
+          safeNumber(car.speedMs),safeNumber(p.hybridTargetOffset,-1.75),
+          safeNumber(p.latOff),safeNumber(p.hybridLaneError),safeNumber(p.steer),
+          safeNumber(car.gas),safeNumber(car.brake),math.deg(safeNumber(p.slipAngle)),
+          safeNumber(p.boundarySafeMin),safeNumber(p.boundarySafeMax),
+          safeNumber(p.hybridBoundaryClearance),p.projectionLost and 1 or 0)
+      end
       any=true
     end
   else
@@ -413,8 +421,11 @@ local function recordSecondTelemetry(sim)
 
   if not any and logger and logger.heartbeat then
     if testActive then
+      local player=ac.getCar(0)
+      local waiting=state.testDrift.hybrid and player and player.isAIControlled or
+        (not state.testDrift.hybrid and player and not player.isAIControlled)
       pcall(logger.heartbeat,logger,"DRIFT_TEST shape="..tostring(state.testDrift.shape)..
-        " waiting_for_ctrl8="..tostring(not (ac.getCar(0) and ac.getCar(0).isAIControlled)))
+        " hybrid="..tostring(state.testDrift.hybrid).." waiting="..tostring(waiting))
     else
       pcall(logger.heartbeat,logger,"nodes="..tostring(#state.nodes).." ai=0 player=0")
     end
@@ -934,7 +945,7 @@ end
 local function stopTestDrift(reason)
   local test=state.testDrift
   if not test.active then return end
-  if Drift then pcall(Drift.releaseCar,0) end
+  if Drift then pcall(Drift.releaseCar,0,test.hybrid==true) end
   testDriftState.p={}
   test.active=false
   test.geometry=nil
@@ -951,9 +962,29 @@ local function updateTestDrift(player,dt)
     test.status="Ожидание машины игрока"
     return
   end
+
+  if test.hybrid then
+    if player.isAIControlled then
+      if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0,true) end
+      test.status="Гибрид ожидает ручное управление: выключи Ctrl+8"
+      return
+    end
+    local ok,result,reason=pcall(Drift.update,0,player,dt,true,-1.75)
+    if not ok then
+      test.status="Ошибка гибридного руления: "..tostring(result)
+      writeLog("DRIFT_TEST_HYBRID_ERROR err=%s",tostring(result))
+      if Drift.failSafe then pcall(Drift.failSafe,0,result) end
+    elseif result==false then
+      test.status="Гибрид: "..tostring(reason or "ожидание")
+    else
+      test.status="Гибрид активен | ИИ рулит по правой полосе | газ/тормоз — клавиатура"
+    end
+    return
+  end
+
   if not player.isAIControlled then
     if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0) end
-    test.status="Тест готов — включите Ctrl+8"
+    test.status="Тест готов — включи Ctrl+8"
     return
   end
   local ok,result,reason=pcall(Drift.update,0,player,dt)
@@ -1517,6 +1548,15 @@ function windowTestDrift(dt)
         writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
       end
     end
+    if ui.button(test.hybrid and "Гибрид: ВКЛ" or "Гибрид: ВЫКЛ",vec2(-0.5,25)) and not test.active then
+      test.hybrid=not test.hybrid
+      test.status=test.hybrid and
+        "Гибрид выбран: газ/тормоз с клавиатуры, ИИ рулит по правой полосе" or
+        "Автономный режим: управление через Ctrl+8"
+      writeLog("DRIFT_TEST_HYBRID_SET enabled=%s lane=RIGHT pedals=USER",
+        tostring(test.hybrid))
+      flushLog()
+    end
     if ui.button(test.active and "Остановить тест" or "Включить дрифт",vec2(-0.5,30)) then
       if test.active then stopTestDrift("Тест дрифта остановлен")
       else startTestDrift() end
@@ -1524,8 +1564,10 @@ function windowTestDrift(dt)
     ui.text("Состояние: "..tostring(test.status))
     ui.text("Коридор: 7 м общей ширины (±3,5 м от центральной линии)")
     ui.text("Жёлтая — траектория; красные — внешние границы. В зоне пересечения восьмёрки коридоры объединены.")
-    ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
-      "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
+    ui.text(test.hybrid and
+      "Гибрид: выключи Ctrl+8. Газ, тормоз и ручник — клавиатурой; ИИ управляет только рулём и удерживает правую полосу." or
+      (test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
+      "Выберите фигуру и включите тест отдельно от основного Drift Mode."))
     local ws=ui.windowSize()
     local top=154
     if ws and ws.y>top+80 then
@@ -1550,5 +1592,5 @@ if ac.onRelease then
 end
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.6 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
+writeLog("ROUTEPILOT 0.9.7 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
 flushLog()
