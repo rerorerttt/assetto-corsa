@@ -2248,21 +2248,19 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local current=Geometry.sample(route,projection.s)
   if not current then return true end
 
-  -- Driver lane 1 is the right lane. The circle geometry is built on that
-  -- lane's centre, so a coordinator offset of -1.75 m means zero extra shift;
-  -- lane 2 (+1.75 m) means a +3.50 m shift from the right-lane route.
-  -- The eight never consumes lane offsets: its target is always lateral=0.
+  -- The circle route is the yellow road axis. Use the production Driver's
+  -- lane reservation directly: lane 1 is right (-1.75 m), lane 2 is left
+  -- (+1.75 m). Share Driver's laneOffsetCurrent field; do not mirror state.
+  -- The figure-eight remains on the yellow axis and ignores lane reservations.
   local laneOffsetTarget=0.0
   if state.testLaneMode==true then
-    laneOffsetTarget=safeNumber(p.coordinatorOffset,
-      safeNumber(state.testLaneOriginOffset,-1.75))-
-      safeNumber(state.testLaneOriginOffset,-1.75)
+    laneOffsetTarget=safeNumber(p.coordinatorOffset,-1.75)
   end
-  local laneOffsetCurrent=safeNumber(p.testLaneOffsetCurrent,laneOffsetTarget)
-  local laneStep=clamp(speed*0.10,0.8,2.4)*math.max(0,dt)
+  local laneOffsetCurrent=safeNumber(p.laneOffsetCurrent,laneOffsetTarget)
+  local laneStep=1.8*math.max(0,dt)
   laneOffsetCurrent=laneOffsetCurrent+
     clamp(laneOffsetTarget-laneOffsetCurrent,-laneStep,laneStep)
-  p.testLaneOffsetCurrent=laneOffsetCurrent
+  p.laneOffsetCurrent=laneOffsetCurrent
   local function laneAdjustedCurvature(k)
     local denominator=1.0-safeNumber(k)*laneOffsetCurrent
     if math.abs(denominator)<0.25 then
