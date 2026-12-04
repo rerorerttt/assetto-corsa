@@ -910,7 +910,6 @@ local function startTestDrift()
   testDriftState.spawnHints={}
   testDriftState.testMode=true
   testDriftState.testLaneMode=test.shape=="circle"
-  testDriftState.testLaneOriginOffset=0
   testDriftState.laneOffsetCurrent=0
 
   if not Driver or type(Driver.setup)~="function" or
