@@ -202,13 +202,35 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
     -- outside-to-outside sweep and outside-in-out corner arc repeatedly sent
     -- the car to the outer lane even on a constant-radius circle.
     local desiredOffsets={}
+    local candidateBounds={}
     for station=2,n do
       local lo,hi=bounds[station][1],bounds[station][2]
-      desiredOffsets[station]=clamp(preferred,lo,hi)
+      local k=safe(samples[station] and samples[station].k)
+      local targetLo,targetHi=lo,hi
+      if math.abs(k)>=0.00065 then
+        -- Positive curvature is a left turn and positive lateral offset
+        -- points left. Keep the path in the inner half of the road instead
+        -- of allowing the optimizer to choose the outside lane.
+        local mid=(lo+hi)*0.5
+        local innerReach=clamp((hi-lo)*0.48,0.90,1.80)
+        if k>0 then
+          targetLo=math.max(lo,mid+0.12)
+          targetHi=math.min(hi,mid+innerReach)
+        else
+          targetLo=math.max(lo,mid-innerReach)
+          targetHi=math.min(hi,mid-0.12)
+        end
+        if targetLo>targetHi then targetLo,targetHi=lo,hi end
+      end
+      candidateBounds[station]={targetLo,targetHi}
+      desiredOffsets[station]=clamp(preferred,targetLo,targetHi)
     end
 
     for i=2,n do
       local lo,hi=bounds[i][1],bounds[i][2]
+      if candidateBounds[i] then
+        lo,hi=candidateBounds[i][1],candidateBounds[i][2]
+      end
       local list={}
       local d=(i-1)*step
       for c=0,6 do
@@ -217,8 +239,8 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
       end
       addCandidate(list,preferred,lo,hi)
       addCandidate(list,desiredOffsets[i],lo,hi)
-      -- Keep the exact previous lateral position available. Without this
-      -- candidate, temporal cost alone cannot prevent hopping between grid slots.
+      -- Previous offset is retained only when it is still inside the
+      -- selected inner corridor; it must not pull the car back outside.
       local previousOffset=previousOffsets[i]
       if previousOffset~=nil then addCandidate(list,previousOffset,lo,hi) end
       local previous=sampleFn(route,progress+math.max(0,d-step))
@@ -227,8 +249,11 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
       local kc=safe(samples[i].k)
       local kn=safe(following and following.k,kc)
       local smoothCurvature=(kp+2.0*kc+kn)*0.25
+      -- Positive offset increases left-turn curvature; negative offset
+      -- increases right-turn curvature. The old minus sign selected the
+      -- outside of a circular corner.
       local curvatureCandidate=clamp(
-        preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
+        preferred+clamp(smoothCurvature*90.0,-2.8,2.8),lo,hi)
       addCandidate(list,curvatureCandidate,lo,hi)
       candidateSets[i]=list
     end
