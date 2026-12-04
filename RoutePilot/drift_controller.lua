@@ -2386,6 +2386,10 @@ function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
     end
   end
   p.controlWriteOk=ok and controls~=nil
+  if steeringOnly then
+    p.gas=clamp(safeNumber(car.gas),0,1)
+    p.brake=clamp(safeNumber(car.brake),0,1)
+  end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
 end
