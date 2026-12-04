@@ -983,12 +983,13 @@ end
 
 function script.update(dt)
   if not dt or dt<=0 then return end
+  local diagnosticDt=dt
   dt=math.min(dt,0.05)
   -- One monotonically increasing sample clock is shared by AI and manual
   -- player traces. Every record emitted during this app update carries the
   -- same frame/time pair, so coordinates can be compared without guessing.
   testDriftState.diagFrame=(testDriftState.diagFrame or 0)+1
-  testDriftState.diagTime=(testDriftState.diagTime or 0)+dt
+  testDriftState.diagTime=(testDriftState.diagTime or 0)+diagnosticDt
   local ok,err=pcall(function()
     local sim=ac.getSim()
     if not sim then return end
