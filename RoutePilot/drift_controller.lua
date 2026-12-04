@@ -2514,6 +2514,19 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local overspeed=math.max(0,speed-p.targetSpeed-0.8)
   p.brake=clamp(overspeed*0.10,0,0.34)
   if p.brake>0.04 then p.gas=math.min(p.gas,0.10) end
+  -- Apply the production coordinator's speed cap when every lane is blocked
+  -- or a safe passing slot is not yet available.
+  if state.testLaneMode==true and p.coordinatorConflictSpeed~=nil then
+    local laneSpeed=math.max(0,safeNumber(p.coordinatorConflictSpeed))
+    if laneSpeed<=0.5 then
+      p.gas=0
+      p.brake=1
+    elseif speed>laneSpeed+0.5 then
+      p.gas=math.min(p.gas,0.05)
+      p.brake=math.max(p.brake,
+        clamp((speed-laneSpeed)*0.25,0,1))
+    end
+  end
 
   -- Brake early enough to yaw the car into the next lobe. The handbrake
   -- pulse is triggered by predicted turn-in yaw deficit, even before lateral
