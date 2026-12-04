@@ -951,7 +951,6 @@ local function updateTestDrift(player,dt)
     if DriftTestController then pcall(DriftTestController.release,0,testDriftState) end
   elseif result==false then
     test.status="Контроллер: "..tostring(reason or "ожидание")
-    if DriftTestController then pcall(DriftTestController.release,0,testDriftState) end
   else
     test.status="Дрифт-тест активен | "..tostring(test.shape)
   end
