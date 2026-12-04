@@ -554,13 +554,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local criticalMin,criticalMax=safeMin,safeMax
   local corridorImpossible=false
   local criticalOutside=false
-  local footprintEnvelope=halfWidth*math.abs(math.cos(0.68))+
-    halfLength*math.abs(math.sin(0.68))+BOUND_MARGIN
+  local currentBodyAngle=math.min(math.pi*0.5,
+    math.max(math.abs(signedAngle(fx,fz,current.tx,current.tz)),0.68))
+  local footprintEnvelope=halfWidth*math.abs(math.cos(currentBodyAngle))+
+    halfLength*math.abs(math.sin(currentBodyAngle))+BOUND_MARGIN
   for distance=0,boundaryHorizon,2.0 do
     local q=Geometry.sample(route,projection.s+distance)
     if q then
+      local qAngle=math.min(math.pi*0.5,
+        math.max(math.abs(signedAngle(fx,fz,q.tx,q.tz)),0.68))
+      local qEnvelope=halfWidth*math.abs(math.cos(qAngle))+
+        halfLength*math.abs(math.sin(qAngle))+BOUND_MARGIN
       local qLeft,qRight=routeBoundsAtSample(q)
-      local qMin,qMax=qLeft+footprintEnvelope,qRight-footprintEnvelope
+      local qMin,qMax=qLeft+qEnvelope,qRight-qEnvelope
       if qMin>qMax then
         corridorImpossible=true
         qMin,qMax=(qLeft+qRight)*0.5,(qLeft+qRight)*0.5
