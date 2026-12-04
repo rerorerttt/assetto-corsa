@@ -14,7 +14,6 @@
 
 local Drift = {}
 local Geometry = require("route_geometry")
-local DriftLine = require("drift_line")
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -285,11 +284,9 @@ local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
-  -- Drift mode deliberately builds speed while weaving between the
-  -- usable lane centres. The added speed is still capped by the combined
-  -- road-corner and weave curvature evaluated below.
-  local zigzagBoost=(p.zigzagActive and 2.5 or 0.0)
-  local target=p.cruiseSpeed+zigzagBoost
+  -- Drift follows only the recorded centreline. There is no weave or
+  alternate racing line in either steering or the speed planner.
+  local target=p.cruiseSpeed
   -- A generated 15 m circle is a drift-initiation test, not a high-speed
   -- grip test. Hold a controllable entry speed until real chassis slip exists;
   -- only then allow the slightly higher sustained-circle speed.
@@ -310,28 +307,10 @@ local function planTargetSpeed(p,speed)
   end
   local distance=0
   while distance<=horizon do
-    local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,p.routeProgress) or 0
-    local planDistance=distance+math.max(0,planAdvance)
-    local planned=p.driftPlan and planDistance<=p.driftPlan.horizon and
-      DriftLine.sample(p.driftPlan,planDistance) or nil
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
-    local sample=planned or roadSample
-    if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
-    if p.zigzagActive and safeNumber(p.driftWeaveProgress)<32.0 then
-      -- Account for the single, finite lateral set-up arc. Once the car has
-      -- moved to its chosen drift side, this contribution becomes zero:
-      -- there is no periodic left/right path curvature to brake for.
-      local transitionCurvature=safeNumber(p.zigzagAmplitude)*6.0/(32.0*32.0)
-      curvature=curvature+transitionCurvature
-    end
+    if not roadSample then break end
+    -- Speed is planned from the curvature of the exact yellow centreline.
+    local curvature=math.abs(safeNumber(roadSample.k))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       -- Use most of the measured lateral grip in a sustained drift arc.
       -- The full-body corridor remains the hard geometric limit; speed is
