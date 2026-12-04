@@ -2521,10 +2521,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     if laneSpeed<=0.5 then
       p.gas=0
       p.brake=1
-    elseif speed>laneSpeed+0.5 then
-      p.gas=math.min(p.gas,0.05)
+    elseif speed>laneSpeed then
+      p.gas=0
       p.brake=math.max(p.brake,
-        clamp((speed-laneSpeed)*0.25,0,1))
+        clamp((speed-laneSpeed)*0.25,0,0.75))
     end
   end
 
