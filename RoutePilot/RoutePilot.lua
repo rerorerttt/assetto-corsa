@@ -899,7 +899,6 @@ local function startTestDrift()
   -- Follow the centre of its inner lane, toward the course centre.
   local laneNodes=geometry.laneNodes
   local laneOffset=geometry.laneOffset
-  local nodeCount=#geometry.nodes
 
   -- This is a separate controller state. The saved route, saved boundaries,
   -- traffic state and normal Drift Mode state remain untouched.
@@ -933,9 +932,8 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 selected=INNER lane_offset=%.2f area=%.3f controller=DRIFT",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width,
-    laneOffset,twiceArea*0.5)
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 selected=INNER lane_offset=%.2f controller=DRIFT",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width,laneOffset)
   flushLog()
   return true
 end
