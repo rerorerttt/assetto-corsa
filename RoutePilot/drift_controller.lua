@@ -490,7 +490,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
     p.laneOffsetCurrent=p.raceOffsetCurrent
   else
-    local maxStep=1.8*math.max(0,dt or 0)
+    local fallbackRate=(state.testMode and
+      p.driftPlanFallback=="ROUTE_SPLINE") and 0.45 or 1.8
+    local maxStep=fallbackRate*math.max(0,dt or 0)
     local previousOffset=p.laneOffsetCurrent or laneTarget
     p.laneOffsetCurrent=previousOffset+
       clamp(laneTarget-previousOffset,-maxStep,maxStep)
@@ -1006,22 +1008,35 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   -- is clamped to the full-body safe corridor in calculateSteering().
   local originalFailure=planFailure or (not nextPlan and "NO_PLAN" or nil)
   local fallbackKind=nil
+  local keepPreviousPlan=false
   if not nextPlan then
     planFailure=planFailure or originalFailure or "NO_PLAN"
-    if testShapeMode then
-      -- A drift-shape test must never silently become ordinary spline
-      -- following: that would report a drift test while not executing its
-      -- fixed drift path. Stop safely and expose the exact planner failure.
-      if p.driftPlanLastTestFailure~=originalFailure then
-        H.log("DRIFT_TEST_PLAN_REJECTED id=%d cause=%s",
-          carIndex,tostring(originalFailure))
-      end
-      p.driftPlanLastTestFailure=originalFailure
+    -- A failed re-plan does not invalidate a previously validated trajectory.
+    -- Keep it while there is enough preview left and the requested corridor
+    -- has not changed. This prevents a transient NO_PATH from dropping the
+    -- steering target underneath a car that is already sliding.
+    local previousTargetCompatible=
+      (fixedOffset==nil and p.driftPlanTargetOffset==nil) or
+      (fixedOffset~=nil and p.driftPlanTargetOffset~=nil and
+        math.abs(p.driftPlanTargetOffset-fixedOffset)<0.05)
+    local minimumRemaining=math.max(18.0,
+      CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED+8.0)
+    if previousPlan and previousTargetCompatible and
+        previousPlan.horizon-previousAdvance>minimumRemaining then
+      nextPlan=previousPlan
+      keepPreviousPlan=true
+      fallbackKind="PREVIOUS_VALID_PLAN"
     else
-      -- On normal traffic routes, an optimiser failure may use the safe
-      -- recorded spline; it is not evidence that the road is blocked.
+      -- A planner failure is not proof that the recorded road is blocked.
+      -- Keep steering on the saved closed route and let the boundary guard
+      -- constrain the full vehicle footprint; never abandon the circle.
       fallbackKind="ROUTE_SPLINE"
     end
+    if testShapeMode and p.driftPlanLastTestFailure~=originalFailure then
+      H.log("DRIFT_TEST_PLAN_FALLBACK id=%d cause=%s source=%s",
+        carIndex,tostring(originalFailure),fallbackKind)
+    end
+    p.driftPlanLastTestFailure=originalFailure
   else
     p.driftPlanLastTestFailure=nil
   end
@@ -1030,13 +1045,14 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
     p.driftPlanGeneration = (p.driftPlanGeneration or 0) + 1
   end
   p.driftPlan=nextPlan
-  p.driftPlanStartProgress=p.routeProgress
-  -- Test-shape mode requires its dedicated plan. Any failure is surfaced as
-  -- blocked rather than silently accepting a different trajectory.
-  p.driftPlanBlocked=nextPlan==nil and
-    (planFailure=="NO_FIT" or testShapeMode)
-  p.driftPlanFailure=p.driftPlanBlocked and
-    (planFailure or originalFailure or "NO_SAFE_PATH") or nil
+  if not keepPreviousPlan then
+    p.driftPlanStartProgress=p.routeProgress
+  end
+  -- NO_FIT is a speed-limiting condition, not permission to drop all control.
+  -- The spline fallback remains active and the vehicle is guided back slowly.
+  p.driftPlanSafetyLimited=nextPlan==nil and originalFailure=="NO_FIT"
+  p.driftPlanBlocked=false
+  p.driftPlanFailure=p.driftPlanSafetyLimited and "NO_FIT" or nil
   p.driftPlanFallback=fallbackKind
   p.driftPlanTrafficBlocked=false
   p.driftPlanTrafficBlockedDistance=nil
@@ -1049,9 +1065,13 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   end
   p.driftPlanLastFallback=fallbackKind
   p.driftPlanLastFallbackReason=originalFailure
-  if p.driftPlanBlocked then
-    H.log("DRIFT_LINE_BLOCKED id=%d reason=HARD_STOP_NO_SAFE_PATH cause=%s",
+  if p.driftPlanSafetyLimited and
+      p.driftPlanLastSafetyLog~=p.driftPlanFailure then
+    H.log("DRIFT_LINE_SAFETY_LIMIT id=%d reason=%s speed_cap=4.0",
       carIndex,tostring(p.driftPlanFailure))
+    p.driftPlanLastSafetyLog=p.driftPlanFailure
+  elseif not p.driftPlanSafetyLimited then
+    p.driftPlanLastSafetyLog=nil
   end
   if p.driftPlanMode~=mode then
     H.log("DRIFT_LINE id=%d mode=%s base=%.2f target=%.2f curve=%.4f horizon=%.1f",
@@ -2329,7 +2349,10 @@ function Drift.update(carIndex, car, dt)
   end
 
   if not p.projectionLost then updateDriftPlan(carIndex,car,p,speed,dt) end
-  local targetSpeed = (p.projectionLost or p.driftPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  local targetSpeed = p.projectionLost and 0 or planTargetSpeed(p,speed)
+  if p.driftPlanSafetyLimited then
+    targetSpeed=math.min(targetSpeed,4.0)
+  end
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end

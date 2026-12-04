@@ -277,3 +277,18 @@ Implemented:
 Open GDD gaps are recorded in ENGINEERING_AUDIT.md: default/inferred road bounds, the not-yet-time-optimal path/speed planner, distributed traffic arbitration, immediate full braking on projection loss, and unbenchmarked multi-car performance.
 
 Validation is static only. GitHub files were fetched back after the edits; no Lua compiler and no Assetto Corsa/CSP runtime test were available. Do not treat this branch as proven stable until the straight-line and subsequent traffic tests confirm it.
+
+
+## 2026-12-04 drift-test recovery correction
+
+The Drift-0.4 trace showed a reproducible failure: the fixed-shape planner returned NO_PATH during the circle test, and test mode converted that optimizer failure into driftPlanBlocked. The speed controller then lost its trajectory target while the car was still moving, after which off-track recovery could apply throttle again.
+
+Targeted correction in RoutePilot/drift_controller.lua:
+
+- A failed re-plan now retains the previous validated plan while sufficient horizon remains and the requested corridor has not changed.
+- If no reusable plan remains, the controller falls back to the recorded closed route instead of dropping the steering target.
+- Route-spline fallback shifts lateral offset at 0.45 m/s in the isolated drift-shape test, avoiding a sudden sideways target change during a slide.
+- A true near-field NO_FIT now applies a 4 m/s safety cap while retaining route steering; it no longer disables the steering target or commands a nominal hard stop.
+- Added explicit DRIFT_TEST_PLAN_FALLBACK and DRIFT_LINE_SAFETY_LIMIT diagnostics.
+
+Validation performed before commit: replacement assertions and static block/delimiter checks. Assetto Corsa/CSP runtime physics cannot be executed in this environment; the next in-game circle test must confirm continuous route progress, bounded lateral offset, and sustained drift over multiple complete laps.
