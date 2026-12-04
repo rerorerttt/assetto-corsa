@@ -926,8 +926,8 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 selected=INNER lane_offset=%.2f controller=DRIFT",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width,laneOffset)
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 path=YELLOW_CENTERLINE controller=DRIFT",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
   flushLog()
   return true
 end
@@ -1524,7 +1524,7 @@ function windowTestDrift(dt)
     end
     ui.text("Состояние: "..tostring(test.status))
     ui.text("Две полосы по 3,5 м | общая ширина 7 м")
-    ui.text("Жёлтая — разделитель полос; красные — края дороги; зелёная — центр внутренней полосы (к центру круга).")
+    ui.text("Жёлтая — траектория по центру; красные — границы дороги.")
     ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
       "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
