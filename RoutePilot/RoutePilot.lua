@@ -390,6 +390,12 @@ local function recordSecondTelemetry(sim)
     if car and car.isActive and p and Drift and Drift.telemetryLine then
       writeLog("%s TEST_MODE=DRIFT_TEST TEST_SHAPE=%s",
         Drift.telemetryLine(0,car,p),tostring(state.testDrift.shape))
+      writeLog("DRIFT_TEST_CONTROL target_slip=%.1f actual_slip=%.1f yaw_target=%.3f yaw_actual=%.3f boundary_clearance=%.2f boundary_hard=%d boundary_steer=%.3f gas=%.2f brake=%.2f target_speed=%.2f route=%.1f lateral=%.2f",
+        math.deg(safeNumber(p.driftSlipTarget)),math.deg(safeNumber(p.slipAngle)),
+        safeNumber(p.yawRateTarget),safeNumber(p.yawRate),
+        safeNumber(p.boundaryCriticalClearance),p.boundaryHardRisk and 1 or 0,
+        safeNumber(p.boundarySteer),safeNumber(p.gas),safeNumber(p.brake),
+        safeNumber(p.targetSpeed),safeNumber(p.routeProgress),safeNumber(p.latOff))
       any=true
     end
   else
