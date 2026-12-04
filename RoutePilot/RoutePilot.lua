@@ -895,18 +895,12 @@ local function startTestDrift()
     return false
   end
 
-  -- drift_test.lua constructs both lanes and their local boundaries.
-  -- Follow the centre of its inner lane, toward the course centre.
-  local laneNodes=geometry.laneNodes
-  local laneOffset=geometry.laneOffset
-
-  -- This is a separate controller state. The saved route, saved boundaries,
-  -- traffic state and normal Drift Mode state remain untouched.
-  testDriftState.nodes=laneNodes
-  -- Bounds are local to the selected lane centre: one 3.5 m lane,
-  -- with the yellow divider on one side and the road edge on the other.
-  testDriftState.boundsL=geometry.laneBoundsL
-  testDriftState.boundsR=geometry.laneBoundsR
+  -- The yellow centreline is the actual trajectory for every test shape.
+  -- A global "inner lane" offset is invalid on a figure-eight and distorts
+  -- the crossover. Keep the full corridor as a symmetric safety boundary.
+  testDriftState.nodes=geometry.nodes
+  testDriftState.boundsL=geometry.boundsL
+  testDriftState.boundsR=geometry.boundsR
   testDriftState.loopRoute=true
   testDriftState.p={}
   testDriftState.spawnHints={}
@@ -1127,13 +1121,11 @@ render.on('main.track.transparent', function()
       local g=test.geometry
       local yellow=rgbm(1.0,0.82,0.05,1)
       local red=rgbm(0.85,0.12,0.12,1)
-      local green=rgbm(0.15,1.0,0.35,1)
       for i=1,#g.nodes do
         local j=i%#g.nodes+1
         render.debugLine(g.nodes[i],g.nodes[j],yellow)
         if g.leftVisible[i] then render.debugLine(g.left[i],g.left[j],red) end
         if g.rightVisible[i] then render.debugLine(g.right[i],g.right[j],red) end
-        if g.laneNodes then render.debugLine(g.laneNodes[i],g.laneNodes[j],green) end
       end
     end)
   end
@@ -1501,9 +1493,6 @@ local function drawDriftTestMap(q0,q1)
       ui.drawLine(screen(g.right[i]),screen(g.right[j]),rgbm(0.85,0.12,0.12,1),2)
     end
     ui.drawLine(screen(g.nodes[i]),screen(g.nodes[j]),rgbm(1,0.82,0.05,1),3)
-    if g.laneNodes then
-      ui.drawLine(screen(g.laneNodes[i]),screen(g.laneNodes[j]),rgbm(0.15,1.0,0.35,1),2)
-    end
   end
   if test.active then
     local car=ac.getCar(0)
