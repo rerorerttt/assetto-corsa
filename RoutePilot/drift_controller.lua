@@ -561,11 +561,25 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local predictedClearance=math.min(
     safePredicted-safeMin,safeMax-safePredicted)
   local boundaryRisk=clamp((1.5-predictedClearance)/1.5,0,1)
-  local lateralDamping=p.lateralVelocityFiltered*0.035*boundaryRisk
+  -- HARD BOUNDARY INTERLOCK: when the predicted full-body footprint enters
+  -- the 0.75 m danger reserve, stop feeding rear-wheel torque and make
+  -- boundary recovery the dominant steering command. This is intentionally
+  -- stronger than drift-angle tracking; staying inside the recorded corridor
+  -- has absolute priority over holding the requested yaw angle.
+  local currentOutside=projection.lateral<safeMin or projection.lateral>safeMax
+  local predictedOutside=predictedLateral<safeMin or predictedLateral>safeMax
+  local boundaryHardRisk=boundaryDeficit>0.001 or currentOutside or
+    predictedOutside or predictedClearance<0.75
   local boundarySteer=clamp(
-    boundaryError*0.075-lateralDamping,-0.22,0.22)
+    boundaryError*0.55-p.lateralVelocityFiltered*0.12,-0.85,0.85)
+  if boundaryHardRisk and math.abs(boundarySteer)<0.12 then
+    boundarySteer=clamp(-p.lateralVelocityFiltered*0.20,-0.55,0.55)
+  end
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
+  p.boundaryHardRisk=boundaryHardRisk
+  p.boundaryBrake=(predictedOutside or currentOutside or boundaryDeficit>0.001)
+    and 0.18 or 0.0
   p.boundaryCurvature=boundaryCurvature
   p.lookahead=ahead
   p.pursuitCurvature=pursuitCurvature
@@ -639,7 +653,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.boundarySafeMax=safeMax
   p.boundaryEnvelope=bodyEnvelope
   p.boundaryDeficit=boundaryDeficit
-  p.boundaryEmergency=math.abs(boundaryError)>0.45 or boundaryDeficit>0.15
+  p.boundaryEmergency=boundaryHardRisk
+  p.boundaryHardRisk=boundaryHardRisk
 
   -- Align physical body yaw rate with the route's signed X/Z convention.
   -- CG sideslip is tracked as a target; front-axle velocity residual later
@@ -795,6 +810,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- independent boundary command or a second copy of pursuit curvature.
   local rawSteer=(yawFeedforwardCurvature+yawFeedbackCurvature)*
     CFG.CURVATURE_STEER_GAIN*yawSpeedFade
+  if p.boundaryHardRisk then
+    -- Safety steering overrides the drift attitude servo while the predicted
+    -- vehicle footprint is in the boundary danger zone.
+    rawSteer=clamp(rawSteer*0.25+p.boundarySteer*0.75,
+      -CFG.STEER_LIMIT,CFG.STEER_LIMIT)
+  end
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -850,7 +871,8 @@ local function filterSteering(p, target, dt)
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
   local maxChange=CFG.STEER_RATE*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
+    (p.boundaryHardRisk and 2.5 or
+      ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0))
   local requestedChange=p.steerFiltered-p.steer
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
@@ -2036,6 +2058,12 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local boundaryRisk=clamp(safeNumber(p.boundaryRisk),0,1)
   local boundaryTrim=1.0-0.28*clamp((boundaryRisk-0.72)/0.28,0,1)
   gas=gas*wheelspinTrim*spinTrim*boundaryTrim
+  -- Do not let the drift throttle floor or gas filter defeat the safety
+  -- interlock. A boundary threat means zero engine torque this physics frame.
+  if p.boundaryHardRisk then
+    gas=0
+    p.gasFiltered=0
+  end
 
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
@@ -2339,6 +2367,8 @@ function Drift.update(carIndex, car, dt)
   p.targetSpeed = targetSpeed
 
   p.boundaryEmergency=false
+  p.boundaryHardRisk=false
+  p.boundaryBrake=0
   local steerTarget = calculateSteering(car, p, speed, fx, fz, dt)
   p.steerTarget = steerTarget
   if p.projectionLost then targetSpeed=0 end
@@ -2350,6 +2380,13 @@ function Drift.update(carIndex, car, dt)
   local steer = filterSteering(p, steerTarget, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
+  -- Final actuator interlock: no later throttle-floor, smoothing or drift logic
+  -- may reapply gas while the projected body footprint threatens a boundary.
+  if p.boundaryHardRisk then
+    p.gas=0
+    p.gasFiltered=0
+    p.brake=math.max(p.brake,safeNumber(p.boundaryBrake))
+  end
   if p.projectionLost then p.gas=0; p.brake=1 end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
