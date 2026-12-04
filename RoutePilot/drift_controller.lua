@@ -762,7 +762,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   return clamp(rawSteer,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
 end
 
-local function filterSteeringlocal function filterSteering(p, target, dt)
+local function filterSteering(p, target, dt)
   local alpha = clamp(dt / (CFG.STEER_FILTER + dt), 0, 1)
   p.steerFiltered = lerp(p.steerFiltered, target, alpha)
   -- Emergency evasion temporarily increases steering slew rate; the normal
@@ -1960,9 +1960,6 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   if brake>0.03 then p.gasFiltered=math.min(p.gasFiltered,0.02) end
   p.gasCommand=gasTarget
   p.gas=p.gasFiltered
-  p.brake=clamp(brake,0,CFG.MAX_BRAKE)
-endCommand=gasTarget
-  p.gas=clamp(p.gasFiltered,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
 
