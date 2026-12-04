@@ -664,18 +664,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     driftSign=p.cornerSign>0 and 1 or -1
   end
   p.driftSlipSign=driftSign
-  -- Pursuit curvature is reserved for velocity-path tracking. It must not
-  -- alter drift angle magnitude either; only actual road curvature may do so.
-  local cueK=detectedCorner and safeNumber(p.corneringCurvature) or 0.0
-  -- Keep a committed sideslip on straights and grow it only for a genuine
-  -- sustained road arc. The saved full-body corridor remains the hard limit.
-  -- Build a substantial attitude progressively; never snap the body sideways
-  -- at launch. Once established, the target remains latched until a real
-  -- sustained corner changes the drift direction.
-  -- The requested drift attitude is a sustained large angle, not a value
-  -- that shrinks on shallow sections of the AI line. Keep 0.68 rad (~39 deg)
-  -- latched through straights and corners; only a confirmed turn reversal
-  -- changes the drift side.
+  -- Route curvature controls the velocity-path yaw rate, not the requested
+  -- body-to-velocity angle. Hold the same large 0.68 rad (~39 deg) attitude
+  -- on straights and corners; only a confirmed turn reversal changes its side.
   local slipMagnitude=0.68
   -- slipAngle is velocity relative to the body: in a left-hand corner
   -- the body points outside/right of the velocity vector, so the signed
