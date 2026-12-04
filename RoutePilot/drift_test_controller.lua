@@ -213,9 +213,11 @@ function Controller.update(carIndex, car, dt, state)
   if math.abs(boundaryError)<0.05 and clearance<0.65 then
     boundaryCorrection=clamp(tangentLateralVelocity*0.14,-0.22,0.22)
   end
-  pathCorrection=clamp(pathCorrection+boundaryCorrection,-0.70,0.70)
+  pathCorrection=clamp(pathCorrection+boundaryCorrection,-0.22,0.22)
   desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
-  desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
+  -- Body attitude remains locked to the recorded circle tangent. Lateral
+  -- recovery changes steering authority, never the requested drift angle.
+  desiredBodyAngle=wrapAngle(tangentAngle-turnSign*driftAngle)
   -- Re-evaluate the footprint after the boundary correction changes the
   -- desired body heading; the final safety interval must match the command.
   targetBodyOffset=wrapAngle(desiredBodyAngle-tangentAngle)
