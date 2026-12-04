@@ -888,8 +888,9 @@ local function syncTestLaneCoordinator()
 end
 
 local function restoreMainDriftController()
-  if Driver and driverReady then
+  if Driver and type(Driver.setup)=="function" then
     Driver.setup(CFG,state,driverHelpers())
+    driverReady=true
   end
   testLaneState.p={}
   testLaneState.routeGeometry=nil
@@ -978,6 +979,7 @@ local function startTestDrift()
   Driver.setup(CFG,testLaneState,testLaneHelpers())
 
   if not ensureDrift() then
+    restoreMainDriftController()
     test.status="Drift Controller недоступен"
     return false
   end
