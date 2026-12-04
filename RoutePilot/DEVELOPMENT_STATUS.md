@@ -292,3 +292,10 @@ Targeted correction in RoutePilot/drift_controller.lua:
 - Added explicit DRIFT_TEST_PLAN_FALLBACK and DRIFT_LINE_SAFETY_LIMIT diagnostics.
 
 Validation performed before commit: replacement assertions and static block/delimiter checks. Assetto Corsa/CSP runtime physics cannot be executed in this environment; the next in-game circle test must confirm continuous route progress, bounded lateral offset, and sustained drift over multiple complete laps.
+
+
+## 2026-12-04 drift circle control priority correction
+
+The previous drift controller allowed chassis-attitude feedback to clip the velocity-path steering command whenever the two requested opposite directions. On the circular test this could make the body-yaw loop win over the actual circle-following vector, so the car rotated/translated away from the generated route even while the route planner remained valid. The controller now preserves the full velocity-path steering command and limits only the opposing body-attitude trim to 35% of the path command. Countersteer authority from measured front-axle velocity is increased while remaining bounded. The generated-circle test now limits entry speed to 8.5 m/s until measured body sideslip reaches 0.22 rad, then allows 9.5 m/s; this reduces the lateral demand during drift initiation while keeping a sustained drift speed target. Finally, the drift-line optimiser is called once per physics frame instead of twice; the duplicate call had decremented its replan timer twice and performed redundant planning work.
+
+Static validation for this correction must confirm the old path-clipping branch and duplicate planner call are absent, all edited Lua blocks/delimiters are balanced, and the branch files are fetched back after commit. Assetto Corsa/CSP runtime physics are not available in this environment, so successful full-circle drift still requires an in-game run. The next trace should show route lateral error staying inside the recorded ±3.5 m corridor, non-trivial sustained slip angle, and no OFFTRACK_RECOVERY_BEGIN during multiple laps.
