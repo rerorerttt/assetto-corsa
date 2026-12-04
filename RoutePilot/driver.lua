@@ -1898,29 +1898,18 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagPreviousPlanGeneration=p.racingPlanGeneration or 0
 end
 
-function Driver.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
+function Driver.update(carIndex, car, dt)
   local p = state.p[carIndex]
   if not p then
     newPersonality(carIndex)
     p = state.p[carIndex]
   end
 
-  -- Hybrid player mode owns steering only. A fixed negative lateral offset
-  -- is the right-hand lane relative to the recorded route direction.
-  p.steeringOnly=steeringOnly==true
-  if steeringOnly and type(forcedLaneOffset)=="number" then
-    p.coordinatorOffset=forcedLaneOffset
-    p.baseLaneOffset=forcedLaneOffset
-    p.laneOffset=forcedLaneOffset
-  end
-
-  if not steeringOnly then
-    p.retireT = p.retireT + dt
-    if p.retireT >= 2.0 then
-      p.retireT = 0
-      if physics and physics.preventAIFromRetiring then
-        pcall(physics.preventAIFromRetiring, carIndex)
-      end
+  p.retireT = p.retireT + dt
+  if p.retireT >= 2.0 then
+    p.retireT = 0
+    if physics and physics.preventAIFromRetiring then
+      pcall(physics.preventAIFromRetiring, carIndex)
     end
   end
 
@@ -1997,8 +1986,7 @@ function Driver.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
     p.offTrackRecoveryLogged=false
   end
 
-  if not steeringOnly then
-    p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
+  p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
     -- An emergency lane reservation being unavailable is not a recovery
     -- failure. Teleporting here hid the traffic-planning problem and made an
     -- identical obstacle scenario appear random. Keep the car on the road and
@@ -2041,17 +2029,14 @@ function Driver.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
         rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT))
       if rescued then return end
     end
-  end
+ 
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
-  local targetSpeed = steeringOnly and speed or
-    ((p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed))
-  if not steeringOnly then
-    if p.offTrackRecovering and not p.projectionLost then
-      targetSpeed=math.min(targetSpeed,8.0)
-    end
-    targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
+  local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  if p.offTrackRecovering and not p.projectionLost then
+    targetSpeed=math.min(targetSpeed,8.0)
   end
+  targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- Overtake state can change in this frame; rebuild the steering path before
   -- issuing controls so the first lateral movement follows the reserved side.
@@ -2069,26 +2054,16 @@ function Driver.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
   p.targetSpeed=targetSpeed
   local steer = filterSteering(p, steerTarget, dt)
 
-  if not steeringOnly then
-    calculateThrottle(p, speed, targetSpeed, dt)
-    if p.projectionLost then p.gas=0; p.brake=1 end
-  end
+  calculateThrottle(p, speed, targetSpeed, dt)
+  if p.projectionLost then p.gas=0; p.brake=1 end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
-    controls.combineAxis = steeringOnly == true
+    controls.combineAxis = false
     controls.steer = steer
-    if steeringOnly then
-      -- With combineAxis=true, zero pedal overrides preserve the original
-      -- keyboard gas/brake/handbrake values while steering remains AI-owned.
-      controls.gas = 0
-      controls.brake = 0
-      controls.handbrake = 0
-    else
-      controls.gas = p.gas
-      controls.brake = p.brake
-      controls.handbrake = 0
-    end
+    controls.gas = p.gas
+    controls.brake = p.brake
+    controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
