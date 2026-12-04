@@ -90,7 +90,7 @@ local function corridorEdgeVisibility(nodes, left, right, halfWidth)
   return leftVisible, rightVisible
 end
 
-function DriftTest.build(shape, origin, forward, halfWidth)
+function DriftTest.build(shape, origin, forward, halfWidth, driverLanes)
   if shape ~= "circle" and shape ~= "eight" and shape ~= "oval" then
     return nil, "UNKNOWN_SHAPE"
   end
@@ -126,12 +126,16 @@ function DriftTest.build(shape, origin, forward, halfWidth)
   local leftVisible, rightVisible =
     corridorEdgeVisibility(nodes, left, right, halfWidth)
 
-  -- Two lanes are defined relative to the direction of travel, never by
-  -- the inside/outside of a shape. Positive lateral is left; negative is
-  -- right. The circle's controller path is the RIGHT lane centre (-1.75 m).
-  -- The eight's controller path remains nodes (the yellow road centreline).
-  local laneOffset = halfWidth * 0.5
+  -- Reuse the production Driver's lane geometry. Lane 1 is the rightmost
+  -- slot: its centre is negative in the route's signed lateral frame.
+  -- The circle follows that slot centre; the eight follows nodes unchanged.
   local laneNodes, laneBoundsL, laneBoundsR = {}, {}, {}
+  local rightLaneCenter=driverLanes and driverLanes.centers and
+    driverLanes.centers[1] or 0
+  local rightLaneOuter=driverLanes and driverLanes.left or -halfWidth
+  local rightLaneInner=driverLanes and
+    (driverLanes.left+(driverLanes.slotWidth or 0)) or halfWidth
+  local laneOffset=-rightLaneCenter
   for i = 1, #nodes do
     local prev = nodes[(i - 2) % #nodes + 1]
     local nextNode = nodes[i % #nodes + 1]
@@ -141,9 +145,10 @@ function DriftTest.build(shape, origin, forward, halfWidth)
       nodes[i].x + rightX * laneOffset,
       nodes[i].y,
       nodes[i].z + rightZ * laneOffset)
-    -- Keep the controller inside the RIGHT lane: its boundaries are the
-    -- yellow divider and the outer road edge, 3.5 m apart.
-    laneBoundsL[i], laneBoundsR[i] = -laneOffset, laneOffset
+    -- Bounds are the exact right-lane slot from Driver, translated into
+    -- the shifted path's lateral frame (outer edge .. yellow divider).
+    laneBoundsL[i] = rightLaneOuter-rightLaneCenter
+    laneBoundsR[i] = rightLaneInner-rightLaneCenter
   end
 
   return {
@@ -154,6 +159,9 @@ function DriftTest.build(shape, origin, forward, halfWidth)
     laneBoundsR = laneBoundsR,
     laneOffset = laneOffset,
     laneName = "RIGHT",
+    laneIndex = 1,
+    laneCount = driverLanes and driverLanes.count or 1,
+    laneWidth = driverLanes and driverLanes.slotWidth or halfWidth*2,
     left = left,
     right = right,
     boundsL = boundsL,
