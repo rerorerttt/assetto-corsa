@@ -489,31 +489,45 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       guardMin,guardMax=center,center
     end
   end
-  local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,projection.s) or 0
-  local currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
-    DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
-  local targetPlanDistance=ahead+math.max(0,planAdvance)
-  local raceTarget=p.driftPlan and targetPlanDistance<=p.driftPlan.horizon and
-    DriftLine.sample(p.driftPlan,targetPlanDistance) or nil
-  if raceTarget then
-    p.raceOffsetRaw=raceTarget.offset
-    p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
-    p.laneOffsetCurrent=p.raceOffsetCurrent
+  local currentRace,raceTarget
+  local targetX,targetZ
+  if state.testMode then
+    -- Drift-shape test has one immutable reference: the generated AI
+    -- centreline. Do not pass it through DriftLine's transition/optimizer.
+    currentRace=current
+    raceTarget=future
+    laneTarget=0.0
+    p.baseLaneOffset=0.0
+    p.laneOffset=0.0
+    p.raceOffsetRaw=0.0
+    p.raceOffsetCurrent=0.0
+    p.laneOffsetCurrent=0.0
+    targetX,targetZ=future.x,future.z
   else
-    local fallbackRate=(state.testMode and
-      p.driftPlanFallback=="ROUTE_SPLINE") and 0.45 or 1.8
-    local maxStep=fallbackRate*math.max(0,dt or 0)
-    local previousOffset=p.laneOffsetCurrent or laneTarget
-    p.laneOffsetCurrent=previousOffset+
-      clamp(laneTarget-previousOffset,-maxStep,maxStep)
+    local planAdvance=p.driftPlanStartProgress and
+      routeGap(p.driftPlanStartProgress,projection.s) or 0
+    currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
+      DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
+    local targetPlanDistance=ahead+math.max(0,planAdvance)
+    raceTarget=p.driftPlan and targetPlanDistance<=p.driftPlan.horizon and
+      DriftLine.sample(p.driftPlan,targetPlanDistance) or nil
+    if raceTarget then
+      p.raceOffsetRaw=raceTarget.offset
+      p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
+      p.laneOffsetCurrent=p.raceOffsetCurrent
+    else
+      local maxStep=1.8*math.max(0,dt or 0)
+      local previousOffset=p.laneOffsetCurrent or laneTarget
+      p.laneOffsetCurrent=previousOffset+
+        clamp(laneTarget-previousOffset,-maxStep,maxStep)
+    end
+    -- In ordinary Drift Mode, the dedicated plan is the velocity path.
+    targetX=raceTarget and raceTarget.x or future.x-future.tz*laneTarget
+    targetZ=raceTarget and raceTarget.z or future.z+future.tx*laneTarget
   end
 
-  -- The drift trajectory is the velocity path. Keep it on its dedicated
-  -- route-following plan; body yaw and rear-axle drive create the drift.
-  -- A lateral weave target is not a drift trajectory and causes the car to
-  -- reverse lateral motion, which was the source of the visible rocking.
-  local targetX=raceTarget and raceTarget.x or future.x-future.tz*laneTarget
-  local targetZ=raceTarget and raceTarget.z or future.z+future.tx*laneTarget
+  -- In test mode targetX/targetZ are exactly a point on the generated
+  -- centreline. No lane offset, optimiser output or transition is applied.
   local dx,dz=targetX-car.position.x,targetZ-car.position.z
   local targetDist=math.sqrt(dx*dx+dz*dz)
   p.steeringTargetX,p.steeringTargetZ=targetX,targetZ
@@ -818,7 +832,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     end
   end
 
-  if p.emergencyEscape and p.emergencyTargetOffset~=nil then
+  if not state.testMode and p.emergencyEscape and
+      p.emergencyTargetOffset~=nil then
     local escapeTarget=clamp(p.emergencyTargetOffset,
       corridorMin or safeMin,corridorMax or safeMax)
     p.emergencyTargetOffset=escapeTarget
@@ -943,6 +958,19 @@ end
 
 local function updateDriftPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
+  if state.testMode then
+    -- The test route is already the requested trajectory. An optimizer adds
+    -- no value here and can move the target off-centre or fail with NO_PATH.
+    p.driftPlan=nil
+    p.driftPlanStartProgress=nil
+    p.driftPlanTargetOffset=0.0
+    p.driftPlanMode="TEST_CENTERLINE"
+    p.driftPlanFallback=nil
+    p.driftPlanSafetyLimited=false
+    p.driftPlanBlocked=false
+    p.driftPlanTimer=0.0
+    return
+  end
   if p.offTrackRecovering then
     p.driftPlan=nil
     p.driftPlanBlocked=false
@@ -2047,16 +2075,15 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local gas,brake
 
   if state.testMode then
-    -- The circle test has a real speed target. A permanent 0.52-0.96 throttle
-    -- floor overrode the planner's 8.5/9.5 m/s limit and accelerated the car
-    -- past the point where the steering controller could hold the corridor.
-    -- Use the same closed-loop speed controller as the normal driver; rear
-    -- wheelspin and slip build may add torque only while below target speed.
-    gas=clamp(speedError*CFG.GAS_GAIN,0,CFG.MAX_GAS)
-    brake=clamp(-speedError*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
-    local belowTarget=clamp(speedError/2.0,0,1)
-    gas=gas+clamp(wheelspinError*0.18,0,0.10)*belowTarget
-    gas=gas+clamp(slipDeficit*0.08,0,0.06)*belowTarget
+    -- A drift test must keep driving the rear axle at steady speed; a pure
+    -- speed-error controller drops throttle to zero exactly when it reaches
+    -- target speed and the car straightens instead of sustaining wheelspin.
+    -- Keep positive drive torque, then progressively reduce it and brake only
+    -- when the measured speed is materially above the circle target.
+    gas=clamp(0.62+speedError*0.22,0,0.90)
+    brake=clamp((-speedError-1.0)*0.18,0,0.42)
+    gas=gas+clamp(wheelspinError*0.55,-0.10,0.16)
+    gas=gas+clamp(slipDeficit*0.16,0,0.12)
   else
     -- Ordinary Drift Mode retains its sustained rear-axle torque behaviour.
     gas=clamp(0.72+speedError*0.08,0.52,0.96)
