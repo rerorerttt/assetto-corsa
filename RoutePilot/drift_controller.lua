@@ -695,8 +695,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Countersteer is derived from the measured front-axle velocity vector:
   -- point the front tyres toward the direction in which that axle is moving.
   -- This is the key actuator missing from the previous PP-dominated driver.
-  local steerLockRad=math.rad(math.max(12.0,
-    safeNumber(p.measuredSteerLock,35.0)))
+  -- StateCar.steerLock is the steering-wheel lock in degrees, not the
+  -- road-wheel angle. Convert it with a typical steering ratio when the API
+  -- exposes the large steering-wheel value; direct road-wheel values remain
+  -- untouched. Clamp the result to plausible road-wheel limits.
+  local steerLockDeg=safeNumber(p.measuredSteerLock,35.0)
+  if steerLockDeg>90.0 then steerLockDeg=steerLockDeg/15.0 end
+  local steerLockRad=math.rad(clamp(steerLockDeg,20.0,45.0))
   local frontAxleAngle=safeNumber(p.frontAxleSlip)
   if not p.vehicleDynamicsValid then
     frontAxleAngle=safeNumber(p.slipAngle)*0.55
@@ -724,8 +729,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.yawRateFeedbackError=yawError
   p.yawRateError=yawError
   p.steeringTargetSource="DRIFT_VECTOR"
-  p.rearWheelSpinMetric=math.max(safeNumber(p.wheelSlip),
-    safeNumber(p.rearNdSlip))
+  p.rearWheelSpinMetric=math.max(0,safeNumber(p.wheelSlip))
   local deadbandActive=false
   if math.abs(p.driftSlipTarget)<0.10 and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -1913,8 +1917,7 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local speedError=safeNumber(targetSpeed)-safeNumber(speed)
-  local rearSpin=math.max(safeNumber(p.wheelSlip),
-    safeNumber(p.rearNdSlip))
+  local rearSpin=math.max(0,safeNumber(p.wheelSlip))
   p.rearWheelSpinMetric=rearSpin
   p.rearWheelSpinTarget=0.18
 
