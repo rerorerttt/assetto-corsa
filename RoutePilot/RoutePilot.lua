@@ -1542,7 +1542,7 @@ function windowTestDrift(dt)
     ui.text("Состояние: "..tostring(test.status))
     ui.text("Коридор: 7 м общей ширины (±3,5 м от центральной линии)")
     ui.text("Жёлтая — траектория; красные — внешние границы. В зоне пересечения восьмёрки коридоры объединены.")
-    ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
+    ui.text(test.active and "Управление: Ctrl+8 для ИИ или вручную; оба режима пишутся в ЛогиРуля" or
       "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
     local top=154
