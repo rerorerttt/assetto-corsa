@@ -2273,7 +2273,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local previewStart=math.max(1.0, speed*0.08)
   -- Look 1.3-2.7 seconds ahead, with enough distance to see the next lobe
   -- before the eight's crossover instead of waiting until the bend is missed.
-  local previewEnd=clamp(12.0+speed*1.35,28.0,48.0)
+  local previewEnd=clamp(18.0+speed*1.60,34.0,60.0)
   local previewStep=1.5
   local d=previewStart
   while d<=previewEnd do
@@ -2322,16 +2322,15 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local driftSign=p.driftSlipSign or 0
   local turnInK=roadK
   local turnInDistance=cornerDistance
-  -- Begin preparing the opposite lobe roughly 1.3-2.0 seconds before
-  -- turn-in. Blend the signed curvature progressively, then commit fully
-  -- before the crossover; this avoids both late square turns and a sudden
-  -- full-lock command at one arbitrary distance.
-  local oppositeTurnWindow=clamp(10.0+speed*0.95,22.0,40.0)
+  -- Commit to the next lobe well before the crossover. The preview window
+  -- scales with speed; the controller begins rotating early and reaches the
+  -- full opposite curvature while there is still clear distance to turn.
+  local oppositeTurnWindow=clamp(16.0+speed*1.35,30.0,55.0)
   local turnAnticipation=0
   if previewOppositeDistance<=oppositeTurnWindow then
     turnAnticipation=clamp(
       (oppositeTurnWindow-previewOppositeDistance)/
-        math.max(1.0,oppositeTurnWindow*0.55),0,1)
+        math.max(1.0,oppositeTurnWindow*0.38),0,1)
     turnInK=roadK+(previewOppositeK-roadK)*turnAnticipation
     turnInDistance=previewOppositeDistance
   elseif math.abs(roadK)<0.0032 and math.abs(previewRoadK)>0.0022 then
@@ -2499,7 +2498,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local previewYawTarget=turnInK*speed
   local previewYawError=previewYawTarget-p.testYawRateFiltered
   local previewTurnNear=turnInDistance<math.huge and
-    turnInDistance<=clamp(10.0+speed*1.0,18.0,30.0)
+    turnInDistance<=clamp(14.0+speed*1.15,24.0,36.0)
   local anticipatoryDemand=0
   if previewTurnNear and turnInK*previewYawError>0 then
     anticipatoryDemand=clamp((math.abs(previewYawError)-0.12)/0.75,0,1)*
