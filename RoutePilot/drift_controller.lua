@@ -616,9 +616,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local rightClearance=criticalMax-criticalLateral
   local away=0
   if leftClearance+0.05<rightClearance then
-    away=-1
-  elseif rightClearance+0.05<leftClearance then
     away=1
+  elseif rightClearance+0.05<leftClearance then
+    away=-1
   elseif lateralVelocity>0.10 then
     away=-1
   elseif lateralVelocity< -0.10 then
@@ -631,7 +631,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local boundarySteer=clamp(
     boundaryError*0.80-p.lateralVelocityFiltered*0.20,-0.95,0.95)
   if predictedClearance<1.75 and away~=0 then
-    local outwardSpeed=(away<0 and
+    local outwardSpeed=(away>0 and
       math.max(0,lateralVelocity) or math.max(0,-lateralVelocity))
     local edgePush=clamp((1.75-predictedClearance)*0.55+
       outwardSpeed*0.10,0,0.90)
