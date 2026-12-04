@@ -431,6 +431,52 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.routeProgress=projection.s; p.segIdx=projection.seg
   p.lineDist=projection.distance; p.latOff=projection.lateral
 
+  -- Dedicated test steering: the FRONT WHEELS aim at the yellow centreline.
+  -- Away from the line, aim at a point a few metres ahead on that line;
+  -- on the line, align the wheel plane with the exact local route tangent.
+  -- This bypasses the normal drift/yaw controller so it cannot countersteer
+  -- against the line-aim command or introduce its own lateral racing path.
+  if state.testMode == true then
+    local current=Geometry.sample(route,projection.s)
+    local aim=Geometry.sample(route,projection.s+3.0)
+    if not current or not aim then
+      p.testWheelAimValid=false
+      return 0
+    end
+    local desiredX,desiredZ=current.tx,current.tz
+    local lateralError=safeNumber(projection.lateral)
+    if math.abs(lateralError)>0.015 then
+      local dx,dz=aim.x-car.position.x,aim.z-car.position.z
+      local targetX,targetZ=normalize2(dx,dz)
+      local blend=clamp(math.abs(lateralError)/0.35,0,1)
+      desiredX,desiredZ=normalize2(
+        current.tx*(1.0-blend)+targetX*blend,
+        current.tz*(1.0-blend)+targetZ*blend)
+    end
+    local wheelAngle=signedAngle(fx,fz,desiredX,desiredZ)
+    local lockDeg=math.abs(safeNumber(p.measuredSteerLock,
+      safeNumber(car.steerLock,30.0)))
+    local lockRad=math.max(math.rad(5.0),math.rad(lockDeg))
+    local rawSteer=clamp(wheelAngle/lockRad,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
+    p.testWheelAimValid=true
+    p.testWheelAimAngleDeg=math.deg(wheelAngle)
+    p.testWheelAimLateral=lateralError
+    p.testWheelAimParallel=math.abs(lateralError)<=0.15
+    p.testWheelAimX,p.testWheelAimZ=desiredX,desiredZ
+    p.steeringTargetX,p.steeringTargetZ=aim.x,aim.z
+    p.steeringTargetDistance=math.sqrt(
+      (aim.x-car.position.x)^2+(aim.z-car.position.z)^2)
+    p.steeringTargetSource="TEST_YELLOW_LINE_WHEEL_AIM"
+    p.headingError=signedAngle(fx,fz,current.tx,current.tz)
+    p.crossTrackError=-lateralError
+    p.rawSteer=rawSteer
+    p.steerCurvature=0
+    p.pursuitCurvature=0
+    p.boundarySteer=0
+    p.yawStabilitySteer=0
+    return rawSteer
+  end
+
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
