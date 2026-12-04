@@ -976,7 +976,7 @@ local function updateTestDrift(player,dt)
     return
   end
   if not player.isAIControlled then
-    if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0) end
+    if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0,true) end
     test.status="Тест готов — включите Ctrl+8 или активируйте гибрид"
     return
   end
