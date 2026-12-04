@@ -895,12 +895,18 @@ local function startTestDrift()
     return false
   end
 
-  -- The yellow centreline is the actual trajectory for every test shape.
-  -- A global "inner lane" offset is invalid on a figure-eight and distorts
-  -- the crossover. Keep the full corridor as a symmetric safety boundary.
-  testDriftState.nodes=geometry.nodes
-  testDriftState.boundsL=geometry.boundsL
-  testDriftState.boundsR=geometry.boundsR
+  -- The yellow line is always the road axis. Circle: follow the centre of
+  -- the RIGHT lane (1.75 m right of yellow). Eight: follow yellow exactly.
+  -- Red boundaries remain the actual road edges, +/-3.5 m from yellow.
+  if test.shape=="circle" then
+    testDriftState.nodes=geometry.laneNodes
+    testDriftState.boundsL=geometry.laneBoundsL
+    testDriftState.boundsR=geometry.laneBoundsR
+  else
+    testDriftState.nodes=geometry.nodes
+    testDriftState.boundsL=geometry.boundsL
+    testDriftState.boundsR=geometry.boundsR
+  end
   testDriftState.loopRoute=true
   testDriftState.p={}
   testDriftState.spawnHints={}
@@ -926,8 +932,9 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 path=YELLOW_CENTERLINE controller=DRIFT",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
+  local testPath=test.shape=="circle" and "RIGHT_LANE_CENTER" or "YELLOW_CENTERLINE"
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 path=%s controller=DRIFT",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width,testPath)
   flushLog()
   return true
 end
@@ -1523,8 +1530,9 @@ function windowTestDrift(dt)
       else startTestDrift() end
     end
     ui.text("Состояние: "..tostring(test.status))
-    ui.text("Две полосы по 3,5 м | общая ширина 7 м")
-    ui.text("Жёлтая — траектория по центру; красные — границы дороги.")
+    ui.text("Жёлтая — ось дороги; полосы по 3,5 м вправо и влево по ходу движения.")
+    ui.text(test.shape=="circle" and "Круг: центр правой полосы. Восьмёрка: центр жёлтой линии." or
+      "Восьмёрка: строго по центру жёлтой линии. Красные — края дороги.")
     ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
       "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
