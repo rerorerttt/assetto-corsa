@@ -664,22 +664,28 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local slipStep=0.42*math.max(0.0,dt)*slipBuildFade
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
-  local slipError=p.driftSlipTarget-safeNumber(p.slipAngle)
   local slipTargetRate=dt>0.0001 and
     (p.driftSlipTarget-oldSlipTarget)/dt or 0.0
-  local slipRateCommand=clamp(slipTargetRate+slipError*0.80,-0.48,0.48)
   p.driftPhase=math.abs(p.slipAngle)>0.48 and "HOLD" or
     (math.abs(p.slipAngle)>0.16 and "BUILD" or "INITIATE")
 
-  -- Body yaw must rotate at the path rate once the requested sideslip is
-  -- established. During initiation, slipRateCommand deliberately creates
-  -- the temporary difference between body yaw and velocity-path yaw.
-  -- Body yaw follows the actual requested route curvature. Predictive
-  -- wall avoidance remains in boundarySteer above and must not inflate this
-  -- yaw target or force the front axle into an impossible tyre-slip demand.
-  local pathYawTarget=pursuitCurvature*math.max(0,speed)
+  -- Keep desired path yaw tied to geometric curvature, not instantaneous
+  -- pursuit error. The body has a separate fixed attitude target relative
+  -- to the route tangent; this is the primary yaw-stability signal.
+  local targetPathCurvature=raceTarget and safeNumber(raceTarget.k) or
+    safeNumber(current.k)/math.max(0.25,1.0-safeNumber(current.k)*laneTarget)
+  p.desiredPathCurvature=targetPathCurvature
+  local pathYawTarget=targetPathCurvature*math.max(0,speed)
   p.pathYawTarget=pathYawTarget
-  local yawTarget=pathYawTarget+slipRateCommand
+  local targetSlip=safeNumber(p.driftSlipTarget)
+  local slipCos,slipSin=math.cos(targetSlip),math.sin(targetSlip)
+  local bodyTargetFx=current.tx*slipCos-current.tz*slipSin
+  local bodyTargetFz=current.tx*slipSin+current.tz*slipCos
+  local bodyHeadingError=signedAngle(fx,fz,bodyTargetFx,bodyTargetFz)
+  p.bodyHeadingError=bodyHeadingError
+  local bodyAttitudeRate=clamp(bodyHeadingError*1.25,-1.10,1.10)
+  local yawTarget=pathYawTarget+slipTargetRate+bodyAttitudeRate
+  p.bodyYawRateTarget=yawTarget
   local guardDt=math.max(0.002,safeNumber(dt,0.02))
   local yawAcceleration=(p.yawRateFiltered-
     safeNumber(p.spinSafetyPreviousYaw,p.yawRateFiltered))/guardDt
@@ -727,14 +733,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Fade the measured-axle countersteer in only after usable road speed.
   local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
   local countersteer=clamp(
-    -frontAxleAngle/steerLockRad*0.88*countersteerAuthority,-0.76,0.76)
+    -frontAxleAngle/steerLockRad*0.28*countersteerAuthority,-0.28,0.28)
   local yawError=yawTarget-predictedYawRate
   local yawFeedbackCurvature=clamp(
     yawError*2.10/math.max(5.0,speed),-0.30,0.30)
   local yawFeedforwardCurvature=pathYawTarget/math.max(6.0,speed)
-  -- Close the curvature error of the velocity vector itself. Body yaw
-  -- feedback is intentionally secondary: in a sustained drift it must not
-  -- cancel the steering needed to bend the actual travel path around the loop.
+  -- Velocity-path tracking is separate and secondary. Body attitude owns
+  -- arbitration: pursuit cannot cancel the correction restoring the
+  -- requested steady chassis angle.
   local pathYawError=pathYawTarget-safeNumber(p.pathYawRateFiltered)
   local pathYawFeedbackCurvature=clamp(
     pathYawError*0.55/math.max(5.0,speed),-0.12,0.12)
@@ -743,18 +749,22 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawFeedbackSteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
   local yawFeedforwardSteer=yawFeedforwardCurvature*
     CFG.CURVATURE_STEER_GAIN*0.22
-  local boundaryGuardSteer=boundarySteer*
-    (0.25+0.75*boundaryRisk)
-  local secondarySteer=countersteer+yawFeedbackSteer+yawFeedforwardSteer
-  -- Preserve countersteer, but prevent it from cancelling the route-curvature
-  -- command when both demand opposite steering directions.
-  if pathCorrection*secondarySteer<0 then
-    -- Opposing body-yaw/countersteer demand may remain, but is bounded so
-    -- the net command still follows the required velocity-path curvature.
-    secondarySteer=-(pathCorrection>0 and 1 or -1)*
-      math.min(math.abs(secondarySteer),math.abs(pathCorrection)*0.65)
+  local bodySteer=yawFeedbackSteer+countersteer
+  local pathSteer=pathCorrection+yawFeedforwardSteer
+  if bodySteer*pathSteer<0 then
+    pathSteer=-(bodySteer>0 and 1 or -1)*
+      math.min(math.abs(pathSteer),math.abs(bodySteer)*0.45)
   end
-  local rawSteer=secondarySteer+pathCorrection+boundaryGuardSteer
+  -- Boundary protection gains authority only as the predicted body footprint
+  -- approaches an edge; it cannot continuously fight the attitude controller.
+  local boundaryAuthority=0.22+0.28*boundaryRisk
+  local boundaryLimit=boundaryRisk>0.85 and 0.34 or 0.22
+  local boundaryGuardSteer=clamp(
+    boundarySteer*boundaryAuthority,-boundaryLimit,boundaryLimit)
+  local rawSteer=bodySteer+pathSteer+boundaryGuardSteer
+  p.bodyAttitudeSteer=bodySteer
+  p.pathSteer=pathSteer
+  p.boundaryGuardSteer=boundaryGuardSteer
 
   p.frontAxleSteer=countersteer
   p.countersteerCommand=countersteer
@@ -987,7 +997,8 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   local preferredOffset=base
   nextPlan,planFailure=DriftLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
+    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,
+    fixedOffset~=nil and 3.0 or 7.5,
     previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
@@ -2039,7 +2050,7 @@ local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk,mode,steerInput
   if p.dynTraceTimer>interval then p.dynTraceTimer=0 end
   local controlStatus=controlWriteOk==nil and -1 or (controlWriteOk and 1 or 0)
   local pos=car.position
-  H.log("DYN_TRACE id=%d mode=%s frame=%d time=%.4f v=%.3f dt=%.4f pos=(%.6f,%.6f,%.6f) look=(%.6f,%.6f,%.6f) worldV=(%.5f,%.5f,%.5f) localV=(%.5f,%.5f,%.5f) omega=(%.6f,%.6f,%.6f) route=%.4f lateral=%.5f cross=%.5f head=%.6f roadK=%.7f slip=%.6f latV=%.5f yawLook=%.6f yawPhys=%.6f axleF=%.5f axleR=%.5f wheelSlip=%.5f pp=%.5f boundK=%.5f bound=%.5f raw=%.5f target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f final=%.5f inputSteer=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f offset=%.4f planOffset=%.4f planGen=%d planMode=%s controlOK=%d escape=%d projectionLost=%d offTrack=%d boundaryEmergency=%d driftPhase=%s yawTarget=%.5f countersteer=%.5f writtenSteer=%.5f",
+  H.log("DYN_TRACE id=%d mode=%s frame=%d time=%.4f v=%.3f dt=%.4f pos=(%.6f,%.6f,%.6f) look=(%.6f,%.6f,%.6f) worldV=(%.5f,%.5f,%.5f) localV=(%.5f,%.5f,%.5f) omega=(%.6f,%.6f,%.6f) route=%.4f lateral=%.5f cross=%.5f head=%.6f roadK=%.7f slip=%.6f latV=%.5f yawLook=%.6f yawPhys=%.6f axleF=%.5f axleR=%.5f wheelSlip=%.5f pp=%.5f boundK=%.5f bound=%.5f raw=%.5f target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f final=%.5f inputSteer=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f offset=%.4f planOffset=%.4f planGen=%d planMode=%s controlOK=%d escape=%d projectionLost=%d offTrack=%d boundaryEmergency=%d driftPhase=%s yawTarget=%.5f countersteer=%.5f writtenSteer=%.5f bodyErr=%.5f bodyYawRateTarget=%.5f slipTarget=%.5f pathKTarget=%.6f",
     carIndex,tostring(mode or (p.player and "PLAYER" or "AI_DRIFT")),
     safeNumber(state.diagFrame),safeNumber(state.diagTime),
     speed,math.max(0,safeNumber(dt)),
@@ -2062,7 +2073,9 @@ local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk,mode,steerInput
     p.emergencyEscape and 1 or 0,p.projectionLost and 1 or 0,
     p.offTrackRecovering and 1 or 0,p.boundaryEmergency and 1 or 0,
     tostring(p.driftPhase or "UNKNOWN"),safeNumber(p.yawRateTarget),
-    safeNumber(p.countersteerCommand),safeNumber(p.controlWrittenSteer,p.steer))
+    safeNumber(p.countersteerCommand),safeNumber(p.controlWrittenSteer,p.steer),
+    safeNumber(p.bodyHeadingError),safeNumber(p.bodyYawRateTarget),
+    safeNumber(p.driftSlipTarget),safeNumber(p.desiredPathCurvature))
 end
 
 local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
@@ -2138,7 +2151,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   elseif math.abs(target)>0.004 or math.abs(final)>0.004 then interval=0.25 end
   if p.steerDiagTimer>=interval then
     p.steerDiagTimer=p.steerDiagTimer-interval
-    H.log("STEER_DIAG id=%d mode=%s frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) inputSteer=%.5f v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.5f projDist=%.5f routeDelta=%.5f steerProjDelta=%.5f lateral=%.5f cross=%.5f head=%.6f latV=%.5f slip=%.6f yawEst=%.6f yawPhys=%.6f yawTarget=%.6f yawErr=%.6f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.6f,%.6f) targetDist=%.5f alpha=%.6f targetOffset=%.5f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d",
+    H.log("STEER_DIAG id=%d mode=%s frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) inputSteer=%.5f v=%.2f dt=%.3f straight=%d k0=%.6f k15=%.6f k30=%.6f k50=%.6f progress=%.5f projDist=%.5f routeDelta=%.5f steerProjDelta=%.5f lateral=%.5f cross=%.5f head=%.6f latV=%.5f slip=%.6f yawEst=%.6f yawPhys=%.6f yawTarget=%.6f yawErr=%.6f axleF=%.4f axleR=%.4f look=%.1f targetSrc=%s targetXY=(%.6f,%.6f) targetDist=%.5f alpha=%.6f targetOffset=%.5f planGen=%d planMode=%s ppK=%.6f ppSteer=%.5f boundErr=%.4f boundK=%.6f boundKSteer=%.5f boundSteer=%.5f yawFB=%.5f yawErr=%.4f raw=%.5f deadband=%d target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f rateLimited=%d final=%.5f lane=%.3f raceOffset=%.3f pass=%d returning=%d controlOK=%d bodyErr=%.5f bodyYawRateTarget=%.5f slipTarget=%.5f pathKTarget=%.6f",
       carIndex,tostring(p.player and "PLAYER_INPUT" or (state.testMode and "DRIFT_TEST_AI" or "AI_DRIFT")),
       safeNumber(state.diagFrame),safeNumber(state.diagTime),
       safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
@@ -2158,7 +2171,9 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
        p.deadbandActive and 1 or 0,target,
       safeNumber(p.steerFiltered),safeNumber(p.steerRateLimitDemand),safeNumber(p.steerRateLimitApplied),
       p.steerRateLimited and 1 or 0,final,safeNumber(p.laneOffsetCurrent),safeNumber(p.raceOffsetRaw),
-      safeNumber(p.overtakeSide),0,controlWriteOk==nil and -1 or (controlWriteOk and 1 or 0))
+      safeNumber(p.overtakeSide),0,controlWriteOk==nil and -1 or (controlWriteOk and 1 or 0),
+       safeNumber(p.bodyHeadingError),safeNumber(p.bodyYawRateTarget),
+       safeNumber(p.driftSlipTarget),safeNumber(p.desiredPathCurvature))
   end
   p.diagPreviousTarget=target
   p.diagPreviousFinal=final
