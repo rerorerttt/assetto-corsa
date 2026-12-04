@@ -686,28 +686,41 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.driftPhase=math.abs(p.slipAngle)>0.48 and "HOLD" or
     (math.abs(p.slipAngle)>0.16 and "BUILD" or "INITIATE")
 
-  -- Keep desired path yaw tied to geometric curvature, not instantaneous
-  -- pursuit error. The body has a separate fixed attitude target relative
-  -- to the route tangent; this is the primary yaw-stability signal.
-  local targetPathCurvature=raceTarget and safeNumber(raceTarget.k) or
-    safeNumber(current.k)/math.max(0.25,1.0-safeNumber(current.k)*laneTarget)
+  -- Track the velocity path with pure-pursuit curvature. The old controller
+  -- used only the road's nominal curvature here, leaving lateral/heading
+  -- recovery as a weak, separately-added steering term. During a drift that
+  -- let chassis attitude cancel the actual path correction.
+  local targetPathCurvature=pursuitCurvature
+  p.referencePathCurvature=raceTarget and safeNumber(raceTarget.k) or
+    safeNumber(current.k)
   p.desiredPathCurvature=targetPathCurvature
   local pathYawTarget=targetPathCurvature*math.max(0,speed)
   p.pathYawTarget=pathYawTarget
+
+  -- Slip angle is measured as velocity direction relative to the body, with
+  -- the sign convention used by readVehicleDynamics(). Since
+  -- pathYawRate = bodyYawRate - slipAngleRate, command the body yaw rate as
+  -- pathYawTarget + desiredSlipRate. A first-order slip-error dynamic gives
+  -- desiredSlipRate = targetRate - (actual-target)/tau.
   local targetSlip=safeNumber(p.driftSlipTarget)
+  local slipError=safeNumber(p.slipAngle)-targetSlip
+  local wheelbase=math.max(2.0,safeNumber(p.measuredWheelbase,2.63))
+  local slipTimeConstant=clamp(
+    0.35+wheelbase/(2.0*math.max(3.0,speed)),0.35,0.70)
+  local slipRecoveryRate=slipError/slipTimeConstant
+  local yawTarget=pathYawTarget-slipRecoveryRate+slipTargetRate
+  p.slipTrackingError=slipError
+  p.slipRecoveryRate=slipRecoveryRate
+  p.slipTimeConstant=slipTimeConstant
+  p.bodyYawRateTarget=yawTarget
+
+  -- Retain the geometric body-attitude error as telemetry only. It no longer
+  -- creates a second yaw command that can fight velocity-path tracking.
   local slipCos,slipSin=math.cos(targetSlip),math.sin(targetSlip)
   local bodyTargetFx=current.tx*slipCos-current.tz*slipSin
   local bodyTargetFz=current.tx*slipSin+current.tz*slipCos
-  local bodyHeadingError=signedAngle(fx,fz,bodyTargetFx,bodyTargetFz)
-  p.bodyHeadingError=bodyHeadingError
-  -- In the shape test, chassis attitude must settle gradually rather than
-  -- snapping back toward the target angle. The velocity path remains primary.
-  local bodyAttitudeGain=state.testMode and 0.42 or 1.25
-  local bodyAttitudeLimit=state.testMode and 0.34 or 1.10
-  local bodyAttitudeRate=clamp(bodyHeadingError*bodyAttitudeGain,
-    -bodyAttitudeLimit,bodyAttitudeLimit)
-  local yawTarget=pathYawTarget+slipTargetRate+bodyAttitudeRate
-  p.bodyYawRateTarget=yawTarget
+  p.bodyHeadingError=signedAngle(fx,fz,bodyTargetFx,bodyTargetFz)
+
   local guardDt=math.max(0.002,safeNumber(dt,0.02))
   local yawAcceleration=(p.yawRateFiltered-
     safeNumber(p.spinSafetyPreviousYaw,p.yawRateFiltered))/guardDt
@@ -735,13 +748,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.spinGuardYawExcess=math.max(0,math.abs(predictedYawRate)-yawEnvelope)
   p.spinGuardYawAcceleration=outwardYawAccel
 
-  -- Countersteer is derived from the measured front-axle velocity vector:
-  -- point the front tyres toward the direction in which that axle is moving.
-  -- This is the key actuator missing from the previous PP-dominated driver.
-  -- StateCar.steerLock is the steering-wheel lock in degrees, not the
-  -- road-wheel angle. Convert it with a typical steering ratio when the API
-  -- exposes the large steering-wheel value; direct road-wheel values remain
-  -- untouched. Clamp the result to plausible road-wheel limits.
+  -- Front-axle velocity supplies countersteer feed-forward. Yaw-rate feedback
+  -- closes the loop around the combined path/slip kinematics; it is not a
+  -- competing body-attitude controller.
   local steerLockDeg=safeNumber(p.measuredSteerLock,35.0)
   if steerLockDeg>90.0 then steerLockDeg=steerLockDeg/15.0 end
   local steerLockRad=math.rad(clamp(steerLockDeg,20.0,45.0))
@@ -749,14 +758,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if not p.vehicleDynamicsValid then
     frontAxleAngle=safeNumber(p.slipAngle)*0.55
   end
-  -- Axle-slip measurements are numerically meaningless near standstill:
-  -- the trace showed a false -0.54 rad front slip at 0.01 m/s, which
-  -- commanded full countersteer before the car had even begun to move.
-  -- Fade the measured-axle countersteer in only after usable road speed.
   local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
-  -- Axle-slip countersteer is deliberately softer in the circle test:
-  -- full-scale front-axle correction was overpowering the path controller
-  -- and abruptly removing the sustained slide.
   local countersteerGain=state.testMode and 0.18 or 0.52
   local countersteerLimit=state.testMode and 0.16 or 0.42
   local countersteer=clamp(
@@ -768,33 +770,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawFeedbackCurvature=clamp(
     yawError*yawFeedbackGain/math.max(5.0,speed),
     -yawFeedbackLimit,yawFeedbackLimit)
-  local yawFeedforwardCurvature=pathYawTarget/math.max(6.0,speed)
-  -- Velocity-path tracking is separate and secondary. Body attitude owns
-  -- arbitration: pursuit cannot cancel the correction restoring the
-  -- requested steady chassis angle.
-  local pathYawError=pathYawTarget-safeNumber(p.pathYawRateFiltered)
-  local pathYawFeedbackCurvature=clamp(
-    pathYawError*0.55/math.max(5.0,speed),-0.12,0.12)
-  local pathCorrection=(pursuitCurvature+pathYawFeedbackCurvature)*
-    CFG.CURVATURE_STEER_GAIN*0.34
+  -- Feed forward the complete required body yaw rate, including the slip
+  -- transition term. Do not add pure-pursuit curvature a second time.
+  local yawFeedforwardCurvature=yawTarget/math.max(6.0,speed)
   local yawFeedbackSteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
   local yawFeedforwardSteer=yawFeedforwardCurvature*
-    CFG.CURVATURE_STEER_GAIN*0.22
+    CFG.CURVATURE_STEER_GAIN
   local bodySteer=yawFeedbackSteer+countersteer
-  local pathSteer=pathCorrection+yawFeedforwardSteer
-  -- The velocity path is the non-negotiable reference: body-yaw correction
-  -- must never cancel the steering needed to keep the car on the circle.
-  -- Previously the path command was clipped to 45% of opposing bodySteer;
-  -- this allowed the chassis-attitude loop to steer the velocity vector out
-  -- of the test circle. Keep the path command intact and limit only the
-  -- opposing attitude/countersteer trim.
-  if bodySteer*pathSteer<0 then
-    local attitudeTrimLimit=math.max(0.025,math.abs(pathSteer)*0.35)
-    bodySteer=-(pathSteer>0 and 1 or -1)*
-      math.min(math.abs(bodySteer),attitudeTrimLimit)
-  end
-  -- Boundary protection gains authority only as the predicted body footprint
-  -- approaches an edge; it cannot continuously fight the attitude controller.
+  local pathSteer=yawFeedforwardSteer
   local boundaryAuthority=0.22+0.28*boundaryRisk
   local boundaryLimit=boundaryRisk>0.85 and 0.34 or 0.22
   local boundaryGuardSteer=clamp(
