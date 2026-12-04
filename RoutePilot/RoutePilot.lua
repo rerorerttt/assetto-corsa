@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.8 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.9 (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -30,7 +30,7 @@ if not okDriftTest or type(DriftTest) ~= "table" or not DriftTest.build then Dri
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
   CURVATURE_STEER_GAIN=4.5,
-  STEER_LIMIT=1.0, STEER_RATE=4.5, STEER_FILTER=0.08,
+  STEER_LIMIT=1.0, STEER_RATE=12.0, STEER_FILTER=0.025,
   MAX_LATERAL_ACCEL=12.0, BRAKE_ACCEL=8.5, PLAN_HORIZON=95.0,
   CURVE_MIN=0.002, GAS_GAIN=0.45, BRAKE_GAIN=0.60, MAX_GAS=1.0, MAX_BRAKE=1.0,
   SLIP_START=0.09, SLIP_FULL=0.45, SLIP_DAMP_MIN_SPEED=8.0,
