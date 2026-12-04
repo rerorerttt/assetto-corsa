@@ -144,7 +144,11 @@ function Controller.update(carIndex, car, dt, state)
   local predictedLateral=p.lateral+tangentLateralVelocity*0.55
   -- Track the centreline using the predicted position, not just the current
   -- projection. Keep a substantial reserve for the car body inside +/-3.5 m.
-  local pathCorrection=clamp(math.atan(predictedLateral/math.max(2.0,lookAhead*0.45)),-0.85,0.85)
+  -- Geometry.project defines positive lateral along the route's left normal.
+  -- Positive error therefore requires a negative velocity-angle correction.
+  -- The previous sign steered farther away from the circle and created the
+  -- growing spiral seen in the test trace.
+  local pathCorrection=clamp(-math.atan(predictedLateral/math.max(2.0,lookAhead*0.45)),-0.70,0.70)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
   local turnSign=p.turnSign or 1
@@ -180,13 +184,11 @@ function Controller.update(carIndex, car, dt, state)
   local slipError=wrapAngle(targetSlipAngle-measuredSlip)
   local targetYawRate=speed*curvature
   local yawRateError=targetYawRate-yawRate
-  -- The primary attitude loop must create and hold the requested body/velocity
-  -- angle. Yaw-rate feedback is only a smaller stabilizing term; it must not
-  -- cancel the drift-angle demand and turn the manoeuvre into grip driving.
-  -- Positive route yaw must be commanded when the body needs to rotate outward
-  -- relative to the velocity vector. The old slipError sign commanded the
-  -- opposite yaw, turning the car away from the circle.
-  local steer=clamp(-slipError*0.88+yawRateError*0.07,-0.58,0.58)
+  -- Stabilize the requested BODY ATTITUDE, not slip angle alone. The old
+  -- slip-only loop saturated steering while yaw rate exceeded the circular
+  -- target by almost 10x, producing a stationary donut. Heading error points
+  -- toward the desired body orientation; yaw feedback damps excess rotation.
+  local steer=clamp(headingError*0.55+yawRateError*0.18,-0.42,0.42)
 
   local rearSlip=wheelSlip(car)
   local targetSpeed=math.sqrt(9.0/math.max(0.025,math.abs(curvature)))
