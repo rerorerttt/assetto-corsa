@@ -528,7 +528,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local lateralVelocity=safeNumber(velocity.x)*(-current.tz)+
     safeNumber(velocity.z)*current.tx
   local previewTime=clamp(ahead/math.max(5.0,speed),0.35,1.25)
-  local predictedLateral=projection.lateral+lateralVelocity*previewTime
+  local predictedLateral=projection.lateral-laneOffsetCurrent+
+    lateralVelocity*previewTime
   local safePredicted=clamp(predictedLateral,safeMin,safeMax)
   local boundaryError=safePredicted-predictedLateral
   local boundaryDistance=math.max(6.0,ahead*0.50)
@@ -2196,9 +2197,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local route=state.routeGeometry
   if not route or not car.position then return false end
 
-  -- The path belongs to the vehicle CG, not the front axle. Circle geometry
-  -- is the right-lane centre; figure-eight geometry is the yellow centreline.
-  -- The nose may be several metres away during a drift and is not the target.
+  -- The path belongs to the vehicle CG, not the front axle. The circle's
+  -- geometric route is its original right-lane centre; the shared Driver
+  -- coordinator may smoothly move it to another reserved lane. The eight
+  -- remains locked to the yellow road axis.
   local position=car.position
   local locked=p.routeLocked==true and p.routeProgress~=nil
   -- Keep the projection on the next few metres of route progress. At the
@@ -2246,6 +2248,29 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local current=Geometry.sample(route,projection.s)
   if not current then return true end
 
+  -- Driver lane 1 is the right lane. The circle geometry is built on that
+  -- lane's centre, so a coordinator offset of -1.75 m means zero extra shift;
+  -- lane 2 (+1.75 m) means a +3.50 m shift from the right-lane route.
+  -- The eight never consumes lane offsets: its target is always lateral=0.
+  local laneOffsetTarget=0.0
+  if state.testLaneMode==true then
+    laneOffsetTarget=safeNumber(p.coordinatorOffset,
+      safeNumber(state.testLaneOriginOffset,-1.75))-
+      safeNumber(state.testLaneOriginOffset,-1.75)
+  end
+  local laneOffsetCurrent=safeNumber(p.testLaneOffsetCurrent,laneOffsetTarget)
+  local laneStep=clamp(speed*0.10,0.8,2.4)*math.max(0,dt)
+  laneOffsetCurrent=laneOffsetCurrent+
+    clamp(laneOffsetTarget-laneOffsetCurrent,-laneStep,laneStep)
+  p.testLaneOffsetCurrent=laneOffsetCurrent
+  local function laneAdjustedCurvature(k)
+    local denominator=1.0-safeNumber(k)*laneOffsetCurrent
+    if math.abs(denominator)<0.25 then
+      denominator=denominator<0 and -0.25 or 0.25
+    end
+    return safeNumber(k)/denominator
+  end
+
   -- Track the velocity vector along the recorded centreline. Body heading is
   -- intentionally different during a drift and must never be used as the
   -- route-following direction.
@@ -2262,7 +2287,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- Projection and curvature use the selected path: right-lane centre on
   -- the circle, yellow centreline on the eight. Preview strictly by route
   -- progress, never nearest world position, so the crossover keeps its branch.
-  local roadK=safeNumber(current.k)
+  local roadK=laneAdjustedCurvature(current.k)
   local cornerDistance=math.huge
   local previewRoadK=0
   local previewOppositeK=0
@@ -2278,7 +2303,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local d=previewStart
   while d<=previewEnd do
     local aheadSample=Geometry.sample(route,projection.s+d)
-    local k=safeNumber(aheadSample and aheadSample.k)
+    local k=laneAdjustedCurvature(aheadSample and aheadSample.k)
     local magnitude=math.abs(k)
     if magnitude>0.0022 and (cornerDistance==math.huge or d<cornerDistance) then
       cornerDistance=d
@@ -2304,7 +2329,9 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local lookahead=clamp(2.5+speed*0.16,2.8,4.8)
   local target=Geometry.sample(route,projection.s+lookahead)
   if not target then return true end
-  local dx,dz=target.x-position.x,target.z-position.z
+  local shiftedTargetX=target.x-target.tz*laneOffsetCurrent
+  local shiftedTargetZ=target.z+target.tx*laneOffsetCurrent
+  local dx,dz=shiftedTargetX-position.x,shiftedTargetZ-position.z
   local targetDistance=math.max(0.5,math.sqrt(dx*dx+dz*dz))
   local targetX,targetZ=dx/targetDistance,dz/targetDistance
   local pathAlpha=signedAngle(pathFx,pathFz,targetX,targetZ)
@@ -2325,12 +2352,12 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- Commit to the next lobe well before the crossover. The preview window
   -- scales with speed; the controller begins rotating early and reaches the
   -- full opposite curvature while there is still clear distance to turn.
-  local oppositeTurnWindow=clamp(16.0+speed*1.35,30.0,55.0)
+  local oppositeTurnWindow=clamp(22.0+speed*1.50,40.0,60.0)
   local turnAnticipation=0
   if previewOppositeDistance<=oppositeTurnWindow then
     turnAnticipation=clamp(
       (oppositeTurnWindow-previewOppositeDistance)/
-        math.max(1.0,oppositeTurnWindow*0.38),0,1)
+        math.max(1.0,oppositeTurnWindow*0.30),0,1)
     turnInK=roadK+(previewOppositeK-roadK)*turnAnticipation
     turnInDistance=previewOppositeDistance
   elseif math.abs(roadK)<0.0032 and math.abs(previewRoadK)>0.0022 then
@@ -2381,14 +2408,14 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
 
   p.testWheelAimValid=true
   p.testWheelAimAngleDeg=math.deg(pathAlpha)
-  p.testWheelAimLateral=projection.lateral
-  p.testWheelAimParallel=math.abs(projection.lateral)<=0.03
+  p.testWheelAimLateral=projection.lateral-laneOffsetCurrent
+  p.testWheelAimParallel=math.abs(p.testWheelAimLateral)<=0.03
   p.testWheelAimX,p.testWheelAimZ=targetX,targetZ
-  p.steeringTargetX,p.steeringTargetZ=target.x,target.z
+  p.steeringTargetX,p.steeringTargetZ=shiftedTargetX,shiftedTargetZ
   p.steeringTargetDistance=targetDistance
   p.steeringTargetSource="DRIFT_TEST_VELOCITY_PATH"
   p.headingError=signedAngle(pathFx,pathFz,current.tx,current.tz)
-  p.crossTrackError=-projection.lateral
+  p.crossTrackError=-(projection.lateral-laneOffsetCurrent)
   p.rawSteer=steer
   p.steerTarget=steer
   p.steer=steer
@@ -2410,11 +2437,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.pathCurvature=roadK
   p.corneringCurvature=math.abs(roadK)
   p.cornerWeaveBlend=1
-  p.emergencyEscape=false
-  p.emergencyTargetOffset=nil
-  p.passTargetIndex=nil
-  p.yieldingFor=nil
-  p.coordinatorOffset=nil
+  -- Lane ownership and transition fields are supplied by Driver.prepareTraffic.
+  -- Never clear them here: the next frame must continue the same reservation.
   p.driftPlan=nil
   p.driftPlanBlocked=false
   p.driftPlanBlockedDistance=nil
@@ -2498,7 +2522,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local previewYawTarget=turnInK*speed
   local previewYawError=previewYawTarget-p.testYawRateFiltered
   local previewTurnNear=turnInDistance<math.huge and
-    turnInDistance<=clamp(14.0+speed*1.15,24.0,36.0)
+    turnInDistance<=clamp(20.0+speed*1.45,32.0,50.0)
   local anticipatoryDemand=0
   if previewTurnNear and turnInK*previewYawError>0 then
     anticipatoryDemand=clamp((math.abs(previewYawError)-0.12)/0.75,0,1)*
@@ -2532,7 +2556,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
     H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f wheelspinTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f hbDemand=%.2f roadK=%.5f nextK=%.5f nextTurn=%.1f turnAhead=%.2f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
-      carIndex,safeNumber(projection.s),safeNumber(projection.lateral),
+      carIndex,safeNumber(projection.s),
+      safeNumber(projection.lateral-laneOffsetCurrent),
       safeNumber(projection.distance),math.deg(pathAlpha),
       math.deg(safeNumber(p.slipAngle)),
       math.deg(safeNumber(p.driftSlipTarget)),rearSlip,wheelspinTarget,yawTarget,
