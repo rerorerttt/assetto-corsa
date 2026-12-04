@@ -290,6 +290,14 @@ local function planTargetSpeed(p,speed)
   -- road-corner and weave curvature evaluated below.
   local zigzagBoost=(p.zigzagActive and 2.5 or 0.0)
   local target=p.cruiseSpeed+zigzagBoost
+  -- A generated 15 m circle is a drift-initiation test, not a high-speed
+  -- grip test. Hold a controllable entry speed until real chassis slip exists;
+  -- only then allow the slightly higher sustained-circle speed.
+  if state.testMode then
+    local measuredSlip=math.abs(safeNumber(p.slipAngle))
+    local driftBuildSpeed=measuredSlip<0.22 and 8.5 or 9.5
+    target=math.min(target,driftBuildSpeed)
+  end
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
@@ -735,7 +743,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Fade the measured-axle countersteer in only after usable road speed.
   local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
   local countersteer=clamp(
-    -frontAxleAngle/steerLockRad*0.28*countersteerAuthority,-0.28,0.28)
+    -frontAxleAngle/steerLockRad*0.52*countersteerAuthority,-0.42,0.42)
   local yawError=yawTarget-predictedYawRate
   local yawFeedbackCurvature=clamp(
     yawError*2.10/math.max(5.0,speed),-0.30,0.30)
@@ -753,9 +761,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     CFG.CURVATURE_STEER_GAIN*0.22
   local bodySteer=yawFeedbackSteer+countersteer
   local pathSteer=pathCorrection+yawFeedforwardSteer
+  -- The velocity path is the non-negotiable reference: body-yaw correction
+  -- must never cancel the steering needed to keep the car on the circle.
+  -- Previously the path command was clipped to 45% of opposing bodySteer;
+  -- this allowed the chassis-attitude loop to steer the velocity vector out
+  -- of the test circle. Keep the path command intact and limit only the
+  -- opposing attitude/countersteer trim.
   if bodySteer*pathSteer<0 then
-    pathSteer=-(bodySteer>0 and 1 or -1)*
-      math.min(math.abs(pathSteer),math.abs(bodySteer)*0.45)
+    local attitudeTrimLimit=math.max(0.025,math.abs(pathSteer)*0.35)
+    bodySteer=-(pathSteer>0 and 1 or -1)*
+      math.min(math.abs(bodySteer),attitudeTrimLimit)
   end
   -- Boundary protection gains authority only as the predicted body footprint
   -- approaches an edge; it cannot continuously fight the attitude controller.
@@ -2357,10 +2372,10 @@ function Drift.update(carIndex, car, dt)
     targetSpeed=math.min(targetSpeed,8.0)
   end
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
-  -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
-  -- Overtake state can change in this frame; rebuild the steering path before
-  -- issuing controls so the first lateral movement follows the reserved side.
-  if not p.projectionLost then updateDriftPlan(carIndex,car,p,speed,dt) end
+  -- updateDriftPlan is intentionally called once per physics frame. Calling
+  -- it again here decremented its timer twice and ran the optimiser twice,
+  -- causing needless replans and transient NO_PATH results. A traffic offset
+  -- change is consumed on the next physics frame; route steering remains live.
   p.targetSpeed = targetSpeed
 
   p.boundaryEmergency=false
