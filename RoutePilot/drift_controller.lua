@@ -555,14 +555,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local corridorImpossible=false
   local criticalOutside=false
   local currentBodyAngle=math.min(math.pi*0.5,
-    math.max(math.abs(signedAngle(fx,fz,current.tx,current.tz)),0.68))
+    math.max(math.abs(signedAngle(fx,fz,current.tx,current.tz)),0.82))
   local footprintEnvelope=halfWidth*math.abs(math.cos(currentBodyAngle))+
     halfLength*math.abs(math.sin(currentBodyAngle))+BOUND_MARGIN
   for distance=0,boundaryHorizon,2.0 do
     local q=Geometry.sample(route,projection.s+distance)
     if q then
       local qAngle=math.min(math.pi*0.5,
-        math.max(math.abs(signedAngle(fx,fz,q.tx,q.tz)),0.68))
+        math.max(math.abs(signedAngle(fx,fz,q.tx,q.tz)),0.82))
       local qEnvelope=halfWidth*math.abs(math.cos(qAngle))+
         halfLength*math.abs(math.sin(qAngle))+BOUND_MARGIN
       local qLeft,qRight=routeBoundsAtSample(q)
@@ -616,9 +616,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local rightClearance=criticalMax-criticalLateral
   local away=0
   if leftClearance+0.05<rightClearance then
-    away=1
-  elseif rightClearance+0.05<leftClearance then
     away=-1
+  elseif rightClearance+0.05<leftClearance then
+    away=1
   elseif lateralVelocity>0.10 then
     away=-1
   elseif lateralVelocity< -0.10 then
@@ -631,7 +631,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local boundarySteer=clamp(
     boundaryError*0.80-p.lateralVelocityFiltered*0.20,-0.95,0.95)
   if predictedClearance<1.75 and away~=0 then
-    local outwardSpeed=(away>0 and
+    local outwardSpeed=(away<0 and
       math.max(0,lateralVelocity) or math.max(0,-lateralVelocity))
     local edgePush=clamp((1.75-predictedClearance)*0.55+
       outwardSpeed*0.10,0,0.90)
@@ -750,7 +750,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Route curvature controls the velocity-path yaw rate, not the requested
   -- body-to-velocity angle. Hold the same large 0.68 rad (~39 deg) attitude
   -- on straights and corners; only a confirmed turn reversal changes its side.
-  local slipMagnitude=0.68
+  local slipMagnitude=0.82
   -- slipAngle is velocity relative to the body: in a left-hand corner
   -- the body points outside/right of the velocity vector, so the signed
   -- slip target is opposite to the route-curvature sign.
