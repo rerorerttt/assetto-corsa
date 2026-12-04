@@ -239,59 +239,13 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
         i=last+1
       end
     end
+    -- Drift mode holds a stable inner racing line. The former 240 m
+    -- outside-to-outside sweep and outside-in-out corner arc repeatedly sent
+    -- the car to the outer lane even on a constant-radius circle.
     local desiredOffsets={}
-    local function smooth5(t)
-      t=clamp(t,0,1)
-      return t*t*t*(t*(t*6-15)+10)
-    end
     for station=2,n do
       local lo,hi=bounds[station][1],bounds[station][2]
-      -- Sweep from one full-body-safe road edge to the other. This is a
-      -- distance-domain, piecewise quintic transition, not a sine weave:
-      -- the car reaches the edge, holds its side, then makes one broad,
-      -- continuously accelerating/decelerating cross-road transfer.
-      local roadDistance=progress+(station-1)*step
-      local sweepPeriod=240.0
-      local sweepHalf=sweepPeriod*0.5
-      local phase=roadDistance%sweepPeriod
-      local sweepT
-      if phase<=sweepHalf then
-        sweepT=smooth5(phase/sweepHalf)
-      else
-        sweepT=1.0-smooth5((phase-sweepHalf)/sweepHalf)
-      end
-      local desired=lo+(hi-lo)*sweepT
-
-      -- In a sustained corner, replace the straight sweep with one broad
-      -- outside -> inside -> outside arc. Blend its ends over several
-      -- stations so entering/exiting a corner cannot create a target jump.
-      for _,corner in ipairs(cornerProfiles) do
-        if station>=corner.first-3 and station<=corner.last+3 then
-          local cornerStart=math.max(2,corner.first)
-          local cornerEnd=math.min(n,corner.last)
-          local apex=clamp(corner.apex,cornerStart,cornerEnd)
-          local phaseAngle
-          if station<=apex then
-            phaseAngle=math.pi*(station-cornerStart)/
-              math.max(1,apex-cornerStart)
-          else
-            phaseAngle=math.pi+math.pi*(station-apex)/
-              math.max(1,cornerEnd-apex)
-          end
-          local profileWidth=math.min(
-            bounds[cornerStart][2]-bounds[cornerStart][1],
-            bounds[apex][2]-bounds[apex][1],
-            bounds[cornerEnd][2]-bounds[cornerEnd][1])
-          local half=math.max(0,profileWidth)*0.46
-          local arcTarget=preferred-corner.sign*half*math.cos(phaseAngle)
-          local enter=smooth5((station-(cornerStart-3))/3.0)
-          local leave=1.0-smooth5((station-cornerEnd)/3.0)
-          local blend=math.min(enter,leave)
-          desired=desired+(arcTarget-desired)*blend
-          break
-        end
-      end
-      desiredOffsets[station]=clamp(desired,lo,hi)
+      desiredOffsets[station]=clamp(preferred,lo,hi)
     end
 
     for i=2,n do
