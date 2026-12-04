@@ -298,7 +298,7 @@ local function planTargetSpeed(p,speed)
     -- Test speed is an explicit drift-test target, not a cap below the
     -- application's ordinary cruise speed. Enter at 9.5 m/s, then sustain
     -- 11 m/s once measurable chassis slip has developed.
-    target=measuredSlip<0.22 and 9.5 or 11.0
+    target=measuredSlip<0.20 and 10.5 or 11.5
   end
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
@@ -470,10 +470,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Ordinary driving and the post-pass return target the racing corridor,
   -- not the legacy left-lane slot. A discrete lane offset is active only
   -- while a pass or an explicit yield reservation is in progress.
-  p.baseLaneOffset=safeNumber(p.coordinatorOffset,
-    p.baseLaneOffset or roadCenter)
-  p.laneOffset=p.baseLaneOffset
-  local laneTarget=p.laneOffset or roadCenter
+  -- Drift controller is locked to the recorded yellow centreline. Traffic
+  -- lane reservations and old racing-line offsets must not move this target.
+  p.baseLaneOffset=0.0
+  p.laneOffset=0.0
+  p.coordinatorOffset=0.0
+  local laneTarget=0.0
   local corridorMin,corridorMax=safeCorridorForPreview(
     route,projection.s,ahead,car,fx,fz)
   local guardMin,guardMax=safeMin,safeMax
@@ -489,42 +491,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       guardMin,guardMax=center,center
     end
   end
-  local currentRace,raceTarget
-  local targetX,targetZ,targetPlanDistance
-  if state.testMode then
-    -- Drift-shape test has one immutable reference: the generated AI
-    -- centreline. Do not pass it through DriftLine's transition/optimizer.
-    currentRace=current
-    raceTarget=future
-    laneTarget=0.0
-    p.baseLaneOffset=0.0
-    p.laneOffset=0.0
-    p.raceOffsetRaw=0.0
-    p.raceOffsetCurrent=0.0
-    p.laneOffsetCurrent=0.0
-    targetX,targetZ=future.x,future.z
-  else
-    local planAdvance=p.driftPlanStartProgress and
-      routeGap(p.driftPlanStartProgress,projection.s) or 0
-    currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
-      DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
-    targetPlanDistance=ahead+math.max(0,planAdvance)
-    raceTarget=p.driftPlan and targetPlanDistance<=p.driftPlan.horizon and
-      DriftLine.sample(p.driftPlan,targetPlanDistance) or nil
-    if raceTarget then
-      p.raceOffsetRaw=raceTarget.offset
-      p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
-      p.laneOffsetCurrent=p.raceOffsetCurrent
-    else
-      local maxStep=1.8*math.max(0,dt or 0)
-      local previousOffset=p.laneOffsetCurrent or laneTarget
-      p.laneOffsetCurrent=previousOffset+
-        clamp(laneTarget-previousOffset,-maxStep,maxStep)
-    end
-    -- In ordinary Drift Mode, the dedicated plan is the velocity path.
-    targetX=raceTarget and raceTarget.x or future.x-future.tz*laneTarget
-    targetZ=raceTarget and raceTarget.z or future.z+future.tx*laneTarget
-  end
+  -- One reference for every drift mode: the exact recorded AI centreline.
+  -- No optimizer, lane reservation, weave, transition or lateral offset.
+  local currentRace,raceTarget=current,future
+  local targetX,targetZ,targetPlanDistance=future.x,future.z,ahead
+  laneTarget=0.0
+  p.baseLaneOffset=0.0
+  p.laneOffset=0.0
+  p.raceOffsetRaw=0.0
+  p.raceOffsetCurrent=0.0
+  p.laneOffsetCurrent=0.0
 
   -- In test mode targetX/targetZ are exactly a point on the generated
   -- centreline. No lane offset, optimiser output or transition is applied.
@@ -532,8 +508,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local targetDist=math.sqrt(dx*dx+dz*dz)
   p.steeringTargetX,p.steeringTargetZ=targetX,targetZ
   p.steeringTargetDistance=targetDist
-  p.steeringTargetSource=state.testMode and "TEST_CENTERLINE" or
-    (raceTarget and "DRIFT_PLAN" or "ROUTE_SPLINE")
+  p.steeringTargetSource="DRIFT_CENTERLINE"
   p.steeringTargetPlanDistance=state.testMode and ahead or targetPlanDistance
   p.steeringTargetOffset=state.testMode and 0.0 or
     (raceTarget and raceTarget.offset or laneTarget)
@@ -688,11 +663,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- The circle test must establish a visible sustained drift, not merely a
   -- small slip-angle deviation. Use the same physically meaningful 0.70-0.82
   -- rad target as Drift Mode, based on the measured circle curvature.
-  local slipMagnitude=clamp(0.70+cueK*1.8,0.68,0.82)
+  local slipMagnitude=clamp(0.42+cueK*1.6,0.42,0.55)
   local requestedSlip=-driftSign*slipMagnitude
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
   local slipBuildFade=clamp((speed-4.0)/4.0,0,1)
-  local slipRampRate=0.42
+  local slipRampRate=0.75
   local slipStep=slipRampRate*math.max(0.0,dt)*slipBuildFade
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
@@ -727,24 +702,23 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- The previous unconstrained slip correction could consume the entire
   -- required path yaw rate (or reverse it), so the car stopped following
   -- the circle while trying to build its target sideslip.
-  local requestedSlipCorrection=slipTargetRate-slipRecoveryRate
-  local slipCorrectionLimit=state.testMode and
-    math.max(0.10,math.abs(pathYawTarget)*0.65) or math.huge
-  local slipCorrectionRate=clamp(
-    requestedSlipCorrection,-slipCorrectionLimit,slipCorrectionLimit)
-  local yawTarget=pathYawTarget+slipCorrectionRate
-  p.slipTrackingError=slipError
-  p.slipRecoveryRate=slipRecoveryRate
-  p.slipCorrectionRate=slipCorrectionRate
-  p.slipTimeConstant=slipTimeConstant
-  p.bodyYawRateTarget=yawTarget
-
-  -- Retain the geometric body-attitude error as telemetry only. It no longer
-  -- creates a second yaw command that can fight velocity-path tracking.
+  -- Independently command the chassis attitude relative to the velocity
+  -- path. The path controller keeps the CG on the yellow line; this controller
+  -- rotates the body to the drift angle. Do not cap this correction by road
+  -- yaw: doing so made it mathematically impossible to initiate a drift.
   local slipCos,slipSin=math.cos(targetSlip),math.sin(targetSlip)
   local bodyTargetFx=current.tx*slipCos-current.tz*slipSin
   local bodyTargetFz=current.tx*slipSin+current.tz*slipCos
-  p.bodyHeadingError=signedAngle(fx,fz,bodyTargetFx,bodyTargetFz)
+  local bodyHeadingError=signedAngle(fx,fz,bodyTargetFx,bodyTargetFz)
+  local bodyHeadingTau=0.42
+  local bodyAttitudeYaw=clamp(bodyHeadingError/bodyHeadingTau,-1.8,1.8)
+  local yawTarget=pathYawTarget+bodyAttitudeYaw+slipTargetRate
+  p.slipTrackingError=slipError
+  p.slipRecoveryRate=slipRecoveryRate
+  p.slipCorrectionRate=bodyAttitudeYaw
+  p.slipTimeConstant=bodyHeadingTau
+  p.bodyHeadingError=bodyHeadingError
+  p.bodyYawRateTarget=yawTarget
 
   local guardDt=math.max(0.002,safeNumber(dt,0.02))
   local yawAcceleration=(p.yawRateFiltered-
@@ -786,8 +760,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
   local countersteerGain=0.52
   local countersteerLimit=0.42
+  -- Front-axle velocity points toward the required countersteer direction.
+  -- Keep this term independent from the centreline path feed-forward.
   local countersteer=clamp(
-    -frontAxleAngle/steerLockRad*countersteerGain*countersteerAuthority,
+    frontAxleAngle/steerLockRad*countersteerGain*countersteerAuthority,
     -countersteerLimit,countersteerLimit)
   local yawError=yawTarget-predictedYawRate
   local yawFeedbackGain=2.10
@@ -834,8 +810,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     end
   end
 
-  if not state.testMode and p.emergencyEscape and
-      p.emergencyTargetOffset~=nil then
+  if false and p.emergencyEscape and p.emergencyTargetOffset~=nil then
     local escapeTarget=clamp(p.emergencyTargetOffset,
       corridorMin or safeMin,corridorMax or safeMax)
     p.emergencyTargetOffset=escapeTarget
@@ -960,19 +935,17 @@ end
 
 local function updateDriftPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
-  if state.testMode then
-    -- The test route is already the requested trajectory. An optimizer adds
-    -- no value here and can move the target off-centre or fail with NO_PATH.
-    p.driftPlan=nil
-    p.driftPlanStartProgress=nil
-    p.driftPlanTargetOffset=0.0
-    p.driftPlanMode="TEST_CENTERLINE"
-    p.driftPlanFallback=nil
-    p.driftPlanSafetyLimited=false
-    p.driftPlanBlocked=false
-    p.driftPlanTimer=0.0
-    return
-  end
+  -- Drift never plans a second line. The recorded AI line is the only
+  -- trajectory; this also removes NO_PATH and optimizer-induced offsets.
+  p.driftPlan=nil
+  p.driftPlanStartProgress=nil
+  p.driftPlanTargetOffset=0.0
+  p.driftPlanMode="DRIFT_CENTERLINE"
+  p.driftPlanFallback=nil
+  p.driftPlanSafetyLimited=false
+  p.driftPlanBlocked=false
+  p.driftPlanTimer=0.0
+  return
   if p.offTrackRecovering then
     p.driftPlan=nil
     p.driftPlanBlocked=false
@@ -2066,7 +2039,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local speedError=safeNumber(targetSpeed)-safeNumber(speed)
   local rearSpin=math.max(0,safeNumber(p.wheelSlip))
   p.rearWheelSpinMetric=rearSpin
-  p.rearWheelSpinTarget=0.24
+  p.rearWheelSpinTarget=0.55
 
   local wheelspinError=p.rearWheelSpinTarget-rearSpin
   local slipDeficit=math.max(0,
