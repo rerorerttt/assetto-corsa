@@ -96,7 +96,7 @@ function Controller.update(carIndex, car, dt, state)
   local vx,vz=normalize(finite(velocity.x),finite(velocity.z))
   local hx,hz=normalize(finite(look.x),finite(look.z))
   local projectionHeading=speed>2.0 and {x=vx,z=vz} or {x=hx,z=hz}
-  local projected=Geometry.project(route,car.position,p.progress,projectionHeading,speed,dt,p.progress~=nil)
+  local projected=Geometry.project(route,car.position,p.progress,projectionHeading,speed,dt,p.progress~=nil,true)
   if not projected then
     p.lost=p.lost+dt
     local ok,c=pcall(ac.overrideCarControls,carIndex)
@@ -118,7 +118,7 @@ function Controller.update(carIndex, car, dt, state)
   -- Correct the velocity direction toward the centreline. The correction is
   -- deliberately small and distance-based; it never creates a lateral weave.
   local tangentAngle=math.atan2(target.tx,target.tz)
-  local pathCorrection=clamp(math.atan(p.lateral/math.max(5.0,lookAhead)),-0.24,0.24)
+  local pathCorrection=clamp(-math.atan(p.lateral/math.max(5.0,lookAhead)),-0.24,0.24)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
   local turnSign=p.turnSign or 1
@@ -148,23 +148,25 @@ function Controller.update(carIndex, car, dt, state)
   -- No independent line-following, angle and steering controllers compete.
   local headingError=wrapAngle(desiredBodyAngle-bodyAngle)
   local targetYawRate=-speed*curvature
-  targetYawRate=targetYawRate+clamp(headingError*2.2,-1.25,1.25)
   local yawRateError=targetYawRate-yawRate
-  local steer=clamp(yawRateError*0.48+headingError*0.42,-0.82,0.82)
+  -- Keep steering proportional and unsaturated for normal drift corrections.
+  -- Heading and yaw-rate feedback are deliberately one damped loop.
+  local steer=clamp(yawRateError*0.18+headingError*0.32,-0.58,0.58)
 
   local rearSlip=wheelSlip(car)
   local targetSpeed=math.sqrt(9.0/math.max(0.025,math.abs(curvature)))
   targetSpeed=clamp(targetSpeed,8.0,19.0)
   local speedError=targetSpeed-speed
   local gas
-  if speed<4.0 then
-    gas=0.78
-  elseif rearSlip~=nil then
-    local slipError=0.22-rearSlip
-    gas=clamp(0.72+slipError*0.85+clamp(speedError*0.06,-0.18,0.18),0.30,1.0)
+  if rearSlip~=nil then
+    -- slipRatio is a ratio, not a percentage. A value above 0.3 is already
+    -- substantial wheelspin; reduce torque instead of feeding the spin.
+    local slipError=0.16-rearSlip
+    gas=clamp(0.42+slipError*0.42+clamp(speedError*0.035,-0.12,0.12),0.06,0.78)
   else
-    gas=clamp(0.76+speedError*0.045,0.35,1.0)
+    gas=clamp(0.42+speedError*0.035,0.12,0.72)
   end
+  if speed<2.0 then gas=math.min(gas,0.38) end
   local brake=0
   if speed>targetSpeed+2.5 then
     brake=clamp((speed-targetSpeed-2.5)*0.12,0,0.35)
