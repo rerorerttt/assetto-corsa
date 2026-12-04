@@ -100,8 +100,12 @@ local function routeProjection(car, hintSeg, allowGlobal, hintProgress, speed, d
   local locked=allowGlobal ~= true and hintProgress ~= nil
   local projectionSpeed=speed or safeNumber(car.speedMs)
   local projectionDt=dt or 0.05
+  -- Drift projection follows the actual velocity vector, not the chassis
+  -- nose. The body is intentionally yawed away from the yellow line.
+  local projectionHeading=car.velocity and projectionSpeed>1.0 and
+    car.velocity or car.look
   local result = Geometry.project(state.routeGeometry, car.position,
-    hintProgress, car.look, projectionSpeed, projectionDt, locked)
+    hintProgress, projectionHeading, projectionSpeed, projectionDt, locked)
   if not result and locked then
     -- A temporary local-window miss must not turn into a full-brake command.
     -- Reacquire globally only when the candidate is nearby, heading-compatible
@@ -125,7 +129,7 @@ local function routeProjection(car, hintSeg, allowGlobal, hintProgress, speed, d
   end
   if not result then return nil end
   if recovery and safeNumber(result.distance,math.huge)>100.0 then return nil end
-  if not locked and not recovery and not initialProjectionValid(result,car.look) then return nil end
+  if not locked and not recovery and not initialProjectionValid(result,projectionHeading) then return nil end
   return result.s, result.lateral, result.seg, result.t, result.distance,
     result.tx, result.tz
 end
@@ -2070,10 +2074,12 @@ function Drift.update(carIndex, car, dt)
     -- Off-track recovery may use a nearby global projection, but only when
     -- heading and route-progress continuity agree. This avoids jumping to a
     -- different branch at a crossing while still allowing a car to rejoin.
+    local projectionHeading=car.velocity and speed>1.0 and
+      car.velocity or car.look
     local candidate=Geometry.project(state.routeGeometry,car.position,nil,
-      car.look,speed,dt,false)
+      projectionHeading,speed,dt,false)
     if candidate and candidate.distance<=30.0 then
-      local hx,hz=normalize2(car.look.x,car.look.z)
+      local hx,hz=normalize2(projectionHeading.x,projectionHeading.z)
       local alignment=hx*candidate.tx+hz*candidate.tz
       local delta=candidate.s-previousRouteProgress
       if state.loopRoute then
