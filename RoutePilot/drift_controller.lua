@@ -448,7 +448,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     if math.abs(lateralError)>0.015 then
       local dx,dz=aim.x-car.position.x,aim.z-car.position.z
       local targetX,targetZ=normalize2(dx,dz)
-      local blend=clamp(math.abs(lateralError)/0.35,0,1)
+      local blend=clamp((math.abs(lateralError)-0.05)/0.30,0,1)
       desiredX,desiredZ=normalize2(
         current.tx*(1.0-blend)+targetX*blend,
         current.tz*(1.0-blend)+targetZ*blend)
@@ -461,7 +461,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     p.testWheelAimValid=true
     p.testWheelAimAngleDeg=math.deg(wheelAngle)
     p.testWheelAimLateral=lateralError
-    p.testWheelAimParallel=math.abs(lateralError)<=0.15
+    p.testWheelAimParallel=math.abs(lateralError)<=0.05
     p.testWheelAimX,p.testWheelAimZ=desiredX,desiredZ
     p.steeringTargetX,p.steeringTargetZ=aim.x,aim.z
     p.steeringTargetDistance=math.sqrt(
