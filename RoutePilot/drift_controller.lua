@@ -2198,13 +2198,17 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- axle made the controller chase a false lateral error and amplify yaw.
   local position=car.position
   local locked=p.routeLocked==true and p.routeProgress~=nil
+  -- Keep the projection on the next few metres of route progress. At the
+  -- eight's crossover, a world-nearest projection can land on the other lobe
+  -- and silently skip the turn even though both branches occupy the same spot.
+  local progressWindow=math.max(4.0,speed*dt*3.0+1.5)
   local projection=Geometry.project(route,position,p.routeProgress,
-    nil,speed,dt,locked)
+    nil,speed,dt,locked,progressWindow)
   if not projection and locked then
     local candidate=Geometry.project(route,position,nil,nil,speed,dt,false)
     if candidate and candidate.distance<=20.0 then
       local delta=routeGap(p.routeProgress,candidate.s)
-      if math.abs(delta)<=math.max(18.0,speed*dt*5.0+10.0) then
+      if math.abs(delta)<=progressWindow then
         projection=candidate
       end
     end
