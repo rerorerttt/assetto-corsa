@@ -295,8 +295,10 @@ local function planTargetSpeed(p,speed)
   -- only then allow the slightly higher sustained-circle speed.
   if state.testMode then
     local measuredSlip=math.abs(safeNumber(p.slipAngle))
-    local driftBuildSpeed=measuredSlip<0.22 and 8.5 or 9.5
-    target=math.min(target,driftBuildSpeed)
+    -- Test speed is an explicit drift-test target, not a cap below the
+    -- application's ordinary cruise speed. Enter at 9.5 m/s, then sustain
+    -- 11 m/s once measurable chassis slip has developed.
+    target=measuredSlip<0.22 and 9.5 or 11.0
   end
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
@@ -667,17 +669,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- body sideslip on a sustained circle. Ramp it in after the car is moving.
   local cueK=detectedCorner and math.abs(safeNumber(p.corneringCurvature)) or
     math.abs(safeNumber(current.k))
-  -- The shape test needs a stable, sustainable slip angle. The former
-  -- 0.70-0.82 rad target demanded an extreme chassis attitude, then the
-  -- high-gain yaw and axle loops fought each other and snapped the car straight.
-  -- Keep the test in a continuous 0.48 rad slide; ordinary Drift Mode retains
-  -- its existing target and ramp.
-  local slipMagnitude=state.testMode and 0.48 or
-    clamp(0.70+cueK*1.8,0.68,0.82)
+  -- The circle test must establish a visible sustained drift, not merely a
+  -- small slip-angle deviation. Use the same physically meaningful 0.70-0.82
+  -- rad target as Drift Mode, based on the measured circle curvature.
+  local slipMagnitude=clamp(0.70+cueK*1.8,0.68,0.82)
   local requestedSlip=-driftSign*slipMagnitude
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
   local slipBuildFade=clamp((speed-4.0)/4.0,0,1)
-  local slipRampRate=state.testMode and 0.20 or 0.42
+  local slipRampRate=0.42
   local slipStep=slipRampRate*math.max(0.0,dt)*slipBuildFade
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
@@ -714,7 +713,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- the circle while trying to build its target sideslip.
   local requestedSlipCorrection=slipTargetRate-slipRecoveryRate
   local slipCorrectionLimit=state.testMode and
-    math.max(0.10,math.abs(pathYawTarget)*0.35) or math.huge
+    math.max(0.10,math.abs(pathYawTarget)*0.65) or math.huge
   local slipCorrectionRate=clamp(
     requestedSlipCorrection,-slipCorrectionLimit,slipCorrectionLimit)
   local yawTarget=pathYawTarget+slipCorrectionRate
@@ -769,14 +768,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     frontAxleAngle=safeNumber(p.slipAngle)*0.55
   end
   local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
-  local countersteerGain=state.testMode and 0.18 or 0.52
-  local countersteerLimit=state.testMode and 0.16 or 0.42
+  local countersteerGain=0.52
+  local countersteerLimit=0.42
   local countersteer=clamp(
     -frontAxleAngle/steerLockRad*countersteerGain*countersteerAuthority,
     -countersteerLimit,countersteerLimit)
   local yawError=yawTarget-predictedYawRate
-  local yawFeedbackGain=state.testMode and 0.90 or 2.10
-  local yawFeedbackLimit=state.testMode and 0.18 or 0.30
+  local yawFeedbackGain=2.10
+  local yawFeedbackLimit=0.30
   local yawFeedbackCurvature=clamp(
     yawError*yawFeedbackGain/math.max(5.0,speed),
     -yawFeedbackLimit,yawFeedbackLimit)
@@ -978,14 +977,9 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   local routeNow=Geometry.sample(state.routeGeometry,p.routeProgress)
   local turnSign=routeNow and math.abs(safeNumber(routeNow.k))>0.00035 and
     (routeNow.k>0 and 1 or -1) or 0
-  -- The test circle must run parallel to its inner boundary, not aim at it.
-  -- A 0.65 m inward offset left too little room for the swept body at the
-  -- requested drift angle: the front/rear corners clipped the inner wall,
-  -- then the boundary correction threw the car across the corridor.
-  -- Use a small, constant concentric offset in the shape test; the validated
-  -- drift-body envelope still reserves the required clearance on both sides.
-  -- Ordinary Drift Mode keeps its established 0.65 m inner-line preference.
-  local innerLineOffset=state.testMode and 0.25 or 0.65
+  -- The shape test follows the generated AI line itself. Do not shift the
+  -- trajectory toward either side of the recorded corridor.
+  local innerLineOffset=0.0
   local innerOffset=mid+turnSign*innerLineOffset
   local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or
     clamp(innerOffset,bl+0.25,br-0.25)
