@@ -1036,7 +1036,7 @@ function script.update(dt)
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
     if state.enabled and #state.nodes>=2 then
-      if state.driftMode and Drift then
+      if state.driftMode and Drift and not state.testDrift.active then
         -- Drift owns every AI control channel while active; no second writer.
         local driftControlStatus=Drift.updateAll(sim,dt,writeLog,teleportHome)
         if driftControlStatus then state.status=driftControlStatus end
