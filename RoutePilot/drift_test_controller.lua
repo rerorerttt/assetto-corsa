@@ -124,14 +124,6 @@ function Controller.update(carIndex, car, dt, state)
   local rawMin=finite(state.testBoundsL[bi],-1.5)*(1-bt)+finite(state.testBoundsL[bj],-1.5)*bt
   local rawMax=finite(state.testBoundsR[bi],1.5)*(1-bt)+finite(state.testBoundsR[bj],1.5)*bt
   if rawMin>rawMax then rawMin,rawMax=rawMax,rawMin end
-  local bodyMargin=1.85
-  local safeMin=rawMin+bodyMargin
-  local safeMax=rawMax-bodyMargin
-  if safeMin>=safeMax then
-    safeMin=(rawMin+rawMax)*0.5-0.20
-    safeMax=(rawMin+rawMax)*0.5+0.20
-  end
-
   local lookAhead=clamp(3.5+speed*0.28,5.0,9.0)
   local target=Geometry.sample(route,p.progress+lookAhead)
   if not target then return false,"LOOKAHEAD_FAILED" end
@@ -166,15 +158,38 @@ function Controller.update(carIndex, car, dt, state)
     end
   end
   p.turnSign=turnSign
-  local driftAngle=math.rad(32)
+  local driftAngle=math.rad(39)
   -- Curvature sign follows Geometry.angle(): positive means a LEFT turn.
   -- headingAngle() has the opposite numeric orientation (positive is RIGHT),
   -- so the body must rotate by -turnSign*driftAngle from the velocity vector.
-  local desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
-
   local bodyAngle=headingAngle(look)
   local velocityAngle=headingAngle({x=vx,z=vz})
   local measuredSlip=wrapAngle(velocityAngle-bodyAngle)
+  local desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
+
+  -- Reserve the actual rotated rectangle, not a fixed 1.85 m guess. The
+  -- target body angle includes the path correction; the measured angle is
+  -- included as well so a transient yaw overshoot cannot put the body outside.
+  local size=car.aabbSize
+  local halfWidth=math.max(0.75,finite(size and size.x,2.0)*0.5)
+  local halfLength=math.max(1.5,finite(size and size.z,4.5)*0.5)
+  local routeAngle=headingAngle({x=current.tx,z=current.tz})
+  local actualBodyOffset=wrapAngle(bodyAngle-routeAngle)
+  local targetBodyOffset=wrapAngle(desiredBodyAngle-routeAngle)
+  local function footprintEnvelope(offset)
+    offset=math.min(PI*0.5,math.abs(offset))
+    return halfWidth*math.abs(math.cos(offset))+
+      halfLength*math.abs(math.sin(offset))+0.22
+  end
+  local bodyEnvelope=math.max(
+    footprintEnvelope(actualBodyOffset),footprintEnvelope(targetBodyOffset))
+  local safeMin=rawMin+bodyEnvelope
+  local safeMax=rawMax-bodyEnvelope
+  local corridorFit=safeMin<safeMax
+  if not corridorFit then
+    local center=(rawMin+rawMax)*0.5
+    safeMin,safeMax=center,center
+  end
   local localYaw=car.localAngularVelocity or car.angularVelocity
   -- CSP localAngularVelocity.y has the opposite sign to RoutePilot's
   -- X/Z route convention. Match the already-tested sign conversion in
@@ -187,13 +202,29 @@ function Controller.update(carIndex, car, dt, state)
   -- turn, a left drift has positive measured slip and a right drift negative.
   local targetSlipAngle=turnSign*driftAngle
   local slipError=wrapAngle(targetSlipAngle-measuredSlip)
+  -- When the predicted centre approaches or crosses the full-body-safe
+  -- interval, bias the velocity path decisively back inward while preserving
+  -- the requested 39-degree body-to-velocity angle.
+  local safePredicted=clamp(predictedLateral,safeMin,safeMax)
+  local boundaryError=predictedLateral-safePredicted
+  local boundaryCorrection=clamp(
+    boundaryError*0.32+tangentLateralVelocity*0.10,-0.35,0.35)
+  local clearance=math.min(predictedLateral-safeMin,safeMax-predictedLateral)
+  if math.abs(boundaryError)<0.05 and clearance<0.65 then
+    boundaryCorrection=clamp(tangentLateralVelocity*0.14,-0.22,0.22)
+  end
+  pathCorrection=clamp(pathCorrection+boundaryCorrection,-0.70,0.70)
+  desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
+  desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
+  headingError=signedAngle(hx,hz,math.sin(desiredBodyAngle),math.cos(desiredBodyAngle))
+
   local targetYawRate=speed*curvature
   local yawRateError=targetYawRate-yawRate
   -- Stabilize the requested BODY ATTITUDE, not slip angle alone. The old
   -- slip-only loop saturated steering while yaw rate exceeded the circular
   -- target by almost 10x, producing a stationary donut. Heading error points
   -- toward the desired body orientation; yaw feedback damps excess rotation.
-  local steer=clamp(headingError*0.55+yawRateError*0.18,-0.42,0.42)
+  local steer=clamp(headingError*0.68+yawRateError*0.16,-0.50,0.50)
 
   local rearSlip=wheelSlip(car)
   local targetSpeed=math.sqrt(9.0/math.max(0.025,math.abs(curvature)))
@@ -208,6 +239,7 @@ function Controller.update(carIndex, car, dt, state)
     gas=clamp(0.62+speedError*0.025,0.42,0.76)
   end
   if speed<2.0 then gas=math.min(gas,0.42) end
+  if not corridorFit then gas=math.min(gas,0.42) end
   local brake=0
   if speed>targetSpeed+2.5 then
     brake=clamp((speed-targetSpeed-2.5)*0.12,0,0.35)
@@ -217,7 +249,7 @@ function Controller.update(carIndex, car, dt, state)
   -- car body at the requested drift angle. Predict the centre's lateral
   -- position before the next control interval; never use a map-edge radius.
   local safeLateral=clamp(predictedLateral,safeMin,safeMax)
-  local boundaryError=predictedLateral-safeLateral
+  boundaryError=predictedLateral-safeLateral
   local movingOutward=(predictedLateral>safeMax and tangentLateralVelocity>0) or
     (predictedLateral<safeMin and tangentLateralVelocity<0)
   -- A boundary error is corrected by steering back toward the centreline.
@@ -253,6 +285,9 @@ function Controller.update(carIndex, car, dt, state)
   p.predictedLateral=predictedLateral
   p.safeMin=safeMin
   p.safeMax=safeMax
+  p.bodyEnvelope=bodyEnvelope
+  p.actualBodyOffset=actualBodyOffset
+  p.targetBodyOffset=targetBodyOffset
   p.boundaryError=boundaryError
   p.targetAngle=desiredBodyAngle
   p.desiredVelocityAngle=desiredVelocityAngle
@@ -277,8 +312,8 @@ end
 function Controller.telemetryLine(carIndex, car, p)
   if not p then return string.format("DRIFT_TEST car=%d state=NO_STATE",carIndex or 0) end
   return string.format(
-    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg path_corr=%.1fdeg head_err=%.1fdeg body_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
-    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
+    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] body_env=%.2f body_offset=%.1fdeg target_body_offset=%.1fdeg bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg path_corr=%.1fdeg head_err=%.1fdeg body_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
+    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.bodyEnvelope),math.deg(finite(p.actualBodyOffset)),math.deg(finite(p.targetBodyOffset)),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
     math.deg(finite(p.targetSlipAngle)),math.deg(finite(p.pathCorrection)),math.deg(finite(p.headingError)),math.deg(finite(p.targetAngle)),
     finite(p.yawRate),finite(p.targetYawRate),finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
     tostring(p.slipValid),finite(p.progress),finite(p.stable))
