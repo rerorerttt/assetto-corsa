@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.10 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.11 (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -859,7 +859,7 @@ end
 local function makeSavedRouteGeometry()
   local count=#state.nodes
   if count<3 then return nil,"SAVED_ROUTE_MISSING" end
-  local nodes,left,right,boundsL,boundsR={}, {}, {}, {}, {}
+  local nodes,left,right,boundsL,boundsR,leftVisible,rightVisible={}, {}, {}, {}, {}, {}, {}
   for i=1,count do
     local src=state.nodes[i]
     nodes[i]=vec3(src.x,src.y,src.z)
@@ -873,9 +873,11 @@ local function makeSavedRouteGeometry()
     local nx,nz=-tz,tx
     left[i]=vec3(nodes[i].x+nx*math.abs(boundsL[i]),nodes[i].y,nodes[i].z+nz*math.abs(boundsL[i]))
     right[i]=vec3(nodes[i].x-nx*math.abs(boundsR[i]),nodes[i].y,nodes[i].z-nz*math.abs(boundsR[i]))
+    leftVisible[i],rightVisible[i]=true,true
   end
   local geometry={
     shape="saved_route",nodes=nodes,left=left,right=right,
+    leftVisible=leftVisible,rightVisible=rightVisible,
     boundsL=boundsL,boundsR=boundsR,width=0,loop=state.loopRoute==true,
   }
   for i=1,count do geometry.width=geometry.width+math.abs(boundsL[i])+math.abs(boundsR[i]) end
@@ -1551,5 +1553,5 @@ if ac.onRelease then
 end
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.10 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
+writeLog("ROUTEPILOT 0.9.11 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
 flushLog()
