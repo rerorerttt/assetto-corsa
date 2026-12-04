@@ -2270,7 +2270,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local lateralVelocity=vx*(-current.tz)+vz*current.tx
   local previewTime=clamp(lookahead/math.max(4.0,speed),0.30,0.85)
   local predictedLateral=projection.lateral+lateralVelocity*previewTime
-  local lateralCorrection=clamp(-predictedLateral*0.035,-0.16,0.16)
+  local lateralCorrection=clamp(-predictedLateral*0.055,-0.24,0.24)
   local desiredCurvature=pursuitCurvature+lateralCorrection
   local pathYawTarget=desiredCurvature*math.max(0,speed)
 
@@ -2282,14 +2282,16 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     p.driftSlipSign=driftSign
   end
   if driftSign==0 then driftSign=1 end
-  local requestedSlip=-driftSign*0.42
+  -- Hold a committed 34-38 degree body angle; the velocity path, not the nose,
+  -- remains locked to the inner lane centre.
+  local requestedSlip=-driftSign*0.62
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0)
-  local slipBuildRate=0.38*clamp((speed-2.0)/3.0,0,1)
+  local slipBuildRate=0.30*clamp((speed-4.0)/4.0,0,1)
   local slipStep=slipBuildRate*math.max(0,dt)
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
   local slipError=p.driftSlipTarget-safeNumber(p.slipAngle)
-  local slipRateCommand=clamp(slipError*0.85,-0.55,0.55)
+  local slipRateCommand=clamp(slipError*0.95,-0.62,0.62)
 
   -- Convert desired path rotation plus drift-angle correction into a yaw-rate
   -- target. Use the measured physical yaw rate (sign-converted to the route
@@ -2358,11 +2360,75 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- so the car can sustain a controlled slide instead of entering an
   -- unrecoverable high-speed spin.
   local plannedSpeed=planTargetSpeed(p,speed)
-  local curveSpeed=math.sqrt(6.0/math.max(0.002,math.abs(roadK)))
-  p.targetSpeed=math.min(plannedSpeed,curveSpeed)
-  p.targetSpeed=clamp(p.targetSpeed,5.5,20.0)
+  local curveSpeed=math.sqrt(8.0/math.max(0.002,math.abs(roadK)))
+  p.targetSpeed=clamp(math.min(plannedSpeed,curveSpeed),4.5,22.0)
   readWheelSlip(car,p)
-  calculateThrottle(p,speed,p.targetSpeed,dt)
+
+  -- Detect a failed launch from actual route progress, not wheelspin alone.
+  -- If the car is spinning its tyres but making no forward progress, reduce
+  -- torque instead of digging itself deeper into a stationary burnout.
+  local progressStep=math.abs(safeNumber(p.frameProgressDelta))
+  if speed<2.4 and progressStep<0.035 then
+    p.testStuckT=(p.testStuckT or 0)+math.max(0,dt)
+  else
+    p.testStuckT=math.max(0,(p.testStuckT or 0)-dt*2.0)
+  end
+  local stuck=p.testStuckT>1.15
+  local courseError=math.abs(predictedLateral)
+  local outwardDrift=predictedLateral*lateralVelocity>0
+  local courseRisk=clamp((courseError-0.30)/1.25,0,1)
+  if outwardDrift then courseRisk=math.max(courseRisk,
+    clamp((courseError-0.15)/0.95,0,1)) end
+  p.testCourseRisk=courseRisk
+  p.testStuck=stuck
+
+  -- Rear tyre slip is the throttle feedback signal. Keep a moderate,
+  -- continuous wheelspin band; do not kill the slide for ordinary slip.
+  local rearSlip=math.max(0,safeNumber(p.wheelSlip))
+  local speedError=p.targetSpeed-speed
+  local gas=clamp(0.78+speedError*0.045,0.28,0.96)
+  local wheelspinTrim=1.0-0.62*clamp((rearSlip-0.38)/0.90,0,1)
+  if rearSlip<0.10 and speed>3.5 then
+    wheelspinTrim=math.min(1.0,wheelspinTrim+0.08)
+  end
+  gas=gas*wheelspinTrim
+
+  -- A growing cross-track error or a yaw response that cannot hold the
+  -- velocity path calls for less speed and torque, never more throttle.
+  local courseTrim=1.0-0.62*courseRisk
+  gas=gas*courseTrim
+  p.targetSpeed=p.targetSpeed*(1.0-0.38*courseRisk)
+  if stuck then
+    gas=math.min(gas,0.30)
+    p.targetSpeed=math.min(p.targetSpeed,3.0)
+  end
+  if speed>p.targetSpeed+2.0 then
+    gas=math.min(gas,0.12)
+  end
+  p.gasCommand=clamp(gas,0,1)
+  local previousGas=safeNumber(p.testGasFiltered,safeNumber(p.gas))
+  local gasRate=p.gasCommand<previousGas and 3.8 or 1.25
+  p.testGasFiltered=previousGas+clamp(p.gasCommand-previousGas,
+    -gasRate*math.max(0,dt),gasRate*math.max(0,dt))
+  p.gas=clamp(p.testGasFiltered,0,1)
+  p.brake=0
+
+  -- The handbrake is a short rear-axle rotation assist, not a permanent
+  -- drag brake. Pulse it only when the requested yaw is missing AND the
+  -- car is drifting toward the edge of its lane.
+  local yawDeficit=yawError*yawTarget>0 and math.abs(yawError) or 0
+  local handbrakeDemand=clamp((yawDeficit-0.20)/0.65,0,1)*
+    clamp((courseError-0.30)/1.0,0,1)
+  if outwardDrift then handbrakeDemand=math.max(handbrakeDemand,
+    clamp((yawDeficit-0.15)/0.55,0,1)*clamp(courseError/1.1,0,1)) end
+  p.testHandbrakePhase=((p.testHandbrakePhase or 0)+math.max(0,dt))%0.72
+  local handbrake=0
+  if speed>5.5 and not stuck and handbrakeDemand>0.12 and
+      p.testHandbrakePhase<0.13 then
+    handbrake=0.10+0.16*handbrakeDemand
+  end
+  p.handbrake=handbrake
+  if handbrake>0 then p.gas=p.gas*(1.0-0.35*handbrakeDemand) end
 
   local ok,controls=pcall(ac.overrideCarControls,carIndex)
   if ok and controls then
@@ -2370,18 +2436,19 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     controls.steer=steer
     controls.gas=p.gas
     controls.brake=p.brake
-    controls.handbrake=0
+    controls.handbrake=handbrake
   end
   p.controlWriteOk=ok and controls~=nil
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneCenterError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
       carIndex,safeNumber(projection.s),safeNumber(projection.lateral),
       safeNumber(projection.distance),math.deg(pathAlpha),
       math.deg(safeNumber(p.slipAngle)),
-      math.deg(safeNumber(p.driftSlipTarget)),yawTarget,
-      p.testYawRateFiltered,yawError,roadK,steer,lookahead,speed,
+      math.deg(safeNumber(p.driftSlipTarget)),rearSlip,yawTarget,
+      p.testYawRateFiltered,yawError,courseRisk,stuck and 1 or 0,
+      handbrake,roadK,steer,lookahead,speed,
       safeNumber(p.targetSpeed),safeNumber(p.gas),safeNumber(p.brake),
       p.controlWriteOk and 1 or 0)
   end
