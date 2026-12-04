@@ -388,8 +388,10 @@ local function recordSecondTelemetry(sim)
     local car=ac.getCar(0)
     local p=testDriftState.p[0]
     if car and car.isActive and p and Drift and Drift.telemetryLine then
-      writeLog("%s TEST_MODE=DRIFT_TEST TEST_SHAPE=%s",
-        Drift.telemetryLine(0,car,p),tostring(state.testDrift.shape))
+      writeLog("%s TEST_MODE=DRIFT_TEST TEST_SHAPE=%s HYBRID=%s TARGET_RIGHT_OFFSET=%.2f PEDALS=%s",
+        Drift.telemetryLine(0,car,p),tostring(state.testDrift.shape),
+        tostring(state.testDrift.hybrid),safeNumber(p.coordinatorOffset),
+        state.testDrift.hybrid and "USER" or "AI")
       any=true
     end
   else
