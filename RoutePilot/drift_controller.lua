@@ -2010,7 +2010,7 @@ local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk,mode,steerInput
   if p.dynTraceTimer>interval then p.dynTraceTimer=0 end
   local controlStatus=controlWriteOk==nil and -1 or (controlWriteOk and 1 or 0)
   local pos=car.position
-  H.log("DYN_TRACE id=%d mode=%s frame=%d time=%.4f v=%.3f dt=%.4f pos=(%.6f,%.6f,%.6f) look=(%.6f,%.6f,%.6f) worldV=(%.5f,%.5f,%.5f) localV=(%.5f,%.5f,%.5f) omega=(%.6f,%.6f,%.6f) route=%.4f lateral=%.5f cross=%.5f head=%.6f roadK=%.7f slip=%.6f latV=%.5f yawLook=%.6f yawPhys=%.6f axleF=%.5f axleR=%.5f wheelSlip=%.5f pp=%.5f boundK=%.5f bound=%.5f raw=%.5f target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f final=%.5f inputSteer=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f offset=%.4f planOffset=%.4f planGen=%d planMode=%s controlOK=%d",
+  H.log("DYN_TRACE id=%d mode=%s frame=%d time=%.4f v=%.3f dt=%.4f pos=(%.6f,%.6f,%.6f) look=(%.6f,%.6f,%.6f) worldV=(%.5f,%.5f,%.5f) localV=(%.5f,%.5f,%.5f) omega=(%.6f,%.6f,%.6f) route=%.4f lateral=%.5f cross=%.5f head=%.6f roadK=%.7f slip=%.6f latV=%.5f yawLook=%.6f yawPhys=%.6f axleF=%.5f axleR=%.5f wheelSlip=%.5f pp=%.5f boundK=%.5f bound=%.5f raw=%.5f target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f final=%.5f inputSteer=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f offset=%.4f planOffset=%.4f planGen=%d planMode=%s controlOK=%d escape=%d projectionLost=%d offTrack=%d boundaryEmergency=%d driftPhase=%s yawTarget=%.5f countersteer=%.5f writtenSteer=%.5f",
     carIndex,tostring(mode or (p.player and "PLAYER" or "AI_DRIFT")),
     safeNumber(state.diagFrame),safeNumber(state.diagTime),
     speed,math.max(0,safeNumber(dt)),
@@ -2029,7 +2029,11 @@ local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk,mode,steerInput
     safeNumber(p.steerRateLimitApplied),safeNumber(p.steer,steerInput or 0),
     safeNumber(steerInput),safeNumber(car.gas,p.gas),safeNumber(car.brake,p.brake),
     safeNumber(p.targetSpeed),safeNumber(p.laneOffsetCurrent),safeNumber(p.raceOffsetRaw),
-    safeNumber(p.driftPlanGeneration),tostring(p.driftPlanMode or "NONE"),controlStatus)
+    safeNumber(p.driftPlanGeneration),tostring(p.driftPlanMode or "NONE"),controlStatus,
+    p.emergencyEscape and 1 or 0,p.projectionLost and 1 or 0,
+    p.offTrackRecovering and 1 or 0,p.boundaryEmergency and 1 or 0,
+    tostring(p.driftPhase or "UNKNOWN"),safeNumber(p.yawRateTarget),
+    safeNumber(p.countersteerCommand),safeNumber(p.controlWrittenSteer,p.steer))
 end
 
 local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
@@ -2087,8 +2091,11 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagWasSteeringOnStraight=p.roadStraight and math.abs(target)>0.01
 
   if #flags>0 and p.steerEventCooldown<=0 then
-    H.log("STEER_EVENT id=%d flags=%s v=%.2f target=%.4f final=%.4f raw=%.4f pp=%.4f boundK=%.4f bound=%.4f cross=%.3f head=%.4f latV=%.3f yaw=%.4f yawTarget=%.4f routeDelta=%.3f steerProjDelta=%.3f expected=%.3f targetOffset=%.3f targetAlpha=%.5f planGen=%d",
-      carIndex,table.concat(flags,"+"),safeNumber(car.speedMs),target,final,
+    H.log("STEER_EVENT id=%d frame=%d time=%.4f pos=(%.6f,%.6f,%.6f) flags=%s v=%.2f target=%.4f final=%.4f raw=%.4f pp=%.4f boundK=%.4f bound=%.4f cross=%.3f head=%.4f latV=%.3f yaw=%.4f yawTarget=%.4f routeDelta=%.3f steerProjDelta=%.3f expected=%.3f targetOffset=%.3f targetAlpha=%.5f planGen=%d",
+      carIndex,safeNumber(state.diagFrame),safeNumber(state.diagTime),
+      safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
+      safeNumber(car.position and car.position.z),
+      table.concat(flags,"+"),safeNumber(car.speedMs),target,final,
       safeNumber(p.rawSteer),safeNumber(p.pursuitSteer),safeNumber(p.boundaryCurvatureSteer),
       safeNumber(p.boundarySteer),safeNumber(p.crossTrackError),safeNumber(p.headingError),
       safeNumber(p.lateralVelocity),yawActual,yawTarget,progressDelta,steerProjectionDelta,
@@ -2294,6 +2301,7 @@ function Drift.update(carIndex, car, dt)
   if ok and controls then
     controls.combineAxis = false
     controls.steer = steer
+    p.controlWrittenSteer=controls.steer
     controls.gas = p.gas
     controls.brake = p.brake
     controls.handbrake = 0
@@ -2369,6 +2377,7 @@ function Drift.observePlayer(car, dt, steerInput)
   -- Manual test-circle driving is observed through the exact same diagnostic
   -- pipeline as the AI controller; it never writes or overrides player controls.
   p.steerTarget=safeNumber(steerInput)
+  p.controlWrittenSteer=safeNumber(steerInput)
   p.rawSteer=safeNumber(steerInput)
   p.steerFiltered=safeNumber(steerInput)
   p.steerRateLimitDemand=0
