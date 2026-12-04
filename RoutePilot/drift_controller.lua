@@ -2264,6 +2264,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local cornerDistance=math.huge
   local previewRoadK=0
   local previewMagnitude=0
+  local previewPeakDistance=math.huge
   local previewStart=math.max(2.0, speed*0.18)
   local previewEnd=clamp(7.0+speed*0.85,12.0,24.0)
   local previewStep=2.0
@@ -2276,7 +2277,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
       cornerDistance=d
       previewRoadK=k
     end
-    if magnitude>previewMagnitude then previewMagnitude=magnitude end
+    if magnitude>previewMagnitude then
+      previewMagnitude=magnitude
+      previewPeakDistance=d
+    end
     d=d+previewStep
   end
   p.testCornerDistance=cornerDistance<math.huge and cornerDistance or -1
@@ -2399,8 +2403,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local brakingK=math.max(math.abs(roadK),previewMagnitude*0.82)
   local curveSpeed=math.sqrt(8.5/math.max(0.002,brakingK))
   -- Start shedding speed at the distance to the next bend, not at the bend.
-  local cornerBrakeDistance=cornerDistance<math.huge and
-    math.max(0,cornerDistance-2.5) or 0
+  local cornerBrakeDistance=previewPeakDistance<math.huge and
+    math.max(0,previewPeakDistance-2.5) or 0
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,6.0),3.0,16.0)
   local approachSpeed=math.sqrt(curveSpeed*curveSpeed+
     2.0*brakeAccel*cornerBrakeDistance)
