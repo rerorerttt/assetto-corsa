@@ -431,6 +431,56 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.routeProgress=projection.s; p.segIdx=projection.seg
   p.lineDist=projection.distance; p.latOff=projection.lateral
 
+  -- Drift Test has its own front-wheel aiming law. Away from the yellow
+  -- centreline, point the front wheels toward a point on the centreline
+  -- ahead of the car. As lateral error approaches zero, blend to the exact
+  -- local tangent so the wheels become parallel to the yellow line.
+  if state.testMode == true then
+    local lineHere=Geometry.sample(route,projection.s)
+    local lineAhead=Geometry.sample(route,projection.s+3.0)
+    if not lineHere or not lineAhead then
+      p.testWheelAimValid=false
+      return 0
+    end
+
+    local lateralError=safeNumber(projection.lateral)
+    local tangentX,tangentZ=normalize2(lineHere.tx,lineHere.tz)
+    local aimX,aimZ=tangentX,tangentZ
+    if math.abs(lateralError)>0.05 then
+      local toLineX,toLineZ=normalize2(
+        lineAhead.x-car.position.x,lineAhead.z-car.position.z)
+      local towardLine=clamp((math.abs(lateralError)-0.05)/0.30,0,1)
+      aimX,aimZ=normalize2(
+        tangentX*(1.0-towardLine)+toLineX*towardLine,
+        tangentZ*(1.0-towardLine)+toLineZ*towardLine)
+    end
+
+    -- Steering input is the angle from the vehicle's forward axis to the
+    -- desired front-wheel direction. On the line this is exactly the route
+    -- tangent, independent of the vehicle's drift/body yaw angle.
+    local wheelAngle=signedAngle(fx,fz,aimX,aimZ)
+    local steerLock=math.max(0.10,math.abs(safeNumber(car.steerLock,30.0))*math.pi/180)
+    local rawSteer=clamp(wheelAngle/steerLock,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
+
+    p.testWheelAimValid=true
+    p.testWheelAimAngleDeg=math.deg(wheelAngle)
+    p.testWheelAimLateral=lateralError
+    p.testWheelAimParallel=math.abs(lateralError)<=0.05
+    p.testWheelAimX,p.testWheelAimZ=aimX,aimZ
+    p.steeringTargetX,p.steeringTargetZ=lineAhead.x,lineAhead.z
+    p.steeringTargetDistance=math.sqrt(
+      (lineAhead.x-car.position.x)^2+(lineAhead.z-car.position.z)^2)
+    p.steeringTargetSource="DRIFT_TEST_YELLOW_CENTRELINE"
+    p.headingError=signedAngle(fx,fz,tangentX,tangentZ)
+    p.crossTrackError=-lateralError
+    p.rawSteer=rawSteer
+    p.steerCurvature=0
+    p.pursuitCurvature=0
+    p.boundarySteer=0
+    p.yawStabilitySteer=0
+    return rawSteer
+  end
+
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
