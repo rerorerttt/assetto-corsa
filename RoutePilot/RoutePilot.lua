@@ -934,10 +934,16 @@ local function startTestDrift()
   if state.p[0] then releaseCar(0) end
   test.geometry=geometry
   test.active=true
-  test.status=car.isAIControlled and "Дрифт-тест активен" or
-    "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=DRIFT",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
+  if test.hybrid then
+    test.status=car.isAIControlled and
+      "Гибрид ожидает ручное управление: выключи Ctrl+8" or
+      "Гибрид активен: газ/тормоз — клавиатура, ИИ — руление"
+  else
+    test.status=car.isAIControlled and "Дрифт-тест активен" or
+      "Включите Ctrl+8 для управления машиной"
+  end
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=DRIFT hybrid=%s",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width,tostring(test.hybrid))
   flushLog()
   return true
 end
