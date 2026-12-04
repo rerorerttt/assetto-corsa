@@ -1010,7 +1010,8 @@ function script.update(dt)
     if state.testDrift.active then updateTestDrift(player,dt) end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    if state.enabled and state.loaded and #state.nodes>=2 then
+    if state.enabled and state.loaded and #state.nodes>=2 and
+       not state.testDrift.active then
       trySpawnTeleport(sim,dt)
     end
     -- Initialize the cloned rally-drift driver once the saved route and
@@ -1126,7 +1127,7 @@ function script.update(dt)
       end
     else
       for idx in pairs(state.p) do releaseCar(idx) end
-      if Drift then Drift.releaseAll() end
+      if Drift and not state.testDrift.active then Drift.releaseAll() end
     end
     state.logAccum=state.logAccum+dt
     if state.logAccum>=CFG.LOG_INTERVAL then
