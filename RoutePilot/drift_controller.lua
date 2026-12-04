@@ -547,7 +547,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local boundaryDistance=math.max(4.0,ahead*0.35)
   local boundaryCurvature=clamp(4.5*boundaryError/
     (boundaryDistance*boundaryDistance),-0.16,0.16)
-  desiredCurvature=desiredCurvature+boundaryCurvature
+  -- Boundary recovery is a lateral steering correction, not extra road yaw.
+  -- Feeding this emergency curvature into the drift yaw target made the
+  -- controller demand 1.5-2.0 rad/s on a 15 m circle (roughly 2-3x needed),
+  -- saturating the front tyres while the car was already countersteering.
   local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
   p.lateralVelocityFiltered=lerp(
     safeNumber(p.lateralVelocityFiltered),lateralVelocity,velocityAlpha)
@@ -671,7 +674,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Body yaw must rotate at the path rate once the requested sideslip is
   -- established. During initiation, slipRateCommand deliberately creates
   -- the temporary difference between body yaw and velocity-path yaw.
-  local pathYawTarget=desiredCurvature*math.max(0,speed)
+  -- Body yaw follows the actual requested route curvature. Predictive
+  -- wall avoidance remains in boundarySteer above and must not inflate this
+  -- yaw target or force the front axle into an impossible tyre-slip demand.
+  local pathYawTarget=pursuitCurvature*math.max(0,speed)
+  p.pathYawTarget=pathYawTarget
   local yawTarget=pathYawTarget+slipRateCommand
   local guardDt=math.max(0.002,safeNumber(dt,0.02))
   local yawAcceleration=(p.yawRateFiltered-
