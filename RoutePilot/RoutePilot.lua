@@ -1535,9 +1535,9 @@ function windowTestDrift(dt)
       else startTestDrift() end
     end
     ui.text("Состояние: "..tostring(test.status))
-    ui.text("Жёлтая — ось дороги; полосы по 3,5 м вправо и влево по ходу движения.")
-    ui.text(test.shape=="circle" and "Круг: центр правой полосы. Восьмёрка: центр жёлтой линии." or
-      "Восьмёрка: строго по центру жёлтой линии. Красные — края дороги.")
+    ui.text("Жёлтая — ось дороги: lateral=0. Правая полоса (Driver lane 1): -3,5..0 м; левая (lane 2): 0..+3,5 м.")
+    ui.text(test.shape=="circle" and "Круг: штатный Driver lane 1 — центр правой полосы. Восьмёрка: точно по жёлтой оси." or
+      "Восьмёрка: цель lateral=0, строго по центру жёлтой оси. Красные — внешние края дороги.")
     ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
       "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
