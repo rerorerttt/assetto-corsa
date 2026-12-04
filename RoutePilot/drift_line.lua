@@ -183,7 +183,7 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
       -- every station on the exact requested offset; do not blend from the
       -- car's current lateral position into a self-selected circular path.
       local desired=safe(fixedOffset,initial)
-      offsets[i]=clamp(desired,bounds[i][1],bounds[i][2])
+      offsets[i]=desired
     end
   else
     -- Dynamic programming over pairs of lateral candidates. Each transition
