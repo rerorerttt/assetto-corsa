@@ -102,3 +102,12 @@ The branch `routepilot/racing-corridor-optimizer-2026-11-25` adds `racing_line.l
 - The steering input is no longer artificially capped at 75%; the initial lateral-acceleration target is raised to 8 m/s².
 - This branch is experimental and has **not** been validated in Assetto Corsa/CSP. In-game tests are required for corner entry/exit speed, road-boundary clearance, side-by-side traffic, opposing traffic, and multi-car pass reservations. Do not treat source-level changes as proof of collision-free driving.
 
+
+
+## Experimental independent drift-test controller (0.9.7)
+
+- The `Дрифт тест` tab uses `drift_test_controller.lua`, a standalone controller that does not call `drift_controller.lua`, `driver.lua`, or the standard route follower.
+- The controller projects the measured vehicle position onto the generated test loop, uses actual velocity direction separately from body heading, and commands steering from one coupled yaw-rate/attitude feedback loop.
+- Rear-wheel slip telemetry is used as a throttle feedback signal when available. The target corridor remains 7 m wide.
+- Start the test, then enable native AI with Ctrl+8. The controller writes `DRIFT_TEST` telemetry including speed, cross-track error, measured/target slip angle, yaw rate, steering, throttle and rear slip.
+- This is an experimental test build; the independent controller is wired into the test tab only. The existing main Drift Mode is left unchanged.
