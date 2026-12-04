@@ -721,7 +721,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if not p.vehicleDynamicsValid then
     frontAxleAngle=safeNumber(p.slipAngle)*0.55
   end
-  local countersteer=clamp(-frontAxleAngle/steerLockRad*0.88,-0.76,0.76)
+  -- Axle-slip measurements are numerically meaningless near standstill:
+  -- the trace showed a false -0.54 rad front slip at 0.01 m/s, which
+  -- commanded full countersteer before the car had even begun to move.
+  -- Fade the measured-axle countersteer in only after usable road speed.
+  local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
+  local countersteer=clamp(
+    -frontAxleAngle/steerLockRad*0.88*countersteerAuthority,-0.76,0.76)
   local yawError=yawTarget-predictedYawRate
   local yawFeedbackCurvature=clamp(
     yawError*2.10/math.max(5.0,speed),-0.30,0.30)
