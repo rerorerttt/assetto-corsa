@@ -383,10 +383,10 @@ local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
     local sample=Geometry.sample(route,progress+distance)
     if sample then
       -- The route is the velocity path, while the body is deliberately yawed
-      -- during a drift. Reserve at least the full 0.68 rad target even before
+      -- during a drift. Reserve at least the full 0.82 rad target even before
       -- the slide is established; if the measured body angle is larger, use it.
       local angle=math.abs(signedAngle(fx,fz,sample.tx,sample.tz))
-      angle=math.min(math.pi*0.5,math.max(angle,0.68))
+      angle=math.min(math.pi*0.5,math.max(angle,0.82))
       local envelope=halfWidth*math.abs(math.cos(angle))+
         halfLength*math.abs(math.sin(angle))+BOUND_MARGIN
       local bl,br=routeBoundsAtSample(sample)
@@ -448,11 +448,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
   local halfLength=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5)
   local bl,br=routeBoundsAtSample(current)
-  -- A 39-degree drift rotates the vehicle footprint across the road. Using
+  -- A 47-degree drift rotates the vehicle footprint across the road. Using
   -- width alone here made the planner look safe while the front/rear corners
   -- were already outside the recorded corridor.
-  local bodyEnvelope=halfWidth*math.abs(math.cos(0.68))+
-    halfLength*math.abs(math.sin(0.68))+BOUND_MARGIN
+  local bodyEnvelope=halfWidth*math.abs(math.cos(0.82))+
+    halfLength*math.abs(math.sin(0.82))+BOUND_MARGIN
   local safeMin,safeMax=bl+bodyEnvelope,br-bodyEnvelope
   local boundaryDeficit=math.max(0,safeMin-safeMax)
   if boundaryDeficit>0 then
@@ -748,7 +748,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   end
   p.driftSlipSign=driftSign
   -- Route curvature controls the velocity-path yaw rate, not the requested
-  -- body-to-velocity angle. Hold the same large 0.68 rad (~39 deg) attitude
+  -- body-to-velocity angle. Hold the same large 0.82 rad (~47 deg) attitude
   -- on straights and corners; only a confirmed turn reversal changes its side.
   local slipMagnitude=0.82
   -- slipAngle is velocity relative to the body: in a left-hand corner
@@ -756,7 +756,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- slip target is opposite to the route-curvature sign.
   local requestedSlip=-driftSign*slipMagnitude
   -- Start with zero requested body angle. Initialising this state to
-  -- requestedSlip preloaded the complete 24-39 degree target on frame one;
+  -- requestedSlip preloaded the complete 24-47 degree target on frame one;
   -- the controller then tried to create that angle during launch, which
   -- explains the near-immediate spin despite the supposed gradual ramp.
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
