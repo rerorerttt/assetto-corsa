@@ -656,7 +656,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
   local slipError=p.driftSlipTarget-safeNumber(p.slipAngle)
-  local slipRateCommand=clamp(slipError*1.15,-0.72,0.72)
+  local slipTargetRate=dt>0.0001 and
+    (p.driftSlipTarget-oldSlipTarget)/dt or 0.0
+  local slipRateCommand=clamp(slipTargetRate+slipError*0.80,-0.48,0.48)
   p.driftPhase=math.abs(p.slipAngle)>0.48 and "HOLD" or
     (math.abs(p.slipAngle)>0.16 and "BUILD" or "INITIATE")
 
