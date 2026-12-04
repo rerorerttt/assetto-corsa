@@ -58,6 +58,13 @@ local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
   p={}, spawnHints={}, steeringDiagnostics=false, testMode=true,
 }
+-- The ordinary Driver coordinator runs on the yellow road axis and full
+-- +/-3.5 m bounds. Drift control has its own route (right-lane centre on the
+-- circle, yellow centreline on the eight), so their route progress stays separate.
+local testLaneState={
+  enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
+  p={}, spawnHints={},
+}
 local logger=nil
 if Logger and type(Logger.new)=="function" then
   local ok, result = pcall(function()
@@ -851,7 +858,41 @@ local function testDriftHelpers()
   }
 end
 
+local function testLaneBoundsAt(index)
+  local n=#testLaneState.nodes
+  if n<1 then return -3.5,3.5 end
+  local i=((index-1)%n)+1
+  return testLaneState.boundsL[i] or -3.5,
+    testLaneState.boundsR[i] or 3.5
+end
+
+local function testLaneHelpers()
+  return {boundsAt=testLaneBoundsAt,log=writeLog}
+end
+
+local function syncTestLaneCoordinator()
+  local source=testLaneState.p and testLaneState.p[0]
+  local target=testDriftState.p and testDriftState.p[0]
+  if not source or not target then return end
+  local fields={
+    "coordinatedLane","homeLane","coordinatorOffset",
+    "coordinatorTargetLane","coordinatorFromLane","coordinatorChangeT",
+    "coordinatorReturn","passTargetIndex","yieldingFor",
+    "emergencyEscape","emergencyTargetOffset","emergencyObstacleIndex",
+    "emergencySteerFullLock","emergencyUntil","emergencyBlockedT",
+    "emergencyRescueReady","emergencyBlockedByOncoming",
+    "coordinatorConflictSpeed","trafficAction","trafficReason",
+    "overtakeSide","trafficPriority",
+  }
+  for _,key in ipairs(fields) do target[key]=source[key] end
+end
+
 local function restoreMainDriftController()
+  if Driver and driverReady then
+    Driver.setup(CFG,state,driverHelpers())
+  end
+  testLaneState.p={}
+  testLaneState.routeGeometry=nil
   if not Drift or not driftReady then return end
   Drift.setup(CFG,state,driverHelpers())
   if #state.nodes>=3 then
@@ -889,8 +930,8 @@ local function startTestDrift()
     local vx,vz=safeNumber(car.velocity.x),safeNumber(car.velocity.z)
     if math.sqrt(vx*vx+vz*vz)>1.5 then direction=car.velocity end
   end
-  -- Ask the normal Driver coordinator for its exact lane partition using
-  -- the generated road bounds and this car's measured width.
+  -- The same Driver lane geometry is used for the circle's right-lane home
+  -- slot and by the live traffic coordinator below.
   local laneModel=Driver.laneGeometryForBounds(-3.5,3.5,car)
   local geometry,reason=DriftTest.build(
     test.shape,car.position,direction,3.5,laneModel)
@@ -915,6 +956,26 @@ local function startTestDrift()
   testDriftState.p={}
   testDriftState.spawnHints={}
   testDriftState.testMode=true
+  testDriftState.testLaneMode=test.shape=="circle"
+  testDriftState.testLaneOriginOffset=laneModel.centers[1] or -1.75
+  testDriftState.testLaneOffsetCurrent=0
+
+  -- Run the unmodified production coordinator on the yellow axis and full
+  -- road bounds. Its assignments are copied to the drift controller; route
+  -- progress remains independent because the circle controller follows its
+  -- existing right-lane-centre geometry.
+  testLaneState.nodes=geometry.nodes
+  testLaneState.boundsL=geometry.boundsL
+  testLaneState.boundsR=geometry.boundsR
+  testLaneState.loopRoute=true
+  testLaneState.p={}
+  testLaneState.spawnHints={}
+  if not Driver or type(Driver.setup)~="function" or
+      type(Driver.prepareTraffic)~="function" then
+    test.status="Обычный Driver lane coordinator недоступен"
+    return false
+  end
+  Driver.setup(CFG,testLaneState,testLaneHelpers())
 
   if not ensureDrift() then
     test.status="Drift Controller недоступен"
@@ -949,6 +1010,7 @@ local function stopTestDrift(reason)
   if not test.active then return end
   if Drift then pcall(Drift.releaseCar,0) end
   testDriftState.p={}
+  testLaneState.p={}
   test.active=false
   test.geometry=nil
   test.status=reason or "Тест дрифта остановлен"
@@ -968,6 +1030,16 @@ local function updateTestDrift(player,dt)
     if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0) end
     test.status="Тест готов — включите Ctrl+8"
     return
+  end
+  local sim=ac.getSim()
+  if Driver and sim then
+    local okTraffic,trafficError=pcall(
+      Driver.prepareTraffic,sim,{0},dt,1)
+    if not okTraffic then
+      writeLog("DRIFT_TEST_COORDINATOR_ERROR err=%s",tostring(trafficError))
+    else
+      syncTestLaneCoordinator()
+    end
   end
   local ok,result,reason=pcall(Drift.update,0,player,dt)
   if not ok then
@@ -1535,9 +1607,9 @@ function windowTestDrift(dt)
       else startTestDrift() end
     end
     ui.text("Состояние: "..tostring(test.status))
-    ui.text("Жёлтая — ось дороги: lateral=0. Правая полоса (Driver lane 1): -3,5..0 м; левая (lane 2): 0..+3,5 м.")
-    ui.text(test.shape=="circle" and "Круг: штатный Driver lane 1 — центр правой полосы. Восьмёрка: точно по жёлтой оси." or
-      "Восьмёрка: цель lateral=0, строго по центру жёлтой оси. Красные — внешние края дороги.")
+    ui.text("Жёлтая — ось дороги: lateral=0. Правая полоса Driver lane 1: -3,5…0 м (центр -1,75 м); левая lane 2: 0…+3,5 м (центр +1,75 м).")
+    ui.text(test.shape=="circle" and "Круг: исходная траектория по центру правой полосы; перестроения выполняет штатный Driver coordinator." or
+      "Восьмёрка: строго lateral=0, по центру жёлтой оси; смена полос не смещает траекторию.")
     ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
       "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
