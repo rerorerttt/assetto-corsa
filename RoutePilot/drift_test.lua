@@ -126,26 +126,24 @@ function DriftTest.build(shape, origin, forward, halfWidth)
   local leftVisible, rightVisible =
     corridorEdgeVisibility(nodes, left, right, halfWidth)
 
-  -- Split the 7 m road into two explicit 3.5 m lanes. The selected
-  -- lane centre is offset toward the inside of the closed course.
-  local twiceArea = 0
-  for i = 1, #nodes do
-    local j = i % #nodes + 1
-    twiceArea = twiceArea + nodes[i].x * nodes[j].z - nodes[j].x * nodes[i].z
-  end
-  local inwardSign = twiceArea >= 0 and 1 or -1
+  -- Two lanes are defined relative to the direction of travel, never by
+  -- the inside/outside of a shape. Positive lateral is left; negative is
+  -- right. The circle's controller path is the RIGHT lane centre (-1.75 m).
+  -- The eight's controller path remains nodes (the yellow road centreline).
   local laneOffset = halfWidth * 0.5
   local laneNodes, laneBoundsL, laneBoundsR = {}, {}, {}
   for i = 1, #nodes do
     local prev = nodes[(i - 2) % #nodes + 1]
     local nextNode = nodes[i % #nodes + 1]
     local tx, tz = normalize(nextNode.x - prev.x, nextNode.z - prev.z)
-    local inwardX, inwardZ = -tz * inwardSign, tx * inwardSign
+    local rightX, rightZ = tz, -tx
     laneNodes[i] = vec3(
-      nodes[i].x + inwardX * laneOffset,
+      nodes[i].x + rightX * laneOffset,
       nodes[i].y,
-      nodes[i].z + inwardZ * laneOffset)
-    laneBoundsL[i], laneBoundsR[i] = -laneOffset, laneOffset
+      nodes[i].z + rightZ * laneOffset)
+    -- Relative to the right-lane centre: road edges remain at -3.5/+3.5 m
+    -- from the yellow centreline, so this interval is [-1.75,+5.25].
+    laneBoundsL[i], laneBoundsR[i] = -laneOffset, halfWidth + laneOffset
   end
 
   return {
@@ -155,7 +153,7 @@ function DriftTest.build(shape, origin, forward, halfWidth)
     laneBoundsL = laneBoundsL,
     laneBoundsR = laneBoundsR,
     laneOffset = laneOffset,
-    laneName = "INNER",
+    laneName = "RIGHT",
     left = left,
     right = right,
     boundsL = boundsL,
