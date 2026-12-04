@@ -1019,7 +1019,8 @@ function script.update(dt)
     if state.testDrift.active then updateTestDrift(player,dt) end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    if state.enabled and state.loaded and #state.nodes>=2 then
+    if state.enabled and state.loaded and #state.nodes>=2 and
+        not state.testDrift.active then
       trySpawnTeleport(sim,dt)
     end
     -- Initialize the cloned rally-drift driver once the saved route and
@@ -1075,7 +1076,10 @@ function script.update(dt)
 
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
-    if state.enabled and #state.nodes>=2 then
+    if state.testDrift.active then
+      -- The dedicated drift test already wrote car 0 controls above.
+      -- No main-route driver, release path or traffic controller may touch it.
+    elseif state.enabled and #state.nodes>=2 then
       if state.driftMode and Drift then
         -- Drift owns every AI control channel while active; no second writer.
         local driftControlStatus=Drift.updateAll(sim,dt,writeLog,teleportHome)
