@@ -2234,8 +2234,13 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     routeGap(p.previousTestProgress,projection.s) or 0
   p.previousTestProgress=projection.s
 
-  local lookahead=clamp(1.5+speed*0.08,1.8,3.2)
+  -- Drift Test needs a short steering preview: the old 1.8–3.2 m
+  -- horizon made the front axle react late to tight direction changes.
+  -- Shorten it further in high-curvature sections, without chasing raw nodes.
   local lineHere=Geometry.sample(route,projection.s)
+  local localCurvature=math.abs(safeNumber(lineHere and lineHere.k))
+  local lookahead=clamp(0.75+speed*0.025,0.80,1.35)
+  lookahead=math.max(0.60,lookahead/(1.0+localCurvature*7.0))
   local lineAhead=Geometry.sample(route,projection.s+lookahead)
   if not lineHere or not lineAhead then return true end
 
@@ -2259,15 +2264,13 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local tangentX,tangentZ=normalize2(lineAhead.tx,lineAhead.tz)
   local lateralError=safeNumber(projection.lateral)
   local aimX,aimZ
-  if math.abs(lateralError)<=0.03 then
-    -- On the centreline the requested front-wheel direction is exactly the
-    -- local tangent: no pursuit offset, yaw loop or steering optimiser.
+  if math.abs(lateralError)<=0.015 then
+    -- At the centre, point exactly along the yellow-line tangent.
     aimX,aimZ=tangentX,tangentZ
   else
-    local blend=clamp(math.abs(lateralError)/0.35,0,1)
-    aimX,aimZ=normalize2(
-      tangentX*(1.0-blend)+toLineX*blend,
-      tangentZ*(1.0-blend)+toLineZ*blend)
+    -- As soon as the front axle leaves the centreline, aim directly back to
+    -- the short-preview centreline point. Do not dilute this correction.
+    aimX,aimZ=toLineX,toLineZ
   end
 
   local wheelAngle=signedAngle(fx,fz,aimX,aimZ)
@@ -2277,7 +2280,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   end
   if steerLockDeg<5.0 then steerLockDeg=30.0 end
   local steerLock=math.max(0.10,math.rad(steerLockDeg))
-  local steer=clamp(wheelAngle/steerLock,-1,1)
+  -- Apply full, immediate steering authority. A small overdrive factor
+  -- makes the controller reach full lock promptly on abrupt line reversals;
+  -- output remains clamped to CSP's normalized [-1, 1] input range.
+  local steer=clamp((wheelAngle/steerLock)*1.20,-1,1)
 
   p.testWheelAimValid=true
   p.testWheelAimAngleDeg=math.deg(wheelAngle)
@@ -2333,10 +2339,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f lateral=%.3f distance=%.3f bodyToWheel=%.2f steer=%.3f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f lateral=%.3f distance=%.3f bodyToWheel=%.2f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
       carIndex,safeNumber(projection.s),lateralError,
       safeNumber(projection.distance),safeNumber(p.testWheelAimAngleDeg),
-      steer,speed,safeNumber(p.targetSpeed),safeNumber(p.gas),
+      steer,lookahead,speed,safeNumber(p.targetSpeed),safeNumber(p.gas),
       safeNumber(p.brake),p.controlWriteOk and 1 or 0)
   end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
