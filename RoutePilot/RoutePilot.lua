@@ -57,7 +57,7 @@ local state = {
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
-  testDrift={shape="circle",active=false,status="Готов к тесту",geometry=nil},
+  testDrift={shape="saved_route",active=false,status="Готов к тесту",geometry=nil},
 }
 local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
@@ -856,37 +856,9 @@ local function testDriftHelpers()
   }
 end
 
-local function startTestDrift()
-  local test=state.testDrift
-  if test.active then return true end
-  if not DriftTest or not DriftTestController then
-    test.status="Новый модуль тестового дрифта недоступен"
-    writeLog("DRIFT_TEST_BUILD_FAIL reason=NEW_CONTROLLER_UNAVAILABLE")
-    return false
-  end
-  if state.driftMode then
-    test.status="Сначала выключите основной Drift Mode"
-    return false
-  end
-  if state.recLine or state.recBounds then
-    test.status="Остановите запись маршрута или границ"
-    return false
-  end
-  local car=ac.getCar(0)
-  if not car or not car.isActive or not car.position then
-    test.status="Машина игрока недоступна"
-    return false
-  end
-  -- The drift test MUST use the track's saved yellow centreline and its
-  -- recorded left/right boundaries. Never generate a synthetic circle around
-  -- the car: that is unrelated to the yellow route shown in RoutePilot.
+local function makeSavedRouteGeometry()
   local count=#state.nodes
-  if count<3 then
-    test.status="Сначала загрузите сохранённую жёлтую линию (минимум 3 точки)"
-    writeLog("DRIFT_TEST_BUILD_FAIL reason=SAVED_ROUTE_MISSING points=%d",count)
-    flushLog()
-    return false
-  end
+  if count<3 then return nil,"SAVED_ROUTE_MISSING" end
   local nodes,left,right,boundsL,boundsR={}, {}, {}, {}, {}
   for i=1,count do
     local src=state.nodes[i]
@@ -908,6 +880,38 @@ local function startTestDrift()
   }
   for i=1,count do geometry.width=geometry.width+math.abs(boundsL[i])+math.abs(boundsR[i]) end
   geometry.width=geometry.width/count
+
+  return geometry
+end
+
+local function startTestDrift()
+  local test=state.testDrift
+  if test.active then return true end
+  if not DriftTest or not DriftTestController then
+    test.status="Новый модуль тестового дрифта недоступен"
+    writeLog("DRIFT_TEST_BUILD_FAIL reason=NEW_CONTROLLER_UNAVAILABLE")
+    return false
+  end
+  if state.driftMode then
+    test.status="Сначала выключите основной Drift Mode"
+    return false
+  end
+  if state.recLine or state.recBounds then
+    test.status="Остановите запись маршрута или границ"
+    return false
+  end
+  local car=ac.getCar(0)
+  if not car or not car.isActive or not car.position then
+    test.status="Машина игрока недоступна"
+    return false
+  end
+  local geometry,reason=makeSavedRouteGeometry()
+  if not geometry then
+    test.status="Нужна сохранённая жёлтая линия: "..tostring(reason)
+    writeLog("DRIFT_TEST_BUILD_FAIL reason=%s points=%d",tostring(reason),#state.nodes)
+    flushLog()
+    return false
+  end
 
   -- The test controller receives an isolated copy of the exact yellow route
   -- and exact saved boundaries; the normal RoutePilot state remains untouched.
@@ -1464,8 +1468,7 @@ end
 local function drawDriftTestMap(q0,q1)
   local test=state.testDrift
   if not test.geometry then
-    local preview=DriftTest and DriftTest.build(test.shape,nil,nil,3.5) or nil
-    test.geometry=preview
+    test.geometry=makeSavedRouteGeometry()
   end
   local g=test.geometry
   if not g or #g.nodes<2 then
