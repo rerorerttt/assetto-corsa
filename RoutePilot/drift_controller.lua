@@ -2336,9 +2336,12 @@ function Drift.observePlayer(car, dt, steerInput)
 
   local speed,fx,fz=readVehicleDynamics(car,p,dt or 0.016)
   readWheelSlip(car,p)
+  local previousProgress=p.routeProgress
   local progress,lateral,seg,_,distance=routeProjection(
     car,p.segIdx,not p.routeLocked,p.routeProgress,speed,dt or 0.016)
   if progress~=nil then
+    p.frameProgressDelta=previousProgress~=nil and routeGap(previousProgress,progress) or 0
+    p.projectionLost=false
     p.routeLocked=true
     p.routeProgress=progress
     p.segIdx=seg or p.segIdx
@@ -2351,12 +2354,19 @@ function Drift.observePlayer(car, dt, steerInput)
       p.pathCurvature=safeNumber(sample.k)
     end
   else
+    p.frameProgressDelta=0
+    p.projectionLost=true
     p.routeLocked=false
     p.lineDist=999
     p.crossTrackError=0
     p.headingError=0
     p.pathCurvature=0
   end
+  p.roadCurvature0=safeNumber(p.pathCurvature)
+  p.roadStraight=math.abs(p.roadCurvature0)<0.0005
+  p.steeringTargetSource="PLAYER_INPUT"
+  p.steeringTargetOffset=safeNumber(p.latOff)
+  p.steeringAlpha=safeNumber(p.headingError)
 
   p.steer=safeNumber(steerInput)
   p.gas=clamp(safeNumber(car.gas),0,1)
