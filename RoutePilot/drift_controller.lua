@@ -663,7 +663,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- small slip-angle deviation. Use the same physically meaningful 0.70-0.82
   -- rad target as Drift Mode, based on the measured circle curvature.
   local slipMagnitude=clamp(0.42+cueK*1.6,0.42,0.55)
-  local requestedSlip=-driftSign*slipMagnitude
+  -- Positive route curvature is a left turn. The chassis nose must point
+  -- toward the inside of that turn while the velocity vector stays on-line.
+  -- readVehicleDynamics() defines slipAngle as the negative body-to-velocity
+  -- angle, so the target has the same sign as route curvature.
+  local requestedSlip=driftSign*slipMagnitude
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
   local slipBuildFade=clamp((speed-4.0)/4.0,0,1)
   local slipRampRate=0.75
@@ -762,7 +766,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Front-axle velocity points toward the required countersteer direction.
   -- Keep this term independent from the centreline path feed-forward.
   local countersteer=clamp(
-    frontAxleAngle/steerLockRad*countersteerGain*countersteerAuthority,
+    -frontAxleAngle/steerLockRad*countersteerGain*countersteerAuthority,
     -countersteerLimit,countersteerLimit)
   local yawError=yawTarget-predictedYawRate
   local yawFeedbackGain=2.10
@@ -1842,7 +1846,8 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local speedError=safeNumber(targetSpeed)-safeNumber(speed)
-  local rearSpin=math.max(0,safeNumber(p.wheelSlip))
+  local rearSpin=math.max(0,safeNumber(p.wheelSlip),
+    safeNumber(p.rearNdSlip))
   p.rearWheelSpinMetric=rearSpin
   p.rearWheelSpinTarget=0.55
 
