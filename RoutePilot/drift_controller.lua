@@ -2193,13 +2193,29 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local route=state.routeGeometry
   if not route or not car.position then return false end
 
-  -- Project by geometry and route continuity only. Body heading is deliberately
-  -- excluded: a drift car can be yawed 30–60 degrees while moving along the line.
+  -- Track the FRONT AXLE on the recorded yellow centreline, not the car
+  -- centre. During drift the body centre can trail the front axle by metres;
+  -- projecting it made progress and steering corrections arrive too late.
+  local frontX,frontZ
+  local wheels=car.wheels
+  if wheels and wheels[0] and wheels[1] and
+      wheels[0].position and wheels[1].position then
+    frontX=(wheels[0].position.x+wheels[1].position.x)*0.5
+    frontZ=(wheels[0].position.z+wheels[1].position.z)*0.5
+  else
+    local wheelbase=math.max(1.5,safeNumber(p.measuredWheelbase,2.6))
+    frontX=car.position.x+fx*wheelbase*0.5
+    frontZ=car.position.z+fz*wheelbase*0.5
+  end
+  local frontPosition=vec3(frontX,car.position.y,frontZ)
+
+  -- Project by route continuity only; never use body heading because the car
+  -- is expected to be yawed while drifting.
   local locked=p.routeLocked==true and p.routeProgress~=nil
-  local projection=Geometry.project(route,car.position,p.routeProgress,
+  local projection=Geometry.project(route,frontPosition,p.routeProgress,
     nil,speed,dt,locked)
   if not projection and locked then
-    local candidate=Geometry.project(route,car.position,nil,nil,speed,dt,false)
+    local candidate=Geometry.project(route,frontPosition,nil,nil,speed,dt,false)
     if candidate and candidate.distance<=20.0 then
       local delta=routeGap(p.routeProgress,candidate.s)
       if math.abs(delta)<=math.max(18.0,speed*dt*5.0+10.0) then
@@ -2234,44 +2250,25 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     routeGap(p.previousTestProgress,projection.s) or 0
   p.previousTestProgress=projection.s
 
-  -- Drift Test needs a short steering preview: the old 1.8–3.2 m
-  -- horizon made the front axle react late to tight direction changes.
-  -- Shorten it further in high-curvature sections, without chasing raw nodes.
+  -- Look far enough ahead to start turning BEFORE the bend reaches the
+  -- front axle. Very short preview caused late steering and overshoot.
+  -- Curvature shortens the horizon modestly, but never below 2.0 m.
   local lineHere=Geometry.sample(route,projection.s)
   local localCurvature=math.abs(safeNumber(lineHere and lineHere.k))
-  local lookahead=clamp(0.75+speed*0.025,0.80,1.35)
-  lookahead=math.max(0.60,lookahead/(1.0+localCurvature*7.0))
+  local lookahead=clamp(2.4+speed*0.10,2.4,5.0)
+  lookahead=math.max(2.0,lookahead/(1.0+localCurvature*2.0))
   local lineAhead=Geometry.sample(route,projection.s+lookahead)
   if not lineHere or not lineAhead then return true end
 
-  -- Use the real front-axle midpoint from CSP wheel state. This makes the
-  -- steering command point the front tyres, not the vehicle centre, at the
-  -- generated yellow centreline.
-  local frontX,frontZ
-  local wheels=car.wheels
-  if wheels and wheels[0] and wheels[1] and
-      wheels[0].position and wheels[1].position then
-    frontX=(wheels[0].position.x+wheels[1].position.x)*0.5
-    frontZ=(wheels[0].position.z+wheels[1].position.z)*0.5
-  else
-    local wheelbase=math.max(1.5,safeNumber(p.measuredWheelbase,2.6))
-    frontX=car.position.x+fx*wheelbase*0.5
-    frontZ=car.position.z+fz*wheelbase*0.5
-  end
-
+  -- The front axle is the controlled point. It is projected onto the yellow
+  -- line every physics update, so cross-track error is measured at the tyres.
   local toLineX,toLineZ=normalize2(
     lineAhead.x-frontX,lineAhead.z-frontZ)
   local tangentX,tangentZ=normalize2(lineAhead.tx,lineAhead.tz)
   local lateralError=safeNumber(projection.lateral)
-  local aimX,aimZ
-  if math.abs(lateralError)<=0.015 then
-    -- At the centre, point exactly along the yellow-line tangent.
-    aimX,aimZ=tangentX,tangentZ
-  else
-    -- As soon as the front axle leaves the centreline, aim directly back to
-    -- the short-preview centreline point. Do not dilute this correction.
-    aimX,aimZ=toLineX,toLineZ
-  end
+  -- Always aim at the actual centreline preview point. No lateral target
+  -- offset, blend, smoothing or delayed recovery.
+  local aimX,aimZ=toLineX,toLineZ
 
   local wheelAngle=signedAngle(fx,fz,aimX,aimZ)
   local steerLockDeg=math.abs(safeNumber(p.measuredSteerLock,0))
@@ -2283,7 +2280,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- Apply full, immediate steering authority. A small overdrive factor
   -- makes the controller reach full lock promptly on abrupt line reversals;
   -- output remains clamped to CSP's normalized [-1, 1] input range.
-  local steer=clamp((wheelAngle/steerLock)*1.20,-1,1)
+  -- More authority for early correction; clamp only at physical full lock.
+  local steer=clamp((wheelAngle/steerLock)*1.45,-1,1)
 
   p.testWheelAimValid=true
   p.testWheelAimAngleDeg=math.deg(wheelAngle)
@@ -2339,7 +2337,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f lateral=%.3f distance=%.3f bodyToWheel=%.2f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f frontLateral=%.3f frontDistance=%.3f bodyToWheel=%.2f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
       carIndex,safeNumber(projection.s),lateralError,
       safeNumber(projection.distance),safeNumber(p.testWheelAimAngleDeg),
       steer,lookahead,speed,safeNumber(p.targetSpeed),safeNumber(p.gas),
