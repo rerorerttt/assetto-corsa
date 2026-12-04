@@ -895,11 +895,11 @@ local function startTestDrift()
     return false
   end
 
-  -- RIGHT lane: offset to the right of the direction of travel from the
-  -- yellow centreline. In this route frame the right normal is (tz, -tx).
-  -- Keep the controller's route itself on that lane, not just its target point.
+  -- Use the OTHER lane: opposite the currently used right-hand offset.
+  -- The controller route is shifted 1.75 m to the opposite side of the
+  -- yellow centreline for the entire test, not only at the target point.
   local laneNodes={}
-  local laneOffset=1.75
+  local laneOffset=-1.75
   local nodeCount=#geometry.nodes
   for i=1,nodeCount do
     local prev=geometry.nodes[(i-2)%nodeCount+1]
