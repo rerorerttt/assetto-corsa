@@ -863,6 +863,12 @@ local function rightLaneOffsetForPlayer(player)
   local low,high=boundsAt(seg)
   local halfWidth=math.max(0.75,safeNumber(player.aabbSize and player.aabbSize.x,2.0)*0.5)
   local margin=0.40
+  -- A right lane must fit the whole car on the right half of the recorded
+  -- centreline. A narrow single-lane corridor is not silently relabelled
+  -- as a two-lane road.
+  if -low < 2.0*halfWidth+2.0*margin then
+    return nil,seg,low,high
+  end
   local safeMin=low+halfWidth+margin
   local safeMax=high-halfWidth-margin
   local rightMax=math.min(0,safeMax)
