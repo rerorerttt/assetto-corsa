@@ -963,7 +963,9 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   -- arcs; traffic reservations constrain it only during an active manoeuvre.
   local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.coordinatorReturn==true
-  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid
+  local base=(testShapeMode and p.hybridRightLane) and
+    safeNumber(p.coordinatorOffset,mid) or
+    (reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
@@ -2188,18 +2190,26 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagPreviousPlanGeneration=p.driftPlanGeneration or 0
 end
 
-function Drift.update(carIndex, car, dt)
+function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
   local p = state.p[carIndex]
   if not p then
     newPersonality(carIndex)
     p = state.p[carIndex]
   end
 
-  p.retireT = p.retireT + dt
-  if p.retireT >= 2.0 then
-    p.retireT = 0
-    if physics and physics.preventAIFromRetiring then
-      pcall(physics.preventAIFromRetiring, carIndex)
+  p.hybridRightLane=steeringOnly==true
+  if steeringOnly then
+    p.coordinatorOffset=safeNumber(forcedLaneOffset,-1.75)
+    p.baseLaneOffset=p.coordinatorOffset
+    p.laneOffset=p.coordinatorOffset
+  else
+    p.hybridRightLane=false
+    p.retireT = p.retireT + dt
+    if p.retireT >= 2.0 then
+      p.retireT = 0
+      if physics and physics.preventAIFromRetiring then
+        pcall(physics.preventAIFromRetiring, carIndex)
+      end
     end
   end
 
@@ -2276,56 +2286,61 @@ function Drift.update(carIndex, car, dt)
     p.offTrackRecoveryLogged=false
   end
 
-  p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
-  -- An emergency lane reservation being unavailable is not a recovery
-  -- failure. Teleporting here hid the traffic-planning problem and made an
-  -- identical obstacle scenario appear random. Keep the car on the road and
-  -- let prepareTraffic retry the adjacent-lane reservation every frame.
-  if p.emergencyRescueReady then
-    p.emergencyRescueReady=false
-    if not p.emergencyWaitLongLogged then
-      p.emergencyWaitLongLogged=true
-      H.log("TRAFFIC_EMERGENCY_WAIT_CONTINUE id=%d blocked=%.2f",
-        carIndex,safeNumber(p.emergencyBlockedT))
+  if not steeringOnly then
+    p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
+    -- An emergency lane reservation being unavailable is not a recovery
+    -- failure. Teleporting here hid the traffic-planning problem and made an
+    -- identical obstacle scenario appear random. Keep the car on the road and
+    -- let prepareTraffic retry the adjacent-lane reservation every frame.
+    if p.emergencyRescueReady then
+      p.emergencyRescueReady=false
+      if not p.emergencyWaitLongLogged then
+        p.emergencyWaitLongLogged=true
+        H.log("TRAFFIC_EMERGENCY_WAIT_CONTINUE id=%d blocked=%.2f",
+          carIndex,safeNumber(p.emergencyBlockedT))
+      end
+    elseif safeNumber(p.emergencyBlockedT)<=0 then
+      p.emergencyWaitLongLogged=false
     end
-  elseif safeNumber(p.emergencyBlockedT)<=0 then
-    p.emergencyWaitLongLogged=false
-  end
-  local blockingGap=nil
-  if not p.projectionLost then
-    blockingGap=select(1,carAheadInLane(carIndex,car,
-      safeNumber(p.coordinatorOffset,p.latOff or 0)))
-  end
-  local trafficBlocked=blockingGap~=nil and blockingGap<18.0
-  if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
-      not trafficBlocked and not p.projectionLost and
-      not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
-    p.stuck=p.stuck+dt
-  else
-    p.stuck=0
-  end
-  local rescueReason=nil
-  if safeNumber(p.emergencyBlockedT)>=10.0 then rescueReason="traffic_blocked_10s"
-  elseif p.offTrackT>=OFFTRACK_TIME then rescueReason="offtrack_recovery_failed_10s"
-  elseif p.stuck>=RESCUE_TIME and safeNumber(car.gas)>=0.55 and
-      not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
-    rescueReason="stuck_gas_10s" end
-  if rescueReason and p.rescueRetryT<=0 then
-    p.stuck=0
-    p.rescueRetryT=5.0
-    local rescued=H.teleportHome and H.teleportHome(carIndex,car) or false
-    H.log("RESCUE_ATTEMPT id=%d reason=%s success=%s elapsed=%.2f",
-      carIndex,rescueReason,tostring(rescued),
-      rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT))
-    if rescued then return end
+    local blockingGap=nil
+    if not p.projectionLost then
+      blockingGap=select(1,carAheadInLane(carIndex,car,
+        safeNumber(p.coordinatorOffset,p.latOff or 0)))
+    end
+    local trafficBlocked=blockingGap~=nil and blockingGap<18.0
+    if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
+        not trafficBlocked and not p.projectionLost and
+        not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
+      p.stuck=p.stuck+dt
+    else
+      p.stuck=0
+    end
+    local rescueReason=nil
+    if safeNumber(p.emergencyBlockedT)>=10.0 then rescueReason="traffic_blocked_10s"
+    elseif p.offTrackT>=OFFTRACK_TIME then rescueReason="offtrack_recovery_failed_10s"
+    elseif p.stuck>=RESCUE_TIME and safeNumber(car.gas)>=0.55 and
+        not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
+      rescueReason="stuck_gas_10s" end
+    if rescueReason and p.rescueRetryT<=0 then
+      p.stuck=0
+      p.rescueRetryT=5.0
+      local rescued=H.teleportHome and H.teleportHome(carIndex,car) or false
+      H.log("RESCUE_ATTEMPT id=%d reason=%s success=%s elapsed=%.2f",
+        carIndex,rescueReason,tostring(rescued),
+        rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT))
+      if rescued then return end
+    end
   end
 
   if not p.projectionLost then updateDriftPlan(carIndex,car,p,speed,dt) end
-  local targetSpeed = (p.projectionLost or p.driftPlanBlocked) and 0 or planTargetSpeed(p,speed)
-  if p.offTrackRecovering and not p.projectionLost then
-    targetSpeed=math.min(targetSpeed,8.0)
+  local targetSpeed = steeringOnly and speed or
+    ((p.projectionLost or p.driftPlanBlocked) and 0 or planTargetSpeed(p,speed))
+  if not steeringOnly then
+    if p.offTrackRecovering and not p.projectionLost then
+      targetSpeed=math.min(targetSpeed,8.0)
+    end
+    targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   end
-  targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- Overtake state can change in this frame; rebuild the steering path before
   -- issuing controls so the first lateral movement follows the reserved side.
@@ -2343,16 +2358,25 @@ function Drift.update(carIndex, car, dt)
   p.targetSpeed=targetSpeed
   local steer = filterSteering(p, steerTarget, dt)
 
-  calculateThrottle(p, speed, targetSpeed, dt)
-  if p.projectionLost then p.gas=0; p.brake=1 end
+  if not steeringOnly then
+    calculateThrottle(p, speed, targetSpeed, dt)
+    if p.projectionLost then p.gas=0; p.brake=1 end
+  end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
-    controls.combineAxis = false
+    controls.combineAxis = steeringOnly == true
     controls.steer = steer
-    controls.gas = p.gas
-    controls.brake = p.brake
-    controls.handbrake = 0
+    if steeringOnly then
+      -- combineAxis=true keeps the keyboard pedals; zero overrides add no input.
+      controls.gas=0
+      controls.brake=0
+      controls.handbrake=0
+    else
+      controls.gas = p.gas
+      controls.brake = p.brake
+      controls.handbrake = 0
+    end
   end
   p.controlWriteOk=ok and controls~=nil
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
@@ -2545,15 +2569,23 @@ function Drift.invalidateRoute()
   end
 end
 
-function Drift.releaseCar(index)
+function Drift.releaseCar(index,preservePedals)
   if ac and ac.overrideCarControls then
     local ok,controls=pcall(ac.overrideCarControls,index)
     if ok and controls then
-      controls.combineAxis=false
-      controls.steer=0
-      controls.gas=0
-      controls.brake=0
-      controls.handbrake=0
+      if preservePedals then
+        controls.combineAxis=true
+        controls.steer=math.huge
+        controls.gas=0
+        controls.brake=0
+        controls.handbrake=0
+      else
+        controls.combineAxis=false
+        controls.steer=0
+        controls.gas=0
+        controls.brake=0
+        controls.handbrake=0
+      end
     end
   end
   if state and state.p then state.p[index]=nil end
