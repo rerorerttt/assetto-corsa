@@ -111,9 +111,9 @@ local function routeProjection(car, hintSeg, allowGlobal, hintProgress, speed, d
     -- Reacquire globally only when the candidate is nearby, heading-compatible
     -- and topologically close to the last known route progress.
     local candidate=Geometry.project(state.routeGeometry,car.position,nil,
-      car.look,projectionSpeed,projectionDt,false)
+      projectionHeading,projectionSpeed,projectionDt,false)
     if candidate and candidate.distance<=12.0 then
-      local hx,hz=normalize2(car.look.x,car.look.z)
+      local hx,hz=normalize2(projectionHeading.x,projectionHeading.z)
       local alignment=hx*candidate.tx+hz*candidate.tz
       local delta=candidate.s-hintProgress
       if state.loopRoute then
@@ -742,8 +742,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     frontAxleAngle=safeNumber(p.slipAngle)*0.55
   end
   local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
-  local countersteerGain=0.52
-  local countersteerLimit=0.42
+  local countersteerGain=0.95
+  local countersteerLimit=0.60
   -- Front-axle velocity points toward the required countersteer direction.
   -- Keep this term independent from the centreline path feed-forward.
   local countersteer=clamp(
