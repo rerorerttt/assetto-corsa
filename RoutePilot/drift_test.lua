@@ -126,9 +126,36 @@ function DriftTest.build(shape, origin, forward, halfWidth)
   local leftVisible, rightVisible =
     corridorEdgeVisibility(nodes, left, right, halfWidth)
 
+  -- Split the 7 m road into two explicit 3.5 m lanes. The selected
+  -- lane centre is offset toward the inside of the closed course.
+  local twiceArea = 0
+  for i = 1, #nodes do
+    local j = i % #nodes + 1
+    twiceArea = twiceArea + nodes[i].x * nodes[j].z - nodes[j].x * nodes[i].z
+  end
+  local inwardSign = twiceArea >= 0 and 1 or -1
+  local laneOffset = halfWidth * 0.5
+  local laneNodes, laneBoundsL, laneBoundsR = {}, {}, {}
+  for i = 1, #nodes do
+    local prev = nodes[(i - 2) % #nodes + 1]
+    local nextNode = nodes[i % #nodes + 1]
+    local tx, tz = normalize(nextNode.x - prev.x, nextNode.z - prev.z)
+    local inwardX, inwardZ = -tz * inwardSign, tx * inwardSign
+    laneNodes[i] = vec3(
+      nodes[i].x + inwardX * laneOffset,
+      nodes[i].y,
+      nodes[i].z + inwardZ * laneOffset)
+    laneBoundsL[i], laneBoundsR[i] = -laneOffset, laneOffset
+  end
+
   return {
     shape = shape,
     nodes = nodes,
+    laneNodes = laneNodes,
+    laneBoundsL = laneBoundsL,
+    laneBoundsR = laneBoundsR,
+    laneOffset = laneOffset,
+    laneName = "INNER",
     left = left,
     right = right,
     boundsL = boundsL,
