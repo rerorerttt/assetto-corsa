@@ -75,7 +75,7 @@ end
 local function newState()
   return {
     progress=nil, lateral=0, speed=0, yawRate=0,
-    bodyAngle=0, velocityAngle=0, slipAngle=0,
+    bodyAngle=0, velocityAngle=0, slipAngle=0, targetSlipAngle=0, lateralVelocity=0, predictedLateral=0,
     targetAngle=0, targetYawRate=0, steer=0, gas=0, brake=0,
     rearSlip=0, slipValid=false, stable=0, lost=0,
     lastHeading=nil, lastYawRate=0, samples=0
@@ -113,14 +113,19 @@ function Controller.update(carIndex, car, dt, state)
   local current=Geometry.sample(route,p.progress)
   if not current then return false,"ROUTE_SAMPLE_FAILED" end
 
-  local lookAhead=clamp(5.0+speed*0.42,7.0,18.0)
+  local lookAhead=clamp(3.5+speed*0.28,5.0,9.0)
   local target=Geometry.sample(route,p.progress+lookAhead)
   if not target then return false,"LOOKAHEAD_FAILED" end
 
   -- Correct the velocity direction toward the centreline. The correction is
   -- deliberately small and distance-based; it never creates a lateral weave.
   local tangentAngle=math.atan2(target.tx,target.tz)
-  local pathCorrection=clamp(math.atan(p.lateral/math.max(5.0,lookAhead)),-0.24,0.24)
+  local tangentLateralVelocity=finite(car.velocity and car.velocity.x)*(-current.tz)+
+    finite(car.velocity and car.velocity.z)*current.tx
+  local predictedLateral=p.lateral+tangentLateralVelocity*0.55
+  -- Track the centreline using the predicted position, not just the current
+  -- projection. Keep a substantial reserve for the car body inside +/-3.5 m.
+  local pathCorrection=clamp(math.atan(predictedLateral/math.max(2.5,lookAhead*0.65)),-0.48,0.48)
   local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
   local curvature=finite(current.k)
   local turnSign=p.turnSign or 1
@@ -138,7 +143,7 @@ function Controller.update(carIndex, car, dt, state)
     end
   end
   p.turnSign=turnSign
-  local driftAngle=math.rad(24)
+  local driftAngle=math.rad(32)
   local desiredBodyAngle=wrapAngle(desiredVelocityAngle+turnSign*driftAngle)
 
   local bodyAngle=headingAngle(look)
@@ -152,12 +157,14 @@ function Controller.update(carIndex, car, dt, state)
   local yawRate=-finite(localYaw and localYaw.y)
   local targetBodyX,targetBodyZ=math.sin(desiredBodyAngle),math.cos(desiredBodyAngle)
   local headingError=signedAngle(hx,hz,targetBodyX,targetBodyZ)
+  local targetSlipAngle=-turnSign*driftAngle
+  local slipError=wrapAngle(targetSlipAngle-measuredSlip)
   local targetYawRate=speed*curvature
   local yawRateError=targetYawRate-yawRate
-  -- One controller in the same sign convention as RoutePilot's proven
-  -- path controller: curvature feed-forward, yaw-rate feedback, and body
-  -- attitude feedback all turn toward the requested circle direction.
-  local steer=clamp(yawRateError*0.18+headingError*0.32,-0.58,0.58)
+  -- The primary attitude loop must create and hold the requested body/velocity
+  -- angle. Yaw-rate feedback is only a smaller stabilizing term; it must not
+  -- cancel the drift-angle demand and turn the manoeuvre into grip driving.
+  local steer=clamp(slipError*0.88+yawRateError*0.07,-0.58,0.58)
 
   local rearSlip=wheelSlip(car)
   local targetSpeed=math.sqrt(9.0/math.max(0.025,math.abs(curvature)))
@@ -165,18 +172,35 @@ function Controller.update(carIndex, car, dt, state)
   local speedError=targetSpeed-speed
   local gas
   if rearSlip~=nil then
-    -- ndSlip is the normalized tyre-slip signal (same scale as RoutePilot TC).
-    -- Reduce torque as rear slip grows instead of feeding uncontrolled spin.
-    local slipError=0.16-rearSlip
-    gas=clamp(0.42+slipError*0.42+clamp(speedError*0.035,-0.12,0.12),0.06,0.78)
+    -- Maintain enough rear-wheel torque to sustain lateral oversteer. The
+    -- normalized rear tyre slip is a limiter, not the drift-angle objective.
+    gas=clamp(0.62+(0.72-rearSlip)*0.10+clamp(speedError*0.025,-0.10,0.10),0.42,0.78)
   else
-    gas=clamp(0.42+speedError*0.035,0.12,0.72)
+    gas=clamp(0.62+speedError*0.025,0.42,0.76)
   end
-  if speed<2.0 then gas=math.min(gas,0.38) end
+  if speed<2.0 then gas=math.min(gas,0.42) end
   local brake=0
   if speed>targetSpeed+2.5 then
     brake=clamp((speed-targetSpeed-2.5)*0.12,0,0.35)
     gas=math.min(gas,0.25)
+  end
+  -- Hard inner safety envelope: the visible course edges are +/-3.5 m, but
+  -- the vehicle centre is kept within +/-2.45 m to leave room for the body.
+  -- Predict lateral travel before applying power; cut torque and brake if the
+  -- car is heading toward the edge. This is deliberately fail-safe.
+  local boundaryRisk=math.abs(predictedLateral)
+  local movingOutward=p.lateral*tangentLateralVelocity>0
+  if boundaryRisk>2.25 and movingOutward then
+    gas=math.min(gas,0.18)
+    brake=math.max(brake,clamp((boundaryRisk-2.10)*0.75,0.18,0.85))
+  end
+  if math.abs(p.lateral)>2.65 then
+    gas=0
+    brake=math.max(brake,0.85)
+  end
+  if math.abs(p.lateral)>3.05 then
+    gas=0
+    brake=1.0
   end
 
   local ok,controls=pcall(ac.overrideCarControls,carIndex)
@@ -192,6 +216,9 @@ function Controller.update(carIndex, car, dt, state)
   p.bodyAngle=bodyAngle
   p.velocityAngle=velocityAngle
   p.slipAngle=measuredSlip
+  p.targetSlipAngle=targetSlipAngle
+  p.lateralVelocity=tangentLateralVelocity
+  p.predictedLateral=predictedLateral
   p.targetAngle=desiredBodyAngle
   p.targetYawRate=targetYawRate
   p.steer=steer
@@ -212,9 +239,9 @@ end
 function Controller.telemetryLine(carIndex, car, p)
   if not p then return string.format("DRIFT_TEST car=%d state=NO_STATE",carIndex or 0) end
   return string.format(
-    "DRIFT_TEST car=%d v=%.2f lateral=%.2f slip=%.1fdeg target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
-    carIndex or 0,finite(p.speed),finite(p.lateral),math.deg(finite(p.slipAngle)),
-    math.deg(finite(p.targetAngle)),finite(p.yawRate),finite(p.targetYawRate),
+    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
+    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
+    math.deg(finite(p.targetSlipAngle)),math.deg(finite(p.targetAngle)),finite(p.yawRate),finite(p.targetYawRate),
     finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
     tostring(p.slipValid),finite(p.progress),finite(p.stable))
 end
