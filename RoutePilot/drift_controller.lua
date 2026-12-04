@@ -2256,9 +2256,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     end
   end
 
-  -- state.routeGeometry is already the geometrically shifted centreline
-  -- of the right lane. All projection and pursuit errors are measured from
-  -- that lane centre, never from the yellow reference line.
+  -- state.routeGeometry is the yellow centreline itself. Projection,
+  -- velocity-path error and curvature all refer to that exact line.
   -- Read the next bend along route progress, not by nearest world position:
   -- the figure-eight crossing has two nearby branches and must retain topology.
   local roadK=safeNumber(current.k)
@@ -2486,9 +2485,9 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local previewTurnNear=turnInDistance<math.huge and
     turnInDistance<=clamp(6.0+speed*0.90,10.0,20.0)
   local anticipatoryDemand=0
-  if previewTurnNear and previewRoadK*previewYawError>0 then
+  if previewTurnNear and turnInK*previewYawError>0 then
     anticipatoryDemand=clamp((math.abs(previewYawError)-0.12)/0.75,0,1)*
-      clamp((math.abs(previewRoadK)-0.0018)/0.006,0,1)
+      clamp((math.abs(turnInK)-0.0018)/0.006,0,1)
   end
   local edgeDemand=clamp((yawDeficit-0.20)/0.65,0,1)*
     clamp((courseError-0.30)/1.0,0,1)
