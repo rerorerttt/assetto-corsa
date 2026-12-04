@@ -889,15 +889,19 @@ local function startTestDrift()
     local vx,vz=safeNumber(car.velocity.x),safeNumber(car.velocity.z)
     if math.sqrt(vx*vx+vz*vz)>1.5 then direction=car.velocity end
   end
-  local geometry,reason=DriftTest.build(test.shape,car.position,direction,3.5)
+  -- Ask the normal Driver coordinator for its exact lane partition using
+  -- the generated road bounds and this car's measured width.
+  local laneModel=Driver.laneGeometryForBounds(-3.5,3.5,car)
+  local geometry,reason=DriftTest.build(
+    test.shape,car.position,direction,3.5,laneModel)
   if not geometry then
     test.status="Ошибка геометрии: "..tostring(reason)
     return false
   end
 
-  -- The yellow line is always the road axis. Circle: follow the centre of
-  -- the RIGHT lane (1.75 m right of yellow). Eight: follow yellow exactly.
-  -- Red boundaries remain the actual road edges, +/-3.5 m from yellow.
+  -- Yellow is the road axis (lateral 0). Driver lane 1 is RIGHT
+  -- (negative lateral); lane 2 is LEFT (positive lateral). The circle
+  -- follows Driver lane 1; the eight follows the yellow axis exactly.
   if test.shape=="circle" then
     testDriftState.nodes=geometry.laneNodes
     testDriftState.boundsL=geometry.laneBoundsL
@@ -932,9 +936,10 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  local testPath=test.shape=="circle" and "RIGHT_LANE_CENTER" or "YELLOW_CENTERLINE"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lanes=2 lane_width=3.5 path=%s controller=DRIFT",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width,testPath)
+  local testPath=test.shape=="circle" and "DRIVER_RIGHT_LANE_CENTER" or "YELLOW_CENTERLINE"
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f road_width=%.1f lane_count=%d lane_width=%.2f path=%s controller=DRIFT",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width,
+    geometry.laneCount,geometry.laneWidth,testPath)
   flushLog()
   return true
 end
