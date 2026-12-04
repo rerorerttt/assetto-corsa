@@ -2230,6 +2230,7 @@ function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
     p = state.p[carIndex]
   end
 
+  local wasHybridRightLane=p.hybridRightLane==true
   local hybridSteeringOnly=steeringOnly==true
   p.hybridRightLane=hybridSteeringOnly
   if hybridSteeringOnly then
@@ -2238,10 +2239,11 @@ function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
     p.laneOffset=p.coordinatorOffset
     p.gas=clamp(safeNumber(car.gas),0,1)
     p.brake=clamp(safeNumber(car.brake),0,1)
-  elseif p.coordinatorOffset==p.hybridTargetOffset then
+  elseif wasHybridRightLane then
     p.coordinatorOffset=nil
     p.baseLaneOffset=nil
     p.laneOffset=nil
+    p.hybridTargetOffset=nil
     p.driftPlanTimer=0
   end
 
@@ -2328,48 +2330,52 @@ function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
     p.offTrackRecoveryLogged=false
   end
 
-  p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
-  -- An emergency lane reservation being unavailable is not a recovery
-  -- failure. Teleporting here hid the traffic-planning problem and made an
-  -- identical obstacle scenario appear random. Keep the car on the road and
-  -- let prepareTraffic retry the adjacent-lane reservation every frame.
-  if p.emergencyRescueReady then
-    p.emergencyRescueReady=false
-    if not p.emergencyWaitLongLogged then
-      p.emergencyWaitLongLogged=true
-      H.log("TRAFFIC_EMERGENCY_WAIT_CONTINUE id=%d blocked=%.2f",
-        carIndex,safeNumber(p.emergencyBlockedT))
+  if not hybridSteeringOnly then
+    p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
+    -- An emergency lane reservation being unavailable is not a recovery
+    -- failure. Teleporting here hid the traffic-planning problem and made an
+    -- identical obstacle scenario appear random. Keep the car on the road and
+    -- let prepareTraffic retry the adjacent-lane reservation every frame.
+    if p.emergencyRescueReady then
+      p.emergencyRescueReady=false
+      if not p.emergencyWaitLongLogged then
+        p.emergencyWaitLongLogged=true
+        H.log("TRAFFIC_EMERGENCY_WAIT_CONTINUE id=%d blocked=%.2f",
+          carIndex,safeNumber(p.emergencyBlockedT))
+      end
+    elseif safeNumber(p.emergencyBlockedT)<=0 then
+      p.emergencyWaitLongLogged=false
     end
-  elseif safeNumber(p.emergencyBlockedT)<=0 then
-    p.emergencyWaitLongLogged=false
-  end
-  local blockingGap=nil
-  if not p.projectionLost then
-    blockingGap=select(1,carAheadInLane(carIndex,car,
-      safeNumber(p.coordinatorOffset,p.latOff or 0)))
-  end
-  local trafficBlocked=blockingGap~=nil and blockingGap<18.0
-  if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
-      not trafficBlocked and not p.projectionLost and
-      not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
-    p.stuck=p.stuck+dt
+    local blockingGap=nil
+    if not p.projectionLost then
+      blockingGap=select(1,carAheadInLane(carIndex,car,
+        safeNumber(p.coordinatorOffset,p.latOff or 0)))
+    end
+    local trafficBlocked=blockingGap~=nil and blockingGap<18.0
+    if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
+        not trafficBlocked and not p.projectionLost and
+        not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
+      p.stuck=p.stuck+dt
+    else
+      p.stuck=0
+    end
+    local rescueReason=nil
+    if safeNumber(p.emergencyBlockedT)>=10.0 then rescueReason="traffic_blocked_10s"
+    elseif p.offTrackT>=OFFTRACK_TIME then rescueReason="offtrack_recovery_failed_10s"
+    elseif p.stuck>=RESCUE_TIME and safeNumber(car.gas)>=0.55 and
+        not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
+      rescueReason="stuck_gas_10s" end
+    if rescueReason and p.rescueRetryT<=0 then
+      p.stuck=0
+      p.rescueRetryT=5.0
+      local rescued=H.teleportHome and H.teleportHome(carIndex,car) or false
+      H.log("RESCUE_ATTEMPT id=%d reason=%s success=%s elapsed=%.2f",
+        carIndex,rescueReason,tostring(rescued),
+        rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT))
+      if rescued then return end
+    end
   else
     p.stuck=0
-  end
-  local rescueReason=nil
-  if safeNumber(p.emergencyBlockedT)>=10.0 then rescueReason="traffic_blocked_10s"
-  elseif p.offTrackT>=OFFTRACK_TIME then rescueReason="offtrack_recovery_failed_10s"
-  elseif p.stuck>=RESCUE_TIME and safeNumber(car.gas)>=0.55 and
-      not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
-    rescueReason="stuck_gas_10s" end
-  if rescueReason and p.rescueRetryT<=0 then
-    p.stuck=0
-    p.rescueRetryT=5.0
-    local rescued=H.teleportHome and H.teleportHome(carIndex,car) or false
-    H.log("RESCUE_ATTEMPT id=%d reason=%s success=%s elapsed=%.2f",
-      carIndex,rescueReason,tostring(rescued),
-      rescueReason=="traffic_blocked_10s" and safeNumber(p.emergencyBlockedT) or safeNumber(p.offTrackT))
-    if rescued then return end
   end
 
   if not p.projectionLost then updateDriftPlan(carIndex,car,p,speed,dt) end
