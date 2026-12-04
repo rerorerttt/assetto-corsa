@@ -145,14 +145,18 @@ function Controller.update(carIndex, car, dt, state)
   local velocityAngle=headingAngle({x=vx,z=vz})
   local measuredSlip=wrapAngle(velocityAngle-bodyAngle)
   local localYaw=car.localAngularVelocity or car.angularVelocity
-  local yawRate=finite(localYaw and localYaw.y)
-  -- A curvature feed-forward plus one coupled yaw/attitude feedback loop.
-  -- No independent line-following, angle and steering controllers compete.
-  local headingError=wrapAngle(desiredBodyAngle-bodyAngle)
-  local targetYawRate=-speed*curvature
+  -- CSP localAngularVelocity.y has the opposite sign to RoutePilot's
+  -- X/Z route convention. Match the already-tested sign conversion in
+  -- driver.lua; using the raw value makes the drift controller steer away
+  -- from the circle while yaw error grows.
+  local yawRate=-finite(localYaw and localYaw.y)
+  local targetBodyX,targetBodyZ=math.sin(desiredBodyAngle),math.cos(desiredBodyAngle)
+  local headingError=signedAngle(hx,hz,targetBodyX,targetBodyZ)
+  local targetYawRate=speed*curvature
   local yawRateError=targetYawRate-yawRate
-  -- Keep steering proportional and unsaturated for normal drift corrections.
-  -- Heading and yaw-rate feedback are deliberately one damped loop.
+  -- One controller in the same sign convention as RoutePilot's proven
+  -- path controller: curvature feed-forward, yaw-rate feedback, and body
+  -- attitude feedback all turn toward the requested circle direction.
   local steer=clamp(yawRateError*0.18+headingError*0.32,-0.58,0.58)
 
   local rearSlip=wheelSlip(car)
