@@ -609,14 +609,29 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local boundaryRisk=clamp((1.75-predictedClearance)/1.75,0,1)
   -- A one-metre reserve is the hard intervention threshold. Boundary steering
   -- takes control before the footprint reaches the saved boundary.
+  -- Do not choose an arbitrary side when the car is centred in a symmetric
+  -- corridor. The old >= comparison always selected RIGHT at the exact
+  -- midpoint; its permanent edge-push slowly drove the car into its own circle.
+  local leftClearance=criticalLateral-criticalMin
+  local rightClearance=criticalMax-criticalLateral
+  local away=0
+  if leftClearance+0.05<rightClearance then
+    away=-1
+  elseif rightClearance+0.05<leftClearance then
+    away=1
+  elseif lateralVelocity>0.10 then
+    away=-1
+  elseif lateralVelocity< -0.10 then
+    away=1
+  end
   local boundaryHardRisk=corridorImpossible or currentOutside or
-    predictedOutside or predictedClearance<1.0
+    predictedOutside or predictedClearance<0.35
+  local boundarySteeringActive=boundaryHardRisk or
+    (predictedClearance<1.75 and away~=0)
   local boundarySteer=clamp(
     boundaryError*0.80-p.lateralVelocityFiltered*0.20,-0.95,0.95)
-  if predictedClearance<1.75 then
-    local center=(criticalMin+criticalMax)*0.5
-    local away=(criticalLateral>=center and -1 or 1)
-    local outwardSpeed=(criticalLateral>=center and
+  if predictedClearance<1.75 and away~=0 then
+    local outwardSpeed=(away<0 and
       math.max(0,lateralVelocity) or math.max(0,-lateralVelocity))
     local edgePush=clamp((1.75-predictedClearance)*0.55+
       outwardSpeed*0.10,0,0.90)
@@ -628,6 +643,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
   p.boundaryHardRisk=boundaryHardRisk
+  p.boundarySteeringActive=boundarySteeringActive
   p.boundaryBrake=(predictedOutside or currentOutside or corridorImpossible)
     and 0.22 or 0.0
   p.boundaryCriticalDistance=criticalDistance
@@ -862,7 +878,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- independent boundary command or a second copy of pursuit curvature.
   local rawSteer=(yawFeedforwardCurvature+yawFeedbackCurvature)*
     CFG.CURVATURE_STEER_GAIN*yawSpeedFade
-  if p.boundaryHardRisk then
+  if p.boundarySteeringActive then
     -- Safety steering overrides the drift attitude servo while the predicted
     -- vehicle footprint is in the boundary danger zone.
     rawSteer=clamp(rawSteer*0.25+p.boundarySteer*0.75,
