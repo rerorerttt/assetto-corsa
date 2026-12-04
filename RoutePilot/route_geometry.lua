@@ -137,7 +137,7 @@ function Geometry.distanceAt(route, segment, parameter)
   local t=span>1e-8 and clamp((u-before.t)/span,0,1) or 0
   return before.s+(after.s-before.s)*t
 end
-function Geometry.project(route, position, hintS, heading, speed, dt, locked)
+function Geometry.project(route, position, hintS, heading, speed, dt, locked, forwardOnly)
   if not route then return nil end
   local samples,total=route.samples,route.total
   local best,bestScore=nil,math.huge
@@ -161,7 +161,7 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
         if delta>total*0.5 then delta=delta-total end
         if delta< -total*0.5 then delta=delta+total end
       end
-      if delta < -back or delta > maxForward then return end
+      if delta < (forwardOnly and -0.35 or -back) or delta > maxForward then return end
     end
     local tx,tz=normalize(vx,vz)
     local score=dSq
