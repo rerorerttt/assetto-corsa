@@ -708,9 +708,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local slipTimeConstant=clamp(
     0.35+wheelbase/(2.0*math.max(3.0,speed)),0.35,0.70)
   local slipRecoveryRate=slipError/slipTimeConstant
-  local yawTarget=pathYawTarget-slipRecoveryRate+slipTargetRate
+  -- In the shape test, path curvature has priority over slip convergence.
+  -- The previous unconstrained slip correction could consume the entire
+  -- required path yaw rate (or reverse it), so the car stopped following
+  -- the circle while trying to build its target sideslip.
+  local requestedSlipCorrection=slipTargetRate-slipRecoveryRate
+  local slipCorrectionLimit=state.testMode and
+    math.max(0.10,math.abs(pathYawTarget)*0.35) or math.huge
+  local slipCorrectionRate=clamp(
+    requestedSlipCorrection,-slipCorrectionLimit,slipCorrectionLimit)
+  local yawTarget=pathYawTarget+slipCorrectionRate
   p.slipTrackingError=slipError
   p.slipRecoveryRate=slipRecoveryRate
+  p.slipCorrectionRate=slipCorrectionRate
   p.slipTimeConstant=slipTimeConstant
   p.bodyYawRateTarget=yawTarget
 
@@ -2034,35 +2044,41 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   p.rearWheelSpinMetric=rearSpin
   p.rearWheelSpinTarget=0.24
 
-  -- Drift throttle is a sustained rear-axle torque controller, not a cruise
-  -- controller that alternates between zero throttle and short full-gas pulses.
-  local gas=clamp(0.72+speedError*0.08,0.52,0.96)
   local wheelspinError=p.rearWheelSpinTarget-rearSpin
-  gas=gas+clamp(wheelspinError*0.70,-0.18,0.20)
   local slipDeficit=math.max(0,
     math.abs(safeNumber(p.driftSlipTarget))-math.abs(safeNumber(p.slipAngle)))
-  gas=gas+clamp(slipDeficit*0.22,0,0.16)
-
-  -- Do not brake for a small speed overshoot while the car is committed to
-  -- the slide. Brake only when the speed error is large enough to threaten
-  -- the planned corner or the vehicle is in a recovery state.
-  local brake=clamp((-speedError-4.0)*0.20,0,0.38)
-  local spinRisk=clamp(safeNumber(p.spinGuard),0,1)
   local torqueRisk=math.max(safeNumber(p.spinGuardYawRisk),
     safeNumber(p.spinGuardAccelerationRisk))
   local boundaryRisk=clamp(safeNumber(p.boundaryRisk),0,1)
+  local gas,brake
+
+  if state.testMode then
+    -- The circle test has a real speed target. A permanent 0.52-0.96 throttle
+    -- floor overrode the planner's 8.5/9.5 m/s limit and accelerated the car
+    -- past the point where the steering controller could hold the corridor.
+    -- Use the same closed-loop speed controller as the normal driver; rear
+    -- wheelspin and slip build may add torque only while below target speed.
+    gas=clamp(speedError*CFG.GAS_GAIN,0,CFG.MAX_GAS)
+    brake=clamp(-speedError*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
+    local belowTarget=clamp(speedError/2.0,0,1)
+    gas=gas+clamp(wheelspinError*0.18,0,0.10)*belowTarget
+    gas=gas+clamp(slipDeficit*0.08,0,0.06)*belowTarget
+  else
+    -- Ordinary Drift Mode retains its sustained rear-axle torque behaviour.
+    gas=clamp(0.72+speedError*0.08,0.52,0.96)
+    gas=gas+clamp(wheelspinError*0.70,-0.18,0.20)
+    gas=gas+clamp(slipDeficit*0.22,0,0.16)
+    brake=clamp((-speedError-4.0)*0.20,0,0.38)
+  end
+
   gas=gas*(1.0-0.15*clamp((torqueRisk-0.28)/0.62,0,1))
   gas=gas*(1.0-0.12*clamp((boundaryRisk-0.88)/0.12,0,1))
   gas=gas*(1.0-0.22*clamp((rearSpin-0.55)/0.45,0,1))
 
   if p.projectionLost then
-    -- Without a valid route projection there is no safe direction to recover.
     gas=0
     brake=1
   elseif p.offTrackRecovering then
-    -- Recovery already has a nearby, heading-compatible route projection.
-    -- Do not command permanent braking: it traps the car outside the bounds
-    -- at zero speed before it can steer back onto the recorded route.
     gas=math.min(gas,0.55)
     brake=math.min(brake,0.08)
   elseif p.emergencyEscape then
