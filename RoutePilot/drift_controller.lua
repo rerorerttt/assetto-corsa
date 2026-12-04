@@ -2261,8 +2261,11 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- that lane centre, never from the yellow reference line.
   -- Read the next bend along route progress, not by nearest world position:
   -- the figure-eight crossing has two nearby branches and must retain topology.
+  local roadK=safeNumber(current.k)
   local cornerDistance=math.huge
   local previewRoadK=0
+  local previewOppositeK=0
+  local previewOppositeDistance=math.huge
   local previewMagnitude=0
   local previewPeakDistance=math.huge
   local previewStart=math.max(2.0, speed*0.18)
@@ -2276,6 +2279,11 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     if magnitude>0.0022 and (cornerDistance==math.huge or d<cornerDistance) then
       cornerDistance=d
       previewRoadK=k
+    end
+    if math.abs(roadK)>0.0022 and roadK*k<0 and
+        previewOppositeDistance==math.huge and magnitude>0.0022 then
+      previewOppositeK=k
+      previewOppositeDistance=d
     end
     if magnitude>previewMagnitude then
       previewMagnitude=magnitude
@@ -2303,15 +2311,16 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local lateralCorrection=clamp(-predictedLateral*0.025,-0.10,0.10)
 
   -- Turn planning follows signed route curvature, not the velocity-to-target
-  -- chord. This keeps circular motion continuous and lets the eight switch
-  -- direction before the crossover.
-  local roadK=safeNumber(current.k)
+  -- chord. Detect the next opposite-sign bend explicitly so the eight starts
+  -- rotating toward its next lobe before the centre crossover.
   local driftSign=p.driftSlipSign or 0
-  -- Commit to the next turn before reaching its apex. Keep the current bend's
-  -- sign while it is still dominant; otherwise pre-rotate for the first
-  -- upcoming bend. This is especially important at the eight's crossover.
   local turnInK=roadK
-  if math.abs(roadK)<0.0032 and math.abs(previewRoadK)>0.0022 then
+  local turnInDistance=cornerDistance
+  local oppositeTurnWindow=clamp(4.0+speed*0.50,8.0,14.0)
+  if previewOppositeDistance<=oppositeTurnWindow then
+    turnInK=previewOppositeK
+    turnInDistance=previewOppositeDistance
+  elseif math.abs(roadK)<0.0032 and math.abs(previewRoadK)>0.0022 then
     turnInK=previewRoadK
   elseif math.abs(roadK)<math.abs(previewRoadK)*0.55 and
       cornerDistance<=clamp(5.0+speed*0.75,9.0,18.0) then
@@ -2472,10 +2481,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- pulse is triggered by predicted turn-in yaw deficit, even before lateral
   -- error appears; the old edge-only trigger was always too late on the eight.
   local yawDeficit=yawError*yawTarget>0 and math.abs(yawError) or 0
-  local previewYawTarget=previewRoadK*speed
+  local previewYawTarget=turnInK*speed
   local previewYawError=previewYawTarget-p.testYawRateFiltered
-  local previewTurnNear=cornerDistance<math.huge and
-    cornerDistance<=clamp(6.0+speed*0.90,10.0,20.0)
+  local previewTurnNear=turnInDistance<math.huge and
+    turnInDistance<=clamp(6.0+speed*0.90,10.0,20.0)
   local anticipatoryDemand=0
   if previewTurnNear and previewRoadK*previewYawError>0 then
     anticipatoryDemand=clamp((math.abs(previewYawError)-0.12)/0.75,0,1)*
@@ -2514,8 +2523,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
       math.deg(safeNumber(p.slipAngle)),
       math.deg(safeNumber(p.driftSlipTarget)),rearSlip,wheelspinTarget,yawTarget,
       p.testYawRateFiltered,yawError,courseRisk,stuck and 1 or 0,
-      handbrake,handbrakeDemand,roadK,previewRoadK,
-      cornerDistance<math.huge and cornerDistance or -1,steer,lookahead,speed,
+      handbrake,handbrakeDemand,roadK,turnInK,
+      turnInDistance<math.huge and turnInDistance or -1,steer,lookahead,speed,
       safeNumber(p.targetSpeed),safeNumber(p.gas),safeNumber(p.brake),
       p.controlWriteOk and 1 or 0)
   end
