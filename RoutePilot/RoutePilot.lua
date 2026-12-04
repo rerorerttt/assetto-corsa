@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.12 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.13 (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -24,6 +24,8 @@ local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
+local okDriftTest, DriftTest = pcall(require, "drift_test")
+if not okDriftTest or type(DriftTest) ~= "table" or not DriftTest.build then DriftTest = nil end
 local okDriftTestController, DriftTestController = pcall(require, "drift_test_controller")
 if not okDriftTestController or type(DriftTestController) ~= "table" or
     not DriftTestController.build or not DriftTestController.update then
@@ -55,7 +57,7 @@ local state = {
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
-  testDrift={shape="saved_route",active=false,status="Готов к тесту",geometry=nil},
+  testDrift={shape="circle",active=false,status="Готов к тесту",geometry=nil},
 }
 local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
@@ -905,20 +907,26 @@ local function startTestDrift()
     test.status="Машина игрока недоступна"
     return false
   end
-  local geometry,reason=makeSavedRouteGeometry()
+  if not DriftTest then
+    test.status="Модуль геометрии фигур недоступен"
+    writeLog("DRIFT_TEST_BUILD_FAIL reason=SHAPE_MODULE_UNAVAILABLE")
+    flushLog()
+    return false
+  end
+  local geometry,reason=DriftTest.build(test.shape,car.position,car.look,3.5)
   if not geometry then
-    test.status="Нужна сохранённая жёлтая линия: "..tostring(reason)
-    writeLog("DRIFT_TEST_BUILD_FAIL reason=%s points=%d",tostring(reason),#state.nodes)
+    test.status="Не удалось построить фигуру: "..tostring(reason)
+    writeLog("DRIFT_TEST_BUILD_FAIL shape=%s reason=%s",tostring(test.shape),tostring(reason))
     flushLog()
     return false
   end
 
-  -- The test controller receives an isolated copy of the exact yellow route
-  -- and exact saved boundaries; the normal RoutePilot state remains untouched.
+  -- The test owns a generated shape and its fixed 7 m corridor.
+  -- It is independent of the user's recorded route.
   testDriftState.nodes=geometry.nodes
   testDriftState.boundsL=geometry.boundsL
   testDriftState.boundsR=geometry.boundsR
-  testDriftState.loopRoute=geometry.loop
+  testDriftState.loopRoute=true
   testDriftState.p={}
   testDriftState.spawnHints={}
   testDriftState.testMode=true
@@ -936,8 +944,8 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=SAVED_YELLOW_ROUTE points=%d length=%.1f width=%.1f loop=%s controller=INDEPENDENT_PHYSICS",
-    #geometry.nodes,route.total,geometry.width,tostring(geometry.loop))
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f loop=true controller=INDEPENDENT_PHYSICS",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
   flushLog()
   return true
 end
@@ -1467,8 +1475,11 @@ function windowMain(dt)
 end
 local function drawDriftTestMap(q0,q1)
   local test=state.testDrift
-  if not test.geometry then
-    test.geometry=makeSavedRouteGeometry()
+  if not test.geometry and DriftTest then
+    local car=ac.getCar(0)
+    if car and car.position then
+      test.geometry=DriftTest.build(test.shape,car.position,car.look,3.5)
+    end
   end
   local g=test.geometry
   if not g or #g.nodes<2 then
@@ -1517,14 +1528,25 @@ end
 function windowTestDrift(dt)
   local ok,err=pcall(function()
     local test=state.testDrift
-    ui.text("Дрифт по сохранённой жёлтой линии — физический контроллер")
-    ui.text("Тест использует маршрут и обе границы, записанные для этой трассы.")
+    ui.text("Автономный тест дрифта по геометрическим фигурам — физический контроллер")
+    ui.text("Фигура строится вокруг машины; ширина коридора — 7 м. Записанная трасса не используется.")
+    if not test.active then
+      local shapes={{"Круг","circle"},{"Овал","oval"},{"Восьмёрка","eight"}}
+      for i=1,#shapes do
+        if i>1 then ui.sameLine(0,5) end
+        local selected=test.shape==shapes[i][2]
+        if ui.button((selected and "● " or "")..shapes[i][1],vec2(105,25)) then
+          test.shape=shapes[i][2]
+          test.geometry=nil
+        end
+      end
+    end
     if ui.button(test.active and "Остановить тест" or "Включить дрифт",vec2(-0.5,30)) then
       if test.active then stopTestDrift("Тест дрифта остановлен")
       else startTestDrift() end
     end
     ui.text("Состояние: "..tostring(test.status))
-    ui.text("Жёлтая — сохранённая центральная линия; красные — сохранённые границы трассы.")
+    ui.text("Жёлтая — траектория выбранной фигуры; красные — границы 7-метрового коридора.")
     ui.text(test.active and "Управление: новый контроллер физики через Ctrl+8" or
       "Загрузите сохранённый маршрут и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
@@ -1551,5 +1573,5 @@ if ac.onRelease then
 end
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.12 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
+writeLog("ROUTEPILOT 0.9.13 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
 flushLog()
