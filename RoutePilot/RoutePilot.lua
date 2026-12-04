@@ -386,7 +386,7 @@ local function recordSecondTelemetry(sim)
     -- The test controller owns its own state table; read telemetry from that
     -- table and use the exact same one-second CAR snapshot format as Drift Mode.
     local car=ac.getCar(0)
-    local p=testDriftState.p[0]
+    local p=testDriftState.p[0] or testDriftState.playerTelemetry
     if car and car.isActive and p and Drift and Drift.telemetryLine then
       writeLog("%s TEST_MODE=DRIFT_TEST TEST_SHAPE=%s",
         Drift.telemetryLine(0,car,p),tostring(state.testDrift.shape))
@@ -953,7 +953,17 @@ local function updateTestDrift(player,dt)
   end
   if not player.isAIControlled then
     if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0) end
-    test.status="Тест готов — включите Ctrl+8"
+    local steerInput=0
+    if ac.getControllerSteerValue then
+      local okSteer,value=pcall(ac.getControllerSteerValue)
+      if okSteer then steerInput=value end
+    end
+    local okObserve,observeError=pcall(Drift.observePlayer,player,dt,steerInput)
+    if not okObserve then
+      testDriftState.playerTelemetry=nil
+      writeLog("DRIFT_TEST_PLAYER_OBSERVE_ERROR err=%s",tostring(observeError))
+    end
+    test.status="Тест активен — ручное управление игрока"
     return
   end
   local ok,result,reason=pcall(Drift.update,0,player,dt)
@@ -972,6 +982,11 @@ end
 function script.update(dt)
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
+  -- One monotonically increasing sample clock is shared by AI and manual
+  -- player traces. Every record emitted during this app update carries the
+  -- same frame/time pair, so coordinates can be compared without guessing.
+  testDriftState.diagFrame=(testDriftState.diagFrame or 0)+1
+  testDriftState.diagTime=(testDriftState.diagTime or 0)+dt
   local ok,err=pcall(function()
     local sim=ac.getSim()
     if not sim then return end
