@@ -1025,7 +1025,8 @@ function script.update(dt)
     local playerAI = player and player.isActive and player.isAIControlled
     if playerAI then
       state.playerTelemetry=nil
-    elseif #state.nodes>=2 and not state.recLine and not state.driftMode and Driver and ensureDriver() then
+    elseif #state.nodes>=2 and not state.recLine and not state.driftMode and
+        not state.testDrift.active and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
         local steerInput=0
         if ac.getControllerSteerValue then
