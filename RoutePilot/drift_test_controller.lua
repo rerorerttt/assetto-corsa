@@ -175,7 +175,7 @@ function Controller.update(carIndex, car, dt, state)
   local halfLength=math.max(1.5,finite(size and size.z,4.5)*0.5)
   local routeAngle=headingAngle({x=current.tx,z=current.tz})
   local actualBodyOffset=wrapAngle(bodyAngle-routeAngle)
-  local targetBodyOffset=wrapAngle(desiredBodyAngle-routeAngle)
+  local targetBodyOffset=wrapAngle(desiredBodyAngle-tangentAngle)
   local function footprintEnvelope(offset)
     offset=math.min(PI*0.5,math.abs(offset))
     return halfWidth*math.abs(math.cos(offset))+
@@ -218,7 +218,7 @@ function Controller.update(carIndex, car, dt, state)
   desiredBodyAngle=wrapAngle(desiredVelocityAngle-turnSign*driftAngle)
   -- Re-evaluate the footprint after the boundary correction changes the
   -- desired body heading; the final safety interval must match the command.
-  targetBodyOffset=wrapAngle(desiredBodyAngle-routeAngle)
+  targetBodyOffset=wrapAngle(desiredBodyAngle-tangentAngle)
   bodyEnvelope=math.max(
     footprintEnvelope(actualBodyOffset),footprintEnvelope(targetBodyOffset))
   safeMin=rawMin+bodyEnvelope
