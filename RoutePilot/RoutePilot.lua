@@ -877,23 +877,44 @@ local function startTestDrift()
     test.status="Машина игрока недоступна"
     return false
   end
-  local direction=car.look
-  if car.velocity then
-    local vx,vz=safeNumber(car.velocity.x),safeNumber(car.velocity.z)
-    if math.sqrt(vx*vx+vz*vz)>1.5 then direction=car.velocity end
-  end
-  local geometry,reason=DriftTest.build(test.shape,car.position,direction,3.5)
-  if not geometry then
-    test.status="Ошибка геометрии: "..tostring(reason)
+  -- The drift test MUST use the track's saved yellow centreline and its
+  -- recorded left/right boundaries. Never generate a synthetic circle around
+  -- the car: that is unrelated to the yellow route shown in RoutePilot.
+  local count=#state.nodes
+  if count<3 then
+    test.status="Сначала загрузите сохранённую жёлтую линию (минимум 3 точки)"
+    writeLog("DRIFT_TEST_BUILD_FAIL reason=SAVED_ROUTE_MISSING points=%d",count)
+    flushLog()
     return false
   end
+  local nodes,left,right,boundsL,boundsR={}, {}, {}, {}, {}
+  for i=1,count do
+    local src=state.nodes[i]
+    nodes[i]=vec3(src.x,src.y,src.z)
+    boundsL[i]=safeNumber(state.boundsL[i],-1.5)
+    boundsR[i]=safeNumber(state.boundsR[i],1.5)
+  end
+  for i=1,count do
+    local prev=nodes[(i-2)%count+1]
+    local nxt=nodes[i%count+1]
+    local tx,tz=normalize2(nxt.x-prev.x,nxt.z-prev.z)
+    local nx,nz=-tz,tx
+    left[i]=vec3(nodes[i].x+nx*math.abs(boundsL[i]),nodes[i].y,nodes[i].z+nz*math.abs(boundsL[i]))
+    right[i]=vec3(nodes[i].x-nx*math.abs(boundsR[i]),nodes[i].y,nodes[i].z-nz*math.abs(boundsR[i]))
+  end
+  local geometry={
+    shape="saved_route",nodes=nodes,left=left,right=right,
+    boundsL=boundsL,boundsR=boundsR,width=0,loop=state.loopRoute==true,
+  }
+  for i=1,count do geometry.width=geometry.width+math.abs(boundsL[i])+math.abs(boundsR[i]) end
+  geometry.width=geometry.width/count
 
-  -- This is a separate controller state. The saved route, saved boundaries,
-  -- traffic state and normal Drift Mode state remain untouched.
+  -- The test controller receives an isolated copy of the exact yellow route
+  -- and exact saved boundaries; the normal RoutePilot state remains untouched.
   testDriftState.nodes=geometry.nodes
   testDriftState.boundsL=geometry.boundsL
   testDriftState.boundsR=geometry.boundsR
-  testDriftState.loopRoute=true
+  testDriftState.loopRoute=geometry.loop
   testDriftState.p={}
   testDriftState.spawnHints={}
   testDriftState.testMode=true
@@ -911,8 +932,8 @@ local function startTestDrift()
   test.active=true
   test.status=car.isAIControlled and "Дрифт-тест активен" or
     "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=INDEPENDENT_PHYSICS",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
+  writeLog("DRIFT_TEST_ON shape=SAVED_YELLOW_ROUTE points=%d length=%.1f width=%.1f loop=%s controller=INDEPENDENT_PHYSICS",
+    #geometry.nodes,route.total,geometry.width,tostring(geometry.loop))
   flushLog()
   return true
 end
@@ -1493,26 +1514,16 @@ end
 function windowTestDrift(dt)
   local ok,err=pcall(function()
     local test=state.testDrift
-    ui.text("Независимый физический Drift Controller — тест по геометрическим фигурам")
-    local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
-    for i,s in ipairs(shapes) do
-      if i>1 then ui.sameLine(0,5) end
-      if ui.button((test.shape==s[1] and "● " or "")..s[2],vec2(105,27)) and not test.active then
-        test.shape=s[1]
-        test.geometry=nil
-        test.status="Выбрана фигура: "..s[2]
-        writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
-      end
-    end
+    ui.text("Дрифт по сохранённой жёлтой линии — физический контроллер")
+    ui.text("Тест использует маршрут и обе границы, записанные для этой трассы.")
     if ui.button(test.active and "Остановить тест" or "Включить дрифт",vec2(-0.5,30)) then
       if test.active then stopTestDrift("Тест дрифта остановлен")
       else startTestDrift() end
     end
     ui.text("Состояние: "..tostring(test.status))
-    ui.text("Коридор: 7 м общей ширины (±3,5 м от центральной линии)")
-    ui.text("Жёлтая — траектория; красные — внешние границы. В зоне пересечения восьмёрки коридоры объединены.")
+    ui.text("Жёлтая — сохранённая центральная линия; красные — сохранённые границы трассы.")
     ui.text(test.active and "Управление: новый контроллер физики через Ctrl+8" or
-      "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
+      "Загрузите сохранённый маршрут и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
     local top=154
     if ws and ws.y>top+80 then
