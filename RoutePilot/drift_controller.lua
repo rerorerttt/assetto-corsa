@@ -2197,6 +2197,7 @@ function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
     p = state.p[carIndex]
   end
 
+  local wasHybridRightLane=p.hybridRightLane==true
   p.hybridRightLane=steeringOnly==true
   if steeringOnly then
     p.coordinatorOffset=safeNumber(forcedLaneOffset,-1.75)
@@ -2204,6 +2205,12 @@ function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
     p.laneOffset=p.coordinatorOffset
   else
     p.hybridRightLane=false
+    if wasHybridRightLane then
+      p.coordinatorOffset=nil
+      p.baseLaneOffset=nil
+      p.laneOffset=nil
+      p.driftPlanTimer=0
+    end
     p.retireT = p.retireT + dt
     if p.retireT >= 2.0 then
       p.retireT = 0
