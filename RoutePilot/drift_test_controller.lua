@@ -1,0 +1,200 @@
+-- RoutePilot/drift_test_controller.lua
+-- Independent physics-feedback controller for the geometric drift test.
+-- It does not import or call drift_controller.lua / driver.lua.
+local Controller = {}
+local Geometry = require("route_geometry")
+
+local PI = math.pi
+local TAU = 2 * PI
+local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+local function finite(v, fallback)
+  if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
+    return fallback or 0
+  end
+  return v
+end
+local function normalize(x, z)
+  local l = math.sqrt(x*x + z*z)
+  if l < 1e-6 then return 0, 1 end
+  return x/l, z/l
+end
+local function wrapAngle(a)
+  while a > PI do a = a - TAU end
+  while a < -PI do a = a + TAU end
+  return a
+end
+local function headingAngle(v)
+  return math.atan2(finite(v.x), finite(v.z))
+end
+local function signedAngle(ax, az, bx, bz)
+  return math.atan2(ax*bz - az*bx, ax*bx + az*bz)
+end
+local function speedOf(car)
+  if car.velocity then
+    local x,z=finite(car.velocity.x),finite(car.velocity.z)
+    return math.sqrt(x*x+z*z)
+  end
+  return math.abs(finite(car.speedMs))
+end
+local function wheelSlip(car)
+  local wheels=car.wheels
+  if not wheels then return nil end
+  local a,b=wheels[2],wheels[3]
+  if not a or not b then return nil end
+  local sa=finite(a.slipRatio,nil)
+  local sb=finite(b.slipRatio,nil)
+  if sa==nil or sb==nil then return nil end
+  return (math.abs(sa)+math.abs(sb))*0.5
+end
+local function release(carIndex)
+  if not ac or not ac.overrideCarControls then return end
+  local ok,c=pcall(ac.overrideCarControls,carIndex or 0)
+  if ok and c then
+    c.combineAxis=false
+    c.steer=0
+    c.gas=0
+    c.brake=0
+    c.handbrake=0
+  end
+end
+
+function Controller.build(geometry, state)
+  if not geometry or not geometry.nodes or #geometry.nodes < 32 then
+    return nil, "INVALID_TEST_GEOMETRY"
+  end
+  local route=Geometry.build(geometry.nodes,true,12)
+  if not route or route.total < 20 then return nil, "INVALID_TEST_ROUTE" end
+  state.controllerRoute=route
+  state.p={}
+  state.testMode=true
+  return route
+end
+
+local function newState()
+  return {
+    progress=nil, lateral=0, speed=0, yawRate=0,
+    bodyAngle=0, velocityAngle=0, slipAngle=0,
+    targetAngle=0, targetYawRate=0, steer=0, gas=0, brake=0,
+    rearSlip=0, slipValid=false, stable=0, lost=0,
+    lastHeading=nil, lastYawRate=0, samples=0
+  }
+end
+
+function Controller.update(carIndex, car, dt, state)
+  carIndex=carIndex or 0
+  if not car or not car.isActive or not car.position then return false,"CAR_UNAVAILABLE" end
+  local route=state and state.controllerRoute
+  if not route then return false,"ROUTE_NOT_BUILT" end
+  dt=clamp(finite(dt,0.016),0.004,0.05)
+
+  local p=state.p[carIndex]
+  if not p then p=newState(); state.p[carIndex]=p end
+
+  local speed=speedOf(car)
+  local look=car.look or {x=0,z=1}
+  local velocity=car.velocity or look
+  local vx,vz=normalize(finite(velocity.x),finite(velocity.z))
+  local hx,hz=normalize(finite(look.x),finite(look.z))
+  local projectionHeading=speed>2.0 and {x=vx,z=vz} or {x=hx,z=hz}
+  local projected=Geometry.project(route,car.position,p.progress,projectionHeading,speed,dt,p.progress~=nil)
+  if not projected then
+    p.lost=p.lost+dt
+    local ok,c=pcall(ac.overrideCarControls,carIndex)
+    if ok and c then
+      c.combineAxis=false; c.steer=0; c.gas=0; c.brake=0.35; c.handbrake=0
+    end
+    return false,"ROUTE_PROJECTION_LOST"
+  end
+  p.lost=0
+  p.progress=projected.s
+  p.lateral=projected.lateral
+  local current=Geometry.sample(route,p.progress)
+  if not current then return false,"ROUTE_SAMPLE_FAILED" end
+
+  local lookAhead=clamp(5.0+speed*0.42,7.0,18.0)
+  local target=Geometry.sample(route,p.progress+lookAhead)
+  if not target then return false,"LOOKAHEAD_FAILED" end
+
+  -- Correct the velocity direction toward the centreline. The correction is
+  -- deliberately small and distance-based; it never creates a lateral weave.
+  local tangentAngle=math.atan2(target.tx,target.tz)
+  local pathCorrection=clamp(math.atan(p.lateral/math.max(5.0,lookAhead)),-0.24,0.24)
+  local desiredVelocityAngle=wrapAngle(tangentAngle+pathCorrection)
+  local curvature=finite(current.k)
+  local turnSign=curvature>=0 and 1 or -1
+  local driftAngle=math.rad(24)
+  local desiredBodyAngle=wrapAngle(desiredVelocityAngle+turnSign*driftAngle)
+
+  local bodyAngle=headingAngle(look)
+  local velocityAngle=headingAngle({x=vx,z=vz})
+  local measuredSlip=wrapAngle(velocityAngle-bodyAngle)
+  local localYaw=car.localAngularVelocity or car.angularVelocity
+  local yawRate=finite(localYaw and localYaw.y)
+  -- A curvature feed-forward plus one coupled yaw/attitude feedback loop.
+  -- No independent line-following, angle and steering controllers compete.
+  local headingError=wrapAngle(desiredBodyAngle-bodyAngle)
+  local targetYawRate=-speed*curvature
+  targetYawRate=targetYawRate+clamp(headingError*2.2,-1.25,1.25)
+  local yawRateError=targetYawRate-yawRate
+  local steer=clamp(yawRateError*0.48+headingError*0.42,-0.82,0.82)
+
+  local rearSlip=wheelSlip(car)
+  local targetSpeed=math.sqrt(9.0/math.max(0.025,math.abs(curvature)))
+  targetSpeed=clamp(targetSpeed,8.0,19.0)
+  local speedError=targetSpeed-speed
+  local gas
+  if speed<4.0 then
+    gas=0.78
+  elseif rearSlip~=nil then
+    local slipError=0.22-rearSlip
+    gas=clamp(0.72+slipError*0.85+clamp(speedError*0.06,-0.18,0.18),0.30,1.0)
+  else
+    gas=clamp(0.76+speedError*0.045,0.35,1.0)
+  end
+  local brake=0
+  if speed>targetSpeed+2.5 then
+    brake=clamp((speed-targetSpeed-2.5)*0.12,0,0.35)
+    gas=math.min(gas,0.25)
+  end
+
+  local ok,controls=pcall(ac.overrideCarControls,carIndex)
+  if not ok or not controls then return false,"CONTROL_OVERRIDE_UNAVAILABLE" end
+  controls.combineAxis=false
+  controls.steer=steer
+  controls.gas=gas
+  controls.brake=brake
+  controls.handbrake=0
+
+  p.speed=speed
+  p.yawRate=yawRate
+  p.bodyAngle=bodyAngle
+  p.velocityAngle=velocityAngle
+  p.slipAngle=measuredSlip
+  p.targetAngle=desiredBodyAngle
+  p.targetYawRate=targetYawRate
+  p.steer=steer
+  p.gas=gas
+  p.brake=brake
+  p.rearSlip=rearSlip or 0
+  p.slipValid=rearSlip~=nil
+  p.samples=p.samples+1
+  p.stable=math.abs(p.lateral)<2.2 and math.abs(headingError)<0.45 and p.stable+dt or 0
+  return true,"DRIFTING"
+end
+
+function Controller.release(carIndex, state)
+  release(carIndex or 0)
+  if state and state.p then state.p[carIndex or 0]=nil end
+end
+
+function Controller.telemetryLine(carIndex, car, p)
+  if not p then return string.format("DRIFT_TEST car=%d state=NO_STATE",carIndex or 0) end
+  return string.format(
+    "DRIFT_TEST car=%d v=%.2f lateral=%.2f slip=%.1fdeg target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
+    carIndex or 0,finite(p.speed),finite(p.lateral),math.deg(finite(p.slipAngle)),
+    math.deg(finite(p.targetAngle)),finite(p.yawRate),finite(p.targetYawRate),
+    finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
+    tostring(p.slipValid),finite(p.progress),finite(p.stable))
+end
+
+return Controller
