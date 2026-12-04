@@ -431,56 +431,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.routeProgress=projection.s; p.segIdx=projection.seg
   p.lineDist=projection.distance; p.latOff=projection.lateral
 
-  -- Drift Test has its own front-wheel aiming law. Away from the yellow
-  -- centreline, point the front wheels toward a point on the centreline
-  -- ahead of the car. As lateral error approaches zero, blend to the exact
-  -- local tangent so the wheels become parallel to the yellow line.
-  if state.testMode == true then
-    local lineHere=Geometry.sample(route,projection.s)
-    local lineAhead=Geometry.sample(route,projection.s+3.0)
-    if not lineHere or not lineAhead then
-      p.testWheelAimValid=false
-      return 0
-    end
-
-    local lateralError=safeNumber(projection.lateral)
-    local tangentX,tangentZ=normalize2(lineHere.tx,lineHere.tz)
-    local aimX,aimZ=tangentX,tangentZ
-    if math.abs(lateralError)>0.05 then
-      local toLineX,toLineZ=normalize2(
-        lineAhead.x-car.position.x,lineAhead.z-car.position.z)
-      local towardLine=clamp((math.abs(lateralError)-0.05)/0.30,0,1)
-      aimX,aimZ=normalize2(
-        tangentX*(1.0-towardLine)+toLineX*towardLine,
-        tangentZ*(1.0-towardLine)+toLineZ*towardLine)
-    end
-
-    -- Steering input is the angle from the vehicle's forward axis to the
-    -- desired front-wheel direction. On the line this is exactly the route
-    -- tangent, independent of the vehicle's drift/body yaw angle.
-    local wheelAngle=signedAngle(fx,fz,aimX,aimZ)
-    local steerLock=math.max(0.10,math.abs(safeNumber(car.steerLock,30.0))*math.pi/180)
-    local rawSteer=clamp(wheelAngle/steerLock,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
-
-    p.testWheelAimValid=true
-    p.testWheelAimAngleDeg=math.deg(wheelAngle)
-    p.testWheelAimLateral=lateralError
-    p.testWheelAimParallel=math.abs(lateralError)<=0.05
-    p.testWheelAimX,p.testWheelAimZ=aimX,aimZ
-    p.steeringTargetX,p.steeringTargetZ=lineAhead.x,lineAhead.z
-    p.steeringTargetDistance=math.sqrt(
-      (lineAhead.x-car.position.x)^2+(lineAhead.z-car.position.z)^2)
-    p.steeringTargetSource="DRIFT_TEST_YELLOW_CENTRELINE"
-    p.headingError=signedAngle(fx,fz,tangentX,tangentZ)
-    p.crossTrackError=-lateralError
-    p.rawSteer=rawSteer
-    p.steerCurvature=0
-    p.pursuitCurvature=0
-    p.boundarySteer=0
-    p.yawStabilitySteer=0
-    return rawSteer
-  end
-
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
@@ -2238,6 +2188,150 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagPreviousPlanGeneration=p.driftPlanGeneration or 0
 end
 
+local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
+  refreshRouteMetrics()
+  local route=state.routeGeometry
+  if not route or not car.position then return false end
+
+  -- Project by geometry and route continuity only. Body heading is deliberately
+  -- excluded: a drift car can be yawed 30–60 degrees while moving along the line.
+  local locked=p.routeLocked==true and p.routeProgress~=nil
+  local projection=Geometry.project(route,car.position,p.routeProgress,
+    nil,speed,dt,locked)
+  if not projection and locked then
+    local candidate=Geometry.project(route,car.position,nil,nil,speed,dt,false)
+    if candidate and candidate.distance<=20.0 then
+      local delta=routeGap(p.routeProgress,candidate.s)
+      if math.abs(delta)<=math.max(18.0,speed*dt*5.0+10.0) then
+        projection=candidate
+      end
+    end
+  end
+  if not projection then
+    p.projectionLost=true
+    p.testWheelAimValid=false
+    p.gas=0
+    p.brake=0
+    local ok,controls=pcall(ac.overrideCarControls,carIndex)
+    if ok and controls then
+      controls.combineAxis=false
+      controls.steer=0
+      controls.gas=0
+      controls.brake=0
+      controls.handbrake=0
+    end
+    p.controlWriteOk=ok and controls~=nil
+    return true
+  end
+
+  p.projectionLost=false
+  p.routeLocked=true
+  p.routeProgress=projection.s
+  p.segIdx=projection.seg or p.segIdx
+  p.lineDist=projection.distance
+  p.latOff=projection.lateral
+  p.frameProgressDelta=p.previousTestProgress and
+    routeGap(p.previousTestProgress,projection.s) or 0
+  p.previousTestProgress=projection.s
+
+  local lookahead=clamp(2.0+speed*0.10,2.0,5.0)
+  local lineHere=Geometry.sample(route,projection.s)
+  local lineAhead=Geometry.sample(route,projection.s+lookahead)
+  if not lineHere or not lineAhead then return true end
+
+  -- Use the real front-axle midpoint from CSP wheel state. This makes the
+  -- steering command point the front tyres, not the vehicle centre, at the
+  -- generated yellow centreline.
+  local frontX,frontZ
+  local wheels=car.wheels
+  if wheels and wheels[0] and wheels[1] and
+      wheels[0].position and wheels[1].position then
+    frontX=(wheels[0].position.x+wheels[1].position.x)*0.5
+    frontZ=(wheels[0].position.z+wheels[1].position.z)*0.5
+  else
+    local wheelbase=math.max(1.5,safeNumber(p.measuredWheelbase,2.6))
+    frontX=car.position.x+fx*wheelbase*0.5
+    frontZ=car.position.z+fz*wheelbase*0.5
+  end
+
+  local toLineX,toLineZ=normalize2(
+    lineAhead.x-frontX,lineAhead.z-frontZ)
+  local tangentX,tangentZ=normalize2(lineHere.tx,lineHere.tz)
+  local lateralError=safeNumber(projection.lateral)
+  local aimX,aimZ
+  if math.abs(lateralError)<=0.03 then
+    -- On the centreline the requested front-wheel direction is exactly the
+    -- local tangent: no pursuit offset, yaw loop or steering optimiser.
+    aimX,aimZ=tangentX,tangentZ
+  else
+    local blend=clamp(math.abs(lateralError)/0.35,0,1)
+    aimX,aimZ=normalize2(
+      tangentX*(1.0-blend)+toLineX*blend,
+      tangentZ*(1.0-blend)+toLineZ*blend)
+  end
+
+  local wheelAngle=signedAngle(fx,fz,aimX,aimZ)
+  local steerLockDeg=math.abs(safeNumber(
+    p.measuredSteerLock,safeNumber(car.steerLock,30.0)))
+  local steerLock=math.max(0.10,math.rad(steerLockDeg))
+  local steer=clamp(wheelAngle/steerLock,-1,1)
+
+  p.testWheelAimValid=true
+  p.testWheelAimAngleDeg=math.deg(wheelAngle)
+  p.testWheelAimLateral=lateralError
+  p.testWheelAimParallel=math.abs(lateralError)<=0.03
+  p.testWheelAimX,p.testWheelAimZ=aimX,aimZ
+  p.steeringTargetX,p.steeringTargetZ=lineAhead.x,lineAhead.z
+  p.steeringTargetDistance=math.sqrt(
+    (lineAhead.x-frontX)^2+(lineAhead.z-frontZ)^2)
+  p.steeringTargetSource="DRIFT_TEST_CENTERLINE_DIRECT"
+  p.headingError=signedAngle(fx,fz,tangentX,tangentZ)
+  p.crossTrackError=-lateralError
+  p.rawSteer=steer
+  p.steerTarget=steer
+  p.steer=steer
+  p.steerFiltered=steer
+  p.steerRateLimited=false
+  p.steerCurvature=0
+  p.pursuitCurvature=0
+  p.pursuitSteer=0
+  p.boundarySteer=0
+  p.boundaryCurvatureSteer=0
+  p.yawStabilitySteer=0
+  p.emergencyEscape=false
+  p.emergencyTargetOffset=nil
+  p.passTargetIndex=nil
+  p.yieldingFor=nil
+  p.coordinatorOffset=nil
+  p.driftPlan=nil
+  p.driftPlanBlocked=false
+  p.driftPlanBlockedDistance=nil
+  p.offTrackRecovering=false
+  p.offTrackT=0
+  p.boundaryRisk=0
+  p.spinGuard=0
+  p.cornerWeaveBlend=1
+  p.corneringCurvature=math.abs(safeNumber(lineHere.k))
+  p.targetSpeed=clamp(planTargetSpeed(p,speed),8.0,20.0)
+  readWheelSlip(car,p)
+  calculateThrottle(p,speed,p.targetSpeed,dt)
+
+  -- Write once, directly. No smoothing, slew limiter, traffic planner,
+  -- boundary controller, drift optimiser or second steering writer.
+  local ok,controls=pcall(ac.overrideCarControls,carIndex)
+  if ok and controls then
+    controls.combineAxis=false
+    controls.steer=steer
+    controls.gas=p.gas
+    controls.brake=p.brake
+    controls.handbrake=0
+  end
+  p.controlWriteOk=ok and controls~=nil
+  logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
+  logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
+  return true
+end
+
 function Drift.update(carIndex, car, dt)
   local p = state.p[carIndex]
   if not p then
@@ -2254,6 +2348,10 @@ function Drift.update(carIndex, car, dt)
   end
 
   local speed, fx, fz = readVehicleDynamics(car, p, dt)
+  if state.testMode==true then
+    updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
+    return
+  end
   local previousRouteProgress=p.routeProgress
   local recovering=p.offTrackRecovering==true or safeNumber(p.offTrackT)>0
   local projectionHint=p.routeProgress
