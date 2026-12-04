@@ -1493,7 +1493,7 @@ end
 function windowTestDrift(dt)
   local ok,err=pcall(function()
     local test=state.testDrift
-    ui.text("Автономный тест дрифта по геометрическим фигурам")
+    ui.text("Независимый физический Drift Controller — тест по геометрическим фигурам")
     local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
     for i,s in ipairs(shapes) do
       if i>1 then ui.sameLine(0,5) end
@@ -1511,7 +1511,7 @@ function windowTestDrift(dt)
     ui.text("Состояние: "..tostring(test.status))
     ui.text("Коридор: 7 м общей ширины (±3,5 м от центральной линии)")
     ui.text("Жёлтая — траектория; красные — внешние границы. В зоне пересечения восьмёрки коридоры объединены.")
-    ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
+    ui.text(test.active and "Управление: новый контроллер физики через Ctrl+8" or
       "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
     local ws=ui.windowSize()
     local top=154
