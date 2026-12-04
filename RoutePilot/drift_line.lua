@@ -179,9 +179,10 @@ function DriftLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, b
   if fixedOffset ~= nil then
     for i=1,n do
       local d=(i-1)*step
-      local t=clamp(d/math.max(22.0,safe(fixedTransitionDistance,22.0)),0,1)
-      t=t*t*(3.0-2.0*t)
-      local desired=initial+(safe(fixedOffset,initial)-initial)*t
+      -- The route is a hard reference, not a lane-change suggestion. Keep
+      -- every station on the exact requested offset; do not blend from the
+      -- car's current lateral position into a self-selected circular path.
+      local desired=safe(fixedOffset,initial)
       offsets[i]=clamp(desired,bounds[i][1],bounds[i][2])
     end
   else
