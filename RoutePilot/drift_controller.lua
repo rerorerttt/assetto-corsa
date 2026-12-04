@@ -1007,11 +1007,23 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   local originalFailure=planFailure or (not nextPlan and "NO_PLAN" or nil)
   local fallbackKind=nil
   if not nextPlan then
-    -- The spline follower below is the deterministic fallback. An optimiser
-    -- search failure is not evidence that the road is blocked and must never
-    -- command a stationary car on a verified route.
-    fallbackKind="ROUTE_SPLINE"
     planFailure=planFailure or originalFailure or "NO_PLAN"
+    if testShapeMode then
+      -- A drift-shape test must never silently become ordinary spline
+      -- following: that would report a drift test while not executing its
+      -- fixed drift path. Stop safely and expose the exact planner failure.
+      if p.driftPlanLastTestFailure~=originalFailure then
+        H.log("DRIFT_TEST_PLAN_REJECTED id=%d cause=%s",
+          carIndex,tostring(originalFailure))
+      end
+      p.driftPlanLastTestFailure=originalFailure
+    else
+      -- On normal traffic routes, an optimiser failure may use the safe
+      -- recorded spline; it is not evidence that the road is blocked.
+      fallbackKind="ROUTE_SPLINE"
+    end
+  else
+    p.driftPlanLastTestFailure=nil
   end
 
   if nextPlan ~= p.driftPlan then
@@ -1019,9 +1031,10 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   end
   p.driftPlan=nextPlan
   p.driftPlanStartProgress=p.routeProgress
-  -- Search failure falls back to the recorded route spline. Only NO_FIT means
-  -- the vehicle physically cannot fit the immediate corridor and may stop.
-  p.driftPlanBlocked=nextPlan==nil and planFailure=="NO_FIT"
+  -- Test-shape mode requires its dedicated plan. Any failure is surfaced as
+  -- blocked rather than silently accepting a different trajectory.
+  p.driftPlanBlocked=nextPlan==nil and
+    (planFailure=="NO_FIT" or testShapeMode)
   p.driftPlanFailure=p.driftPlanBlocked and
     (planFailure or originalFailure or "NO_SAFE_PATH") or nil
   p.driftPlanFallback=fallbackKind
