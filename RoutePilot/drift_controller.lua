@@ -984,9 +984,15 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   local routeNow=Geometry.sample(state.routeGeometry,p.routeProgress)
   local turnSign=routeNow and math.abs(safeNumber(routeNow.k))>0.00035 and
     (routeNow.k>0 and 1 or -1) or 0
-  -- On a sustained circular drift, stay on the inside half of the road.
-  -- Positive curvature turns left (positive lateral offset); negative turns right.
-  local innerOffset=mid+turnSign*0.65
+  -- The test circle must run parallel to its inner boundary, not aim at it.
+  -- A 0.65 m inward offset left too little room for the swept body at the
+  -- requested drift angle: the front/rear corners clipped the inner wall,
+  -- then the boundary correction threw the car across the corridor.
+  -- Use a small, constant concentric offset in the shape test; the validated
+  -- drift-body envelope still reserves the required clearance on both sides.
+  -- Ordinary Drift Mode keeps its established 0.65 m inner-line preference.
+  local innerLineOffset=state.testMode and 0.25 or 0.65
+  local innerOffset=mid+turnSign*innerLineOffset
   local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or
     clamp(innerOffset,bl+0.25,br-0.25)
   p.baseLaneOffset=base
