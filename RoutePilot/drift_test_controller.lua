@@ -229,6 +229,25 @@ function Controller.update(carIndex, car, dt, state)
     safeMin,safeMax=center,center
   end
   headingError=signedAngle(hx,hz,math.sin(desiredBodyAngle),math.cos(desiredBodyAngle))
+  -- Recompute the safety decision against the final rotated-body envelope.
+  -- Crossing either recorded boundary is forbidden: the safety controller
+  -- takes steering authority away from the drift-angle servo and removes gas.
+  local safePredictedFinal=clamp(predictedLateral,safeMin,safeMax)
+  boundaryError=predictedLateral-safePredictedFinal
+  local finalClearance=math.min(
+    safePredictedFinal-safeMin,safeMax-safePredictedFinal)
+  local currentOutside=p.lateral<safeMin or p.lateral>safeMax
+  local predictedOutside=predictedLateral<safeMin or predictedLateral>safeMax
+  local boundaryHardRisk=not corridorFit or currentOutside or predictedOutside or
+    finalClearance<0.75
+  local boundarySteer=clamp(
+    boundaryError*0.65-tangentLateralVelocity*0.18,-0.85,0.85)
+  if finalClearance<0.75 then
+    local center=(safeMin+safeMax)*0.5
+    local edgePush=(predictedLateral>=center and -1 or 1)*
+      clamp((0.75-finalClearance)*0.55,0,0.55)
+    boundarySteer=clamp(boundarySteer+edgePush,-0.85,0.85)
+  end
 
   local targetYawRate=speed*curvature
   local yawRateError=targetYawRate-yawRate
@@ -237,6 +256,10 @@ function Controller.update(carIndex, car, dt, state)
   -- target by almost 10x, producing a stationary donut. Heading error points
   -- toward the desired body orientation; yaw feedback damps excess rotation.
   local steer=clamp(headingError*0.68+yawRateError*0.16,-0.50,0.50)
+  if boundaryHardRisk then
+    -- Boundary recovery is more important than maintaining 39 degrees.
+    steer=clamp(steer*0.20+boundarySteer*0.80,-0.75,0.75)
+  end
 
   local rearSlip=wheelSlip(car)
   local targetSpeed=math.sqrt(9.0/math.max(0.025,math.abs(curvature)))
@@ -250,9 +273,14 @@ function Controller.update(carIndex, car, dt, state)
   else
     gas=clamp(0.62+speedError*0.025,0.42,0.76)
   end
-  if speed<2.0 then gas=math.min(gas,0.42) end
-  if not corridorFit then gas=math.min(gas,0.42) end
   local brake=0
+  if boundaryHardRisk then
+    -- No throttle floor is permitted in the boundary danger zone.
+    gas=0
+    if predictedOutside or currentOutside or not corridorFit then
+      brake=0.18
+    end
+  end
   if speed>targetSpeed+2.5 then
     brake=clamp((speed-targetSpeed-2.5)*0.12,0,0.35)
     gas=math.min(gas,0.25)
@@ -264,19 +292,13 @@ function Controller.update(carIndex, car, dt, state)
   boundaryError=predictedLateral-safeLateral
   local movingOutward=(predictedLateral>safeMax and tangentLateralVelocity>0) or
     (predictedLateral<safeMin and tangentLateralVelocity<0)
-  -- A boundary error is corrected by steering back toward the centreline.
-  -- Braking here used to kill all drive just as the car needed to recover,
-  -- leaving it stopped outside the circle. Keep the rear wheels driven and
-  -- reserve braking for genuine overspeed above.
-  if math.abs(boundaryError)>0.05 then
-    gas=math.min(gas,0.48)
-  elseif movingOutward and
-      (predictedLateral>safeMax-0.35 or predictedLateral<safeMin+0.35) then
-    gas=math.min(gas,0.52)
-  end
-  if p.lateral>safeMax or p.lateral<safeMin then
-    gas=math.min(math.max(gas,0.40),0.48)
-    brake=0
+  -- Final hard interlock: boundary protection cannot be overridden by the
+  -- drift throttle floor, overspeed logic or later control smoothing.
+  if boundaryHardRisk then
+    gas=0
+    if predictedOutside or currentOutside or not corridorFit then
+      brake=math.max(brake,0.18)
+    end
   end
 
   local ok,controls=pcall(ac.overrideCarControls,carIndex)
@@ -301,6 +323,9 @@ function Controller.update(carIndex, car, dt, state)
   p.actualBodyOffset=actualBodyOffset
   p.targetBodyOffset=targetBodyOffset
   p.boundaryError=boundaryError
+  p.boundaryHardRisk=boundaryHardRisk
+  p.boundaryClearance=finalClearance
+  p.boundarySteer=boundarySteer
   p.targetAngle=desiredBodyAngle
   p.desiredVelocityAngle=desiredVelocityAngle
   p.pathCorrection=pathCorrection
@@ -324,8 +349,8 @@ end
 function Controller.telemetryLine(carIndex, car, p)
   if not p then return string.format("DRIFT_TEST car=%d state=NO_STATE",carIndex or 0) end
   return string.format(
-    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] body_env=%.2f body_offset=%.1fdeg target_body_offset=%.1fdeg bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg path_corr=%.1fdeg head_err=%.1fdeg body_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
-    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.bodyEnvelope),math.deg(finite(p.actualBodyOffset)),math.deg(finite(p.targetBodyOffset)),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
+    "DRIFT_TEST car=%d v=%.2f lateral=%.2f pred_lat=%.2f safe=[%.2f,%.2f] body_env=%.2f boundary_risk=%s clearance=%.2f boundary_steer=%.3f body_offset=%.1fdeg target_body_offset=%.1fdeg bound_err=%.2f lat_vel=%.2f slip=%.1fdeg slip_target=%.1fdeg path_corr=%.1fdeg head_err=%.1fdeg body_target=%.1fdeg yaw=%.2f yaw_target=%.2f steer=%.3f gas=%.3f brake=%.3f rear_slip=%.3f slip_valid=%s progress=%.1f stable=%.2f",
+    carIndex or 0,finite(p.speed),finite(p.lateral),finite(p.predictedLateral),finite(p.safeMin),finite(p.safeMax),finite(p.bodyEnvelope),tostring(p.boundaryHardRisk),finite(p.boundaryClearance),finite(p.boundarySteer),math.deg(finite(p.actualBodyOffset)),math.deg(finite(p.targetBodyOffset)),finite(p.boundaryError),finite(p.lateralVelocity),math.deg(finite(p.slipAngle)),
     math.deg(finite(p.targetSlipAngle)),math.deg(finite(p.pathCorrection)),math.deg(finite(p.headingError)),math.deg(finite(p.targetAngle)),
     finite(p.yawRate),finite(p.targetYawRate),finite(p.steer),finite(p.gas),finite(p.brake),finite(p.rearSlip),
     tostring(p.slipValid),finite(p.progress),finite(p.stable))
