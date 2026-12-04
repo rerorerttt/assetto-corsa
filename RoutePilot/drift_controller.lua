@@ -509,9 +509,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.steeringTargetX,p.steeringTargetZ=targetX,targetZ
   p.steeringTargetDistance=targetDist
   p.steeringTargetSource="DRIFT_CENTERLINE"
-  p.steeringTargetPlanDistance=state.testMode and ahead or targetPlanDistance
-  p.steeringTargetOffset=state.testMode and 0.0 or
-    (raceTarget and raceTarget.offset or laneTarget)
+  p.steeringTargetPlanDistance=ahead
+  p.steeringTargetOffset=0.0
   p.zigzagActive=false
   p.zigzagAmplitude=0
   p.zigzagTargetOffset=p.steeringTargetOffset
@@ -810,26 +809,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     end
   end
 
-  if false and p.emergencyEscape and p.emergencyTargetOffset~=nil then
-    local escapeTarget=clamp(p.emergencyTargetOffset,
-      corridorMin or safeMin,corridorMax or safeMax)
-    p.emergencyTargetOffset=escapeTarget
-    local escapeError=escapeTarget-projection.lateral
-    if math.abs(escapeError)<=0.45 then
-      p.emergencyEscape=false
-      p.emergencyTargetOffset=nil
-      p.emergencyObstacleIndex=nil
-      p.emergencySteerFullLock=false
-      p.emergencyUntil=0
-      p.driftPlan=nil
-      p.driftPlanTimer=0
-    else
-      rawSteer=clamp(escapeError*0.55-lateralVelocity*0.18,-0.85,0.85)
-      p.emergencySteerFullLock=false
-    end
-  else
-    p.emergencySteerFullLock=false
-  end
+  -- Drift steering is never replaced by a lane-change/escape controller.
+  p.emergencySteerFullLock=false
   p.rawSteer=rawSteer
   p.deadbandActive=deadbandActive
   return clamp(rawSteer,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
@@ -935,8 +916,8 @@ end
 
 local function updateDriftPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
-  -- Drift never plans a second line. The recorded AI line is the only
-  -- trajectory; this also removes NO_PATH and optimizer-induced offsets.
+  -- The recorded yellow centreline is the sole drift trajectory. Never
+  -- generate, smooth, reserve or optimize a second lateral path.
   p.driftPlan=nil
   p.driftPlanStartProgress=nil
   p.driftPlanTargetOffset=0.0
@@ -944,189 +925,13 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   p.driftPlanFallback=nil
   p.driftPlanSafetyLimited=false
   p.driftPlanBlocked=false
+  p.driftPlanBlockedDistance=nil
   p.driftPlanTimer=0.0
-  return
-  if p.offTrackRecovering then
-    p.driftPlan=nil
-    p.driftPlanBlocked=false
-    p.driftPlanTrafficBlocked=false
-    p.driftPlanBlockedDistance=nil
-    p.driftPlanTargetOffset=nil
-    return
-  end
-  if p.emergencyEscape then
-    p.driftPlan=nil
-    p.driftPlanBlocked=false
-    p.driftPlanTrafficBlocked=false
-    p.driftPlanBlockedDistance=nil
-    p.driftPlanTargetOffset=nil
-    return
-  end
-  if not state.routeGeometry or p.routeProgress==nil then
-    p.driftPlan=nil
-    p.driftPlanBlocked=false
-    p.driftPlanTrafficBlocked=false
-    p.driftPlanTrafficBlockedDistance=nil
-    p.driftPlanBlockedDistance=nil
-    return
-  end
-  local bl,br=H.boundsAt(p.segIdx)
-  local mid=(bl+br)*0.5
-  -- This is a dedicated drift trajectory, stored separately from the normal
-  -- driver's racingPlan. It uses the full recorded corridor for outside-in-out
-  -- arcs; traffic reservations constrain it only during an active manoeuvre.
-  local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.coordinatorReturn==true
-  local routeNow=Geometry.sample(state.routeGeometry,p.routeProgress)
-  local turnSign=routeNow and math.abs(safeNumber(routeNow.k))>0.00035 and
-    (routeNow.k>0 and 1 or -1) or 0
-  -- The shape test follows the generated AI line itself. Do not shift the
-  -- trajectory toward either side of the recorded corridor.
-  local innerLineOffset=0.0
-  local innerOffset=mid+turnSign*innerLineOffset
-  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or
-    clamp(innerOffset,bl+0.25,br-0.25)
-  p.baseLaneOffset=base
-  p.laneOffset=base
-  p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
-  -- The dedicated figure-test mode follows the generated centreline exactly.
-  -- It reuses the full drift physics/controller, but disables the normal
-  -- lateral racing-line optimizer so no periodic sweep or weave is introduced.
-  local testShapeMode=state.testMode==true
-  local mode=testShapeMode and "TEST_SHAPE" or (reserved and "RESERVED" or "DRIFT")
-  local fixedOffset=(testShapeMode or reserved) and base or nil
-  local fixedTransitionDistance=22.0
-  if p.driftPlanTimer>0 and p.driftPlanMode==mode and
-      ((fixedOffset==nil and p.driftPlanTargetOffset==nil) or
-       (fixedOffset~=nil and p.driftPlanTargetOffset~=nil and
-        math.abs(p.driftPlanTargetOffset-fixedOffset)<0.05)) then
-    return
-  end
-  if fixedOffset~=nil then
-    local lateralDelta=math.abs(fixedOffset-safeNumber(p.latOff,base))
-    local lateralLimit=clamp(
-      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
-    fixedTransitionDistance=math.max(
-      safeNumber(p.emergencyUntil)>0 and 4.0 or 22.0,
-      math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
-        (safeNumber(p.emergencyUntil)>0 and 0.45 or 1.0))
-  end
-  -- In RACE mode fixedOffset=nil: every candidate across the recorded
-  -- full-body-safe road width remains available to the trajectory optimizer.
-  -- Explicit traffic reservations alone use a fixed corridor.
-
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
-  local v=math.max(0,speed)
-  local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
-  local planFailure=nil
-  -- Traffic is deliberately not fed into the geometric racing-line optimizer.
-  -- Following, passing and collision reservations have one owner below:
-  -- updateTrafficControl(). A blocked obstacle grid must never turn a valid
-  -- following situation into a planner NO_PATH hard stop.
-  local previousPlan=p.driftPlanMode==mode and p.driftPlan or nil
-  local previousAdvance=previousPlan and p.driftPlanStartProgress and
-    math.max(0,routeGap(p.driftPlanStartProgress,p.routeProgress)) or 0
-  local nextPlan
-  -- The road centre is only a neutral preference. In RACE mode the
-  -- optimizer may select any safe lateral position across the whole road.
-  local preferredOffset=base
-  nextPlan,planFailure=DriftLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,
-    fixedOffset~=nil and 3.0 or 7.5,
-    previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
-
-  -- A failed dynamic-programming search is not proof that the road is blocked.
-  -- The controller falls back to the recorded route spline and the lane target
-  -- is clamped to the full-body safe corridor in calculateSteering().
-  local originalFailure=planFailure or (not nextPlan and "NO_PLAN" or nil)
-  local fallbackKind=nil
-  local keepPreviousPlan=false
-  if not nextPlan then
-    planFailure=planFailure or originalFailure or "NO_PLAN"
-    -- A failed re-plan does not invalidate a previously validated trajectory.
-    -- Keep it while there is enough preview left and the requested corridor
-    -- has not changed. This prevents a transient NO_PATH from dropping the
-    -- steering target underneath a car that is already sliding.
-    local previousTargetCompatible=
-      (fixedOffset==nil and p.driftPlanTargetOffset==nil) or
-      (fixedOffset~=nil and p.driftPlanTargetOffset~=nil and
-        math.abs(p.driftPlanTargetOffset-fixedOffset)<0.05)
-    local minimumRemaining=math.max(18.0,
-      CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED+8.0)
-    if previousPlan and previousTargetCompatible and
-        previousPlan.horizon-previousAdvance>minimumRemaining then
-      nextPlan=previousPlan
-      keepPreviousPlan=true
-      fallbackKind="PREVIOUS_VALID_PLAN"
-    else
-      -- A planner failure is not proof that the recorded road is blocked.
-      -- Keep steering on the saved closed route and let the boundary guard
-      -- constrain the full vehicle footprint; never abandon the circle.
-      fallbackKind="ROUTE_SPLINE"
-    end
-    if testShapeMode and p.driftPlanLastTestFailure~=originalFailure then
-      H.log("DRIFT_TEST_PLAN_FALLBACK id=%d cause=%s source=%s",
-        carIndex,tostring(originalFailure),fallbackKind)
-    end
-    p.driftPlanLastTestFailure=originalFailure
-  else
-    p.driftPlanLastTestFailure=nil
-  end
-
-  if nextPlan ~= p.driftPlan then
-    p.driftPlanGeneration = (p.driftPlanGeneration or 0) + 1
-  end
-  p.driftPlan=nextPlan
-  if not keepPreviousPlan then
-    p.driftPlanStartProgress=p.routeProgress
-  end
-  -- NO_FIT is a speed-limiting condition, not permission to drop all control.
-  -- The spline fallback remains active and the vehicle is guided back slowly.
-  p.driftPlanSafetyLimited=nextPlan==nil and originalFailure=="NO_FIT"
-  p.driftPlanBlocked=false
-  p.driftPlanFailure=p.driftPlanSafetyLimited and "NO_FIT" or nil
-  p.driftPlanFallback=fallbackKind
-  p.driftPlanTrafficBlocked=false
-  p.driftPlanTrafficBlockedDistance=nil
-  p.driftPlanBlockedDistance=p.driftPlan and
-    p.driftPlan.blockedDistance or nil
-  if fallbackKind and (p.driftPlanLastFallback~=fallbackKind or
-      p.driftPlanLastFallbackReason~=originalFailure) then
-    H.log("DRIFT_LINE_FALLBACK id=%d mode=%s type=%s cause=%s",
-      carIndex,mode,fallbackKind,tostring(originalFailure))
-  end
-  p.driftPlanLastFallback=fallbackKind
-  p.driftPlanLastFallbackReason=originalFailure
-  if p.driftPlanSafetyLimited and
-      p.driftPlanLastSafetyLog~=p.driftPlanFailure then
-    H.log("DRIFT_LINE_SAFETY_LIMIT id=%d reason=%s speed_cap=4.0",
-      carIndex,tostring(p.driftPlanFailure))
-    p.driftPlanLastSafetyLog=p.driftPlanFailure
-  elseif not p.driftPlanSafetyLimited then
-    p.driftPlanLastSafetyLog=nil
-  end
-  if p.driftPlanMode~=mode then
-    H.log("DRIFT_LINE id=%d mode=%s base=%.2f target=%.2f curve=%.4f horizon=%.1f",
-      carIndex,mode,base,safeNumber(p.driftPlan and p.driftPlan.points[2] and
-      p.driftPlan.points[2].offset,base),
-      safeNumber(p.driftPlan and p.driftPlan.curvature[2]),horizon)
-  end
-  p.driftPlanMode=mode
-  p.driftPlanTargetOffset=fixedOffset
-  -- Keep the plan's origin close enough to the car that the preview point
-  -- remains inside the sampled horizon even at extreme speed.
-  p.driftPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
-  if p.driftPlan then
-    p.driftPlanCurvature=safeNumber(p.driftPlan.curvature[2])
-    local feature=p.driftPlan.feature and p.driftPlan.feature[2] or "UNKNOWN"
-    if feature~=p.driftPlanFeature then
-      p.driftPlanFeature=feature
-      H.log("DRIFT_FEATURE id=%d type=%s curvature=%.5f horizon=%.1f",
-        carIndex,tostring(feature),p.driftPlanCurvature,
-        safeNumber(p.driftPlan.horizon))
-    end
-  end
+  p.emergencyEscape=false
+  p.emergencyTargetOffset=nil
+  p.coordinatorOffset=0.0
+  p.baseLaneOffset=0.0
+  p.laneOffset=0.0
 end
 
 local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
@@ -2050,15 +1855,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local gas,brake
 
   if state.testMode then
-    -- A drift test must keep driving the rear axle at steady speed; a pure
-    -- speed-error controller drops throttle to zero exactly when it reaches
-    -- target speed and the car straightens instead of sustaining wheelspin.
-    -- Keep positive drive torque, then progressively reduce it and brake only
-    -- when the measured speed is materially above the circle target.
-    gas=clamp(0.62+speedError*0.22,0,0.90)
-    brake=clamp((-speedError-1.0)*0.18,0,0.42)
-    gas=gas+clamp(wheelspinError*0.55,-0.10,0.16)
-    gas=gas+clamp(slipDeficit*0.16,0,0.12)
+    -- Sustain rear-wheel drive torque so the drift does not disappear at the
+    -- speed setpoint. Wheelspin is measured at the rear axle, not inferred
+    -- from vehicle speed. Brake only for a material overspeed.
+    gas=clamp(0.78+speedError*0.12,0.60,1.0)
+    brake=clamp((-speedError-2.5)*0.12,0,0.25)
+    gas=gas+clamp(wheelspinError*0.18,-0.08,0.15)
+    gas=gas+clamp(slipDeficit*0.12,0,0.12)
   else
     -- Ordinary Drift Mode retains its sustained rear-axle torque behaviour.
     gas=clamp(0.72+speedError*0.08,0.52,0.96)
@@ -2067,9 +1870,15 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     brake=clamp((-speedError-4.0)*0.20,0,0.38)
   end
 
-  gas=gas*(1.0-0.15*clamp((torqueRisk-0.28)/0.62,0,1))
-  gas=gas*(1.0-0.12*clamp((boundaryRisk-0.88)/0.12,0,1))
-  gas=gas*(1.0-0.22*clamp((rearSpin-0.55)/0.45,0,1))
+  if state.testMode then
+    gas=gas*(1.0-0.08*clamp((torqueRisk-0.45)/0.55,0,1))
+    gas=gas*(1.0-0.08*clamp((boundaryRisk-0.92)/0.08,0,1))
+    gas=gas*(1.0-0.12*clamp((rearSpin-0.85)/0.50,0,1))
+  else
+    gas=gas*(1.0-0.15*clamp((torqueRisk-0.28)/0.62,0,1))
+    gas=gas*(1.0-0.12*clamp((boundaryRisk-0.88)/0.12,0,1))
+    gas=gas*(1.0-0.22*clamp((rearSpin-0.55)/0.45,0,1))
+  end
 
   if p.projectionLost then
     gas=0
@@ -2077,10 +1886,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   elseif p.offTrackRecovering then
     gas=math.min(gas,0.55)
     brake=math.min(brake,0.08)
-  elseif p.emergencyEscape then
-    gas=math.min(gas,0.28)
   end
-  if speed<4.5 then gas=math.min(gas,0.68) end
+  if speed<4.5 and not state.testMode then gas=math.min(gas,0.68) end
   if brake>0.03 then gas=math.min(gas,0.03) end
 
   local gasTarget=clamp(gas,0,CFG.MAX_GAS)
