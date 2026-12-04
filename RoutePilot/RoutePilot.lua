@@ -895,10 +895,9 @@ local function startTestDrift()
     return false
   end
 
-  -- The requested lane is the inner lane, closer to the centre of the
-  -- test shape. These generated loops run counter-clockwise in X/Z, so the
-  -- inward normal is the LEFT normal (-tz, tx), not the outward right normal.
-  -- Build a real shifted route so projection and pursuit both use this lane.
+  -- RIGHT lane: offset to the right of the direction of travel from the
+  -- yellow centreline. In this route frame the right normal is (tz, -tx).
+  -- Keep the controller's route itself on that lane, not just its target point.
   local laneNodes={}
   local laneOffset=1.75
   local nodeCount=#geometry.nodes
@@ -910,9 +909,9 @@ local function startTestDrift()
     local length=math.sqrt(tx*tx+tz*tz)
     if length<0.00001 then tx,tz=1,0 else tx,tz=tx/length,tz/length end
     laneNodes[i]=vec3(
-      geometry.nodes[i].x-tz*laneOffset,
+      geometry.nodes[i].x+tz*laneOffset,
       geometry.nodes[i].y,
-      geometry.nodes[i].z+tx*laneOffset)
+      geometry.nodes[i].z-tx*laneOffset)
   end
 
   -- This is a separate controller state. The saved route, saved boundaries,
