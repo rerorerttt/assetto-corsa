@@ -2234,7 +2234,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     routeGap(p.previousTestProgress,projection.s) or 0
   p.previousTestProgress=projection.s
 
-  local lookahead=clamp(2.0+speed*0.10,2.0,5.0)
+  local lookahead=clamp(1.5+speed*0.08,1.8,3.2)
   local lineHere=Geometry.sample(route,projection.s)
   local lineAhead=Geometry.sample(route,projection.s+lookahead)
   if not lineHere or not lineAhead then return true end
@@ -2256,7 +2256,7 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
 
   local toLineX,toLineZ=normalize2(
     lineAhead.x-frontX,lineAhead.z-frontZ)
-  local tangentX,tangentZ=normalize2(lineHere.tx,lineHere.tz)
+  local tangentX,tangentZ=normalize2(lineAhead.tx,lineAhead.tz)
   local lateralError=safeNumber(projection.lateral)
   local aimX,aimZ
   if math.abs(lateralError)<=0.03 then
