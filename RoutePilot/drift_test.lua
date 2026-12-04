@@ -1,6 +1,6 @@
 -- RoutePilot/drift_test.lua
 -- Independent geometry for the dedicated drift-shape test window.
--- The controller receives a closed centreline and a fixed 7 m corridor.
+-- Circle controller path is the right-lane centre; eight controller path is yellow centreline. Both use the same fixed 7 m road corridor.
 local DriftTest = {}
 
 local function normalize(x, z)
