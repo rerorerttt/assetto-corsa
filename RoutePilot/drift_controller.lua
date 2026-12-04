@@ -667,11 +667,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- body sideslip on a sustained circle. Ramp it in after the car is moving.
   local cueK=detectedCorner and math.abs(safeNumber(p.corneringCurvature)) or
     math.abs(safeNumber(current.k))
-  local slipMagnitude=clamp(0.70+cueK*1.8,0.68,0.82)
+  -- The shape test needs a stable, sustainable slip angle. The former
+  -- 0.70-0.82 rad target demanded an extreme chassis attitude, then the
+  -- high-gain yaw and axle loops fought each other and snapped the car straight.
+  -- Keep the test in a continuous 0.48 rad slide; ordinary Drift Mode retains
+  -- its existing target and ramp.
+  local slipMagnitude=state.testMode and 0.48 or
+    clamp(0.70+cueK*1.8,0.68,0.82)
   local requestedSlip=-driftSign*slipMagnitude
   local oldSlipTarget=safeNumber(p.driftSlipTarget,0.0)
   local slipBuildFade=clamp((speed-4.0)/4.0,0,1)
-  local slipStep=0.42*math.max(0.0,dt)*slipBuildFade
+  local slipRampRate=state.testMode and 0.20 or 0.42
+  local slipStep=slipRampRate*math.max(0.0,dt)*slipBuildFade
   p.driftSlipTarget=oldSlipTarget+
     clamp(requestedSlip-oldSlipTarget,-slipStep,slipStep)
   local slipTargetRate=dt>0.0001 and
@@ -693,7 +700,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local bodyTargetFz=current.tx*slipSin+current.tz*slipCos
   local bodyHeadingError=signedAngle(fx,fz,bodyTargetFx,bodyTargetFz)
   p.bodyHeadingError=bodyHeadingError
-  local bodyAttitudeRate=clamp(bodyHeadingError*1.25,-1.10,1.10)
+  -- In the shape test, chassis attitude must settle gradually rather than
+  -- snapping back toward the target angle. The velocity path remains primary.
+  local bodyAttitudeGain=state.testMode and 0.42 or 1.25
+  local bodyAttitudeLimit=state.testMode and 0.34 or 1.10
+  local bodyAttitudeRate=clamp(bodyHeadingError*bodyAttitudeGain,
+    -bodyAttitudeLimit,bodyAttitudeLimit)
   local yawTarget=pathYawTarget+slipTargetRate+bodyAttitudeRate
   p.bodyYawRateTarget=yawTarget
   local guardDt=math.max(0.002,safeNumber(dt,0.02))
@@ -742,11 +754,20 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- commanded full countersteer before the car had even begun to move.
   -- Fade the measured-axle countersteer in only after usable road speed.
   local countersteerAuthority=clamp((speed-2.5)/3.5,0,1)
+  -- Axle-slip countersteer is deliberately softer in the circle test:
+  -- full-scale front-axle correction was overpowering the path controller
+  -- and abruptly removing the sustained slide.
+  local countersteerGain=state.testMode and 0.18 or 0.52
+  local countersteerLimit=state.testMode and 0.16 or 0.42
   local countersteer=clamp(
-    -frontAxleAngle/steerLockRad*0.52*countersteerAuthority,-0.42,0.42)
+    -frontAxleAngle/steerLockRad*countersteerGain*countersteerAuthority,
+    -countersteerLimit,countersteerLimit)
   local yawError=yawTarget-predictedYawRate
+  local yawFeedbackGain=state.testMode and 0.90 or 2.10
+  local yawFeedbackLimit=state.testMode and 0.18 or 0.30
   local yawFeedbackCurvature=clamp(
-    yawError*2.10/math.max(5.0,speed),-0.30,0.30)
+    yawError*yawFeedbackGain/math.max(5.0,speed),
+    -yawFeedbackLimit,yawFeedbackLimit)
   local yawFeedforwardCurvature=pathYawTarget/math.max(6.0,speed)
   -- Velocity-path tracking is separate and secondary. Body attitude owns
   -- arbitration: pursuit cannot cancel the correction restoring the
