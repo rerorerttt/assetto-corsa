@@ -2252,38 +2252,30 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
     end
   end
 
-  -- The test corridor is 7 m wide: two 3.5 m lanes. Positive lateral
-  -- coordinates are left of the route direction, so the right-lane centre
-  -- is exactly 1.75 m to the negative side of the recorded centreline.
-  local laneOffset=-1.75
-  p.testLaneOffset=laneOffset
+  -- state.routeGeometry is already the geometrically shifted centreline
+  -- of the right lane. All projection and pursuit errors are measured from
+  -- that lane centre, never from the yellow reference line.
   local lookahead=clamp(3.0+speed*0.32,3.0,6.5)
   lookahead=math.max(2.6,lookahead/(1.0+math.abs(safeNumber(current.k))*1.2))
   local target=Geometry.sample(route,projection.s+lookahead)
   if not target then return true end
-  local targetNx,targetNz=-target.tz,target.tx
-  local targetXWorld=target.x+targetNx*laneOffset
-  local targetZWorld=target.z+targetNz*laneOffset
-  local dx,dz=targetXWorld-position.x,targetZWorld-position.z
+  local dx,dz=target.x-position.x,target.z-position.z
   local targetDistance=math.max(0.5,math.sqrt(dx*dx+dz*dz))
   local targetX,targetZ=dx/targetDistance,dz/targetDistance
   local pathAlpha=signedAngle(pathFx,pathFz,targetX,targetZ)
   local pursuitCurvature=2.0*math.sin(pathAlpha)/targetDistance
 
-  -- Measure error from the RIGHT-LANE centre, not from the yellow
-  -- reference line. Keep the CG at -1.75 m while velocity tracks the
-  -- parallel offset curve; body heading remains free to sustain the drift.
+  -- Track the centre of the shifted right-lane route using both predicted
+  -- cross-track error and lateral velocity. This is the actual lane path.
   local lateralVelocity=vx*(-current.tz)+vz*current.tx
   local previewTime=clamp(lookahead/math.max(4.0,speed),0.30,0.85)
-  local laneError=projection.lateral-laneOffset
-  local predictedLateral=laneError+lateralVelocity*previewTime
-  local lateralCorrection=clamp(-predictedLateral*0.012,-0.045,0.045)
+  local predictedLateral=projection.lateral+lateralVelocity*previewTime
+  local lateralCorrection=clamp(-predictedLateral*0.035,-0.16,0.16)
   local desiredCurvature=pursuitCurvature+lateralCorrection
   local pathYawTarget=desiredCurvature*math.max(0,speed)
 
-  -- Curvature of the parallel right-lane path. This also sets the drift
-  -- direction and prevents the speed planner from using centreline curvature.
-  local roadK=safeNumber(current.k)/math.max(0.25,1.0-current.k*laneOffset)
+  -- Drift direction and speed planning use the shifted lane curvature.
+  local roadK=safeNumber(current.k)
   local driftSign=p.driftSlipSign or 0
   if math.abs(roadK)>0.004 then
     driftSign=roadK>0 and 1 or -1
@@ -2319,14 +2311,14 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
 
   p.testWheelAimValid=true
   p.testWheelAimAngleDeg=math.deg(pathAlpha)
-  p.testWheelAimLateral=laneError
-  p.testWheelAimParallel=math.abs(laneError)<=0.03
+  p.testWheelAimLateral=projection.lateral
+  p.testWheelAimParallel=math.abs(projection.lateral)<=0.03
   p.testWheelAimX,p.testWheelAimZ=targetX,targetZ
   p.steeringTargetX,p.steeringTargetZ=target.x,target.z
   p.steeringTargetDistance=targetDistance
   p.steeringTargetSource="DRIFT_TEST_VELOCITY_PATH"
   p.headingError=signedAngle(pathFx,pathFz,current.tx,current.tz)
-  p.crossTrackError=-laneError
+  p.crossTrackError=-projection.lateral
   p.rawSteer=steer
   p.steerTarget=steer
   p.steer=steer
@@ -2384,8 +2376,8 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f rightLaneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
-      carIndex,safeNumber(projection.s),safeNumber(laneError),
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneCenterError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+      carIndex,safeNumber(projection.s),safeNumber(projection.lateral),
       safeNumber(projection.distance),math.deg(pathAlpha),
       math.deg(safeNumber(p.slipAngle)),
       math.deg(safeNumber(p.driftSlipTarget)),yawTarget,
