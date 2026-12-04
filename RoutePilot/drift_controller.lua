@@ -2255,8 +2255,30 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- state.routeGeometry is already the geometrically shifted centreline
   -- of the right lane. All projection and pursuit errors are measured from
   -- that lane centre, never from the yellow reference line.
-  local lookahead=clamp(3.0+speed*0.32,3.0,6.5)
-  lookahead=math.max(2.6,lookahead/(1.0+math.abs(safeNumber(current.k))*1.2))
+  -- Read the next bend along route progress, not by nearest world position:
+  -- the figure-eight crossing has two nearby branches and must retain topology.
+  local cornerDistance=math.huge
+  local previewRoadK=0
+  local previewMagnitude=0
+  local previewStart=math.max(2.0, speed*0.18)
+  local previewEnd=clamp(7.0+speed*0.85,12.0,24.0)
+  local previewStep=2.0
+  local d=previewStart
+  while d<=previewEnd do
+    local aheadSample=Geometry.sample(route,projection.s+d)
+    local k=safeNumber(aheadSample and aheadSample.k)
+    local magnitude=math.abs(k)
+    if magnitude>0.0022 and (cornerDistance==math.huge or d<cornerDistance) then
+      cornerDistance=d
+      previewRoadK=k
+    end
+    if magnitude>previewMagnitude then previewMagnitude=magnitude end
+    d=d+previewStep
+  end
+  p.testCornerDistance=cornerDistance<math.huge and cornerDistance or -1
+  p.testCornerK=previewRoadK
+  local lookahead=clamp(4.0+speed*0.40,4.0,10.0)
+  lookahead=math.max(3.2,lookahead/(1.0+math.abs(safeNumber(current.k))*0.55))
   local target=Geometry.sample(route,projection.s+lookahead)
   if not target then return true end
   local dx,dz=target.x-position.x,target.z-position.z
@@ -2277,8 +2299,18 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- Drift direction and speed planning use the shifted lane curvature.
   local roadK=safeNumber(current.k)
   local driftSign=p.driftSlipSign or 0
-  if math.abs(roadK)>0.004 then
-    driftSign=roadK>0 and 1 or -1
+  -- Commit to the next turn before reaching its apex. Keep the current bend's
+  -- sign while it is still dominant; otherwise pre-rotate for the first
+  -- upcoming bend. This is especially important at the eight's crossover.
+  local turnInK=roadK
+  if math.abs(roadK)<0.0032 and math.abs(previewRoadK)>0.0022 then
+    turnInK=previewRoadK
+  elseif math.abs(roadK)<math.abs(previewRoadK)*0.55 and
+      cornerDistance<=clamp(5.0+speed*0.75,9.0,18.0) then
+    turnInK=previewRoadK
+  end
+  if math.abs(turnInK)>0.0022 then
+    driftSign=turnInK>0 and 1 or -1
     p.driftSlipSign=driftSign
   end
   if driftSign==0 then driftSign=1 end
@@ -2360,8 +2392,15 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   -- so the car can sustain a controlled slide instead of entering an
   -- unrecoverable high-speed spin.
   local plannedSpeed=planTargetSpeed(p,speed)
-  local curveSpeed=math.sqrt(8.0/math.max(0.002,math.abs(roadK)))
-  p.targetSpeed=clamp(math.min(plannedSpeed,curveSpeed),4.5,22.0)
+  local brakingK=math.max(math.abs(roadK),previewMagnitude*0.82)
+  local curveSpeed=math.sqrt(8.5/math.max(0.002,brakingK))
+  -- Start shedding speed at the distance to the next bend, not at the bend.
+  local cornerBrakeDistance=cornerDistance<math.huge and
+    math.max(0,cornerDistance-2.5) or 0
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,6.0),3.0,16.0)
+  local approachSpeed=math.sqrt(curveSpeed*curveSpeed+
+    2.0*brakeAccel*cornerBrakeDistance)
+  p.targetSpeed=clamp(math.min(plannedSpeed,approachSpeed),4.5,22.0)
   readWheelSlip(car,p)
 
   -- Detect a failed launch from actual route progress, not wheelspin alone.
@@ -2411,24 +2450,37 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testGasFiltered=previousGas+clamp(p.gasCommand-previousGas,
     -gasRate*math.max(0,dt),gasRate*math.max(0,dt))
   p.gas=clamp(p.testGasFiltered,0,1)
-  p.brake=0
+  local overspeed=math.max(0,speed-p.targetSpeed-0.8)
+  p.brake=clamp(overspeed*0.10,0,0.34)
+  if p.brake>0.04 then p.gas=math.min(p.gas,0.10) end
 
-  -- The handbrake is a short rear-axle rotation assist, not a permanent
-  -- drag brake. Pulse it only when the requested yaw is missing AND the
-  -- car is drifting toward the edge of its lane.
+  -- Brake early enough to yaw the car into the next lobe. The handbrake
+  -- pulse is triggered by predicted turn-in yaw deficit, even before lateral
+  -- error appears; the old edge-only trigger was always too late on the eight.
   local yawDeficit=yawError*yawTarget>0 and math.abs(yawError) or 0
-  local handbrakeDemand=clamp((yawDeficit-0.20)/0.65,0,1)*
+  local previewYawTarget=previewRoadK*speed
+  local previewYawError=previewYawTarget-p.testYawRateFiltered
+  local previewTurnNear=cornerDistance<math.huge and
+    cornerDistance<=clamp(6.0+speed*0.90,10.0,20.0)
+  local anticipatoryDemand=0
+  if previewTurnNear and previewRoadK*previewYawError>0 then
+    anticipatoryDemand=clamp((math.abs(previewYawError)-0.12)/0.75,0,1)*
+      clamp((math.abs(previewRoadK)-0.0018)/0.006,0,1)
+  end
+  local edgeDemand=clamp((yawDeficit-0.20)/0.65,0,1)*
     clamp((courseError-0.30)/1.0,0,1)
-  if outwardDrift then handbrakeDemand=math.max(handbrakeDemand,
+  if outwardDrift then edgeDemand=math.max(edgeDemand,
     clamp((yawDeficit-0.15)/0.55,0,1)*clamp(courseError/1.1,0,1)) end
-  p.testHandbrakePhase=((p.testHandbrakePhase or 0)+math.max(0,dt))%0.72
+  local handbrakeDemand=math.max(edgeDemand,anticipatoryDemand)
+  p.testHandbrakePhase=((p.testHandbrakePhase or 0)+math.max(0,dt))%0.58
   local handbrake=0
-  if speed>5.5 and not stuck and handbrakeDemand>0.12 and
-      p.testHandbrakePhase<0.13 then
-    handbrake=0.10+0.16*handbrakeDemand
+  if speed>5.5 and not stuck and handbrakeDemand>0.10 and
+      p.testHandbrakePhase<0.16 then
+    handbrake=0.12+0.18*handbrakeDemand
   end
   p.handbrake=handbrake
-  if handbrake>0 then p.gas=p.gas*(1.0-0.35*handbrakeDemand) end
+  p.testHandbrakeDemand=handbrakeDemand
+  if handbrake>0 then p.gas=p.gas*(1.0-0.30*handbrakeDemand) end
 
   local ok,controls=pcall(ac.overrideCarControls,carIndex)
   if ok and controls then
@@ -2442,13 +2494,14 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f wheelspinTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f wheelspinTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f hbDemand=%.2f roadK=%.5f nextK=%.5f nextTurn=%.1f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
       carIndex,safeNumber(projection.s),safeNumber(projection.lateral),
       safeNumber(projection.distance),math.deg(pathAlpha),
       math.deg(safeNumber(p.slipAngle)),
       math.deg(safeNumber(p.driftSlipTarget)),rearSlip,wheelspinTarget,yawTarget,
       p.testYawRateFiltered,yawError,courseRisk,stuck and 1 or 0,
-      handbrake,roadK,steer,lookahead,speed,
+      handbrake,handbrakeDemand,roadK,previewRoadK,
+      cornerDistance<math.huge and cornerDistance or -1,steer,lookahead,speed,
       safeNumber(p.targetSpeed),safeNumber(p.gas),safeNumber(p.brake),
       p.controlWriteOk and 1 or 0)
   end
