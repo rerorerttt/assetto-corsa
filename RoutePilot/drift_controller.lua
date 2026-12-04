@@ -2387,10 +2387,10 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   local rearSlip=math.max(0,safeNumber(p.wheelSlip))
   local speedError=p.targetSpeed-speed
   local gas=clamp(0.78+speedError*0.045,0.28,0.96)
-  local wheelspinTrim=1.0-0.62*clamp((rearSlip-0.38)/0.90,0,1)
-  if rearSlip<0.10 and speed>3.5 then
-    wheelspinTrim=math.min(1.0,wheelspinTrim+0.08)
-  end
+  local wheelspinTarget=0.32
+  -- Proportional torque correction around the desired rear-wheel slip:
+  -- slightly add torque below target and progressively remove it above target.
+  local wheelspinTrim=clamp(1.0+(wheelspinTarget-rearSlip)*0.55,0.45,1.14)
   gas=gas*wheelspinTrim
 
   -- A growing cross-track error or a yaw response that cannot hold the
@@ -2442,11 +2442,11 @@ local function updateDriftTestControls(carIndex,car,p,speed,fx,fz,dt)
   p.testDiagTimer=(p.testDiagTimer or 0)+math.max(0,dt)
   if p.testDiagTimer>=0.25 then
     p.testDiagTimer=p.testDiagTimer-0.25
-    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
+    H.log("DRIFT_TEST_GUIDE id=%d progress=%.2f laneError=%.3f projDist=%.3f pathAlpha=%.2f slip=%.2f slipTarget=%.2f rearSlip=%.3f wheelspinTarget=%.2f yawTarget=%.3f yawActual=%.3f yawError=%.3f courseRisk=%.2f stuck=%d handbrake=%.2f roadK=%.5f steer=%.3f preview=%.2f speed=%.2f targetSpeed=%.2f gas=%.2f brake=%.2f controlOK=%d",
       carIndex,safeNumber(projection.s),safeNumber(projection.lateral),
       safeNumber(projection.distance),math.deg(pathAlpha),
       math.deg(safeNumber(p.slipAngle)),
-      math.deg(safeNumber(p.driftSlipTarget)),rearSlip,yawTarget,
+      math.deg(safeNumber(p.driftSlipTarget)),rearSlip,wheelspinTarget,yawTarget,
       p.testYawRateFiltered,yawError,courseRisk,stuck and 1 or 0,
       handbrake,roadK,steer,lookahead,speed,
       safeNumber(p.targetSpeed),safeNumber(p.gas),safeNumber(p.brake),
