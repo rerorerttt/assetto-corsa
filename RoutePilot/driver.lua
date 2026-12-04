@@ -904,11 +904,13 @@ end
 -- One deterministic traffic pass runs before any car receives controls.
 -- Lane 1 is the rightmost slot (negative lateral offset); the highest slot
 -- is the leftmost passing lane. Every slot is derived from the recorded bounds.
-local function coordinatorLaneGeometry(seg,car)
-  local left,right=H.boundsAt(seg)
+local function laneGeometryForBounds(left,right,car)
   local width=right-left
-  if width<=0.1 then return {left=(left+right)*0.5,right=(left+right)*0.5,
-    count=1,centers={(left+right)*0.5}} end
+  if width<=0.1 then
+    local center=(left+right)*0.5
+    return {left=center,right=center,count=1,slotWidth=0,
+      centers={center}}
+  end
   local count=clamp(math.floor((width+1.0)/4.0),1,4)
   local carWidth=math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.x,2.0))
   while count>1 and width/count<carWidth+0.55 do count=count-1 end
@@ -916,6 +918,17 @@ local function coordinatorLaneGeometry(seg,car)
   local centers={}
   for lane=1,count do centers[lane]=left+(lane-0.5)*slotWidth end
   return {left=left,right=right,count=count,slotWidth=slotWidth,centers=centers}
+end
+
+-- Public pure helper: the test mode uses the exact same lane-count and
+-- lane-centre calculation as the production traffic coordinator.
+function Driver.laneGeometryForBounds(left,right,car)
+  return laneGeometryForBounds(left,right,car)
+end
+
+local function coordinatorLaneGeometry(seg,car)
+  local left,right=H.boundsAt(seg)
+  return laneGeometryForBounds(left,right,car)
 end
 
 local function coordinatorTravelSign(record)
