@@ -469,6 +469,28 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
+  if p.hybridRightLane then
+    -- Keep the vehicle reference point in the right half of the 7 m road.
+    -- The full-body safe corridor may move the target inward during large
+    -- drift angles, but it must never ask the car to cross the road centre.
+    local rightLaneMin=math.max(laneLeft,corridorMin or laneLeft)
+    local rightLaneMax=math.min(roadCenter-0.05,corridorMax or roadCenter-0.05)
+    if rightLaneMin<=rightLaneMax then
+      laneTarget=clamp(safeNumber(p.coordinatorOffset,roadCenter-(laneRight-laneLeft)*0.25),
+        rightLaneMin,rightLaneMax)
+    else
+      laneTarget=rightLaneMax
+      p.hybridRightLaneFit=false
+    end
+    p.hybridTargetOffset=laneTarget
+    p.hybridLaneError=laneTarget-projection.lateral
+    p.hybridBoundaryClearance=math.min(
+      projection.lateral-(corridorMin or laneLeft),
+      (corridorMax or laneRight)-projection.lateral)
+    p.boundarySafeMin=corridorMin or laneLeft
+    p.boundarySafeMax=corridorMax or laneRight
+    p.hybridRightLaneFit=rightLaneMin<=rightLaneMax
+  end
   local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,projection.s) or 0
   local currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
     DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
@@ -958,6 +980,19 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
+  if p.hybridRightLane then
+    local target=safeNumber(p.coordinatorOffset,mid-(br-bl)*0.25)
+    p.baseLaneOffset=target
+    p.laneOffset=target
+    p.driftPlan=nil
+    p.driftPlanBlocked=false
+    p.driftPlanTrafficBlocked=false
+    p.driftPlanBlockedDistance=nil
+    p.driftPlanTargetOffset=target
+    p.driftPlanMode="HYBRID_RIGHT_LANE"
+    p.driftPlanTimer=0.10
+    return
+  end
   -- This is a dedicated drift trajectory, stored separately from the normal
   -- driver's racingPlan. It uses the full recorded corridor for outside-in-out
   -- arcs; traffic reservations constrain it only during an active manoeuvre.
@@ -2188,18 +2223,35 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagPreviousPlanGeneration=p.driftPlanGeneration or 0
 end
 
-function Drift.update(carIndex, car, dt)
+function Drift.update(carIndex, car, dt, steeringOnly, forcedLaneOffset)
   local p = state.p[carIndex]
   if not p then
     newPersonality(carIndex)
     p = state.p[carIndex]
   end
 
-  p.retireT = p.retireT + dt
-  if p.retireT >= 2.0 then
-    p.retireT = 0
-    if physics and physics.preventAIFromRetiring then
-      pcall(physics.preventAIFromRetiring, carIndex)
+  local hybridSteeringOnly=steeringOnly==true
+  p.hybridRightLane=hybridSteeringOnly
+  if hybridSteeringOnly then
+    p.coordinatorOffset=safeNumber(forcedLaneOffset,-1.75)
+    p.baseLaneOffset=p.coordinatorOffset
+    p.laneOffset=p.coordinatorOffset
+    p.gas=clamp(safeNumber(car.gas),0,1)
+    p.brake=clamp(safeNumber(car.brake),0,1)
+  elseif p.coordinatorOffset==p.hybridTargetOffset then
+    p.coordinatorOffset=nil
+    p.baseLaneOffset=nil
+    p.laneOffset=nil
+    p.driftPlanTimer=0
+  end
+
+  if not hybridSteeringOnly then
+    p.retireT = p.retireT + dt
+    if p.retireT >= 2.0 then
+      p.retireT = 0
+      if physics and physics.preventAIFromRetiring then
+        pcall(physics.preventAIFromRetiring, carIndex)
+      end
     end
   end
 
@@ -2321,11 +2373,14 @@ function Drift.update(carIndex, car, dt)
   end
 
   if not p.projectionLost then updateDriftPlan(carIndex,car,p,speed,dt) end
-  local targetSpeed = (p.projectionLost or p.driftPlanBlocked) and 0 or planTargetSpeed(p,speed)
-  if p.offTrackRecovering and not p.projectionLost then
-    targetSpeed=math.min(targetSpeed,8.0)
+  local targetSpeed = hybridSteeringOnly and speed or
+    ((p.projectionLost or p.driftPlanBlocked) and 0 or planTargetSpeed(p,speed))
+  if not hybridSteeringOnly then
+    if p.offTrackRecovering and not p.projectionLost then
+      targetSpeed=math.min(targetSpeed,8.0)
+    end
+    targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   end
-  targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- Overtake state can change in this frame; rebuild the steering path before
   -- issuing controls so the first lateral movement follows the reserved side.
@@ -2343,16 +2398,26 @@ function Drift.update(carIndex, car, dt)
   p.targetSpeed=targetSpeed
   local steer = filterSteering(p, steerTarget, dt)
 
-  calculateThrottle(p, speed, targetSpeed, dt)
-  if p.projectionLost then p.gas=0; p.brake=1 end
+  if not hybridSteeringOnly then
+    calculateThrottle(p, speed, targetSpeed, dt)
+    if p.projectionLost then p.gas=0; p.brake=1 end
+  end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
-    controls.combineAxis = false
+    controls.combineAxis = hybridSteeringOnly
     controls.steer = steer
-    controls.gas = p.gas
-    controls.brake = p.brake
-    controls.handbrake = 0
+    if hybridSteeringOnly then
+      -- CSP combines only pedal/handbrake inputs here; zero script values
+      -- preserve the user's keyboard pedals while steer remains AI-owned.
+      controls.gas=0
+      controls.brake=0
+      controls.handbrake=0
+    else
+      controls.gas = p.gas
+      controls.brake = p.brake
+      controls.handbrake = 0
+    end
   end
   p.controlWriteOk=ok and controls~=nil
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
@@ -2545,15 +2610,23 @@ function Drift.invalidateRoute()
   end
 end
 
-function Drift.releaseCar(index)
+function Drift.releaseCar(index,preserveOriginal)
   if ac and ac.overrideCarControls then
     local ok,controls=pcall(ac.overrideCarControls,index)
     if ok and controls then
-      controls.combineAxis=false
-      controls.steer=0
-      controls.gas=0
-      controls.brake=0
-      controls.handbrake=0
+      if preserveOriginal then
+        controls.combineAxis=true
+        controls.steer=math.huge
+        controls.gas=0
+        controls.brake=0
+        controls.handbrake=0
+      else
+        controls.combineAxis=false
+        controls.steer=0
+        controls.gas=0
+        controls.brake=0
+        controls.handbrake=0
+      end
     end
   end
   if state and state.p then state.p[index]=nil end
