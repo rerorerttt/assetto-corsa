@@ -1555,11 +1555,17 @@ function windowTestDrift(dt)
         writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
       end
     end
-    if ui.button(test.hybrid and "Гибрид: ВКЛ" or "Гибрид: ВЫКЛ",vec2(-0.5,25)) and not test.active then
+    local hybridButtonLabel=test.hybrid and "ГИБРИД ВКЛ — нажми для ВЫКЛ" or "ГИБРИД ВЫКЛ — нажми для ВКЛ"
+    if ui.button(hybridButtonLabel,vec2(-0.5,32)) then
+      writeLog("DRIFT_TEST_HYBRID_BUTTON_CLICK active=%s current=%s",
+        tostring(test.active),tostring(test.hybrid))
+      if test.active then
+        stopTestDrift("Тест остановлен для переключения гибридного режима")
+      end
       test.hybrid=not test.hybrid
       test.status=test.hybrid and
-        "Гибрид выбран: газ/тормоз с клавиатуры, ИИ рулит по правой полосе" or
-        "Автономный режим: управление через Ctrl+8"
+        "Гибрид выбран: газ/тормоз с клавиатуры, ИИ рулит по правой полосе. Теперь нажми «Включить дрифт»." or
+        "Автономный режим выбран: управление через Ctrl+8."
       writeLog("DRIFT_TEST_HYBRID_SET enabled=%s lane=RIGHT pedals=USER",
         tostring(test.hybrid))
       flushLog()
