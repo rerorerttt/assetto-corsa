@@ -902,6 +902,7 @@ local function startTestDrift()
   testDriftState.boundsR=geometry.boundsR
   testDriftState.loopRoute=true
   testDriftState.p={}
+  testDriftState.playerTelemetry=nil
   testDriftState.spawnHints={}
   testDriftState.testMode=true
 
@@ -936,6 +937,7 @@ local function stopTestDrift(reason)
   if not test.active then return end
   if Drift then pcall(Drift.releaseCar,0) end
   testDriftState.p={}
+  testDriftState.playerTelemetry=nil
   test.active=false
   test.geometry=nil
   test.status=reason or "Тест дрифта остановлен"
