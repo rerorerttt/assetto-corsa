@@ -676,7 +676,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.spinSafetyPreviousYaw=p.yawRateFiltered
   local predictedYawRate=p.yawRateFiltered+
     p.spinSafetyYawAcceleration*0.18
-  local yawEnvelope=math.abs(pathYawTarget)+0.78
+  local yawEnvelope=math.abs(pathYawTarget)+1.05
   local yawRisk=clamp((math.abs(predictedYawRate)-yawEnvelope)/0.65,0,1)
   local absSlip=math.abs(safeNumber(p.slipAngle))
   local slipRisk=clamp((absSlip-0.98)/0.30,0,1)
@@ -708,10 +708,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if not p.vehicleDynamicsValid then
     frontAxleAngle=safeNumber(p.slipAngle)*0.55
   end
-  local countersteer=clamp(-frontAxleAngle/steerLockRad*1.12,-0.98,0.98)
+  local countersteer=clamp(-frontAxleAngle/steerLockRad*0.88,-0.76,0.76)
   local yawError=yawTarget-predictedYawRate
   local yawFeedbackCurvature=clamp(
-    yawError*1.35/math.max(6.0,speed),-0.17,0.17)
+    yawError*2.10/math.max(5.0,speed),-0.30,0.30)
   local yawFeedforwardCurvature=pathYawTarget/math.max(6.0,speed)
   local pathCorrection=pursuitCurvature*CFG.CURVATURE_STEER_GAIN*0.16
   local yawFeedbackSteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
@@ -899,7 +899,14 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   -- arcs; traffic reservations constrain it only during an active manoeuvre.
   local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.coordinatorReturn==true
-  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid
+  local routeNow=Geometry.sample(state.routeGeometry,p.routeProgress)
+  local turnSign=routeNow and math.abs(safeNumber(routeNow.k))>0.00035 and
+    (routeNow.k>0 and 1 or -1) or 0
+  -- On a sustained circular drift, stay on the inside half of the road.
+  -- Positive curvature turns left (positive lateral offset); negative turns right.
+  local innerOffset=mid+turnSign*0.65
+  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or
+    clamp(innerOffset,bl+0.25,br-0.25)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
