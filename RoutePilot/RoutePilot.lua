@@ -52,7 +52,7 @@ local state = {
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
-  testDrift={shape="circle",active=false,status="Готов к тесту",geometry=nil},
+  testDrift={shape="circle",active=false,hybrid=false,status="Готов к тесту",geometry=nil},
 }
 local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
@@ -959,10 +959,6 @@ end
 local function startTestDrift()
   local test=state.testDrift
   if test.active then return true end
-  if state.hybridMode then
-    test.status="Сначала выключите гибридное управление"
-    return false
-  end
   if not Drift or not DriftTest then
     test.status="Модуль тестового дрифта недоступен"
     return false
@@ -1019,10 +1015,11 @@ local function startTestDrift()
   if state.p[0] then releaseCar(0) end
   test.geometry=geometry
   test.active=true
-  test.status=car.isAIControlled and "Дрифт-тест активен" or
-    "Включите Ctrl+8 для управления машиной"
-  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=DRIFT",
-    tostring(test.shape),#geometry.nodes,route.total,geometry.width)
+  test.status=test.hybrid and
+    (car.isAIControlled and "Гибрид: выключите Ctrl+8 и управляйте газом вручную" or "Гибридный тест активен") or
+    (car.isAIControlled and "Дрифт-тест активен" or "Включите Ctrl+8 для управления машиной")
+  writeLog("DRIFT_TEST_ON shape=%s points=%d length=%.1f width=%.1f controller=DRIFT hybrid=%s",
+    tostring(test.shape),#geometry.nodes,route.total,geometry.width,tostring(test.hybrid))
   flushLog()
   return true
 end
@@ -1030,7 +1027,7 @@ end
 local function stopTestDrift(reason)
   local test=state.testDrift
   if not test.active then return end
-  if Drift then pcall(Drift.releaseCar,0) end
+  if Drift then pcall(Drift.releaseCar,0,test.hybrid==true) end
   testDriftState.p={}
   test.active=false
   test.geometry=nil
@@ -1047,9 +1044,28 @@ local function updateTestDrift(player,dt)
     test.status="Ожидание машины игрока"
     return
   end
+  if test.hybrid then
+    if player.isAIControlled then
+      if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0,true) end
+      test.status="Гибрид ждёт ручное управление: выключите Ctrl+8"
+      return
+    end
+    local rightLaneOffset=-1.75
+    local ok,result,reason=pcall(Drift.update,0,player,dt,true,rightLaneOffset)
+    if not ok then
+      test.status="Ошибка гибридного контроллера: "..tostring(result)
+      writeLog("DRIFT_TEST_HYBRID_ERROR err=%s",tostring(result))
+      if Drift.failSafe then pcall(Drift.failSafe,0,result) end
+    elseif result==false then
+      test.status="Гибрид: "..tostring(reason or "ожидание")
+    else
+      test.status=string.format("Гибрид активен | правая полоса %.2f м | газ/тормоз: клавиатура",rightLaneOffset)
+    end
+    return
+  end
   if not player.isAIControlled then
     if testDriftState.p[0] and Drift then pcall(Drift.releaseCar,0) end
-    test.status="Тест готов — включите Ctrl+8"
+    test.status="Тест готов — включите Ctrl+8 или активируйте гибрид"
     return
   end
   local ok,result,reason=pcall(Drift.update,0,player,dt)
@@ -1635,7 +1651,7 @@ end
 function windowTestDrift(dt)
   local ok,err=pcall(function()
     local test=state.testDrift
-    ui.text("Автономный тест дрифта по геометрическим фигурам")
+    ui.text("Тест дрифта по геометрическим фигурам")
     local shapes={{"circle","Круг"},{"eight","Восьмёрка"},{"oval","Овал"}}
     for i,s in ipairs(shapes) do
       if i>1 then ui.sameLine(0,5) end
@@ -1646,6 +1662,18 @@ function windowTestDrift(dt)
         writeLog("DRIFT_TEST_SHAPE shape=%s",s[1])
       end
     end
+    if ui.button(test.hybrid and "Гибрид: ВКЛ" or "Гибрид: ВЫКЛ",vec2(-0.5,25)) then
+      test.hybrid=not test.hybrid
+      if test.active and testDriftState.p[0] and Drift then
+        pcall(Drift.releaseCar,0,true)
+        testDriftState.p={}
+      end
+      test.status=test.hybrid and
+        "Гибрид выбран: газ с клавиатуры, ИИ держит правую полосу" or
+        "Автономный режим: управление через Ctrl+8"
+      writeLog("DRIFT_TEST_HYBRID_SET enabled=%s lane=RIGHT pedals=USER",tostring(test.hybrid))
+      flushLog()
+    end
     if ui.button(test.active and "Остановить тест" or "Включить дрифт",vec2(-0.5,30)) then
       if test.active then stopTestDrift("Тест дрифта остановлен")
       else startTestDrift() end
@@ -1653,8 +1681,10 @@ function windowTestDrift(dt)
     ui.text("Состояние: "..tostring(test.status))
     ui.text("Коридор: 7 м общей ширины (±3,5 м от центральной линии)")
     ui.text("Жёлтая — траектория; красные — внешние границы. В зоне пересечения восьмёрки коридоры объединены.")
-    ui.text(test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
-      "Выберите фигуру и включите тест отдельно от основного Drift Mode.")
+    ui.text(test.hybrid and
+      "Гибрид: выключи Ctrl+8; газ и тормоз — клавиатурой, ИИ рулит по правой полосе." or
+      (test.active and "Управление: Ctrl+8 (штатный AI Assetto Corsa)" or
+      "Выберите фигуру и включите тест отдельно от основного Drift Mode."))
     local ws=ui.windowSize()
     local top=154
     if ws and ws.y>top+80 then
