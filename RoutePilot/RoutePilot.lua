@@ -46,7 +46,7 @@ local CFG = {
 local WIDTH_PRESETS = {3, 7, 11, 15}
 
 local state = {
-  enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
+  enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false, hybridMode=false,
   followGap=8.0, widthPreset=1,
   boundsL={}, boundsR={}, recBoundsSeg=0, showWorldLines=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
@@ -58,6 +58,7 @@ local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
   p={}, spawnHints={}, steeringDiagnostics=false, testMode=true,
 }
+local stopHybridMode=nil
 local logger=nil
 if Logger and type(Logger.new)=="function" then
   local ok, result = pcall(function()
@@ -208,6 +209,7 @@ local function saveLine()
   else state.status="Ошибка сохранения" end
 end
 local function loadLine()
+  if stopHybridMode then stopHybridMode("Гибрид выключен: маршрут перезагружен") end
   stopDriftMode("Drift Mode выключен: маршрут перезагружен")
   invalidateDriftPath()
   local loaded=nil
@@ -745,6 +747,7 @@ local function addPoint(pos)
   end
 end
 local function startBoundsRecording(player)
+  if stopHybridMode then stopHybridMode("Гибрид выключен: запись границ") end
   stopDriftMode("Drift Mode выключен: запись границ")
   invalidateDriftPath()
   if #state.nodes<2 then
@@ -790,6 +793,7 @@ local function updateBoundsRecording(player)
   end
 end
 local function applyWidthPreset(preset)
+  if stopHybridMode then stopHybridMode("Гибрид выключен: изменены границы") end
   stopDriftMode("Drift Mode выключен: изменены границы")
   invalidateDriftPath()
   state.widthPreset=preset
@@ -810,6 +814,25 @@ local function releaseCar(carIndex)
   end
   state.p[carIndex]=nil
 end
+
+local function releaseHybridSteering()
+  local ok,controls=pcall(ac.overrideCarControls,0)
+  if ok and controls then
+    controls.combineAxis=true
+    controls.steer=math.huge
+    controls.gas=0; controls.brake=0; controls.handbrake=0
+  end
+  state.p[0]=nil
+end
+
+stopHybridMode=function(reason)
+  if not state.hybridMode then return end
+  state.hybridMode=false
+  releaseHybridSteering()
+  state.status=reason or "Гибридное управление выключено"
+  writeLog("HYBRID_MODE_OFF reason=%s",tostring(reason or "user"))
+  flushLog()
+end
 local driverReady=false
 local function driverHelpers()
   return {
@@ -825,6 +848,63 @@ local function ensureDriver()
   Driver.setup(CFG,state,driverHelpers())
   driverReady=true
   return true
+end
+
+local function rightLaneOffsetForPlayer(player)
+  if not player or not player.position or #state.nodes<2 then return nil end
+  local hint=state.p[0] and state.p[0].segIdx or 1
+  local seg=select(1,findNearestSeg(player.position,hint,true,player.look))
+  local low,high=boundsAt(seg)
+  local halfWidth=math.max(0.75,safeNumber(player.aabbSize and player.aabbSize.x,2.0)*0.5)
+  local margin=0.40
+  local safeMin=low+halfWidth+margin
+  local safeMax=high-halfWidth-margin
+  local rightMax=math.min(0,safeMax)
+  if safeMin>rightMax then
+    return nil,seg,low,high
+  end
+  return clamp(low*0.5,safeMin,rightMax),seg,low,high
+end
+
+local function updateHybridPlayer(player,dt)
+  if not state.hybridMode then return end
+  if not player or not player.isActive then
+    releaseHybridSteering()
+    state.status="Гибрид: ожидание машины игрока"
+    return
+  end
+  if player.isAIControlled then
+    releaseHybridSteering()
+    state.status="Гибрид ожидает ручное управление: выключите Ctrl+8"
+    return
+  end
+  if not ensureDriver() then
+    releaseHybridSteering()
+    state.status="Гибрид: Driver недоступен"
+    return
+  end
+  local laneOffset,seg,low,high=rightLaneOffsetForPlayer(player)
+  if laneOffset==nil then
+    releaseHybridSteering()
+    state.status="Гибрид: правая полоса не помещает автомобиль"
+    if not state.hybridNoFitLogged then
+      state.hybridNoFitLogged=true
+      writeLog("HYBRID_RIGHT_LANE_NO_FIT seg=%d bounds=[%.2f,%.2f]",
+        safeNumber(seg,0),safeNumber(low),safeNumber(high))
+      flushLog()
+    end
+    return
+  end
+  state.hybridNoFitLogged=false
+  local ok,err=pcall(Driver.update,0,player,dt,true,laneOffset)
+  if not ok then
+    releaseHybridSteering()
+    state.status="Гибрид: ошибка контроллера"
+    writeLog("HYBRID_UPDATE_ERROR err=%s",tostring(err))
+    flushLog()
+    return
+  end
+  state.status=string.format("Гибрид активен | правая полоса %.2f м",laneOffset)
 end
 local driftReady=false
 local function ensureDrift()
@@ -867,6 +947,10 @@ end
 local function startTestDrift()
   local test=state.testDrift
   if test.active then return true end
+  if state.hybridMode then
+    test.status="Сначала выключите гибридное управление"
+    return false
+  end
   if not Drift or not DriftTest then
     test.status="Модуль тестового дрифта недоступен"
     return false
@@ -1005,7 +1089,7 @@ function script.update(dt)
     -- lane, traffic and control loop as every other AI car. Manual driving
     -- remains passive and is never overridden.
     local playerAI = player and player.isActive and player.isAIControlled
-    if playerAI then
+    if playerAI or state.hybridMode then
       state.playerTelemetry=nil
     elseif #state.nodes>=2 and not state.recLine and not state.driftMode and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
@@ -1025,7 +1109,7 @@ function script.update(dt)
     end
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
-      not state.driftMode and not state.testDrift.active and Driver and playerAI or false
+      not state.driftMode and not state.hybridMode and not state.testDrift.active and Driver and playerAI or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
@@ -1046,11 +1130,11 @@ function script.update(dt)
           local car=ac.getCar(i)
           local shouldDrive=car and car.isActive and car.isAIControlled
           if i==0 then
-            shouldDrive=shouldDrive and playerAI and not state.testDrift.active
+            shouldDrive=shouldDrive and playerAI and not state.testDrift.active and not state.hybridMode
           end
           if shouldDrive then
             driveOrder[#driveOrder+1]=i
-          elseif state.p[i] then
+          elseif state.p[i] and not (i==0 and state.hybridMode) then
             releaseCar(i)
           end
         end
@@ -1094,8 +1178,18 @@ function script.update(dt)
         for idx in pairs(state.p) do releaseCar(idx) end
       end
     else
-      for idx in pairs(state.p) do releaseCar(idx) end
+      for idx in pairs(state.p) do
+        if not (idx==0 and state.hybridMode) then releaseCar(idx) end
+      end
       if Drift then Drift.releaseAll() end
+    end
+    if state.hybridMode then
+      if state.enabled and #state.nodes>=2 and not state.recLine and not state.recBounds and
+          not state.driftMode and not state.testDrift.active then
+        updateHybridPlayer(player,dt)
+      else
+        stopHybridMode("Гибрид выключен: режим или маршрут изменён")
+      end
     end
     state.logAccum=state.logAccum+dt
     if state.logAccum>=CFG.LOG_INTERVAL then
@@ -1309,7 +1403,9 @@ function windowMain(dt)
         if ui.button(state.driftMode and "Дрифт: ВКЛ" or "Дрифт: ВЫКЛ",vec2(118,22)) then
           writeLog("DRIFT_BUTTON_CLICK current=%s",tostring(state.driftMode))
           flushLog()
-          if state.testDrift.active then
+          if state.hybridMode then
+            state.status="Сначала выключите гибридное управление"
+          elseif state.testDrift.active then
             state.status="Сначала остановите тест дрифта"
           elseif not Drift then
             state.status="Drift module unavailable"
@@ -1344,11 +1440,30 @@ function windowMain(dt)
             stopDriftMode("Drift Mode: выключен")
           end
         end
+        if ui.button(state.hybridMode and "Гибрид: ВКЛ" or "Гибрид: ВЫКЛ",vec2(-0.5,24)) then
+          if state.hybridMode then
+            stopHybridMode("Гибридное управление выключено")
+          elseif state.driftMode or state.testDrift.active or state.recLine or state.recBounds then
+            state.status="Для гибрида остановите дрифт и запись"
+          elseif #state.nodes<3 then
+            state.status="Сначала загрузите записанный круг и границы"
+          else
+            state.p[0]=nil
+            state.playerTelemetry=nil
+            state.hybridMode=true
+            state.hybridNoFitLogged=false
+            state.status="Гибрид активен: газ и тормоз остаются за вами"
+            writeLog("HYBRID_MODE_ON route_points=%d control=STEER_ONLY lane=RIGHT pedals=USER",
+              #state.nodes)
+            flushLog()
+          end
+        end
         if ui.button(state.recLine and "СТОП запись линии" or "Запись линии",vec2(-0.5,24)) then
           if state.testDrift.active then
             state.status="Остановите тест перед записью основного маршрута"
           else
             if not state.recLine then
+              stopHybridMode("Гибрид выключен: запись линии")
               stopDriftMode("Drift Mode выключен: запись линии")
               invalidateDriftPath()
             end
@@ -1385,6 +1500,7 @@ function windowMain(dt)
           if state.testDrift.active then
             state.status="Остановите тест перед изменением основного маршрута"
           else
+            stopHybridMode("Гибрид выключен: изменена замкнутость маршрута")
             stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
             invalidateDriftPath()
             state.loopRoute=not state.loopRoute
@@ -1405,6 +1521,7 @@ function windowMain(dt)
           if state.testDrift.active then
             state.status="Остановите тест перед очисткой основного маршрута"
           else
+            stopHybridMode("Гибрид выключен: маршрут очищен")
             if state.driftMode and Drift then Drift.releaseAll() end
             state.driftMode=false
             invalidateDriftPath()
