@@ -466,8 +466,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local laneTarget=p.laneOffset or roadCenter
   local corridorMin,corridorMax=safeCorridorForPreview(
     route,projection.s,ahead,car,fx,fz)
+  local guardMin,guardMax=safeMin,safeMax
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
+    -- Use the narrowest safe interval over the entire preview, not only
+    -- the current cross-section. This starts steering away from a wall
+    -- before the car reaches the boundary.
+    guardMin=math.max(guardMin,corridorMin)
+    guardMax=math.min(guardMax,corridorMax)
+    if guardMin>guardMax then
+      local center=(guardMin+guardMax)*0.5
+      guardMin,guardMax=center,center
+    end
   end
   local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,projection.s) or 0
   local currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
@@ -527,30 +537,26 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local velocity=car.velocity
   local lateralVelocity=safeNumber(velocity.x)*(-current.tz)+
     safeNumber(velocity.z)*current.tx
-  local previewTime=clamp(ahead/math.max(5.0,speed),0.35,1.25)
+  -- Predict the lateral motion far enough ahead to turn away from a
+  -- wall before the vehicle footprint reaches it. The preview corridor
+  -- already includes the full car body and upcoming narrowing.
+  local previewTime=clamp(ahead/math.max(5.0,speed)+0.35,0.55,1.80)
   local predictedLateral=projection.lateral+lateralVelocity*previewTime
-  local safePredicted=clamp(predictedLateral,safeMin,safeMax)
+  local safePredicted=clamp(predictedLateral,guardMin,guardMax)
   local boundaryError=safePredicted-predictedLateral
-  local boundaryDistance=math.max(6.0,ahead*0.50)
-  -- Boundary recovery is deliberately a low-authority damping term.
-  -- The previous high-gain prediction feedback changed sign every time the
-  -- lateral velocity crossed zero, producing full-lock left/right oscillation
-  -- on straights. Main path tracking remains responsible for normal steering.
-  local boundaryCurvature=clamp(1.2*boundaryError/
-    (boundaryDistance*boundaryDistance),-0.06,0.06)
+  local boundaryDistance=math.max(4.0,ahead*0.35)
+  local boundaryCurvature=clamp(4.5*boundaryError/
+    (boundaryDistance*boundaryDistance),-0.16,0.16)
   desiredCurvature=desiredCurvature+boundaryCurvature
   local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
   p.lateralVelocityFiltered=lerp(
     safeNumber(p.lateralVelocityFiltered),lateralVelocity,velocityAlpha)
-  -- Lateral-velocity damping is boundary protection, not a permanent
-  -- straight-line steering input. Fade it in only as the predicted vehicle
-  -- footprint approaches either safe corridor edge.
   local predictedClearance=math.min(
-    safePredicted-safeMin,safeMax-safePredicted)
-  local boundaryRisk=clamp((1.5-predictedClearance)/1.5,0,1)
-  local lateralDamping=p.lateralVelocityFiltered*0.035*boundaryRisk
+    safePredicted-guardMin,guardMax-safePredicted)
+  local boundaryRisk=clamp((2.5-predictedClearance)/2.5,0,1)
+  local lateralDamping=p.lateralVelocityFiltered*0.075*boundaryRisk
   local boundarySteer=clamp(
-    boundaryError*0.075-lateralDamping,-0.22,0.22)
+    boundaryError*0.18-lateralDamping,-0.42,0.42)
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
   p.boundaryCurvature=boundaryCurvature
