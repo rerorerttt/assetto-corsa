@@ -1086,12 +1086,12 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   local previousPlan=p.driftPlanMode==mode and p.driftPlan or nil
   local previousAdvance=previousPlan and p.driftPlanStartProgress and
     math.max(0,routeGap(p.driftPlanStartProgress,p.routeProgress)) or 0
-  local nextPlan
+  local nextPlan,planBlockedDistance
   -- The road centre is only a neutral preference. In RACE mode the
   -- optimizer may select any safe lateral position across the whole road.
   local preferredOffset=base
   local planStartOffset=referenceCenterMode and 0.0 or safeNumber(p.latOff,base)
-  nextPlan,planFailure=DriftLine.plan(
+  nextPlan,planFailure,planBlockedDistance=DriftLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     planStartOffset,preferredOffset,fixedOffset,horizon,
     referenceCenterMode and 3.0 or 7.5,
@@ -1123,8 +1123,9 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   p.driftPlanFallback=fallbackKind
   p.driftPlanTrafficBlocked=false
   p.driftPlanTrafficBlockedDistance=nil
-  p.driftPlanBlockedDistance=p.driftPlan and
-    p.driftPlan.blockedDistance or nil
+  p.driftPlanBlockedDistance=(p.driftPlan and
+    p.driftPlan.blockedDistance) or
+    (planFailure=="NO_PATH" and planBlockedDistance or nil)
   if fallbackKind and (p.driftPlanLastFallback~=fallbackKind or
       p.driftPlanLastFallbackReason~=originalFailure) then
     H.log("DRIFT_LINE_FALLBACK id=%d mode=%s type=%s cause=%s",
