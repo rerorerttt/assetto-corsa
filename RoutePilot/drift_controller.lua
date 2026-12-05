@@ -642,27 +642,19 @@ local function updateCar(index, car, dt, log, recover)
     safeMin, safeMax = center, center
   end
 
-  local predictedLateral = projection.lateral + lateralVelocity * 0.65
-  -- Positive route curvature is a left turn; projection.lateral is positive
-  -- on the left side of the route. Move onto the inside before turn-in.
-  local insideSign = previewIsNear and cornerPreview.sign or
-    (math.abs(routeCurvature) >= 0.0080 and (routeCurvature > 0 and 1 or -1) or 0)
-  -- The recorded yellow AI line is the only path target: exactly zero
-  -- lateral offset, never the corridor midpoint or a clamped side lane.
-  -- Use a short, strong cross-track controller so drift momentum cannot leave
-  -- the car running parallel to the line several metres to one side.
-  local targetLateral = 0.0
+  local predictedLateral = projection.lateral + lateralVelocity * 0.45
+  local targetLateral = clamp(0.0, safeMin + 0.15, safeMax - 0.15)
+  if safeMin + 0.15 > safeMax - 0.15 then
+    targetLateral = (safeMin + safeMax) * 0.5
+  end
   local lateralError = predictedLateral - targetLateral
-  local pathLookAhead = clamp(7.0 + speed * 0.22, 8.0, 18.0)
-  -- Pure-pursuit cross-track correction: pathLookAhead is part of the
-  -- geometry, not an unused tuning value. The numerator steers toward the
-  -- actual line point; lateral velocity predicts where the car is drifting.
-  local pathAim = lateralError + lateralVelocity * 0.55
-  local velocityHeadingCorrection = math.atan2(
-    -2.0 * pathAim * pathLookAhead,
-    pathLookAhead * pathLookAhead + pathAim * pathAim)
-  velocityHeadingCorrection = clamp(velocityHeadingCorrection, -0.90, 0.90)
-  local pathAuthority = clamp(math.abs(pathAim) / 1.5, 0.0, 1.0)
+
+  -- A small desired velocity-heading correction brings the velocity vector
+  -- back toward the corridor centre. The correction grows before the car
+  -- reaches a boundary, and is clamped so it cannot create a snap turn.
+  local velocityHeadingCorrection = clamp(
+    -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
+    -0.48, 0.48)
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
@@ -674,39 +666,26 @@ local function updateCar(index, car, dt, log, recover)
   -- change of drift angle. Heading feedback only stabilizes the body around
   -- that target; it does not replace the velocity-path objective above.
   local yawRateTarget = routeCurvature * speed - slideRate +
-    bodyHeadingError * 3.8
+    bodyHeadingError * 2.2
   local yawRate = -safe(car.localAngularVelocity and
     car.localAngularVelocity.y)
-  local yawAlpha = clamp(dt / (0.08 + math.max(0.0, dt)), 0.0, 1.0)
+  local yawAlpha = clamp(dt / (0.10 + math.max(0.0, dt)), 0.0, 1.0)
   p.yawRateFiltered = p.yawRateFiltered +
     (yawRate - p.yawRateFiltered) * yawAlpha
   local yawRateError = yawRateTarget - p.yawRateFiltered
 
-  -- Keep real countersteer for rear-axle slip, but give the path controller
-  -- the full normalized steering range when the AI-line error requires it.
-  -- When displaced from the AI line, path recovery takes priority over
-  -- the normal countersteer term. Otherwise the drift controller can preserve
-  -- a stable sideways offset even while its nominal target is the centreline.
-  local pathRecoveryWeight = 1.0 - pathAuthority * 0.85
-  local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain *
-    pathRecoveryWeight
-  local yawCorrection = yawRateError * 7.0 / math.max(7.0, speed) *
-    pathRecoveryWeight
-  -- Once displaced, line recovery owns the steering request instead of being
-  -- merely added to (and cancelled by) drift/yaw stabilization.
-  -- Steering controls the car body, not the velocity vector. Convert the
-  -- path correction through the desired BODY heading (which already includes
-  -- the requested drift angle); applying a velocity-heading angle directly
-  -- to the steering wheel was mixing reference frames and let countersteer
-  -- preserve a parallel offset from the recorded AI line.
-  local pathCorrection = bodyHeadingError * pathAuthority *
-    (2.0 + pathAuthority * 4.0)
+  -- Countersteer is essential even when yaw rate is already near zero:
+  -- the front wheels must point back toward the velocity vector to catch the
+  -- sliding rear axle. The yaw-rate term damps rotation; it is not the whole
+  -- steering command.
+  local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
+  local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
   local requestedSteer = clamp(
-    counterSteer + yawCorrection + pathCorrection, -1.0, 1.0)
-  local steerAlpha = clamp(dt / (0.055 + math.max(0.0, dt)), 0.0, 1.0)
+    counterSteer + yawCorrection, -0.82, 0.82)
+  local steerAlpha = clamp(dt / (0.09 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
-    (requestedSteer - p.steer) * steerAlpha, -7.0 * dt, 7.0 * dt)
-  p.steer = clamp(p.steer + steerStep, -1.0, 1.0)
+    (requestedSteer - p.steer) * steerAlpha, -3.2 * dt, 3.2 * dt)
+  p.steer = clamp(p.steer + steerStep, -0.82, 0.82)
 
   -- Keep drive torque available to create/maintain rear slip. Once rear
   -- wheelspin is excessive, unload torque smoothly instead of braking.
@@ -832,14 +811,14 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f pathAuth=%.2f pathCorr=%.3f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
       index, speed, targetSpeed, speedLimitDistance, speedLimitCurvature,
       brake, handbrake, tostring(handbrakePulse),
       tostring(inCorner), localCurvature,
       cornerPreview and cornerPreview.distance or -1.0,
       cornerPreview and cornerPreview.length or 0.0,
       cornerPreview and cornerPreview.peakK or 0.0,
-      projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, pathAuthority, pathCorrection, safeMin, safeMax,
+      projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, safeMin, safeMax,
       actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
       gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
       p.driftPhase, safe(p.stableHold), edgeRoom)
