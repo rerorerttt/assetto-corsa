@@ -16,12 +16,16 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.30,
-  rearGripBase = 0.30,
-  rearGripMin = 0.16,
-  rearGripMax = 0.52,
-  slideAngleMax = 0.45,
-  straightSlideAngle = 0.36,
+  rearSpinTarget = 0.22,
+  rearGripBase = 0.16,
+  rearGripMin = 0.06,
+  rearGripMax = 0.30,
+  slideAngleMax = 0.58,
+  straightSlideAngle = 0.34,
+  cornerSlideAngle = 0.52,
+  lateralAccelLimit = 7.5,
+  brakingDecel = 7.0,
+  planningDistance = 120.0,
   transitionDuration = 1.35,
   initiateDuration = 1.25,
   counterSteerGain = 0.68,
@@ -303,6 +307,32 @@ local function movementDirection(car)
   return moveX, moveZ
 end
 
+-- Curvature speed planner for the drift controller. It looks through the
+-- upcoming route, converts each bend into a lateral-acceleration speed cap,
+-- then propagates that cap backwards using the available braking distance.
+-- A nonzero rolling floor prevents the planner from commanding a dead stop.
+local function planDriftSpeed(route, progress, currentSpeed)
+  local target = 70.0
+  local distance = 3.0
+  local step = 3.0
+  while distance <= DRIFT_PROFILE.planningDistance do
+    local sample = Geometry.sample(route, progress + distance)
+    if not sample then break end
+    local curvature = math.abs(safe(sample.k))
+    if curvature > 0.0015 then
+      local curveSpeed = math.sqrt(
+        DRIFT_PROFILE.lateralAccelLimit / curvature)
+      curveSpeed = clamp(curveSpeed, 8.0, 70.0)
+      local brakingRoom = math.max(0.0, distance - currentSpeed * 0.12)
+      local reachableSpeed = math.sqrt(curveSpeed * curveSpeed +
+        2.0 * DRIFT_PROFILE.brakingDecel * brakingRoom)
+      target = math.min(target, reachableSpeed)
+    end
+    distance = distance + step
+  end
+  return clamp(target, 8.0, 70.0)
+end
+
 local function updateCar(index, car, dt, log, recover)
   local p = cars[index]
   if not p then
@@ -331,22 +361,14 @@ local function updateCar(index, car, dt, log, recover)
   end
 
   applyCarProfile(index, p)
-  if not p.profileApplied then
-    local ok, controls = pcall(ac.overrideCarControls, index)
-    if ok and controls then
-      controls.combineAxis = false
-      controls.steer = 0.0
-      controls.gas = 0.0
-      controls.brake = 0.25
-      controls.handbrake = 0.0
-    end
-    if p.gripFailureLogged and not p.profileFailureLogged and log then
-      log("DRIFT_PHYSICS_UNAVAILABLE id=%d rear_grip_api=%s tc_api=%s retry=1s",
-        index, tostring(physics and physics.setGripDecrease ~= nil),
-        tostring(physics and physics.setAssists ~= nil))
-      p.profileFailureLogged = true
-    end
-    return
+  -- A failed optional physics setter must never immobilise the car. The
+  -- drift controller remains live using steering, throttle and yaw feedback;
+  -- CSP grip/TC adjustments are enhancements, not a movement permission gate.
+  if not p.profileApplied and p.gripFailureLogged and
+      not p.profileFailureLogged and log then
+    log("DRIFT_PHYSICS_PARTIAL id=%d rear_grip_applied=%s tc_applied=%s fallback=active",
+      index, tostring(p.rearGripApplied == true), tostring(p.tcApplied == true))
+    p.profileFailureLogged = true
   end
   if p.profileLogPending and log then
     log("DRIFT_PROFILE_APPLIED id=%d tc_off=%s rear_grip=%.2f control=rear_spin_yaw_path",
@@ -437,19 +459,31 @@ local function updateCar(index, car, dt, log, recover)
     if speed >= 6.0 then
       p.driftPhase = "INITIATE"
       p.phaseTimer = 0.0
-      p.driftSign = 1
+      if math.abs(routeCurvature) > 0.003 then
+        p.driftSign = routeCurvature >= 0.0 and 1 or -1
+      elseif p.driftSign == 0 then
+        p.driftSign = 1
+      end
     end
   elseif p.driftPhase == "INITIATE" then
     local t = clamp(p.phaseTimer / DRIFT_PROFILE.initiateDuration, 0.0, 1.0)
     local eased = t * t * (3.0 - 2.0 * t)
-    targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle * eased
+    local cornerSign = math.abs(routeCurvature) > 0.003 and
+      (routeCurvature >= 0.0 and 1 or -1) or p.driftSign
+    local slideAngle = math.abs(routeCurvature) > 0.003 and
+      DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle
+    targetSlide = cornerSign * slideAngle * eased
     if t >= 1.0 then
       p.driftPhase = "HOLD"
       p.phaseTimer = 0.0
       p.stableHold = 0.0
     end
   elseif p.driftPhase == "HOLD" then
-    targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
+    local inCorner = math.abs(routeCurvature) > 0.003
+    local cornerSign = routeCurvature >= 0.0 and 1 or -1
+    if inCorner then p.driftSign = cornerSign end
+    targetSlide = (inCorner and cornerSign or p.driftSign) *
+      (inCorner and DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle)
     local yawMagnitude = math.abs(p.yawRateFiltered or 0.0)
     if speed > 8.0 and math.abs(actualSlip - targetSlide) < 0.13 and
         yawMagnitude < 1.15 then
@@ -458,7 +492,7 @@ local function updateCar(index, car, dt, log, recover)
       p.stableHold = 0.0
     end
     local routeStraightEnough = math.abs(routeCurvature) < 0.025
-    if p.phaseTimer >= DRIFT_PROFILE.holdBeforeFlip and
+    if not inCorner and p.phaseTimer >= DRIFT_PROFILE.holdBeforeFlip and
         p.stableHold >= 0.70 and routeStraightEnough and
         math.abs(projection.lateral) < 0.90 and speed > 8.0 then
       p.driftPhase = "TRANSITION"
@@ -563,7 +597,7 @@ local function updateCar(index, car, dt, log, recover)
   p.rearSpinFiltered = p.rearSpinFiltered +
     (rearSpin - p.rearSpinFiltered) * spinAlpha
   local gas = clamp(0.88 +
-    (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.48, 0.62, 1.0)
+    (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.48, 0.58, 1.0)
   if speed < 5.0 then gas = 1.0 end
   if speed > 6.0 and gas > 0.85 and
       p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
@@ -604,9 +638,9 @@ local function updateCar(index, car, dt, log, recover)
   p.lastTargetSlide = targetSlide
 
   if edgeRoom < 0.65 then
-    gas = math.min(gas, clamp(0.58 + edgeRoom * 0.20, 0.30, 0.58))
+    gas = math.min(gas, clamp(0.58 + edgeRoom * 0.20, 0.42, 0.58))
   end
-  if p.driftPhase == "RECOVER" then gas = math.min(gas, 0.42) end
+  if p.driftPhase == "RECOVER" then gas = math.min(gas, 0.58) end
 
   -- Close the loop on actual rear-tyre spin. Grip is adjusted slowly and
   -- only when needed; no per-frame physics setter spam.
@@ -618,14 +652,29 @@ local function updateCar(index, car, dt, log, recover)
       (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.42
     gripTarget = clamp(gripTarget, DRIFT_PROFILE.rearGripMin, DRIFT_PROFILE.rearGripMax)
     if p.driftPhase == "RECOVER" then
-      gripTarget = DRIFT_PROFILE.rearGripMin
+      -- Restore full rear grip during recovery; never leave the rear axle
+      -- permanently weakened after a boundary/yaw safety intervention.
+      gripTarget = 0.0
     end
     if math.abs(gripTarget - (p.rearGripDecrease or 0.0)) >= 0.025 then
       local gripOK = pcall(physics.setGripDecrease, index, ac.Wheel.Rear, gripTarget)
       if gripOK then p.rearGripDecrease = gripTarget end
     end
   end
-  local brake = 0.0
+  -- Plan speed before the bend, not after steering has saturated. The
+  -- target is based on the tightest upcoming curvature and real braking room.
+  local targetSpeed = planDriftSpeed(activeRoute, projection.s, speed)
+  if edgeRoom < 1.25 then
+    local edgeScale = clamp((edgeRoom + 0.35) / 1.60, 0.45, 1.0)
+    targetSpeed = math.max(8.0, targetSpeed * edgeScale)
+  end
+  local overspeed = speed - targetSpeed
+  local brake = clamp((overspeed - 0.6) * 0.28, 0.0, 0.62)
+  -- Keep some drive torque during deceleration so the rear tyres remain
+  -- loaded and spinning; never use the handbrake as a corner-speed control.
+  if brake > 0.05 then
+    gas = math.max(0.34, gas - brake * 0.78)
+  end
   local handbrake = 0.0
   local ok, controls = pcall(ac.overrideCarControls, index)
   if ok and controls then
@@ -640,8 +689,8 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f progress=%.1f lateral=%.2f predicted=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
-      index, speed, projection.s, projection.lateral, predictedLateral,
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f progress=%.1f lateral=%.2f predicted=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+      index, speed, targetSpeed, brake, projection.s, projection.lateral, predictedLateral,
       safeMin, safeMax, actualSlip, targetSlide, p.yawRateFiltered,
       yawRateTarget, p.steer, gas, p.rearSpinFiltered,
       safe(p.rearGripDecrease), routeCurvature, p.driftPhase,
