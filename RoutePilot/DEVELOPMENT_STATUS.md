@@ -293,3 +293,26 @@ Implemented in `drift_controller.lua` only; the normal Driver controller, route 
 SDK verification against `main/lua-sdk/ac_apps/README.md` and `main/lua-sdk/ac_apps/lib.lua`: `ac.overrideCarControls(carIndex)`, `physics.setAssists(assists, targetCarIndex)`, `physics.setGripDecrease(carIndex, wheels, decrease)`, `car.localAngularVelocity`, and wheel `slipRatio`/`speedDifference` are documented. No new game API or invented function was introduced.
 
 Validation status: source fetched back from GitHub after each code write; modified paths and required API names were checked against the SDK; no Lua/LuaJIT compiler or Assetto Corsa runtime is available in this environment. Therefore syntax/runtime behaviour and the no-wall/no-off-track requirement are NOT claimed as game-tested. In-game verification is still required on a long high-speed straight into a hairpin, a long-radius bend, an S-section, and a narrow corridor. Check `DRIFT_CAR targetSpeed=... brake=...`, speed reduction before the bend, nonzero rear wheelspin, signed slip target, and `edge`/bounds values. Do not treat static checks as proof of perfect drift.
+
+
+## 2026-12-05 — Drift 0.31: centreline, steering authority and predictive braking
+
+Working branch: `Drift-0.31`, reset directly to the exact `Drift-0.30` source commit before implementation. App version: `0.9.14`.
+
+Source audit of Drift 0.30 found three direct causes behind the reported behaviour:
+
+- The lateral target was the midpoint of the saved road corridor plus an inside bias, not the recorded AI line. This allowed the car to settle beside the yellow line even while it remained inside the road bounds.
+- Steering was capped at `±0.82`, the requested steering slew was capped at `3.2/s`, and the path-heading correction itself was capped at `±0.62`. That combination could leave the car making only a small steering correction when the line required a stronger turn.
+- The corner preview calculated a target speed, but the control path initialized `brake = 0` and never converted overspeed into a brake command. The displayed target speed therefore did not make the car slow down before a bend.
+
+Implemented in Drift 0.31:
+
+- The path target is now exactly lateral offset `0.0` from the saved AI line. Recorded boundaries remain hard footprint limits; they no longer become an alternate target lane or an inside-line bias.
+- Path correction uses predicted lateral displacement and lateral velocity. Steering can use the full normalized `-1..+1` range, with a faster response and stronger yaw feedback, while retaining the countersteer term required to sustain rear-axle slip.
+- Replaced the severe-hairpin-only speed estimate with a forward 220 m curvature/corridor speed envelope. Each future sample contributes a speed limit and a braking-distance constraint, so the car starts slowing before the corner. The planner uses a 5.2 m/s² lateral-acceleration target and 6.5 m/s² planning deceleration; the control command now actually applies progressive service braking when above the envelope.
+- Throttle remains powered during approach braking with a 0.72 minimum command; the single handbrake pulse is restricted to sustained severe hairpins and no longer cuts the throttle command. Rear-grip feedback remains active and is not reset to suppress wheelspin during ordinary path correction.
+- Added the limiting curvature and distance to the existing `DRIFT_CAR` telemetry, so the next trace can show which future bend is constraining speed.
+
+SDK check: `ac.overrideCarControls()` and its normalized `steer=-1..1`, `gas`, `brake`, and `handbrake` fields are documented in `main/lua-sdk/ac_apps/lib.lua`; the existing CSP `physics.setGripDecrease()` call is also documented. No new runtime API was introduced.
+
+Validation: changes were fetched back from GitHub and checked for expected source blocks and balanced Lua block/delimiter structure. No Lua/LuaJIT compiler or Assetto Corsa runtime is available in this environment. This is source-level validation only; wall clearance, exact corner-entry speed, full-lock steering response, and sustained wheelspin still require the next in-game trace.
