@@ -909,9 +909,8 @@ local function teleportAISplineHome(carIndex,car)
     if ok0 and pos and ok1 and nextPos then
       local safePos=vec3(pos.x,pos.y+0.15,pos.z)
       if spotIsClear(safePos,carIndex) then
-        local dx,dz=normalize2(nextPos.x-pos.x,nextPos.z-pos.z)
-        local okSet,result=pcall(physics.setAICarPosition,carIndex,
-          safePos,vec3(dx,0,dz))
+        -- A nil direction asks CSP to align the car with the active AI spline.
+        local okSet,result=pcall(physics.setAICarPosition,carIndex,safePos,nil)
         if okSet and result~=false then
           aiDriftState.p[carIndex]=nil
           writeLog("DRIFT_AI_SPLINE_RESCUE id=%d distance=%.1f progress=%.6f",
