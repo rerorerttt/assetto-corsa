@@ -709,11 +709,22 @@ local function updateCar(index, car, sim, dt, log, recover)
   -- The chosen offset is a real lateral position inside the recorded bounds;
   -- no synthetic road width or lane outside the corridor is ever created.
   if p.bypassObstacleIndex ~= nil then
+    local obstacle = ac.getCar(p.bypassObstacleIndex)
+    local obstacleStillStopped = obstacle and obstacle.isActive and
+      math.max(0.0, safe(obstacle.speedMs)) < 0.75
     local bypassGap = signedRouteGap(projection.s, p.bypassObstacleProgress or projection.s)
-    if bypassGap < -12.0 then
-      if log and not p.bypassReleaseLogged then
-        log("DRIFT_STATIC_BYPASS_CLEAR id=%d obstacle=%d", index, p.bypassObstacleIndex)
+    if not obstacleStillStopped then
+      if log then
+        log("DRIFT_STATIC_BYPASS_CANCEL id=%d obstacle=%d reason=obstacle_moving_or_gone",
+          index, p.bypassObstacleIndex)
       end
+      p.bypassObstacleIndex = nil
+      p.bypassObstacleProgress = nil
+      p.bypassOffset = nil
+      p.bypassReleaseLogged = false
+    elseif bypassGap < -12.0 then
+      if log then log("DRIFT_STATIC_BYPASS_CLEAR id=%d obstacle=%d",
+        index, p.bypassObstacleIndex) end
       p.bypassObstacleIndex = nil
       p.bypassObstacleProgress = nil
       p.bypassOffset = nil
@@ -920,14 +931,25 @@ local function updateCar(index, car, sim, dt, log, recover)
 
   -- Follow at a speed-dependent gap. The follower may close a large gap
   -- smoothly, but cannot draw alongside or pass a moving leader.
-  if lead and lead.gap > 0.5 and p.bypassObstacleIndex ~= lead.index then
-    local desiredGap = 8.0 + speed * 0.58
-    local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.72
-    targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
-    if lead.speed < 0.75 then
-      -- Until a legal static-obstacle bypass is established, queue behind it.
-      local queueSpeed = clamp((lead.gap - 7.0) * 0.85, 0.0, 18.0)
-      targetSpeed = math.min(targetSpeed, queueSpeed)
+  if lead and lead.gap > 0.5 then
+    if p.bypassObstacleIndex == lead.index then
+      -- Keep the approach slow until the car has physically reached the
+      -- selected free line; do not accelerate alongside the obstacle early.
+      local bypassReady = math.abs(projection.lateral -
+        safe(p.bypassOffset, 0.0)) <= 0.80
+      if not bypassReady then
+        local queueSpeed = clamp((lead.gap - 3.0) * 0.70, 0.0, 12.0)
+        targetSpeed = math.min(targetSpeed, queueSpeed)
+      end
+    else
+      local desiredGap = 8.0 + speed * 0.58
+      local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.72
+      targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
+      if lead.speed < 0.75 then
+        -- Until a legal static-obstacle bypass is established, queue behind it.
+        local queueSpeed = clamp((lead.gap - 7.0) * 0.85, 0.0, 18.0)
+        targetSpeed = math.min(targetSpeed, queueSpeed)
+      end
     end
   end
   local speedExcess = speed - targetSpeed
