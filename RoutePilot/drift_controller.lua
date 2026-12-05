@@ -523,7 +523,14 @@ local function updateCar(index, car, dt, log, recover)
       targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
     end
   else -- RECOVER
-    targetSlide = 0.0
+    -- Keep a small, curvature-aligned drift target while recovering in a bend.
+    -- Snapping targetSlide to zero created a large slideRate impulse that
+    -- fought the countersteer precisely when the car was near the boundary.
+    if math.abs(routeCurvature) > 0.003 then
+      targetSlide = (routeCurvature >= 0.0 and 1 or -1) * 0.30
+    else
+      targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
+    end
     if math.abs(actualSlip) < 0.12 and
         math.abs(p.yawRateFiltered or 0.0) < 0.40 and speed > 5.0 then
       p.driftPhase = "INITIATE"
@@ -557,7 +564,7 @@ local function updateCar(index, car, dt, log, recover)
     safeMin, safeMax = center, center
   end
 
-  local predictedLateral = projection.lateral + lateralVelocity * 0.45
+  local predictedLateral = projection.lateral + lateralVelocity * 0.65
   local targetLateral = clamp(0.0, safeMin + 0.15, safeMax - 0.15)
   if safeMin + 0.15 > safeMax - 0.15 then
     targetLateral = (safeMin + safeMax) * 0.5
@@ -568,8 +575,8 @@ local function updateCar(index, car, dt, log, recover)
   -- back toward the corridor centre. The correction grows before the car
   -- reaches a boundary, and is clamped so it cannot create a snap turn.
   local velocityHeadingCorrection = clamp(
-    -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
-    -0.48, 0.48)
+    -math.atan(0.24 * lateralError + 0.14 * lateralVelocity),
+    -0.62, 0.62)
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
@@ -637,16 +644,20 @@ local function updateCar(index, car, dt, log, recover)
     p.phaseTimer = 0.0
     targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
   end
-  if edgeRoom < 0.55 or math.abs(actualSlip) > 0.82 or
+  if edgeRoom < 1.20 or math.abs(actualSlip) > 0.82 or
       (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 2.20) then
     if p.driftPhase ~= "RECOVER" then
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      targetSlide = 0.0
+      if math.abs(routeCurvature) > 0.003 then
+        targetSlide = (routeCurvature >= 0.0 and 1 or -1) * 0.30
+      else
+        targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
+      end
     end
   end
   slideRate = dt > 1e-4 and
-    clamp((targetSlide - (p.lastTargetSlide or 0.0)) / dt, -1.2, 1.2) or 0.0
+    clamp((targetSlide - (p.lastTargetSlide or 0.0)) / dt, -0.55, 0.55) or 0.0
   p.lastTargetSlide = targetSlide
 
   if edgeRoom < 0.65 then
