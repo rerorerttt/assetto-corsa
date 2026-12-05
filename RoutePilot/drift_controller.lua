@@ -886,15 +886,15 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     if math.abs(actualSlip) < 0.08 and
         math.abs(p.yawRateFiltered or 0.0) < 0.45 and
         p.rearSpinFiltered < 0.06 and gas > 0.90 and edgeRoom > 1.25 then
-      gripTarget = clamp((0.06 - p.rearSpinFiltered) * 0.8, 0.0, 0.05)
+      gripTarget = clamp((0.10 - p.rearSpinFiltered) * 0.8, 0.0, 0.08)
     end
     if math.abs(gripTarget - (p.rearGripDecrease or 0.0)) >= 0.025 then
       local gripOK = pcall(physics.setGripDecrease, index, ac.Wheel.Rear, gripTarget)
       if gripOK then p.rearGripDecrease = gripTarget end
     end
   end
-  -- A single short handbrake pulse is scheduled before a sustained hairpin.
-  -- It is never repeated while entering or travelling through that same bend.
+  -- Handbrake is optional: use one short pulse only for a tight corner
+  -- when speed is excessive and the car is still stable enough to accept it.
   p.handbrakePulseTimer = math.max(0.0, (p.handbrakePulseTimer or 0.0) - dt)
   local targetSpeed, speedLimitDistance, speedLimitCurvature =
     planDriftSpeed(activeRoute, projection.s, bodyEnvelope)
