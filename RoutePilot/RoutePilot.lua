@@ -856,11 +856,13 @@ local function buildAISplineRoute(sim)
   local trackLength=safeNumber(sim and sim.trackLengthM,0)
   if trackLength<100 then return nil,nil,nil,"INVALID_AI_SPLINE_LENGTH" end
   if type(ac.trackProgressToWorldCoordinate)~="function" or
-     type(ac.getTrackAISplineSides)~="function" then
+     type(ac.getTrackAISplineSides)~="function" or
+     type(ac.worldCoordinateToTrackProgress)~="function" or
+     type(ac.worldCoordinateToTrack)~="function" then
     return nil,nil,nil,"AI_SPLINE_GEOMETRY_API_MISSING"
   end
   local count=clamp(math.ceil(trackLength/5.0),128,4000)
-  local nodes,leftBounds,rightBounds={},{},{}
+  local nodes,sideWidths={},{ }
   for i=0,count-1 do
     local progress=i/count
     local okPos,pos=pcall(ac.trackProgressToWorldCoordinate,progress)
@@ -874,13 +876,37 @@ local function buildAISplineRoute(sim)
       return nil,nil,nil,string.format("AI_SPLINE_BOUNDS_INVALID_%d",i)
     end
     nodes[#nodes+1]=vec3(pos.x,pos.y,pos.z)
-    -- SDK returns positive distances to the left and right road edges.
-    -- RoutePilot's local frame uses negative offsets on the left and
-    -- positive offsets on the right.
-    leftBounds[#leftBounds+1]=-left
-    rightBounds[#rightBounds+1]=right
+    sideWidths[#sideWidths+1]={left=left,right=right}
   end
   if #nodes<128 then return nil,nil,nil,"AI_SPLINE_TOO_SHORT" end
+
+  -- Geometry.project and DriftLine use the local normal (-tangent.z,
+  -- tangent.x). Its sign depends on the actual AI spline direction. Calibrate
+  -- that sign against the SDK's documented track-coordinate X axis instead
+  -- of assuming that positive local offset always means the right edge.
+  local first,last=nodes[1],nodes[#nodes]
+  local tangentX,tangentZ=normalize2(nodes[2].x-last.x,nodes[2].z-last.z)
+  local normalX,normalZ=-tangentZ,tangentX
+  local probe=vec3(first.x+normalX*0.5,first.y,first.z+normalZ*0.5)
+  local okCenter,centerTrack=pcall(ac.worldCoordinateToTrack,first)
+  local okProbe,probeTrack=pcall(ac.worldCoordinateToTrack,probe)
+  if not okCenter or not centerTrack or not okProbe or not probeTrack or
+      type(centerTrack.x)~="number" or type(probeTrack.x)~="number" or
+      math.abs(probeTrack.x-centerTrack.x)<1e-6 then
+    return nil,nil,nil,"AI_SPLINE_LATERAL_AXIS_CALIBRATION_FAILED"
+  end
+  local positiveOffsetIsRight=probeTrack.x>centerTrack.x
+  local leftBounds,rightBounds={},{}
+  for i=1,count do
+    local sides=sideWidths[i]
+    if positiveOffsetIsRight then
+      leftBounds[i]=-sides.left
+      rightBounds[i]=sides.right
+    else
+      leftBounds[i]=-sides.right
+      rightBounds[i]=sides.left
+    end
+  end
   return nodes,leftBounds,rightBounds,nil
 end
 
