@@ -679,9 +679,13 @@ local function updateCar(index, car, dt, log, recover)
 
   -- Keep real countersteer for rear-axle slip, but give the path controller
   -- the full normalized steering range when the AI-line error requires it.
-  local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
+  -- When displaced from the AI line, path recovery takes priority over
+  -- the normal countersteer term. Otherwise the drift controller can preserve
+  -- a stable sideways offset even while its nominal target is the centreline.
+  local pathRecoveryWeight = clamp(1.0 - math.abs(lateralError) * 0.18, 0.25, 1.0)
+  local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain * pathRecoveryWeight
   local yawCorrection = yawRateError * 7.0 / math.max(7.0, speed)
-  local pathCorrection = velocityHeadingCorrection * 1.25
+  local pathCorrection = velocityHeadingCorrection * 2.0
   local requestedSteer = clamp(
     counterSteer + yawCorrection + pathCorrection, -1.0, 1.0)
   local steerAlpha = clamp(dt / (0.055 + math.max(0.0, dt)), 0.0, 1.0)
