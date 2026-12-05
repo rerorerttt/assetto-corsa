@@ -2,24 +2,13 @@
 -- Independent geometry for the dedicated drift-shape test window.
 -- The controller receives a closed centreline and a fixed 7 m corridor.
 local DriftTest = {}
+local okBoundary, Boundary = pcall(require, "boundary_geometry")
+if not okBoundary or type(Boundary) ~= "table" or type(Boundary.build) ~= "function" then Boundary = nil end
 
 local function normalize(x, z)
   local length = math.sqrt(x * x + z * z)
   if length < 1e-6 then return 1, 0 end
   return x / length, z / length
-end
-
-local function distancePointSegment(px, pz, ax, az, bx, bz)
-  local dx, dz = bx - ax, bz - az
-  local lengthSq = dx * dx + dz * dz
-  if lengthSq < 1e-8 then
-    local ex, ez = px - ax, pz - az
-    return math.sqrt(ex * ex + ez * ez)
-  end
-  local t = math.max(0, math.min(1,
-    ((px - ax) * dx + (pz - az) * dz) / lengthSq))
-  local ex, ez = px - (ax + dx * t), pz - (az + dz * t)
-  return math.sqrt(ex * ex + ez * ez)
 end
 
 local function makeRaw(shape)
@@ -60,36 +49,6 @@ local function makeRaw(shape)
   return raw
 end
 
-local function corridorEdgeVisibility(nodes, left, right, halfWidth)
-  local count = #nodes
-  local leftVisible, rightVisible = {}, {}
-  local exclusion = halfWidth + 0.12
-  for i = 1, count do
-    local j = i % count + 1
-    local function covered(edge)
-      local mx = (edge[i].x + edge[j].x) * 0.5
-      local mz = (edge[i].z + edge[j].z) * 0.5
-      for k = 1, count do
-        local kn = k % count + 1
-        local delta = math.abs(k - i)
-        delta = math.min(delta, count - delta)
-        -- Ignore the local neighbourhood of this same course branch. Only
-        -- another, non-local branch can cover this boundary (figure-eight
-        -- crossing); otherwise adjacent segments would erase every edge.
-        if delta > 5 then
-          local d = distancePointSegment(mx, mz,
-            nodes[k].x, nodes[k].z, nodes[kn].x, nodes[kn].z)
-          if d < exclusion then return true end
-        end
-      end
-      return false
-    end
-    leftVisible[i] = not covered(left)
-    rightVisible[i] = not covered(right)
-  end
-  return leftVisible, rightVisible
-end
-
 function DriftTest.build(shape, origin, forward, halfWidth)
   if shape ~= "circle" and shape ~= "eight" and shape ~= "oval" then
     return nil, "UNKNOWN_SHAPE"
@@ -123,8 +82,11 @@ function DriftTest.build(shape, origin, forward, halfWidth)
     right[i] = vec3(nodes[i].x - nx * halfWidth, nodes[i].y, nodes[i].z - nz * halfWidth)
   end
 
-  local leftVisible, rightVisible =
-    corridorEdgeVisibility(nodes, left, right, halfWidth)
+  if not Boundary then return nil, "BOUNDARY_GEOMETRY_UNAVAILABLE" end
+  local boundarySegments = Boundary.build(left, right, true)
+  if not boundarySegments or #boundarySegments < 8 then
+    return nil, "BOUNDARY_UNION_FAILED"
+  end
 
   return {
     shape = shape,
@@ -133,8 +95,7 @@ function DriftTest.build(shape, origin, forward, halfWidth)
     right = right,
     boundsL = boundsL,
     boundsR = boundsR,
-    leftVisible = leftVisible,
-    rightVisible = rightVisible,
+    boundarySegments = boundarySegments,
     width = halfWidth * 2,
     loop = true
   }
