@@ -1391,7 +1391,7 @@ function windowMain(dt)
             end
             state.recLine=not state.recLine
             if state.recLine then
-              state.nodes={}; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
+              state.nodes={}; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundaryGeometry=nil; state.boundsL={}; state.boundsR={}
               state.loaded=false; state.recBounds=false
               state.status="Запись линии и границ..."
             else
@@ -1425,6 +1425,7 @@ function windowMain(dt)
             stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
             invalidateDriftPath()
             state.loopRoute=not state.loopRoute
+            state.boundaryGeometry=nil
             state.p={}
           end
         end
@@ -1445,7 +1446,7 @@ function windowMain(dt)
             if state.driftMode and Drift then Drift.releaseAll() end
             state.driftMode=false
             invalidateDriftPath()
-            state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
+            state.nodes={}; state.p={}; state.boundaryGeometry=nil; state.boundsL={}; state.boundsR={}
             state.status="Очищено"; state.loaded=false
           end
         end
