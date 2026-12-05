@@ -16,10 +16,10 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.22,
-  rearGripBase = 0.16,
-  rearGripMin = 0.06,
-  rearGripMax = 0.30,
+  rearSpinTarget = 0.30,
+  rearGripBase = 0.32,
+  rearGripMin = 0.28,
+  rearGripMax = 0.48,
   slideAngleMax = 0.74,
   straightSlideAngle = 0.34,
   cornerSlideAngle = 0.70,
@@ -323,7 +323,7 @@ local function planDriftSpeed(route, progress, currentSpeed, bodyEnvelope)
     local sample = Geometry.sample(route, progress + distance)
     if not sample then break end
     local curvature = math.abs(safe(sample.k))
-    if curvature > 0.0020 then
+    if curvature > 0.0080 then
       local left, right = roadBounds(route.nodes, route.leftBounds,
         route.rightBounds, route.loopRoute, sample)
       local usableWidth = math.max(0.0, right - left -
@@ -479,7 +479,7 @@ local function updateCar(index, car, dt, log, recover)
     if speed >= 6.0 then
       p.driftPhase = "INITIATE"
       p.phaseTimer = 0.0
-      if math.abs(routeCurvature) > 0.003 then
+      if math.abs(routeCurvature) > 0.0080 then
         p.driftSign = routeCurvature >= 0.0 and 1 or -1
       elseif p.driftSign == 0 then
         p.driftSign = 1
@@ -488,9 +488,9 @@ local function updateCar(index, car, dt, log, recover)
   elseif p.driftPhase == "INITIATE" then
     local t = clamp(p.phaseTimer / DRIFT_PROFILE.initiateDuration, 0.0, 1.0)
     local eased = t * t * (3.0 - 2.0 * t)
-    local cornerSign = math.abs(routeCurvature) > 0.003 and
+    local cornerSign = math.abs(routeCurvature) > 0.0080 and
       (routeCurvature >= 0.0 and 1 or -1) or p.driftSign
-    local slideAngle = math.abs(routeCurvature) > 0.003 and
+    local slideAngle = math.abs(routeCurvature) > 0.0080 and
       DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle
     targetSlide = cornerSign * slideAngle * eased
     if t >= 1.0 then
@@ -499,7 +499,7 @@ local function updateCar(index, car, dt, log, recover)
       p.stableHold = 0.0
     end
   elseif p.driftPhase == "HOLD" then
-    local inCorner = math.abs(routeCurvature) > 0.003
+    local inCorner = math.abs(routeCurvature) > 0.0080
     local cornerSign = routeCurvature >= 0.0 and 1 or -1
     if inCorner then p.driftSign = cornerSign end
     targetSlide = (inCorner and cornerSign or p.driftSign) *
@@ -511,7 +511,7 @@ local function updateCar(index, car, dt, log, recover)
     else
       p.stableHold = 0.0
     end
-    local routeStraightEnough = math.abs(routeCurvature) < 0.025
+    local routeStraightEnough = math.abs(routeCurvature) < 0.0080
     if not inCorner and p.phaseTimer >= DRIFT_PROFILE.holdBeforeFlip and
         p.stableHold >= 0.70 and routeStraightEnough and
         math.abs(projection.lateral) < 0.90 and speed > 8.0 then
@@ -534,7 +534,7 @@ local function updateCar(index, car, dt, log, recover)
     -- Keep a small, curvature-aligned drift target while recovering in a bend.
     -- Snapping targetSlide to zero created a large slideRate impulse that
     -- fought the countersteer precisely when the car was near the boundary.
-    if math.abs(routeCurvature) > 0.003 then
+    if math.abs(routeCurvature) > 0.0080 then
       targetSlide = (routeCurvature >= 0.0 and 1 or -1) * 0.30
     else
       targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
@@ -573,7 +573,8 @@ local function updateCar(index, car, dt, log, recover)
   end
 
   local predictedLateral = projection.lateral + lateralVelocity * 0.65
-  local targetLateral = clamp(0.0, safeMin + 0.15, safeMax - 0.15)
+  local driftInsideOffset = -halfLength * math.sin(targetSlide)
+  local targetLateral = clamp(driftInsideOffset, safeMin + 0.15, safeMax - 0.15)
   if safeMin + 0.15 > safeMax - 0.15 then
     targetLateral = (safeMin + safeMax) * 0.5
   end
@@ -623,8 +624,8 @@ local function updateCar(index, car, dt, log, recover)
   local spinAlpha = clamp(dt / (0.16 + math.max(0.0, dt)), 0.0, 1.0)
   p.rearSpinFiltered = p.rearSpinFiltered +
     (rearSpin - p.rearSpinFiltered) * spinAlpha
-  local gas = clamp(0.88 +
-    (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.48, 0.58, 1.0)
+  local gas = clamp(1.0 +
+    (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.35, 0.72, 1.0)
   if speed < 5.0 then gas = 1.0 end
   if speed > 6.0 and gas > 0.85 and
       p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
@@ -657,7 +658,7 @@ local function updateCar(index, car, dt, log, recover)
     if p.driftPhase ~= "RECOVER" then
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      if math.abs(routeCurvature) > 0.003 then
+      if math.abs(routeCurvature) > 0.0080 then
         targetSlide = (routeCurvature >= 0.0 and 1 or -1) * 0.30
       else
         targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
@@ -702,7 +703,7 @@ local function updateCar(index, car, dt, log, recover)
   -- imminent corridor loss may request limited emergency braking in a bend.
   local currentCurve = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(currentCurve.k))
-  local inCorner = localCurvature >= 0.0035
+  local inCorner = localCurvature >= 0.0080
   local targetSpeed = planDriftSpeed(activeRoute, projection.s, speed, bodyEnvelope)
   if edgeRoom < 1.25 then
     local edgeScale = clamp((edgeRoom + 0.35) / 1.60, 0.45, 1.0)
