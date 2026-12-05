@@ -16,19 +16,19 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.38,
-  rearGripBase = 0.38,
-  rearGripMin = 0.34,
-  rearGripMax = 0.55,
-  slideAngleMax = 0.74,
-  straightSlideAngle = 0.60,
-  cornerSlideAngle = 0.70,
+  rearSpinTarget = 0.22,
+  rearGripBase = 0.12,
+  rearGripMin = 0.06,
+  rearGripMax = 0.20,
+  slideAngleMax = 0.36,
+  straightSlideAngle = 0.18,
+  cornerSlideAngle = 0.24,
   lateralAccelLimit = 5.2,
   brakingDecel = 6.5,
   planningDistance = 220.0,
   transitionDuration = 1.20,
   initiateDuration = 0.62,
-  counterSteerGain = 0.78,
+  counterSteerGain = 0.95,
   centerlineGain = 0.38,
   centerlineDamping = 0.22,
 }
@@ -673,8 +673,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     else
       targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
     end
-    if math.abs(actualSlip) < 0.12 and
-        math.abs(p.yawRateFiltered or 0.0) < 0.40 and speed > 5.0 then
+    if math.abs(actualSlip) < 0.10 and
+        math.abs(p.yawRateFiltered or 0.0) < 0.32 and speed > 5.0 then
       p.driftPhase = "INITIATE"
       p.phaseTimer = 0.0
       p.driftSign = actualSlip >= 0 and 1 or -1
@@ -856,17 +856,17 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- sliding rear axle. The yaw-rate term damps rotation; it is not the whole
   -- steering command.
   local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
-  local yawCorrection = yawRateError * 5.0 / math.max(10.0, speed)
+  local yawCorrection = yawRateError * 5.8 / math.max(10.0, speed)
   p.handbrakeKickSteerTimer = math.max(0.0,
     (p.handbrakeKickSteerTimer or 0.0) - dt)
   local kickSteer = p.handbrakeKickSteerTimer > 0.0 and
-    -(p.handbrakeKickSteerSign or 0) * 0.32 or 0.0
+    -(p.handbrakeKickSteerSign or 0) * 0.16 or 0.0
   local requestedSteer = clamp(
-    counterSteer + yawCorrection + kickSteer, -0.82, 0.82)
-  local steerAlpha = clamp(dt / (0.13 + math.max(0.0, dt)), 0.0, 1.0)
+    counterSteer + yawCorrection + kickSteer, -0.68, 0.68)
+  local steerAlpha = clamp(dt / (0.16 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
-    (requestedSteer - p.steer) * steerAlpha, -2.4 * dt, 2.4 * dt)
-  p.steer = clamp(p.steer + steerStep, -0.82, 0.82)
+    (requestedSteer - p.steer) * steerAlpha, -2.0 * dt, 2.0 * dt)
+  p.steer = clamp(p.steer + steerStep, -0.68, 0.68)
 
   -- Keep drive torque available to create/maintain rear slip. Once rear
   -- wheelspin is excessive, unload torque smoothly instead of braking.
@@ -877,6 +877,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local gas = clamp(1.0 +
     (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.35, 0.72, 1.0)
   if speed < 5.0 then gas = 1.0 end
+  -- A short torque reduction is allowed only while recovering from excessive yaw;
+  -- normal drift remains throttle-driven and never uses the handbrake to sustain it.
+  if p.driftPhase == "RECOVER" then gas = math.min(gas, 0.68) end
   if speed > 6.0 and gas > 0.85 and
       p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
         DRIFT_PROFILE.rearSpinTarget * 0.42 - 0.03 and
@@ -903,16 +906,12 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     p.phaseTimer = 0.0
     targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
   end
-  if edgeRoom < 0.35 or math.abs(actualSlip) > 0.82 or
-      (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 2.20) then
+  if edgeRoom < 0.45 or math.abs(actualSlip) > 0.34 or
+      (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 1.45) then
     if p.driftPhase ~= "RECOVER" then
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      if driftTurnActive then
-        targetSlide = driftTurnSign * 0.30
-      else
-        targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
-      end
+      targetSlide = 0.0
     end
   end
   slideRate = dt > 1e-4 and
@@ -929,8 +928,12 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       physics and physics.setGripDecrease and ac and ac.Wheel then
     p.gripUpdateTimer = p.gripUpdateTimer - 0.25
     local gripTarget = DRIFT_PROFILE.rearGripBase +
-      (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.42
+      (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.36
     gripTarget = clamp(gripTarget, DRIFT_PROFILE.rearGripMin, DRIFT_PROFILE.rearGripMax)
+    -- Restore rear traction as soon as the body starts rotating too far.
+    if math.abs(actualSlip) > 0.22 or math.abs(p.yawRateFiltered or 0.0) > 1.0 then
+      gripTarget = math.min(gripTarget, DRIFT_PROFILE.rearGripMin)
+    end
     -- Keep the rear axle in a controlled power-over state even during
     -- boundary correction. Restoring full grip here kills wheelspin and
     -- collapses the drift just when the car needs drive torque to rotate.
@@ -986,8 +989,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       speed > cornerPreview.targetSpeed + 2.0 and
       p.handbrakeLastCurveKey ~= curveKey and p.handbrakePulseTimer <= 0.0 then
     p.handbrakePulseTimer = clamp(
-      (speed - cornerPreview.targetSpeed) / 48.0, 0.22, 0.36)
-    p.handbrakeKickSteerTimer = 0.30
+      (speed - cornerPreview.targetSpeed) / 65.0, 0.12, 0.18)
+    p.handbrakeKickSteerTimer = 0.18
     p.handbrakeKickSteerSign = cornerPreview.sign
     p.handbrakeLastCurveKey = curveKey
     handbrakePulse = true
@@ -1007,15 +1010,15 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   if straightForKick and not p.straightKickDone and
       not p.slideEstablished and speed >= 12.0 and edgeRoom > 1.0 and
       p.handbrakePulseTimer <= 0.0 then
-    p.handbrakePulseTimer = 0.24
-    p.handbrakeKickSteerTimer = 0.30
+    p.handbrakePulseTimer = 0.14
+    p.handbrakeKickSteerTimer = 0.18
     p.handbrakeKickSteerSign = p.driftSign ~= 0 and p.driftSign or 1
     p.straightKickDone = true
     p.straightKickCount = (p.straightKickCount or 0) + 1
     handbrakePulse = true
     gas = 1.0
     if log then
-      log("DRIFT_STRAIGHT_KICK id=%d speed=%.1f pulse=0.24 kickSteer=%.2f targetSlide=%.2f rearGrip=%.2f action=handbrake_flick_then_power_over_countersteer",
+      log("DRIFT_STRAIGHT_KICK id=%d speed=%.1f pulse=0.14 kickSteer=%.2f targetSlide=%.2f rearGrip=%.2f action=handbrake_flick_then_power_over_countersteer",
         index, speed, safe(p.handbrakeKickSteerSign),
         DRIFT_PROFILE.straightSlideAngle, safe(p.rearGripDecrease))
     end
