@@ -436,43 +436,77 @@ local function updateCar(index, car, dt, log, recover)
       {x=moveX, z=moveZ}, speed, dt, false)
   end
 
-  -- A car starting several metres away from the recorded line must not
-  -- spend seconds trying to drift back from outside the usable corridor.
-  -- Recover promptly once projection is clearly off-route; small projection
-  -- noise remains handled by the normal steering controller.
-  if not projection or projection.distance > 4.0 then
+  -- Never drop the controls or teleport as soon as the car leaves the
+  -- recorded corridor. Keep advancing the route reference and actively steer
+  -- back to the exact recorded AI line; recovery is a last resort after 10 s.
+  if not projection then
+    local advance = p.progress and math.max(0.0, speed * dt) or 0.0
+    local fallbackS = (p.progress or 0.0) + advance
+    local fallback = Geometry.sample(activeRoute, fallbackS)
+    if fallback then
+      local dx, dz = car.position.x - fallback.x, car.position.z - fallback.z
+      projection = {
+        s = fallback.s, seg = fallback.seg, t = fallback.t,
+        tx = fallback.tx, tz = fallback.tz,
+        lateral = dx * (-fallback.tz) + dz * fallback.tx,
+        distance = math.sqrt(dx * dx + dz * dz)
+      }
+    end
+  end
+
+  if not projection then
     p.lostTimer = p.lostTimer + dt
     local ok, controls = pcall(ac.overrideCarControls, index)
     if ok and controls then
       controls.combineAxis = false
-      controls.steer = 0
-      controls.gas = 0
+      controls.steer = p.steer or 0.0
+      controls.gas = 0.65
       controls.brake = 0.0
-      controls.handbrake = 0
+      controls.handbrake = 0.0
     end
-    if p.lostTimer >= 0.20 then
-      if log then
-        log("DRIFT_PROJECTION_LOST id=%d distance=%.2f lateral=%.2f recovery=attempt",
-          index, projection and projection.distance or 999.0,
-          projection and projection.lateral or 999.0)
+    if p.lostTimer >= 10.0 and recover then
+      if log then log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f recovery=attempt", index, p.lostTimer) end
+      local restoredOK, restored = pcall(recover, index, car, p.progressSeg, p.progressT)
+      if restoredOK and restored then
+        p.progress = nil
+        p.lostTimer = 0.0
+        p.stuckTimer = 0.0
+        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
+        return
       end
-      if recover then
-        local restoredOK, restored = pcall(recover, index, car,
-          p.progressSeg, p.progressT)
-        if restoredOK and restored then
-          p.progress = nil
-          p.lostTimer = 0
-          p.stuckTimer = 0
-          if log then log("DRIFT_RECOVERY id=%d success=true", index) end
-          return
-        end
-      end
-      p.lostTimer = 0
+      p.lostTimer = 9.0
     end
     return
   end
 
-  p.lostTimer = 0
+  if projection.distance > 4.0 then
+    p.lostTimer = p.lostTimer + dt
+    if p.lostTimer >= 10.0 and recover then
+      if log then
+        log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f distance=%.2f lateral=%.2f recovery=attempt",
+          index, p.lostTimer, projection.distance, projection.lateral)
+      end
+      local restoredOK, restored = pcall(recover, index, car,
+        p.progressSeg, p.progressT)
+      if restoredOK and restored then
+        p.progress = nil
+        p.lostTimer = 0.0
+        p.stuckTimer = 0.0
+        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
+        return
+      end
+      p.lostTimer = 9.0
+    end
+    if log and not p.offRouteLogged then
+      log("DRIFT_OFF_ROUTE id=%d distance=%.2f lateral=%.2f action=continue_driving",
+        index, projection.distance, projection.lateral)
+      p.offRouteLogged = true
+    end
+  else
+    p.lostTimer = 0.0
+    p.offRouteLogged = false
+  end
+
   p.progress = projection.s
   p.progressSeg = projection.seg
   p.progressT = projection.t
@@ -613,18 +647,17 @@ local function updateCar(index, car, dt, log, recover)
   -- on the left side of the route. Move onto the inside before turn-in.
   local insideSign = previewIsNear and cornerPreview.sign or
     (math.abs(routeCurvature) >= 0.0080 and (routeCurvature > 0 and 1 or -1) or 0)
-  -- Keep the vehicle footprint centred in the actual recorded corridor.
-  -- A small inside bias is enough; never add the body-length drift offset,
-  -- which previously pushed the car's nose/body against the outer wall.
-  -- Follow the recorded AI line itself: zero lateral offset is the
-  -- target. Road bounds constrain the body but never define a substitute lane.
-  local targetLateral = clamp(0.0, safeMin, safeMax)
+  -- The recorded yellow AI line is the only path target: exactly zero
+  -- lateral offset, never the corridor midpoint or a clamped side lane.
+  -- Use a short, strong cross-track controller so drift momentum cannot leave
+  -- the car running parallel to the line several metres to one side.
+  local targetLateral = 0.0
   local lateralError = predictedLateral - targetLateral
-  local pathLookAhead = clamp(12.0 + speed * 0.42, 12.0, 34.0)
-  local velocityHeadingCorrection =
-    math.atan2(-lateralError, pathLookAhead) -
-    math.atan2(lateralVelocity, math.max(8.0, speed)) * 0.55
-  velocityHeadingCorrection = clamp(velocityHeadingCorrection, -0.95, 0.95)
+  local pathLookAhead = clamp(7.0 + speed * 0.22, 8.0, 18.0)
+  local velocityHeadingCorrection = math.atan2(
+    -lateralError * 1.35 - lateralVelocity * 0.85,
+    math.max(8.0, speed))
+  velocityHeadingCorrection = clamp(velocityHeadingCorrection, -0.85, 0.85)
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
@@ -648,7 +681,7 @@ local function updateCar(index, car, dt, log, recover)
   -- the full normalized steering range when the AI-line error requires it.
   local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
   local yawCorrection = yawRateError * 7.0 / math.max(7.0, speed)
-  local pathCorrection = velocityHeadingCorrection * 0.95
+  local pathCorrection = velocityHeadingCorrection * 1.25
   local requestedSteer = clamp(
     counterSteer + yawCorrection + pathCorrection, -1.0, 1.0)
   local steerAlpha = clamp(dt / (0.055 + math.max(0.0, dt)), 0.0, 1.0)
