@@ -465,6 +465,9 @@ local function updateCar(index, car, dt, log, recover)
   local lateralVelocity = velocityX * (-projection.tz) +
     velocityZ * projection.tx
   local actualSlip = signedAngle(bodyX, bodyZ, moveX, moveZ)
+  if math.abs(actualSlip) >= 0.16 and p.rearSpinFiltered >= 0.08 then
+    p.slideEstablished = true
+  end
 
   -- Drift initiation and transitions are state-driven, not timer-only.
   -- A flip is permitted only after a stable hold, with speed and road room;
@@ -709,9 +712,7 @@ local function updateCar(index, car, dt, log, recover)
   -- Do not brake the car out of its drift initiation. First establish a real
   -- velocity/body slip angle and rear-wheelspin; then decelerate with
   -- left-foot braking while retaining engine torque at the driven axle.
-  local slideEstablished =
-    (math.abs(actualSlip) >= 0.16 and p.rearSpinFiltered >= 0.08) or
-    p.driftPhase == "HOLD" or p.driftPhase == "TRANSITION"
+  local slideEstablished = p.slideEstablished == true
   if overspeed > 0.4 then
     if not slideEstablished then
       -- Initiation has priority: keep the rear tyres driven until the car
