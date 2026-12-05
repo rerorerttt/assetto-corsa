@@ -16,20 +16,20 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.30,
-  rearGripBase = 0.32,
-  rearGripMin = 0.28,
-  rearGripMax = 0.48,
+  rearSpinTarget = 0.38,
+  rearGripBase = 0.38,
+  rearGripMin = 0.34,
+  rearGripMax = 0.55,
   slideAngleMax = 0.74,
-  straightSlideAngle = 0.34,
+  straightSlideAngle = 0.60,
   cornerSlideAngle = 0.70,
   lateralAccelLimit = 5.2,
   brakingDecel = 6.5,
   planningDistance = 220.0,
-  transitionDuration = 1.35,
-  initiateDuration = 0.72,
-  counterSteerGain = 0.68,
-  holdBeforeFlip = 4.5,
+  transitionDuration = 1.20,
+  initiateDuration = 0.62,
+  counterSteerGain = 0.78,
+  holdBeforeFlip = 7.5,
 }
 
 local function clamp(v, lo, hi)
@@ -407,7 +407,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       driftPhase = "APPROACH",
       driftSign = 1,
       phaseTimer = 0.0,
-      stableHold = 0.0
+      stableHold = 0.0,
+      straightKickDone = false,
+      straightKickCount = 0
     }
     cars[index] = p
   end
@@ -991,10 +993,31 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
         speed, cornerPreview.targetSpeed, p.handbrakePulseTimer)
     end
   end
+  -- On a genuinely straight section, initiate a sustained power slide with
+  -- one short handbrake kick. The pulse is only used before a slide is
+  -- established; after release the rear axle stays powered and countersteer
+  -- holds the long drift. Never repeat the kick while already sliding.
+  local straightForKick = not driftTurnActive and
+    math.abs(routeCurvature) < 0.0025 and
+    math.abs(localCurvature) < 0.0025
+  if straightForKick and not p.straightKickDone and
+      not p.slideEstablished and speed >= 12.0 and edgeRoom > 1.0 and
+      p.handbrakePulseTimer <= 0.0 then
+    p.handbrakePulseTimer = 0.18
+    p.straightKickDone = true
+    p.straightKickCount = (p.straightKickCount or 0) + 1
+    handbrakePulse = true
+    gas = 1.0
+    if log then
+      log("DRIFT_STRAIGHT_KICK id=%d speed=%.1f pulse=0.18 targetSlide=%.2f rearGrip=%.2f action=handbrake_release_power_over_countersteer",
+        index, speed, DRIFT_PROFILE.straightSlideAngle,
+        safe(p.rearGripDecrease))
+    end
+  end
   if p.handbrakePulseTimer > 0.0 then
     handbrake = 1.0
     handbrakePulse = true
-    gas = math.max(gas, 0.82)
+    gas = math.max(gas, 0.92)
   end
   local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(localSample.k))
@@ -1012,7 +1035,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f straightKick=%s",
       index, speed, targetSpeed, speedLimitDistance, speedLimitCurvature,
       brake, handbrake, tostring(handbrakePulse),
       tostring(inCorner), localCurvature,
@@ -1022,7 +1045,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, safeMin, safeMax,
       actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
       gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
-      p.driftPhase, safe(p.stableHold), edgeRoom)
+      p.driftPhase, safe(p.stableHold), edgeRoom,
+      tostring(p.straightKickDone == true))
   end
 end
 
