@@ -1271,5 +1271,5 @@ if ac.onRelease then
 end
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.5 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
+writeLog("ROUTEPILOT 0.9.7 INITIALIZED track=%s points=%d",getTrackTag(),#state.nodes)
 flushLog()
