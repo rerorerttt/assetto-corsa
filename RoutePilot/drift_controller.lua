@@ -405,20 +405,25 @@ local function updateCar(index, car, dt, log, recover)
       {x=moveX, z=moveZ}, speed, dt, false)
   end
 
-  if not projection or projection.distance > 18.0 then
+  -- A car starting several metres away from the recorded line must not
+  -- spend seconds trying to drift back from outside the usable corridor.
+  -- Recover promptly once projection is clearly off-route; small projection
+  -- noise remains handled by the normal steering controller.
+  if not projection or projection.distance > 4.0 then
     p.lostTimer = p.lostTimer + dt
     local ok, controls = pcall(ac.overrideCarControls, index)
     if ok and controls then
       controls.combineAxis = false
       controls.steer = 0
       controls.gas = 0
-      controls.brake = 0.18
+      controls.brake = 0.35
       controls.handbrake = 0
     end
-    if p.lostTimer >= 0.65 then
+    if p.lostTimer >= 0.20 then
       if log then
-        log("DRIFT_PROJECTION_LOST id=%d distance=%.2f recovery=attempt",
-          index, projection and projection.distance or 999.0)
+        log("DRIFT_PROJECTION_LOST id=%d distance=%.2f lateral=%.2f recovery=attempt",
+          index, projection and projection.distance or 999.0,
+          projection and projection.lateral or 999.0)
       end
       if recover then
         local restoredOK, restored = pcall(recover, index, car,
@@ -705,11 +710,11 @@ local function updateCar(index, car, dt, log, recover)
         gas = math.max(0.62, gas - brake * 0.55)
       end
     elseif overspeed > 2.5 or edgeRoom < 0.35 then
-      -- Emergency-only braking: the previous hard gate let a car enter a
-      -- hairpin far above its safe speed and then forbade any correction.
-      -- Keep this limited so it does not become routine mid-corner braking.
-      brake = clamp((overspeed - 1.5) * 0.16, 0.0, 0.62)
-      gas = math.max(0.55, gas - brake * 0.50)
+      -- Emergency braking must have priority over drift torque. Simultaneous
+      -- 55% throttle and 62% brake left the car accelerating through hairpins.
+      brake = clamp((overspeed - 1.0) * 0.20, 0.0, 0.95)
+      if edgeRoom < 0.35 then brake = math.max(brake, 0.35) end
+      gas = 0.0
     else
       -- Small speed error in a committed drift is corrected with torque,
       -- not service brake.
@@ -717,6 +722,9 @@ local function updateCar(index, car, dt, log, recover)
         clamp(0.84 - overspeed * 0.012, 0.62, 0.84))
     end
   end
+  -- Never command positive engine torque together with service braking.
+  -- This arbitration applies to both approach braking and emergency braking.
+  if brake > 0.05 then gas = 0.0 end
   local handbrake = 0.0
   local ok, controls = pcall(ac.overrideCarControls, index)
   if ok and controls then
@@ -731,9 +739,9 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f corner=%s localK=%.5f progress=%.1f lateral=%.2f predicted=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f corner=%s localK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
       index, speed, targetSpeed, brake, tostring(inCorner), localCurvature,
-      projection.s, projection.lateral, predictedLateral, safeMin, safeMax,
+      projection.s, projection.distance, projection.lateral, predictedLateral, safeMin, safeMax,
       actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
       gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
       p.driftPhase, safe(p.stableHold), edgeRoom)
