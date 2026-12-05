@@ -686,18 +686,25 @@ local function updateCar(index, car, dt, log, recover)
   end
   local overspeed = speed - targetSpeed
   local brake = 0.0
-  if not inCorner then
-    -- Strong, smooth pre-turn braking. It is intentionally disabled after
-    -- turn-in to avoid dragging the car through the middle of a drift.
-    brake = clamp((overspeed - 0.4) * 0.42, 0.0, 0.88)
-    if brake > 0.05 then
-      gas = math.max(0.62, gas - brake * 0.55)
+  if overspeed > 0.4 then
+    if not inCorner then
+      -- Main deceleration belongs before turn-in.
+      brake = clamp((overspeed - 0.4) * 0.42, 0.0, 0.88)
+      if brake > 0.05 then
+        gas = math.max(0.62, gas - brake * 0.55)
+      end
+    elseif overspeed > 2.5 or edgeRoom < 0.35 then
+      -- Emergency-only braking: the previous hard gate let a car enter a
+      -- hairpin far above its safe speed and then forbade any correction.
+      -- Keep this limited so it does not become routine mid-corner braking.
+      brake = clamp((overspeed - 1.5) * 0.16, 0.0, 0.62)
+      gas = math.max(0.55, gas - brake * 0.50)
+    else
+      -- Small speed error in a committed drift is corrected with torque,
+      -- not service brake.
+      gas = math.min(gas,
+        clamp(0.84 - overspeed * 0.012, 0.62, 0.84))
     end
-  elseif overspeed > 0.0 then
-    -- In a bend, lift torque progressively but preserve enough drive to keep
-    -- the rear axle alive; do not stab the brakes or kill wheelspin.
-    gas = math.min(gas,
-      clamp(0.84 - overspeed * 0.012, 0.62, 0.84))
   end
   local handbrake = 0.0
   local ok, controls = pcall(ac.overrideCarControls, index)
