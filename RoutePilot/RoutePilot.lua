@@ -937,6 +937,10 @@ local function startDriftMode()
     state.status="Drift module unavailable"
     return false
   end
+  -- Hand over every active AI car from the normal route controller before
+  -- the drift controller becomes the sole writer of its control channels.
+  for idx in pairs(state.p) do releaseCar(idx) end
+  state.p={}
   local sim=ac.getSim()
   local nodes,leftBounds,rightBounds,aiReason=buildAISplineRoute(sim)
   local source="AI_SPLINE"
@@ -1568,6 +1572,7 @@ function windowMain(dt)
         if ui.button(state.steeringDiagnostics and "ЛогиРуля: ВКЛ" or "ЛогиРуля: ВЫКЛ",vec2(-0.5,28)) then
           state.steeringDiagnostics=not state.steeringDiagnostics
           testDriftState.steeringDiagnostics=state.steeringDiagnostics
+          aiDriftState.steeringDiagnostics=state.steeringDiagnostics
           writeLog("STEERING_DIAGNOSTICS %s",state.steeringDiagnostics and "ON" or "OFF")
           flushLog()
         end
