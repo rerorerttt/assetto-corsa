@@ -101,3 +101,8 @@ The current steering law still uses a fixed curvature-to-normalized-steer gain. 
 - Per-frame performance has not been benchmarked with 1/5/10/20+ cars. The speed-scaled replan interval increases planner work at very high speed and must be profiled in CSP.
 
 Static checks only. No Lua/LuaJIT compiler or Assetto Corsa/CSP runtime is available in this environment. None of the steering, high-speed preview, lane-transition, collision-avoidance or FPS changes is claimed as in-game verified. The next test must begin with one car on a genuinely straight Drag route, then repeat at increasing speed, and only after that test corners and traffic.
+
+
+## Drift 0.30 review — remaining validation limits
+
+The drift controller now has predictive curvature/corridor speed planning, but this is still a bounded heuristic rather than a vehicle-specific optimal-control solution. The planner uses a conservative fixed lateral-acceleration estimate and braking estimate; actual braking force, tyre grip, steering ratio, differential behaviour, and engine torque vary by car and cannot be guaranteed from route geometry alone. The body-envelope check and saved corridor constrain the target, but they cannot mathematically guarantee zero excursions for every car/track/surface combination. In-game logs and repeated tests are required before calling the behaviour stable. No runtime test has been performed for Drift 0.30 in this environment.
