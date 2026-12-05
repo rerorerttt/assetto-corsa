@@ -316,3 +316,15 @@ Implemented in Drift 0.31:
 SDK check: `ac.overrideCarControls()` and its normalized `steer=-1..1`, `gas`, `brake`, and `handbrake` fields are documented in `main/lua-sdk/ac_apps/lib.lua`; the existing CSP `physics.setGripDecrease()` call is also documented. No new runtime API was introduced.
 
 Validation: changes were fetched back from GitHub and checked for expected source blocks and balanced Lua block/delimiter structure. No Lua/LuaJIT compiler or Assetto Corsa runtime is available in this environment. This is source-level validation only; wall clearance, exact corner-entry speed, full-lock steering response, and sustained wheelspin still require the next in-game trace.
+
+
+## 2026-12-05 — Drift 0.31 centreline and delayed off-route recovery correction
+
+Follow-up source audit found that the previous centreline change was not sufficient: the lateral correction used a 12–34 m lookahead and a low-gain heading correction, allowing the car to hold a parallel path beside the recorded yellow AI line. The target was also clamped to the footprint-safe corridor, which could itself move the target away from the line.
+
+Corrected on Drift-0.31:
+- The lateral target is now exactly 0.0 m from the recorded AI line, without corridor-midpoint substitution or target clamping.
+- Cross-track correction now uses a shorter 8–18 m lookahead, explicit lateral-velocity damping, stronger proportional correction and increased path-steering authority. Drift angle and rear-wheelspin controls remain active.
+- Removed the immediate off-route control cut and 0.20 s recovery/teleport path. The car keeps receiving steering and throttle commands while outside the route corridor, continues targeting the recorded line, and only requests forward recovery after 10 continuous seconds off-route. If recovery cannot be completed, driving continues and the attempt is retried after one second.
+
+Validation is source-level only. Confirmed the old immediate-recovery branch is absent, exact zero lateral target and 10 s timeout are present, app/manifest versions match at 0.9.15, and the edited Lua structure is balanced. No Assetto Corsa runtime test was possible; actual centreline convergence and recovery behaviour still require an in-game trace.
