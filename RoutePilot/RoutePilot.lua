@@ -766,7 +766,7 @@ local function addPoint(pos)
   end
   if #state.nodes==0 or flatDist(state.nodes[#state.nodes],pos)>=CFG.RECORD_DISTANCE then
     state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
-    state.boundaryGeometry=nil
+    if not state.recLine then state.boundaryGeometry=nil end
     local half=WIDTH_PRESETS[state.widthPreset]/2
     state.boundsL[#state.nodes]=-half
     state.boundsR[#state.nodes]=half
@@ -792,7 +792,6 @@ local function startBoundsRecording(player)
   flushLog()
 end
 local function updateBoundsRecording(player)
-  state.boundaryGeometry=nil
   local n=#state.nodes
   local seg=select(1,findNearestSeg(player.position,state.recBoundsSeg or 1))
   local off=lateralOf(player.position,seg)
@@ -1276,16 +1275,38 @@ local function drawMapInRect(q0,q1)
       and not (y1<q0.y and y2<q0.y) and not (y1>q1.y and y2>q1.y)
   end
   local n=#state.nodes
-  -- Draw the perimeter of the corridor union: crossing branches are clipped
-  -- and their exposed boundary pieces meet at the actual intersection.
-  local edges=getBoundaryGeometry()
-  if edges then
-    for i=1,#edges do
-      local edge=edges[i]
-      local a=vec2(mx+(edge.a.x-cx)*scale,my+(edge.a.z-cz)*scale)
-      local b=vec2(mx+(edge.b.x-cx)*scale,my+(edge.b.z-cz)*scale)
-      if segVisible(a.x,a.y,b.x,b.y) then
-        ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
+  if state.recLine or state.recBounds then
+    -- While recording, show the live raw preview without rebuilding the
+    -- full-route union every physics frame. The joined perimeter is rebuilt
+    -- immediately when recording stops.
+    for pass=1,2 do
+      local prev
+      for i=1,n do
+        local node=state.nodes[i]
+        local nxt=state.nodes[(i%n)+1]
+        local tx,tz=normalize2(nxt.x-node.x,nxt.z-node.z)
+        local l,r=boundsAt(i)
+        local off=pass==1 and l or r
+        local px,pz=node.x-tz*off,node.z+tx*off
+        local a=vec2(mx+(px-cx)*scale,my+(pz-cz)*scale)
+        if prev and segVisible(prev.x,prev.y,a.x,a.y) then
+          ui.drawLine(prev,a,rgbm(0.55,0.05,0.05,1),3)
+        end
+        prev=a
+      end
+    end
+  else
+    -- Draw the perimeter of the corridor union: crossing branches are clipped
+    -- and their exposed boundary pieces meet at the actual intersection.
+    local edges=getBoundaryGeometry()
+    if edges then
+      for i=1,#edges do
+        local edge=edges[i]
+        local a=vec2(mx+(edge.a.x-cx)*scale,my+(edge.a.z-cz)*scale)
+        local b=vec2(mx+(edge.b.x-cx)*scale,my+(edge.b.z-cz)*scale)
+        if segVisible(a.x,a.y,b.x,b.y) then
+          ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
+        end
       end
     end
   end
@@ -1390,6 +1411,7 @@ function windowMain(dt)
               invalidateDriftPath()
             end
             state.recLine=not state.recLine
+            state.boundaryGeometry=nil
             if state.recLine then
               state.nodes={}; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundaryGeometry=nil; state.boundsL={}; state.boundsR={}
               state.loaded=false; state.recBounds=false
@@ -1404,7 +1426,7 @@ function windowMain(dt)
           if state.testDrift.active then
             state.status="Остановите тест перед записью основных границ"
           elseif state.recBounds then
-            state.recBounds=false; state.status="Границы записаны"
+            state.recBounds=false; state.boundaryGeometry=nil; state.status="Границы записаны"
           else
             local player=ac.getCar(0)
             if player then
