@@ -23,9 +23,9 @@ local DRIFT_PROFILE = {
   slideAngleMax = 0.74,
   straightSlideAngle = 0.34,
   cornerSlideAngle = 0.70,
-  lateralAccelLimit = 7.5,
-  brakingDecel = 4.0,
-  planningDistance = 120.0,
+  lateralAccelLimit = 5.2,
+  brakingDecel = 6.5,
+  planningDistance = 220.0,
   transitionDuration = 1.35,
   initiateDuration = 0.72,
   counterSteerGain = 0.68,
@@ -311,16 +311,14 @@ end
 -- Mild curvature is deliberately ignored; only a sustained, tight bend can
 -- request the single handbrake initiation pulse.
 local function previewDriftCorner(route, progress, currentSpeed)
-  local step, horizon = 2.5, 260.0
-  local threshold, severeThreshold = 0.0105, 0.0200
+  local step, horizon = 2.5, DRIFT_PROFILE.planningDistance
+  local threshold = 0.0025
   local runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
   local function finishRun()
-    if runStart ~= nil and peakK >= severeThreshold and runLength >= 10.0 then
-      local targetSpeed = clamp(math.sqrt(6.5 / peakK), 10.0, 25.0)
-      return {
-        distance = runStart, length = runLength, peakK = peakK,
-        sign = peakSign, targetSpeed = targetSpeed
-      }
+    if runStart ~= nil and peakK >= threshold and runLength >= 8.0 then
+      local targetSpeed = clamp(math.sqrt(DRIFT_PROFILE.lateralAccelLimit / peakK), 9.0, 52.0)
+      return { distance = runStart, length = runLength, peakK = peakK,
+        sign = peakSign, targetSpeed = targetSpeed }
     end
     return nil
   end
@@ -336,9 +334,7 @@ local function previewDriftCorner(route, progress, currentSpeed)
         runStart, runLength, peakK, peakSign = d, 0.0, magnitude, k >= 0 and 1 or -1
       else
         runLength = d - runStart
-        if magnitude > peakK then
-          peakK, peakSign = magnitude, k >= 0 and 1 or -1
-        end
+        if magnitude > peakK then peakK, peakSign = magnitude, k >= 0 and 1 or -1 end
       end
     elseif runStart ~= nil then
       local found = finishRun()
@@ -347,9 +343,37 @@ local function previewDriftCorner(route, progress, currentSpeed)
     end
     d = d + step
   end
-  local found = finishRun()
-  if found then return found end
-  return nil
+  return finishRun()
+end
+
+-- Forward speed envelope: estimate the safe speed at every future curvature
+-- sample, then propagate its braking-distance constraint back to the car.
+local function planDriftSpeed(route, progress, bodyEnvelope)
+  local step, horizon, maxSpeed = 2.5, DRIFT_PROFILE.planningDistance, 58.0
+  local targetSpeed, limitingDistance, limitingCurvature = maxSpeed, horizon, 0.0
+  local d = 0.0
+  while d <= horizon do
+    if not route.loop and progress + d > route.total then break end
+    local sample = Geometry.sample(route, progress + d)
+    if not sample then break end
+    local magnitude = math.abs(safe(sample.k))
+    if magnitude > 0.0012 then
+      local curveSpeed = math.sqrt(DRIFT_PROFILE.lateralAccelLimit / magnitude)
+      local left, right = roadBounds(route.nodes, route.leftBounds,
+        route.rightBounds, route.loopRoute, sample)
+      local usableWidth = math.max(0.0, right - left - 2.0 * bodyEnvelope)
+      local widthFactor = clamp((usableWidth - 1.5) / 2.5, 0.55, 1.0)
+      curveSpeed = clamp(curveSpeed * widthFactor, 8.0, maxSpeed)
+      local allowedNow = math.sqrt(curveSpeed * curveSpeed +
+        2.0 * DRIFT_PROFILE.brakingDecel * d)
+      if allowedNow < targetSpeed then
+        targetSpeed, limitingDistance, limitingCurvature =
+          allowedNow, d, magnitude
+      end
+    end
+    d = d + step
+  end
+  return clamp(targetSpeed, 8.0, maxSpeed), limitingDistance, limitingCurvature
 end
 
 local function updateCar(index, car, dt, log, recover)
@@ -592,21 +616,15 @@ local function updateCar(index, car, dt, log, recover)
   -- Keep the vehicle footprint centred in the actual recorded corridor.
   -- A small inside bias is enough; never add the body-length drift offset,
   -- which previously pushed the car's nose/body against the outer wall.
-  local corridorCenter = (safeMin + safeMax) * 0.5
-  local insideBias = clamp(insideSign * 0.22, -0.22, 0.22)
-  local targetLateral = clamp(corridorCenter + insideBias,
-    safeMin + 0.35, safeMax - 0.35)
-  if safeMin + 0.35 > safeMax - 0.35 then
-    targetLateral = corridorCenter
-  end
+  -- Follow the recorded AI line itself: zero lateral offset is the
+  -- target. Road bounds constrain the body but never define a substitute lane.
+  local targetLateral = clamp(0.0, safeMin, safeMax)
   local lateralError = predictedLateral - targetLateral
-
-  -- A small desired velocity-heading correction brings the velocity vector
-  -- back toward the corridor centre. The correction grows before the car
-  -- reaches a boundary, and is clamped so it cannot create a snap turn.
-  local velocityHeadingCorrection = clamp(
-    -math.atan(0.24 * lateralError + 0.14 * lateralVelocity),
-    -0.62, 0.62)
+  local pathLookAhead = clamp(12.0 + speed * 0.42, 12.0, 34.0)
+  local velocityHeadingCorrection =
+    math.atan2(-lateralError, pathLookAhead) -
+    math.atan2(lateralVelocity, math.max(8.0, speed)) * 0.55
+  velocityHeadingCorrection = clamp(velocityHeadingCorrection, -0.95, 0.95)
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
@@ -618,26 +636,25 @@ local function updateCar(index, car, dt, log, recover)
   -- change of drift angle. Heading feedback only stabilizes the body around
   -- that target; it does not replace the velocity-path objective above.
   local yawRateTarget = routeCurvature * speed - slideRate +
-    bodyHeadingError * 2.2
+    bodyHeadingError * 3.8
   local yawRate = -safe(car.localAngularVelocity and
     car.localAngularVelocity.y)
-  local yawAlpha = clamp(dt / (0.10 + math.max(0.0, dt)), 0.0, 1.0)
+  local yawAlpha = clamp(dt / (0.08 + math.max(0.0, dt)), 0.0, 1.0)
   p.yawRateFiltered = p.yawRateFiltered +
     (yawRate - p.yawRateFiltered) * yawAlpha
   local yawRateError = yawRateTarget - p.yawRateFiltered
 
-  -- Countersteer is essential even when yaw rate is already near zero:
-  -- the front wheels must point back toward the velocity vector to catch the
-  -- sliding rear axle. The yaw-rate term damps rotation; it is not the whole
-  -- steering command.
+  -- Keep real countersteer for rear-axle slip, but give the path controller
+  -- the full normalized steering range when the AI-line error requires it.
   local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
-  local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
+  local yawCorrection = yawRateError * 7.0 / math.max(7.0, speed)
+  local pathCorrection = velocityHeadingCorrection * 0.95
   local requestedSteer = clamp(
-    counterSteer + yawCorrection, -0.82, 0.82)
-  local steerAlpha = clamp(dt / (0.09 + math.max(0.0, dt)), 0.0, 1.0)
+    counterSteer + yawCorrection + pathCorrection, -1.0, 1.0)
+  local steerAlpha = clamp(dt / (0.055 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
-    (requestedSteer - p.steer) * steerAlpha, -3.2 * dt, 3.2 * dt)
-  p.steer = clamp(p.steer + steerStep, -0.82, 0.82)
+    (requestedSteer - p.steer) * steerAlpha, -7.0 * dt, 7.0 * dt)
+  p.steer = clamp(p.steer + steerStep, -1.0, 1.0)
 
   -- Keep drive torque available to create/maintain rear slip. Once rear
   -- wheelspin is excessive, unload torque smoothly instead of braking.
@@ -714,8 +731,14 @@ local function updateCar(index, car, dt, log, recover)
   -- A single short handbrake pulse is scheduled before a sustained hairpin.
   -- It is never repeated while entering or travelling through that same bend.
   p.handbrakePulseTimer = math.max(0.0, (p.handbrakePulseTimer or 0.0) - dt)
-  local targetSpeed = cornerPreview and cornerPreview.targetSpeed or 95.0
-  local brake = 0.0
+  local targetSpeed, speedLimitDistance, speedLimitCurvature =
+    planDriftSpeed(activeRoute, projection.s, bodyEnvelope)
+  local speedExcess = speed - targetSpeed
+  local brake = speedExcess > 0.8 and
+    clamp(speedExcess / 8.0, 0.0, 0.88) or 0.0
+  -- Service braking is confined to corner approach; retain drive torque so
+  -- the rear axle stays powered and the slide does not collapse.
+  if brake > 0.0 then gas = math.max(0.72, gas * (1.0 - brake * 0.45)) end
   local handbrake = 0.0
   local handbrakePulse = false
   local curveStartS = cornerPreview and
@@ -738,11 +761,11 @@ local function updateCar(index, car, dt, log, recover)
   if p.handbrakePulseTimer > 0.0 then
     handbrake = 1.0
     handbrakePulse = true
-    gas = math.min(gas, 0.55)
+    gas = math.max(gas, 0.82)
   end
   local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(localSample.k))
-  local inCorner = localCurvature >= 0.0105
+  local inCorner = localCurvature >= 0.0025
   local ok, controls = pcall(ac.overrideCarControls, index)
   if ok and controls then
     controls.combineAxis = false
