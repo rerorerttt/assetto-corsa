@@ -115,3 +115,11 @@ The drift controller now has predictive curvature/corridor speed planning, but t
 - Added a local-curvature gate: once the car is committed to a bend, service braking is released; overspeed is handled by a progressive throttle lift with a 0.62 minimum throttle to avoid killing rear-wheel drive. Pre-turn braking remains smooth and is capped at 0.88.
 - Added corner and localK to DRIFT_CAR telemetry so logs distinguish approach braking from in-corner throttle regulation.
 - Static source checks only. The controller has not been run in Assetto Corsa/CSP in this environment; actual corner-entry speed, grip and wall clearance still require a game-session trace.
+
+
+## 2026-12-05 log-driven recovery correction
+
+- The supplied skidpad trace showed the old hard corner-brake gate allowing 17.9 m/s against a 9.0 m/s target with zero brake. Limited emergency braking is now permitted only for more than 2.5 m/s overspeed or imminent corridor loss; ordinary small overspeed in a committed drift still uses throttle regulation.
+- The trace also showed the controller entering RECOVER only after predicted corridor error had become severe, then snapping the requested drift angle to zero. Recovery now starts at 1.20 m predicted edge room, keeps a small curvature-aligned drift target in bends, and limits slide-target rate to reduce the yaw-feed-forward/countersteer conflict. Lateral prediction horizon increased from 0.45 s to 0.65 s and the bounded lateral correction was strengthened.
+- The startup version string is now 0.9.7. The supplied log identified a mixed installation: startup still reported 0.9.5 while the DRIFT_CAR line already contained newer corner/local-curvature telemetry. Verify that both RoutePilot.lua and drift_controller.lua are replaced from the same branch before interpreting the next trace.
+- Static source checks only; no Lua interpreter or Assetto Corsa runtime is available here. The next in-game trace must confirm `ROUTEPILOT 0.9.7`, emergency braking behavior, and whether predicted lateral position remains inside the recorded bounds.
