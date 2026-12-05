@@ -674,7 +674,8 @@ local function updateCar(index, car, dt, log, recover)
   if p.driftPhase == "RECOVER" then
     -- Preserve enough rear-wheel torque to hold the slide while steering
     -- corrects the line. Only a critically small edge margin may cut it.
-    if edgeRoom > 0.15 then gas = math.max(gas, 0.72)
+    if edgeRoom > 0.65 then gas = math.max(gas, 0.72)
+    elseif edgeRoom > 0.15 then gas = math.min(gas, 0.58)
     else gas = math.min(gas, 0.50) end
   end
 
@@ -717,18 +718,18 @@ local function updateCar(index, car, dt, log, recover)
     if not slideEstablished then
       -- Initiation has priority: keep the rear tyres driven until the car
       -- has actually rotated into a controllable slide.
-      gas = math.max(gas, 0.82)
+      gas = math.max(gas, edgeRoom > 0.65 and 0.82 or 0.62)
       brake = 0.0
     elseif not inCorner then
       -- Once the slide is established, shed speed on the approach without
       -- cancelling rear-wheel torque. This is deliberate left-foot braking.
       brake = clamp((overspeed - 0.4) * 0.42, 0.0, 0.88)
-      gas = math.max(gas, 0.72)
+      gas = math.max(gas, edgeRoom > 0.65 and 0.72 or 0.58)
     elseif overspeed > 2.5 or edgeRoom < 0.35 then
       -- Brake the already-sliding car, but keep the driven wheels spinning.
       brake = clamp((overspeed - 1.0) * 0.20, 0.0, 0.80)
       if edgeRoom < 0.35 then brake = math.max(brake, 0.30) end
-      gas = math.max(gas, 0.68)
+      gas = math.max(gas, edgeRoom > 0.65 and 0.68 or 0.55)
     else
       -- Maintain power-over while using throttle modulation for small
       -- speed errors; do not use the brake for routine drift control.
