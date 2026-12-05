@@ -998,8 +998,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- established; after release the rear axle stays powered and countersteer
   -- holds the long drift. Never repeat the kick while already sliding.
   local straightForKick = not driftTurnActive and
-    math.abs(routeCurvature) < 0.0025 and
-    math.abs(localCurvature) < 0.0025
+    math.abs(routeCurvature) < 0.0025
   if straightForKick and not p.straightKickDone and
       not p.slideEstablished and speed >= 12.0 and edgeRoom > 1.0 and
       p.handbrakePulseTimer <= 0.0 then
