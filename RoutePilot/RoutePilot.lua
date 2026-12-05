@@ -870,8 +870,8 @@ local function buildAISplineRoute(sim)
     if not okPos or not pos or not okSides or not sides then
       return nil,nil,nil,string.format("AI_SPLINE_SAMPLE_FAILED_%d",i)
     end
-    local left=math.abs(safeNumber(sides.x,0))
-    local right=math.abs(safeNumber(sides.y,0))
+    local left=safeNumber(sides.x,0)
+    local right=safeNumber(sides.y,0)
     if left<1.0 or right<1.0 then
       return nil,nil,nil,string.format("AI_SPLINE_BOUNDS_INVALID_%d",i)
     end
