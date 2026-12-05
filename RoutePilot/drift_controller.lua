@@ -311,7 +311,7 @@ end
 -- upcoming route, converts each bend into a lateral-acceleration speed cap,
 -- then propagates that cap backwards using the available braking distance.
 -- A nonzero rolling floor prevents the planner from commanding a dead stop.
-local function planDriftSpeed(route, progress, currentSpeed)
+local function planDriftSpeed(route, progress, currentSpeed, bodyEnvelope)
   local target = 70.0
   -- At very high speed the braking horizon must grow with v²; a fixed 120 m
   -- preview cannot protect a car approaching a hairpin at 300+ km/h.
@@ -324,9 +324,16 @@ local function planDriftSpeed(route, progress, currentSpeed)
     local sample = Geometry.sample(route, progress + distance)
     if not sample then break end
     local curvature = math.abs(safe(sample.k))
+    local left, right = roadBounds(route.nodes, route.leftBounds,
+      route.rightBounds, route.loopRoute, sample)
+    local usableWidth = math.max(0.0, right - left -
+      2.0 * math.max(0.5, safe(bodyEnvelope, route.bodyEnvelope or 2.3)))
+    local widthFactor = clamp((usableWidth - 0.20) / 2.20, 0.35, 1.0)
+    local widthSpeed = 70.0 * math.sqrt(widthFactor)
+    target = math.min(target, widthSpeed)
     if curvature > 0.0015 then
       local curveSpeed = math.sqrt(
-        DRIFT_PROFILE.lateralAccelLimit / curvature)
+        DRIFT_PROFILE.lateralAccelLimit * widthFactor / curvature)
       curveSpeed = clamp(curveSpeed, 8.0, 70.0)
       local brakingRoom = math.max(0.0, distance - currentSpeed * 0.12)
       local reachableSpeed = math.sqrt(curveSpeed * curveSpeed +
@@ -668,7 +675,7 @@ local function updateCar(index, car, dt, log, recover)
   end
   -- Plan speed before the bend, not after steering has saturated. The
   -- target is based on the tightest upcoming curvature and real braking room.
-  local targetSpeed = planDriftSpeed(activeRoute, projection.s, speed)
+  local targetSpeed = planDriftSpeed(activeRoute, projection.s, speed, bodyEnvelope)
   if edgeRoom < 1.25 then
     local edgeScale = clamp((edgeRoom + 0.35) / 1.60, 0.45, 1.0)
     targetSpeed = math.max(8.0, targetSpeed * edgeScale)
