@@ -307,42 +307,42 @@ local function movementDirection(car)
   return moveX, moveZ
 end
 
--- Curvature speed planner for the drift controller. It looks through the
--- upcoming route, converts each bend into a lateral-acceleration speed cap,
--- then propagates that cap backwards using the available braking distance.
--- A nonzero rolling floor prevents the planner from commanding a dead stop.
+-- Curvature speed planner. The route is sampled densely enough to catch
+-- short hairpins, and the braking envelope starts well before the bend.
+-- Straight-line speed is deliberately not capped at 70 m/s (252 km/h).
 local function planDriftSpeed(route, progress, currentSpeed, bodyEnvelope)
-  local target = 70.0
-  -- At very high speed the braking horizon must grow with v²; a fixed 120 m
-  -- preview cannot protect a car approaching a hairpin at 300+ km/h.
+  local maxSpeed = 95.0
+  local target = maxSpeed
+  local decel = DRIFT_PROFILE.brakingDecel
   local horizon = clamp(currentSpeed * currentSpeed /
-    (2.0 * DRIFT_PROFILE.brakingDecel) + 100.0, 120.0, 1100.0)
-  local step = clamp(currentSpeed * 0.075, 3.0, 7.0)
+    (2.0 * decel) + 180.0, 180.0, 1800.0)
+  local step = clamp(currentSpeed * 0.045, 2.0, 4.0)
   local distance = step
   while distance <= horizon do
     if not route.loop and progress + distance > route.total then break end
     local sample = Geometry.sample(route, progress + distance)
     if not sample then break end
     local curvature = math.abs(safe(sample.k))
-    local left, right = roadBounds(route.nodes, route.leftBounds,
-      route.rightBounds, route.loopRoute, sample)
-    local usableWidth = math.max(0.0, right - left -
-      2.0 * math.max(0.5, safe(bodyEnvelope, route.bodyEnvelope or 2.3)))
-    local widthFactor = clamp((usableWidth - 0.20) / 2.20, 0.35, 1.0)
-    local widthSpeed = 70.0 * math.sqrt(widthFactor)
-    target = math.min(target, widthSpeed)
-    if curvature > 0.0015 then
+    if curvature > 0.0020 then
+      local left, right = roadBounds(route.nodes, route.leftBounds,
+        route.rightBounds, route.loopRoute, sample)
+      local usableWidth = math.max(0.0, right - left -
+        2.0 * math.max(0.5, safe(bodyEnvelope, route.bodyEnvelope or 2.3)))
+      local widthFactor = clamp((usableWidth - 0.20) / 2.20, 0.35, 1.0)
       local curveSpeed = math.sqrt(
         DRIFT_PROFILE.lateralAccelLimit * widthFactor / curvature)
-      curveSpeed = clamp(curveSpeed, 8.0, 70.0)
-      local brakingRoom = math.max(0.0, distance - currentSpeed * 0.12)
+      curveSpeed = clamp(curveSpeed, 9.0, maxSpeed)
+      -- Include reaction time and an additional distance reserve so the
+      -- target speed is reached before turn-in, not at the apex.
+      local brakingRoom = math.max(0.0,
+        distance - currentSpeed * 0.25 - clamp(currentSpeed * 0.20, 12.0, 30.0))
       local reachableSpeed = math.sqrt(curveSpeed * curveSpeed +
-        2.0 * DRIFT_PROFILE.brakingDecel * brakingRoom)
+        2.0 * decel * brakingRoom)
       target = math.min(target, reachableSpeed)
     end
     distance = distance + step
   end
-  return clamp(target, 8.0, 70.0)
+  return clamp(target, 9.0, maxSpeed)
 end
 
 local function updateCar(index, car, dt, log, recover)
@@ -673,19 +673,31 @@ local function updateCar(index, car, dt, log, recover)
       if gripOK then p.rearGripDecrease = gripTarget end
     end
   end
-  -- Plan speed before the bend, not after steering has saturated. The
-  -- target is based on the tightest upcoming curvature and real braking room.
+  -- Read curvature at the car, not only at the distant steering preview.
+  -- Braking is scheduled on the approach; once the car is committed to a
+  -- bend, release the service brake and regulate speed with throttle only.
+  local currentCurve = Geometry.sample(activeRoute, projection.s + 1.5) or projection
+  local localCurvature = math.abs(safe(currentCurve.k))
+  local inCorner = localCurvature >= 0.0035
   local targetSpeed = planDriftSpeed(activeRoute, projection.s, speed, bodyEnvelope)
   if edgeRoom < 1.25 then
     local edgeScale = clamp((edgeRoom + 0.35) / 1.60, 0.45, 1.0)
-    targetSpeed = math.max(8.0, targetSpeed * edgeScale)
+    targetSpeed = math.max(9.0, targetSpeed * edgeScale)
   end
   local overspeed = speed - targetSpeed
-  local brake = clamp((overspeed - 0.6) * 0.32, 0.0, 0.78)
-  -- Keep some drive torque during deceleration so the rear tyres remain
-  -- loaded and spinning; never use the handbrake as a corner-speed control.
-  if brake > 0.05 then
-    gas = math.max(0.28, gas - brake * 0.72)
+  local brake = 0.0
+  if not inCorner then
+    -- Strong, smooth pre-turn braking. It is intentionally disabled after
+    -- turn-in to avoid dragging the car through the middle of a drift.
+    brake = clamp((overspeed - 0.4) * 0.42, 0.0, 0.88)
+    if brake > 0.05 then
+      gas = math.max(0.62, gas - brake * 0.55)
+    end
+  elseif overspeed > 0.0 then
+    -- In a bend, lift torque progressively but preserve enough drive to keep
+    -- the rear axle alive; do not stab the brakes or kill wheelspin.
+    gas = math.min(gas,
+      clamp(0.84 - overspeed * 0.012, 0.62, 0.84))
   end
   local handbrake = 0.0
   local ok, controls = pcall(ac.overrideCarControls, index)
@@ -701,12 +713,12 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f progress=%.1f lateral=%.2f predicted=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
-      index, speed, targetSpeed, brake, projection.s, projection.lateral, predictedLateral,
-      safeMin, safeMax, actualSlip, targetSlide, p.yawRateFiltered,
-      yawRateTarget, p.steer, gas, p.rearSpinFiltered,
-      safe(p.rearGripDecrease), routeCurvature, p.driftPhase,
-      safe(p.stableHold), edgeRoom)
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f corner=%s localK=%.5f progress=%.1f lateral=%.2f predicted=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+      index, speed, targetSpeed, brake, tostring(inCorner), localCurvature,
+      projection.s, projection.lateral, predictedLateral, safeMin, safeMax,
+      actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
+      gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
+      p.driftPhase, safe(p.stableHold), edgeRoom)
   end
 end
 
