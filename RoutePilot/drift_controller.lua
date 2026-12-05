@@ -340,8 +340,10 @@ local function planTargetSpeed(p,speed)
   -- Build a distance-indexed speed envelope, then propagate every future
   -- corner limit backwards. Independent point checks miss a tighter second
   -- corner behind a first one and can postpone braking until turn-in.
-  local spacing=2.5
-  local horizon=clamp(math.max(150.0,currentSpeed*2.4+90.0),150.0,240.0)
+  local spacing=4.0
+  local brakingRange=currentSpeed*currentSpeed/(2.0*brakeAccel)+
+    currentSpeed*0.40+80.0
+  local horizon=clamp(brakingRange,150.0,800.0)
   local count=math.floor(horizon/spacing)
   local curveLimits={}
   local function pathSample(distance)
