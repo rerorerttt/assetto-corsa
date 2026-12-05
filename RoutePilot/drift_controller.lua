@@ -323,7 +323,9 @@ local function planTargetSpeed(p,speed)
       local transitionCurvature=safeNumber(p.zigzagAmplitude)*6.0/(32.0*32.0)
       curvature=curvature+transitionCurvature
     end
-    if curvature>math.max(CFG.CURVE_MIN,0.0018) then
+    local curvatureThreshold=state.followReferenceCenterline==true and
+      0.0005 or math.max(CFG.CURVE_MIN,0.0018)
+    if curvature>curvatureThreshold then
       -- Use most of the measured lateral grip in a sustained drift arc.
       -- The full-body corridor remains the hard geometric limit; speed is
       -- still planned ahead and reduced before tighter curvature.
