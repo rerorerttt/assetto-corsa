@@ -541,7 +541,7 @@ local function updateCar(index, car, dt, log, recover)
 
   local slideRate = 0.0
   if dt > 1e-4 then
-    slideRate = clamp((targetSlide - p.lastTargetSlide) / dt, -1.2, 1.2)
+    slideRate = clamp((targetSlide - p.lastTargetSlide) / dt, -0.55, 0.55)
   end
   -- The final slide-rate is committed after the boundary safety checks.
 
@@ -685,8 +685,8 @@ local function updateCar(index, car, dt, log, recover)
     end
   end
   -- Read curvature at the car, not only at the distant steering preview.
-  -- Braking is scheduled on the approach; once the car is committed to a
-  -- bend, release the service brake and regulate speed with throttle only.
+  -- Main braking is scheduled on the approach. Only severe overspeed or
+  -- imminent corridor loss may request limited emergency braking in a bend.
   local currentCurve = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(currentCurve.k))
   local inCorner = localCurvature >= 0.0035
