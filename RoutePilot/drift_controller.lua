@@ -311,7 +311,7 @@ end
 -- Mild curvature is deliberately ignored; only a sustained, tight bend can
 -- request the single handbrake initiation pulse.
 local function previewDriftCorner(route, progress, currentSpeed)
-  local step, horizon = 2.5, DRIFT_PROFILE.planningDistance
+  local step, horizon = 2.5, 120.0
   local threshold = 0.0025
   local runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
   local function finishRun()
@@ -349,7 +349,7 @@ end
 -- Forward speed envelope: estimate the safe speed at every future curvature
 -- sample, then propagate its braking-distance constraint back to the car.
 local function planDriftSpeed(route, progress, bodyEnvelope)
-  local step, horizon, maxSpeed = 2.5, DRIFT_PROFILE.planningDistance, 58.0
+  local step, horizon, maxSpeed = 5.0, DRIFT_PROFILE.planningDistance, 58.0
   local targetSpeed, limitingDistance, limitingCurvature = maxSpeed, horizon, 0.0
   local d = 0.0
   while d <= horizon do
