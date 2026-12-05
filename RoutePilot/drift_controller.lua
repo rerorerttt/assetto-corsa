@@ -397,7 +397,9 @@ local function planTargetSpeed(p,speed)
     math.floor(reactionDistance/spacing)+1,1,count+1)
   local target=math.min(curveLimits[1],allowed[reactionIndex])
   if p.driftPlanBlockedDistance then
-    local stoppingRoom=math.max(0,p.driftPlanBlockedDistance-10.0)
+    local remainingBlockedDistance=
+      p.driftPlanBlockedDistance-planAdvance
+    local stoppingRoom=math.max(0,remainingBlockedDistance-10.0)
     target=math.min(target,math.sqrt(2.0*brakeAccel*stoppingRoom))
   end
   p.speedPlanTarget=target
