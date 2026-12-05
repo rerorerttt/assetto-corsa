@@ -277,3 +277,19 @@ Implemented:
 Open GDD gaps are recorded in ENGINEERING_AUDIT.md: default/inferred road bounds, the not-yet-time-optimal path/speed planner, distributed traffic arbitration, immediate full braking on projection loss, and unbenchmarked multi-car performance.
 
 Validation is static only. GitHub files were fetched back after the edits; no Lua compiler and no Assetto Corsa/CSP runtime test were available. Do not treat this branch as proven stable until the straight-line and subsequent traffic tests confirm it.
+
+
+## 2026-12-05 — Drift 0.30: predictive corner entry and sustained slide
+
+Working branch: `Drift-0.30`, created directly from `Drift-0.29` at base commit `d397fc41837fdf39302ac98d5ad2bbd33c0dbe9e`. App version is 0.9.6. The original `Drift-0.29` branch is unchanged.
+
+Implemented in `drift_controller.lua` only; the normal Driver controller, route recording/loading, saved boundaries, AI adoption/spawn, UI, and recovery entry point were not rewritten:
+- Added a forward curvature speed planner with a speed-squared braking horizon (120–1,100 m), sampling distance scaled to speed, and a backward braking-distance envelope. This specifically removes the old drift-mode behaviour that held full throttle and zero brake regardless of an upcoming corner.
+- The planner uses recorded corridor width and the current full-body envelope at future route samples. Narrower corridors lower the permitted speed; a nonzero 8 m/s rolling floor avoids commanding a stationary stop. Brake is progressive and capped at 0.78; throttle remains available with a 0.28 floor during planned deceleration. Handbrake remains unused.
+- Drift angle is now selected from signed route curvature in bends (0.52 rad target) and held at 0.34 rad on straights. Direction changes are rate-limited through the existing slide-rate/yaw controller; the automatic side-to-side transition is restricted to straight sections rather than fighting the direction of a corner.
+- Reduced baseline rear grip decrease from 0.30 to 0.16. During RECOVER, rear grip decrease is restored to 0.0; normal mode release also restores it. Failure of optional grip/assist setup no longer applies 0.25 brake and returns before steering/throttle control, so a missing optional setter cannot immobilise the car.
+- Added target speed and brake to the existing per-car drift telemetry.
+
+SDK verification against `main/lua-sdk/ac_apps/README.md` and `main/lua-sdk/ac_apps/lib.lua`: `ac.overrideCarControls(carIndex)`, `physics.setAssists(assists, targetCarIndex)`, `physics.setGripDecrease(carIndex, wheels, decrease)`, `car.localAngularVelocity`, and wheel `slipRatio`/`speedDifference` are documented. No new game API or invented function was introduced.
+
+Validation status: source fetched back from GitHub after each code write; modified paths and required API names were checked against the SDK; no Lua/LuaJIT compiler or Assetto Corsa runtime is available in this environment. Therefore syntax/runtime behaviour and the no-wall/no-off-track requirement are NOT claimed as game-tested. In-game verification is still required on a long high-speed straight into a hairpin, a long-radius bend, an S-section, and a narrow corridor. Check `DRIFT_CAR targetSpeed=... brake=...`, speed reduction before the bend, nonzero rear wheelspin, signed slip target, and `edge`/bounds values. Do not treat static checks as proof of perfect drift.
