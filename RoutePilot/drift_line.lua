@@ -472,51 +472,18 @@ function DriftLine.sample(plan, distance)
   if distance<0 or distance>plan.horizon then return nil end
   local usableDistance=plan.blockedDistance and
     math.max(0,plan.blockedDistance-10.0) or distance
-  local position=clamp(usableDistance/plan.spacing,0,plan.count-1)
-  local index=math.min(plan.count-1,math.floor(position)+1)
-  local t=position>=plan.count-1 and 1.0 or
-    clamp(position-math.floor(position),0,1)
-  local p0=plan.points[math.max(1,index-1)]
-  local p1=plan.points[index]
-  local p2=plan.points[index+1]
-  local p3=plan.points[math.min(plan.count,index+2)]
-
-  -- Cubic Hermite interpolation keeps position and tangent continuous between
-  -- planner stations. Linear interpolation turned every 7.5 m segment into
-  -- a small steering corner, even when the AI spline itself was smooth.
-  local function hermite(v0,v1,m0,m1,u)
-    local u2,u3=u*u,u*u*u
-    local value=(2*u3-3*u2+1)*v0+(u3-2*u2+u)*m0+
-      (-2*u3+3*u2)*v1+(u3-u2)*m1
-    local first=(6*u2-6*u)*v0+(3*u2-4*u+1)*m0+
-      (-6*u2+6*u)*v1+(3*u2-2*u)*m1
-    local second=(12*u-6)*v0+(6*u-4)*m0+
-      (-12*u+6)*v1+(6*u-2)*m1
-    return value,first,second
-  end
-  local function tangentBefore(field)
-    if index<=1 then return p2[field]-p1[field] end
-    return (p2[field]-p0[field])*0.5
-  end
-  local function tangentAfter(field)
-    if index>=plan.count-1 then return p2[field]-p1[field] end
-    return (p3[field]-p1[field])*0.5
-  end
-  local x,dx,ddx=hermite(p1.x,p2.x,
-    tangentBefore("x"),tangentAfter("x"),t)
-  local z,dz,ddz=hermite(p1.z,p2.z,
-    tangentBefore("z"),tangentAfter("z"),t)
-  local offset=hermite(p1.offset,p2.offset,
-    tangentBefore("offset"),tangentAfter("offset"),t)
-  local speedSq=dx*dx+dz*dz
-  local curvature=0
-  if speedSq>1e-8 then
-    curvature=(dx*ddz-dz*ddx)/(speedSq*math.sqrt(speedSq))
-  end
-  local tangentLength=math.sqrt(math.max(1e-12,speedSq))
+  local position = clamp(usableDistance / plan.spacing, 0, plan.count - 1)
+  local index = math.floor(position) + 1
+  local nextIndex = math.min(plan.count, index + 1)
+  local t = position - math.floor(position)
+  local a, b = plan.points[index], plan.points[nextIndex]
+  local ca = plan.curvature[index] or 0
+  local cb = plan.curvature[nextIndex] or ca
   return {
-    x=x,z=z,offset=offset,k=curvature,
-    tx=dx/tangentLength,tz=dz/tangentLength
+    x = a.x + (b.x - a.x) * t,
+    z = a.z + (b.z - a.z) * t,
+    offset = a.offset + (b.offset - a.offset) * t,
+    k = ca + (cb - ca) * t
   }
 end
 
