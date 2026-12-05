@@ -376,7 +376,16 @@ local function planDriftSpeed(route, progress, bodyEnvelope)
   return clamp(targetSpeed, 8.0, maxSpeed), limitingDistance, limitingCurvature
 end
 
-local function updateCar(index, car, dt, log, recover)
+local function signedRouteGap(fromS, toS)
+  local gap = toS - fromS
+  if activeRoute and activeRoute.loop and activeRoute.total > 0 then
+    if gap > activeRoute.total * 0.5 then gap = gap - activeRoute.total end
+    if gap < -activeRoute.total * 0.5 then gap = gap + activeRoute.total end
+  end
+  return gap
+end
+
+local function updateCar(index, car, sim, dt, log, recover)
   local p = cars[index]
   if not p then
     p = {
@@ -510,6 +519,54 @@ local function updateCar(index, car, dt, log, recover)
   p.progress = projection.s
   p.progressSeg = projection.seg
   p.progressT = projection.t
+
+  -- Tandem traffic: every AI car follows the next car on the recorded route.
+  -- Moving cars are never passed. A stopped car can only be bypassed laterally
+  -- after a sustained stop and only when the full vehicle envelope fits.
+  local lead = nil
+  local leadGap = math.huge
+  if sim then
+    for otherIndex = 0, sim.carsCount - 1 do
+      if otherIndex ~= index then
+        local other = ac.getCar(otherIndex)
+        if other and other.isActive then
+          local otherState = cars[otherIndex]
+          local otherProjection = Geometry.project(activeRoute, other.position,
+            otherState and otherState.progress or nil, other.look,
+            math.max(0.0, safe(other.speedMs)), dt,
+            otherState ~= nil and otherState.progress ~= nil)
+          if otherProjection and otherProjection.distance <= 14.0 and
+              math.abs(otherProjection.lateral) <= 8.0 then
+            local gap = signedRouteGap(projection.s, otherProjection.s)
+            if gap > 0.5 and gap < 100.0 and gap < leadGap then
+              leadGap = gap
+              lead = {
+                index = otherIndex,
+                gap = gap,
+                speed = math.max(0.0, safe(other.speedMs)),
+                lateral = otherProjection.lateral,
+                progress = otherProjection.s,
+                halfWidth = math.max(0.75,
+                  safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5),
+              }
+            end
+          end
+        end
+      end
+    end
+  end
+
+  if lead and lead.speed < 0.75 then
+    if p.stationaryLeadIndex == lead.index then
+      p.stationaryLeadTimer = (p.stationaryLeadTimer or 0.0) + dt
+    else
+      p.stationaryLeadIndex = lead.index
+      p.stationaryLeadTimer = 0.0
+    end
+  else
+    p.stationaryLeadIndex = nil
+    p.stationaryLeadTimer = 0.0
+  end
 
   -- The route controls the velocity vector. The body is deliberately aimed
   -- away from that vector by the requested slip angle. Steering tracks this
@@ -647,6 +704,102 @@ local function updateCar(index, car, dt, log, recover)
   if safeMin + 0.15 > safeMax - 0.15 then
     targetLateral = (safeMin + safeMax) * 0.5
   end
+
+  -- Activate a pass only for a car that has remained virtually motionless.
+  -- The chosen offset is a real lateral position inside the recorded bounds;
+  -- no synthetic road width or lane outside the corridor is ever created.
+  if p.bypassObstacleIndex ~= nil then
+    local bypassGap = signedRouteGap(projection.s, p.bypassObstacleProgress or projection.s)
+    if bypassGap < -12.0 then
+      if log and not p.bypassReleaseLogged then
+        log("DRIFT_STATIC_BYPASS_CLEAR id=%d obstacle=%d", index, p.bypassObstacleIndex)
+      end
+      p.bypassObstacleIndex = nil
+      p.bypassObstacleProgress = nil
+      p.bypassOffset = nil
+      p.bypassReleaseLogged = false
+    end
+  end
+
+  if not p.bypassObstacleIndex and lead and lead.speed < 0.75 and
+      (p.stationaryLeadTimer or 0.0) >= 1.0 then
+    local clearance = halfWidth + lead.halfWidth + 0.35
+    local leftCandidate = lead.lateral + clearance
+    local rightCandidate = lead.lateral - clearance
+    local leftFits = leftCandidate >= safeMin + 0.20 and
+      leftCandidate <= safeMax - 0.20
+    local rightFits = rightCandidate >= safeMin + 0.20 and
+      rightCandidate <= safeMax - 0.20
+
+    local function sideIsFree(candidate, obstacleIndex)
+      if not candidate then return false end
+      for otherIndex = 0, sim.carsCount - 1 do
+        if otherIndex ~= index and otherIndex ~= obstacleIndex then
+          local other = ac.getCar(otherIndex)
+          if other and other.isActive then
+            local otherState = cars[otherIndex]
+            local otherProjection = Geometry.project(activeRoute, other.position,
+              otherState and otherState.progress or nil, other.look,
+              math.max(0.0, safe(other.speedMs)), dt,
+              otherState ~= nil and otherState.progress ~= nil)
+            if otherProjection and otherProjection.distance <= 12.0 then
+              local longitudinal = signedRouteGap(lead.progress, otherProjection.s)
+              if math.abs(longitudinal) <= 12.0 and
+                  math.abs(otherProjection.lateral - candidate) <
+                    halfWidth + math.max(0.75,
+                      safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5) + 0.45 then
+                return false
+              end
+            end
+          end
+        end
+      end
+      return true
+    end
+
+    local leftFree = leftFits and sideIsFree(leftCandidate, lead.index)
+    local rightFree = rightFits and sideIsFree(rightCandidate, lead.index)
+    local chosen = nil
+    if leftFree and rightFree then
+      chosen = (safeMax - leftCandidate) >= (rightCandidate - safeMin) and
+        leftCandidate or rightCandidate
+    elseif leftFree then
+      chosen = leftCandidate
+    elseif rightFree then
+      chosen = rightCandidate
+    end
+    if chosen then
+      p.bypassObstacleIndex = lead.index
+      p.bypassObstacleProgress = lead.progress
+      p.bypassOffset = chosen
+      p.bypassReleaseLogged = false
+      if log then
+        log("DRIFT_STATIC_BYPASS_START id=%d obstacle=%d side=%s offset=%.2f gap=%.1f bounds=[%.2f,%.2f]",
+          index, lead.index, chosen > lead.lateral and "LEFT" or "RIGHT",
+          chosen, lead.gap, safeMin, safeMax)
+      end
+    elseif log and not p.staticBypassBlockedLogged then
+      log("DRIFT_STATIC_BYPASS_BLOCKED id=%d obstacle=%d gap=%.1f bounds=[%.2f,%.2f] action=queue",
+        index, lead.index, lead.gap, safeMin, safeMax)
+      p.staticBypassBlockedLogged = true
+    end
+  end
+
+  if p.bypassObstacleIndex ~= nil then
+    local bypassGap = signedRouteGap(projection.s, p.bypassObstacleProgress or projection.s)
+    local blend
+    if bypassGap >= 0.0 then
+      local t = clamp((18.0 - bypassGap) / 12.0, 0.0, 1.0)
+      blend = t * t * (3.0 - 2.0 * t)
+    else
+      local t = clamp(1.0 - (-bypassGap / 12.0), 0.0, 1.0)
+      blend = t * t * (3.0 - 2.0 * t)
+    end
+    targetLateral = clamp((p.bypassOffset or 0.0) * blend,
+      safeMin + 0.15, safeMax - 0.15)
+    p.bypassReleaseLogged = true
+  end
+
   local lateralError = predictedLateral - targetLateral
 
   -- A small desired velocity-heading correction brings the velocity vector
@@ -764,6 +917,19 @@ local function updateCar(index, car, dt, log, recover)
   p.handbrakePulseTimer = math.max(0.0, (p.handbrakePulseTimer or 0.0) - dt)
   local targetSpeed, speedLimitDistance, speedLimitCurvature =
     planDriftSpeed(activeRoute, projection.s, bodyEnvelope)
+
+  -- Follow at a speed-dependent gap. The follower may close a large gap
+  -- smoothly, but cannot draw alongside or pass a moving leader.
+  if lead and lead.gap > 0.5 and p.bypassObstacleIndex ~= lead.index then
+    local desiredGap = 8.0 + speed * 0.58
+    local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.72
+    targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
+    if lead.speed < 0.75 then
+      -- Until a legal static-obstacle bypass is established, queue behind it.
+      local queueSpeed = clamp((lead.gap - 7.0) * 0.85, 0.0, 18.0)
+      targetSpeed = math.min(targetSpeed, queueSpeed)
+    end
+  end
   local speedExcess = speed - targetSpeed
   local brake = speedExcess > 0.8 and
     clamp(speedExcess / 8.0, 0.0, 0.88) or 0.0
@@ -831,37 +997,42 @@ function Drift.updateAll(sim, dt, log, recover)
   modeElapsed = modeElapsed + frameDt
   heartbeatTimer = heartbeatTimer + frameDt
 
-  local selectedIndex, selectedCar = nil, nil
+  local aiCars = {}
   for index = 0, sim.carsCount - 1 do
     local car = ac.getCar(index)
     if car and car.isActive and car.isAIControlled then
-      selectedIndex, selectedCar = index, car
-      break
+      aiCars[#aiCars + 1] = { index = index, car = car }
+    elseif cars[index] then
+      Drift.releaseCar(index)
     end
   end
 
-  -- This first controller pass deliberately isolates one AI car. Other AI
-  -- cars are not enrolled into the drift controller until single-car physics
-  -- is stable and verified.
-  for index in pairs(cars) do
-    if index ~= selectedIndex then Drift.releaseCar(index) end
-  end
+  -- Update the lead cars first whenever route progress is already known.
+  -- Each follower then sees the latest leader position from this frame.
+  table.sort(aiCars, function(a, b)
+    local pa = cars[a.index] and cars[a.index].progress
+    local pb = cars[b.index] and cars[b.index].progress
+    if pa ~= nil and pb ~= nil and pa ~= pb then return pa < pb end
+    if pa ~= nil and pb == nil then return true end
+    if pa == nil and pb ~= nil then return false end
+    return a.index < b.index
+  end)
 
-  if selectedIndex ~= nil then
-    local ok, err = pcall(updateCar, selectedIndex, selectedCar,
+  for _, entry in ipairs(aiCars) do
+    local ok, err = pcall(updateCar, entry.index, entry.car, sim,
       frameDt, log, recover)
     if not ok then
       if log then log("DRIFT_DRIVER_ERROR id=%d err=%s",
-        selectedIndex, tostring(err)) end
-      Drift.releaseCar(selectedIndex)
+        entry.index, tostring(err)) end
+      Drift.releaseCar(entry.index)
     end
   end
 
   if heartbeatTimer >= 1.0 then
     heartbeatTimer = heartbeatTimer - 1.0
     if log then
-      log("DRIFT_MODE_HEARTBEAT ai=%d selected=%s route=%.1f mode=state_driven_rear_spin",
-        selectedIndex and 1 or 0, tostring(selectedIndex), activeRoute.total)
+      log("DRIFT_MODE_HEARTBEAT ai=%d route=%.1f mode=tandem_no_overtake",
+        #aiCars, activeRoute.total)
     end
   end
 end
