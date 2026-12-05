@@ -744,7 +744,8 @@ local function updateCar(index, car, dt, log, recover)
   local curveStartS = cornerPreview and
     ((projection.s + cornerPreview.distance) % activeRoute.total) or nil
   local curveKey = curveStartS and math.floor((curveStartS + 2.5) / 5.0) or nil
-  if cornerPreview and cornerPreview.distance > 1.0 and
+  if cornerPreview and cornerPreview.peakK >= 0.0200 and
+      cornerPreview.length >= 10.0 and cornerPreview.distance > 1.0 and
       cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
       speed > cornerPreview.targetSpeed + 2.0 and
       p.handbrakeLastCurveKey ~= curveKey and p.handbrakePulseTimer <= 0.0 then
@@ -779,8 +780,9 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
-      index, speed, targetSpeed, brake, handbrake, tostring(handbrakePulse),
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+      index, speed, targetSpeed, speedLimitDistance, speedLimitCurvature,
+      brake, handbrake, tostring(handbrakePulse),
       tostring(inCorner), localCurvature,
       cornerPreview and cornerPreview.distance or -1.0,
       cornerPreview and cornerPreview.length or 0.0,
