@@ -694,10 +694,15 @@ local function updateCar(index, car, dt, log, recover)
     pathRecoveryWeight
   -- Once displaced, line recovery owns the steering request instead of being
   -- merely added to (and cancelled by) drift/yaw stabilization.
-  local pathCorrection = velocityHeadingCorrection *
+  -- Steering controls the car body, not the velocity vector. Convert the
+  -- path correction through the desired BODY heading (which already includes
+  -- the requested drift angle); applying a velocity-heading angle directly
+  -- to the steering wheel was mixing reference frames and let countersteer
+  -- preserve a parallel offset from the recorded AI line.
+  local pathCorrection = bodyHeadingError * pathAuthority *
     (2.0 + pathAuthority * 4.0)
   local requestedSteer = clamp(
-    (counterSteer + yawCorrection) + pathCorrection, -1.0, 1.0)
+    counterSteer + yawCorrection + pathCorrection, -1.0, 1.0)
   local steerAlpha = clamp(dt / (0.055 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
     (requestedSteer - p.steer) * steerAlpha, -7.0 * dt, 7.0 * dt)
@@ -827,14 +832,14 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f pathAuth=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f pathAuth=%.2f pathCorr=%.3f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
       index, speed, targetSpeed, speedLimitDistance, speedLimitCurvature,
       brake, handbrake, tostring(handbrakePulse),
       tostring(inCorner), localCurvature,
       cornerPreview and cornerPreview.distance or -1.0,
       cornerPreview and cornerPreview.length or 0.0,
       cornerPreview and cornerPreview.peakK or 0.0,
-      projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, pathAuthority, safeMin, safeMax,
+      projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, pathAuthority, pathCorrection, safeMin, safeMax,
       actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
       gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
       p.driftPhase, safe(p.stableHold), edgeRoom)
