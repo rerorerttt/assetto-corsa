@@ -474,7 +474,8 @@ function DriftLine.sample(plan, distance)
     math.max(0,plan.blockedDistance-10.0) or distance
   local position=clamp(usableDistance/plan.spacing,0,plan.count-1)
   local index=math.min(plan.count-1,math.floor(position)+1)
-  local t=clamp(position-math.floor(position),0,1)
+  local t=position>=plan.count-1 and 1.0 or
+    clamp(position-math.floor(position),0,1)
   local p0=plan.points[math.max(1,index-1)]
   local p1=plan.points[index]
   local p2=plan.points[index+1]
