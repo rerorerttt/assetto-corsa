@@ -983,7 +983,8 @@ local function startDriftMode()
     state.p={}
   end
   state.driftMode=true
-  state.status=string.format("Дрифт: AI-линия, %s",source)
+  state.status=source=="AI_SPLINE" and "Дрифт: AI fast_lane" or
+    "Дрифт: сохранённая линия (AI fast_lane недоступна)"
   writeLog("DRIFT_MODE_ON source=%s points=%d length=%.1f planner=SMOOTH_CURVATURE",
     source,nodes and #nodes or #state.nodes,
     safeNumber(Drift.getRoute() and Drift.getRoute().total))
