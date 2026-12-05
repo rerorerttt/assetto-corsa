@@ -385,7 +385,7 @@ local function signedRouteGap(fromS, toS)
   return gap
 end
 
-local function updateCar(index, car, sim, dt, log, recover)
+local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local p = cars[index]
   if not p then
     p = {
@@ -438,8 +438,11 @@ local function updateCar(index, car, sim, dt, log, recover)
 
   local speed = math.max(0.0, safe(car.speedMs))
   local moveX, moveZ = movementDirection(car)
-  local projection = Geometry.project(activeRoute, car.position, p.progress,
-    {x=moveX, z=moveZ}, speed, dt, p.progress ~= nil)
+  local projection = frameProjections and frameProjections[index] or nil
+  if not projection then
+    projection = Geometry.project(activeRoute, car.position, p.progress,
+      {x=moveX, z=moveZ}, speed, dt, p.progress ~= nil)
+  end
   if not projection and p.progress ~= nil then
     projection = Geometry.project(activeRoute, car.position, nil,
       {x=moveX, z=moveZ}, speed, dt, false)
@@ -530,11 +533,16 @@ local function updateCar(index, car, sim, dt, log, recover)
       if otherIndex ~= index then
         local other = ac.getCar(otherIndex)
         if other and other.isActive then
-          local otherState = cars[otherIndex]
-          local otherProjection = Geometry.project(activeRoute, other.position,
-            otherState and otherState.progress or nil, other.look,
-            math.max(0.0, safe(other.speedMs)), dt,
-            otherState ~= nil and otherState.progress ~= nil)
+          local otherProjection = frameProjections and frameProjections[otherIndex] or nil
+          if not otherProjection then
+            local otherState = cars[otherIndex]
+            local otherMoveX, otherMoveZ = movementDirection(other)
+            otherProjection = Geometry.project(activeRoute, other.position,
+              otherState and otherState.progress or nil,
+              {x=otherMoveX, z=otherMoveZ},
+              math.max(0.0, safe(other.speedMs)), dt,
+              otherState ~= nil and otherState.progress ~= nil)
+          end
           if otherProjection and otherProjection.distance <= 14.0 and
               math.abs(otherProjection.lateral) <= 8.0 then
             local gap = signedRouteGap(projection.s, otherProjection.s)
@@ -748,11 +756,16 @@ local function updateCar(index, car, sim, dt, log, recover)
         if otherIndex ~= index and otherIndex ~= obstacleIndex then
           local other = ac.getCar(otherIndex)
           if other and other.isActive then
-            local otherState = cars[otherIndex]
-            local otherProjection = Geometry.project(activeRoute, other.position,
-              otherState and otherState.progress or nil, other.look,
-              math.max(0.0, safe(other.speedMs)), dt,
-              otherState ~= nil and otherState.progress ~= nil)
+            local otherProjection = frameProjections and frameProjections[otherIndex] or nil
+            if not otherProjection then
+              local otherState = cars[otherIndex]
+              local otherMoveX, otherMoveZ = movementDirection(other)
+              otherProjection = Geometry.project(activeRoute, other.position,
+                otherState and otherState.progress or nil,
+                {x=otherMoveX, z=otherMoveZ},
+                math.max(0.0, safe(other.speedMs)), dt,
+                otherState ~= nil and otherState.progress ~= nil)
+            end
             if otherProjection and otherProjection.distance <= 12.0 then
               local longitudinal = signedRouteGap(lead.progress, otherProjection.s)
               if math.abs(longitudinal) <= 12.0 and
@@ -1020,8 +1033,22 @@ function Drift.updateAll(sim, dt, log, recover)
   heartbeatTimer = heartbeatTimer + frameDt
 
   local aiCars = {}
+  local frameProjections = {}
   for index = 0, sim.carsCount - 1 do
     local car = ac.getCar(index)
+    if car and car.isActive then
+      local p = cars[index]
+      local speed = math.max(0.0, safe(car.speedMs))
+      local moveX, moveZ = movementDirection(car)
+      local projection = Geometry.project(activeRoute, car.position,
+        p and p.progress or nil, {x=moveX, z=moveZ}, speed, frameDt,
+        p ~= nil and p.progress ~= nil)
+      if not projection and p and p.progress ~= nil then
+        projection = Geometry.project(activeRoute, car.position, nil,
+          {x=moveX, z=moveZ}, speed, frameDt, false)
+      end
+      frameProjections[index] = projection
+    end
     if car and car.isActive and car.isAIControlled then
       aiCars[#aiCars + 1] = { index = index, car = car }
     elseif cars[index] then
@@ -1032,8 +1059,10 @@ function Drift.updateAll(sim, dt, log, recover)
   -- Update the lead cars first whenever route progress is already known.
   -- Each follower then sees the latest leader position from this frame.
   table.sort(aiCars, function(a, b)
-    local pa = cars[a.index] and cars[a.index].progress
-    local pb = cars[b.index] and cars[b.index].progress
+    local pa = frameProjections[a.index] and frameProjections[a.index].s or
+      (cars[a.index] and cars[a.index].progress)
+    local pb = frameProjections[b.index] and frameProjections[b.index].s or
+      (cars[b.index] and cars[b.index].progress)
     if pa ~= nil and pb ~= nil and pa ~= pb then return pa < pb end
     if pa ~= nil and pb == nil then return true end
     if pa == nil and pb ~= nil then return false end
@@ -1042,7 +1071,7 @@ function Drift.updateAll(sim, dt, log, recover)
 
   for _, entry in ipairs(aiCars) do
     local ok, err = pcall(updateCar, entry.index, entry.car, sim,
-      frameDt, log, recover)
+      frameProjections, frameDt, log, recover)
     if not ok then
       if log then log("DRIFT_DRIVER_ERROR id=%d err=%s",
         entry.index, tostring(err)) end
