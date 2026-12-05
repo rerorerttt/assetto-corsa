@@ -26,6 +26,8 @@ local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
 local okDriftTest, DriftTest = pcall(require, "drift_test")
 if not okDriftTest or type(DriftTest) ~= "table" or not DriftTest.build then DriftTest = nil end
+local okBoundary, Boundary = pcall(require, "boundary_geometry")
+if not okBoundary or type(Boundary) ~= "table" or type(Boundary.build) ~= "function" then Boundary = nil end
 
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
@@ -162,6 +164,7 @@ local function saveBounds()
   end
 end
 local function loadBounds()
+  state.boundaryGeometry=nil
   local n=#state.nodes
   if n<2 then return false end
   if io and io.open then
@@ -225,7 +228,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
+    state.nodes=loaded; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.boundaryGeometry=nil; state.loaded=true
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
     end
@@ -351,6 +354,30 @@ local function boundsAt(index)
   if state.loopRoute then i=((i-1)%n)+1
   elseif i<1 or i>n then i=clamp(i,1,n) end
   return safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5)
+end
+local function getBoundaryGeometry()
+  if state.boundaryGeometry then return state.boundaryGeometry end
+  if not Boundary or #state.nodes<3 then return nil end
+  local n=#state.nodes
+  local left,right={},{}
+  for i=1,n do
+    local prev=state.nodes[i==1 and (state.loopRoute and n or 1) or i-1]
+    local nxt=state.nodes[i==n and (state.loopRoute and 1 or n) or i+1]
+    local tx,tz=normalize2(nxt.x-prev.x,nxt.z-prev.z)
+    local nx,nz=-tz,tx
+    local l,r=boundsAt(i)
+    local node=state.nodes[i]
+    left[i]=vec3(node.x+nx*l,node.y+0.05,node.z+nz*l)
+    right[i]=vec3(node.x+nx*r,node.y+0.05,node.z+nz*r)
+  end
+  local segments=Boundary.build(left,right,state.loopRoute)
+  if segments and #segments>0 then
+    state.boundaryGeometry=segments
+    writeLog("BOUNDARY_UNION_BUILT nodes=%d segments=%d loop=%d",n,#segments,state.loopRoute and 1 or 0)
+    return segments
+  end
+  writeLog("BOUNDARY_UNION_FAIL nodes=%d",n)
+  return nil
 end
 local function carAheadFull(carIndex,car,lateralWidth)
   local fx,fz=normalize2(car.look.x,car.look.z)
@@ -739,6 +766,7 @@ local function addPoint(pos)
   end
   if #state.nodes==0 or flatDist(state.nodes[#state.nodes],pos)>=CFG.RECORD_DISTANCE then
     state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+    state.boundaryGeometry=nil
     local half=WIDTH_PRESETS[state.widthPreset]/2
     state.boundsL[#state.nodes]=-half
     state.boundsR[#state.nodes]=half
@@ -764,6 +792,7 @@ local function startBoundsRecording(player)
   flushLog()
 end
 local function updateBoundsRecording(player)
+  state.boundaryGeometry=nil
   local n=#state.nodes
   local seg=select(1,findNearestSeg(player.position,state.recBoundsSeg or 1))
   local off=lateralOf(player.position,seg)
@@ -793,6 +822,7 @@ local function applyWidthPreset(preset)
   stopDriftMode("Drift Mode выключен: изменены границы")
   invalidateDriftPath()
   state.widthPreset=preset
+  state.boundaryGeometry=nil
   local n=#state.nodes
   if n<2 then return end
   local half=WIDTH_PRESETS[preset]/2
@@ -1123,8 +1153,10 @@ render.on('main.track.transparent', function()
       for i=1,#g.nodes do
         local j=i%#g.nodes+1
         render.debugLine(g.nodes[i],g.nodes[j],yellow)
-        if g.leftVisible[i] then render.debugLine(g.left[i],g.left[j],red) end
-        if g.rightVisible[i] then render.debugLine(g.right[i],g.right[j],red) end
+      end
+      for i=1,#g.boundarySegments do
+        local edge=g.boundarySegments[i]
+        render.debugLine(edge.a,edge.b,red)
       end
     end)
   end
@@ -1176,13 +1208,27 @@ render.on('main.track.transparent', function()
       -- distance cull only for the finished track (long range view)
       if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
         render.debugLine(vec3(node.x,node.y+0.05,node.z),vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
-        render.debugLine(vec3(node.x-lz*al,node.y+0.05,node.z+lx*al),
-          vec3(nx.x-lz*al,nx.y+0.05,nx.z+lx*al),RED)
-        render.debugLine(vec3(node.x-lz*ar,node.y+0.05,node.z+lx*ar),
-          vec3(nx.x-lz*ar,nx.y+0.05,nx.z+lx*ar),RED)
+        if isRec then
+          render.debugLine(vec3(node.x-lz*al,node.y+0.05,node.z+lx*al),
+            vec3(nx.x-lz*al,nx.y+0.05,nx.z+lx*al),RED)
+          render.debugLine(vec3(node.x-lz*ar,node.y+0.05,node.z+lx*ar),
+            vec3(nx.x-lz*ar,nx.y+0.05,nx.z+lx*ar),RED)
+        end
       end
       if i2==toI then break end
       i2=(i2%n)+1
+    end
+    if not isRec then
+      local edges=getBoundaryGeometry()
+      if edges then
+        for k=1,#edges do
+          local edge=edges[k]
+          if flatDist(player.position,edge.a)<CFG.DRAW_RANGE or
+             flatDist(player.position,edge.b)<CFG.DRAW_RANGE then
+            render.debugLine(edge.a,edge.b,RED)
+          end
+        end
+      end
     end
   end)
   if not ok then
@@ -1230,26 +1276,17 @@ local function drawMapInRect(q0,q1)
       and not (y1<q0.y and y2<q0.y) and not (y1>q1.y and y2>q1.y)
   end
   local n=#state.nodes
-  local minOff=CFG.MAP_MIN_OFFSET
-  -- bounds: dark red, thick, min offset from the line
-  for pass=1,2 do
-    local prev
-    for i=1,n do
-      local node=state.nodes[i]
-      local nxt=state.nodes[(i%n)+1]
-      local lx,lz=normalize2(nxt.x-node.x,nxt.z-node.z)
-      local l,r=boundsAt(i)
-      local off=(pass==1) and l or r
-      if math.abs(off)*scale<minOff then
-        off=(off>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
+  -- Draw the perimeter of the corridor union: crossing branches are clipped
+  -- and their exposed boundary pieces meet at the actual intersection.
+  local edges=getBoundaryGeometry()
+  if edges then
+    for i=1,#edges do
+      local edge=edges[i]
+      local a=vec2(mx+(edge.a.x-cx)*scale,my+(edge.a.z-cz)*scale)
+      local b=vec2(mx+(edge.b.x-cx)*scale,my+(edge.b.z-cz)*scale)
+      if segVisible(a.x,a.y,b.x,b.y) then
+        ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
       end
-      local px,pz=node.x-lz*off,node.z+lx*off
-      local sx=mx+(px-cx)*scale
-      local sy=my+(pz-cz)*scale
-      if prev and segVisible(prev.x,prev.y,sx,sy) then
-        ui.drawLine(prev,vec2(sx,sy),rgbm(0.55,0.05,0.05,1),3)
-      end
-      prev=vec2(sx,sy)
     end
   end
   -- Drift mode never recolors or classifies the saved route.
@@ -1485,13 +1522,11 @@ local function drawDriftTestMap(q0,q1)
   ui.drawRect(q0,q1,rgbm(0.28,0.30,0.34,1),5)
   for i=1,#g.nodes do
     local j=i%#g.nodes+1
-    if g.leftVisible[i] then
-      ui.drawLine(screen(g.left[i]),screen(g.left[j]),rgbm(0.85,0.12,0.12,1),2)
-    end
-    if g.rightVisible[i] then
-      ui.drawLine(screen(g.right[i]),screen(g.right[j]),rgbm(0.85,0.12,0.12,1),2)
-    end
     ui.drawLine(screen(g.nodes[i]),screen(g.nodes[j]),rgbm(1,0.82,0.05,1),3)
+  end
+  for i=1,#g.boundarySegments do
+    local edge=g.boundarySegments[i]
+    ui.drawLine(screen(edge.a),screen(edge.b),rgbm(0.85,0.12,0.12,1),2)
   end
   if test.active then
     local car=ac.getCar(0)
