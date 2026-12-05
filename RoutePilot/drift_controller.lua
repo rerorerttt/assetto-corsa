@@ -328,11 +328,28 @@ local function planTargetSpeed(p,speed)
       -- The full-body corridor remains the hard geometric limit; speed is
       -- still planned ahead and reduced before tighter curvature.
       local cornerGripFactor=0.90+0.05*clamp(safeNumber(p.cornerWeaveBlend),0,1)
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*cornerGripFactor
+      local lateralLimit
+      local effectiveBrake
+      if state.followReferenceCenterline==true then
+        -- A sustained drift has less lateral reserve than a grip-racing line.
+        -- Plan against a conservative lateral limit and measured braking
+        -- capability so the speed reduction is completed before turn-in.
+        lateralLimit=clamp(
+          math.min(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),8.0)*
+            0.72*cornerGripFactor,4.5,6.0)
+        effectiveBrake=brakeAccel*0.75
+      else
+        lateralLimit=clamp(
+          safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*
+          cornerGripFactor
+        effectiveBrake=brakeAccel
+      end
       local curveSpeed=math.sqrt(lateralLimit/curvature)
-      local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
+      local reactionAndBuildDistance=state.followReferenceCenterline==true and
+        (currentSpeed*0.35+4.0) or currentSpeed*0.25
+      local brakingDistanceAvailable=math.max(0,distance-reactionAndBuildDistance)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
-        2*brakeAccel*brakingDistanceAvailable)
+        2*effectiveBrake*brakingDistanceAvailable)
       if safeSpeed<target then target=safeSpeed end
     end
     distance=distance+5.0
@@ -457,11 +474,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local bodyEnvelope=driftBodyEnvelope
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
-  -- Ordinary driving and the post-pass return target the racing corridor,
-  -- not the legacy left-lane slot. A discrete lane offset is active only
-  -- while a pass or an explicit yield reservation is in progress.
-  p.baseLaneOffset=safeNumber(p.coordinatorOffset,
-    p.baseLaneOffset or roadCenter)
+  local reservedLane=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+    p.coordinatorReturn==true
+  -- AI fast_lane is the reference itself. Its centre is lateral offset zero;
+  -- the midpoint between its two road edges is NOT the AI line and can shift
+  -- the car into a different lane on tracks where fast_lane is off-centre.
+  local referenceCenterMode=state.followReferenceCenterline==true and
+    not reservedLane
+  if referenceCenterMode then
+    p.baseLaneOffset=0.0
+  else
+    p.baseLaneOffset=safeNumber(p.coordinatorOffset,
+      p.baseLaneOffset or roadCenter)
+  end
   p.laneOffset=p.baseLaneOffset
   local laneTarget=p.laneOffset or roadCenter
   local corridorMin,corridorMax=safeCorridorForPreview(
@@ -958,21 +983,21 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- This is a dedicated drift trajectory, stored separately from the normal
-  -- driver's racingPlan. It uses the full recorded corridor for outside-in-out
-  -- arcs; traffic reservations constrain it only during an active manoeuvre.
   local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.coordinatorReturn==true
-  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or mid
+  local referenceCenterMode=state.followReferenceCenterline==true and
+    not reserved and state.testMode~=true
+  -- The AI fast_lane itself is offset zero. Do not substitute the road-edge
+  -- midpoint and do not let the race-line optimiser sweep across the road.
+  local base=reserved and safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or
+    (referenceCenterMode and 0.0 or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.driftPlanTimer=math.max(0,safeNumber(p.driftPlanTimer)-dt)
-  -- The dedicated figure-test mode follows the generated centreline exactly.
-  -- It reuses the full drift physics/controller, but disables the normal
-  -- lateral racing-line optimizer so no periodic sweep or weave is introduced.
   local testShapeMode=state.testMode==true
-  local mode=testShapeMode and "TEST_SHAPE" or (reserved and "RESERVED" or "DRIFT")
-  local fixedOffset=(testShapeMode or reserved) and base or nil
+  local mode=testShapeMode and "TEST_SHAPE" or
+    (reserved and "RESERVED" or (referenceCenterMode and "AI_CENTERLINE" or "DRIFT"))
+  local fixedOffset=(testShapeMode or reserved or referenceCenterMode) and base or nil
   local fixedTransitionDistance=22.0
   if p.driftPlanTimer>0 and p.driftPlanMode==mode and
       ((fixedOffset==nil and p.driftPlanTargetOffset==nil) or
@@ -981,13 +1006,19 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
     return
   end
   if fixedOffset~=nil then
-    local lateralDelta=math.abs(fixedOffset-safeNumber(p.latOff,base))
-    local lateralLimit=clamp(
-      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
-    fixedTransitionDistance=math.max(
-      safeNumber(p.emergencyUntil)>0 and 4.0 or 22.0,
-      math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
-        (safeNumber(p.emergencyUntil)>0 and 0.45 or 1.0))
+    if referenceCenterMode then
+      -- Start from the AI spline centre immediately; never preserve the
+      -- previous left/right racing-lane offset as a starting target.
+      fixedTransitionDistance=22.0
+    else
+      local lateralDelta=math.abs(fixedOffset-safeNumber(p.latOff,base))
+      local lateralLimit=clamp(
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
+      fixedTransitionDistance=math.max(
+        safeNumber(p.emergencyUntil)>0 and 4.0 or 22.0,
+        math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
+          (safeNumber(p.emergencyUntil)>0 and 0.45 or 1.0))
+    end
   end
   -- In RACE mode fixedOffset=nil: every candidate across the recorded
   -- full-body-safe road width remains available to the trajectory optimizer.
@@ -1008,9 +1039,10 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   -- The road centre is only a neutral preference. In RACE mode the
   -- optimizer may select any safe lateral position across the whole road.
   local preferredOffset=base
+  local planStartOffset=referenceCenterMode and 0.0 or safeNumber(p.latOff,base)
   nextPlan,planFailure=DriftLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
+    planStartOffset,preferredOffset,fixedOffset,horizon,7.5,
     previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
