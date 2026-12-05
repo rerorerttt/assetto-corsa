@@ -747,9 +747,9 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f corner=%s localK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f corner=%s localK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
       index, speed, targetSpeed, brake, tostring(inCorner), localCurvature,
-      projection.s, projection.distance, projection.lateral, predictedLateral, safeMin, safeMax,
+      projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, safeMin, safeMax,
       actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
       gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
       p.driftPhase, safe(p.stableHold), edgeRoom)
