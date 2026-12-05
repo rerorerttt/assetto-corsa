@@ -679,8 +679,8 @@ local function updateCar(index, car, dt, log, recover)
     if p.driftPhase ~= "RECOVER" then
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      if math.abs(routeCurvature) > 0.0080 then
-        targetSlide = (routeCurvature >= 0.0 and 1 or -1) * 0.30
+      if driftTurnActive then
+        targetSlide = driftTurnSign * 0.30
       else
         targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
       end
@@ -736,6 +736,7 @@ local function updateCar(index, car, dt, log, recover)
   if p.handbrakePulseTimer > 0.0 then
     handbrake = 1.0
     handbrakePulse = true
+    gas = math.min(gas, 0.55)
   end
   local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(localSample.k))
