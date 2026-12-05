@@ -307,42 +307,49 @@ local function movementDirection(car)
   return moveX, moveZ
 end
 
--- Curvature speed planner. The route is sampled densely enough to catch
--- short hairpins, and the braking envelope starts well before the bend.
--- Straight-line speed is deliberately not capped at 70 m/s (252 km/h).
-local function planDriftSpeed(route, progress, currentSpeed, bodyEnvelope)
-  local maxSpeed = 95.0
-  local target = maxSpeed
-  local decel = DRIFT_PROFILE.brakingDecel
-  local horizon = clamp(currentSpeed * currentSpeed /
-    (2.0 * decel) + 180.0, 180.0, 1800.0)
-  local step = clamp(currentSpeed * 0.045, 2.0, 4.0)
-  local distance = step
-  while distance <= horizon do
-    if not route.loop and progress + distance > route.total then break end
-    local sample = Geometry.sample(route, progress + distance)
-    if not sample then break end
-    local curvature = math.abs(safe(sample.k))
-    if curvature > 0.0080 then
-      local left, right = roadBounds(route.nodes, route.leftBounds,
-        route.rightBounds, route.loopRoute, sample)
-      local usableWidth = math.max(0.0, right - left -
-        2.0 * math.max(0.5, safe(bodyEnvelope, route.bodyEnvelope or 2.3)))
-      local widthFactor = clamp((usableWidth - 0.20) / 2.20, 0.35, 1.0)
-      local curveSpeed = math.sqrt(
-        DRIFT_PROFILE.lateralAccelLimit * widthFactor / curvature)
-      curveSpeed = clamp(curveSpeed, 9.0, maxSpeed)
-      -- Include reaction time and an additional distance reserve so the
-      -- target speed is reached before turn-in, not at the apex.
-      local brakingRoom = math.max(0.0,
-        distance - currentSpeed * 0.25 - clamp(currentSpeed * 0.20, 12.0, 30.0))
-      local reachableSpeed = math.sqrt(curveSpeed * curveSpeed +
-        2.0 * decel * brakingRoom)
-      target = math.min(target, reachableSpeed)
+-- Preview the next real corner as a continuous curvature segment.
+-- Mild curvature is deliberately ignored; only a sustained, tight bend can
+-- request the single handbrake initiation pulse.
+local function previewDriftCorner(route, progress, currentSpeed)
+  local step, horizon = 2.5, 260.0
+  local threshold, severeThreshold = 0.0105, 0.0200
+  local runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
+  local function finishRun()
+    if runStart ~= nil and peakK >= severeThreshold and runLength >= 10.0 then
+      local targetSpeed = clamp(math.sqrt(6.5 / peakK), 10.0, 25.0)
+      return {
+        distance = runStart, length = runLength, peakK = peakK,
+        sign = peakSign, targetSpeed = targetSpeed
+      }
     end
-    distance = distance + step
+    return nil
   end
-  return clamp(target, 9.0, maxSpeed)
+  local d = 0.0
+  while d <= horizon do
+    if not route.loop and progress + d > route.total then break end
+    local sample = Geometry.sample(route, progress + d)
+    if not sample then break end
+    local k = safe(sample.k)
+    local magnitude = math.abs(k)
+    if magnitude >= threshold then
+      if runStart == nil then
+        runStart, runLength, peakK, peakSign = d, 0.0, magnitude, k >= 0 and 1 or -1
+      else
+        runLength = d - runStart
+        if magnitude > peakK then
+          peakK, peakSign = magnitude, k >= 0 and 1 or -1
+        end
+      end
+    elseif runStart ~= nil then
+      local found = finishRun()
+      if found then return found end
+      runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
+    end
+    d = d + step
+  end
+  local found = finishRun()
+  if found then return found end
+  return nil
 end
 
 local function updateCar(index, car, dt, log, recover)
@@ -455,6 +462,12 @@ local function updateCar(index, car, dt, log, recover)
   local routeTx, routeTz = normalize(routeAhead.tx, routeAhead.tz)
   local routeCurvature = safe(routeAhead.k)
 
+  local cornerPreview = previewDriftCorner(activeRoute, projection.s, speed)
+  local previewIsNear = cornerPreview ~= nil and cornerPreview.distance <= 65.0
+  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0080
+  local driftTurnSign = previewIsNear and cornerPreview.sign or
+    (math.abs(routeCurvature) >= 0.0080 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
+
   local bodyX = safe(car.look and car.look.x)
   local bodyZ = safe(car.look and car.look.z, 1.0)
   bodyX, bodyZ = normalize(bodyX, bodyZ)
@@ -479,8 +492,8 @@ local function updateCar(index, car, dt, log, recover)
     if speed >= 6.0 then
       p.driftPhase = "INITIATE"
       p.phaseTimer = 0.0
-      if math.abs(routeCurvature) > 0.0080 then
-        p.driftSign = routeCurvature >= 0.0 and 1 or -1
+      if driftTurnActive then
+        p.driftSign = driftTurnSign
       elseif p.driftSign == 0 then
         p.driftSign = 1
       end
@@ -488,9 +501,8 @@ local function updateCar(index, car, dt, log, recover)
   elseif p.driftPhase == "INITIATE" then
     local t = clamp(p.phaseTimer / DRIFT_PROFILE.initiateDuration, 0.0, 1.0)
     local eased = t * t * (3.0 - 2.0 * t)
-    local cornerSign = math.abs(routeCurvature) > 0.0080 and
-      (routeCurvature >= 0.0 and 1 or -1) or p.driftSign
-    local slideAngle = math.abs(routeCurvature) > 0.0080 and
+    local cornerSign = driftTurnActive and driftTurnSign or p.driftSign
+    local slideAngle = driftTurnActive and
       DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle
     targetSlide = cornerSign * slideAngle * eased
     if t >= 1.0 then
@@ -499,8 +511,8 @@ local function updateCar(index, car, dt, log, recover)
       p.stableHold = 0.0
     end
   elseif p.driftPhase == "HOLD" then
-    local inCorner = math.abs(routeCurvature) > 0.0080
-    local cornerSign = routeCurvature >= 0.0 and 1 or -1
+    local inCorner = driftTurnActive
+    local cornerSign = driftTurnSign
     if inCorner then p.driftSign = cornerSign end
     targetSlide = (inCorner and cornerSign or p.driftSign) *
       (inCorner and DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle)
@@ -534,8 +546,8 @@ local function updateCar(index, car, dt, log, recover)
     -- Keep a small, curvature-aligned drift target while recovering in a bend.
     -- Snapping targetSlide to zero created a large slideRate impulse that
     -- fought the countersteer precisely when the car was near the boundary.
-    if math.abs(routeCurvature) > 0.0080 then
-      targetSlide = (routeCurvature >= 0.0 and 1 or -1) * 0.30
+    if driftTurnActive then
+      targetSlide = driftTurnSign * 0.30
     else
       targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
     end
@@ -575,18 +587,17 @@ local function updateCar(index, car, dt, log, recover)
   local predictedLateral = projection.lateral + lateralVelocity * 0.65
   -- Positive route curvature is a left turn; projection.lateral is positive
   -- on the left side of the route. Move onto the inside before turn-in.
-  local cornerProbe = Geometry.sample(activeRoute, projection.s + 28.0) or routeAhead
-  local cornerK = safe(cornerProbe.k)
-  local insideSign = math.abs(cornerK) >= 0.0080 and
-    (cornerK > 0.0 and 1.0 or -1.0) or 0.0
-  local insideLineOffset = insideSign * 0.45
-  -- The body envelope already accounts for the nose swinging outside;
-  -- the centre of mass is placed slightly inside, never on the outer edge.
-  local driftInsideOffset = halfLength * math.sin(targetSlide)
-  local targetLateral = clamp(insideLineOffset + driftInsideOffset,
-    safeMin + 0.15, safeMax - 0.15)
-  if safeMin + 0.15 > safeMax - 0.15 then
-    targetLateral = (safeMin + safeMax) * 0.5
+  local insideSign = previewIsNear and cornerPreview.sign or
+    (math.abs(routeCurvature) >= 0.0080 and (routeCurvature > 0 and 1 or -1) or 0)
+  -- Keep the vehicle footprint centred in the actual recorded corridor.
+  -- A small inside bias is enough; never add the body-length drift offset,
+  -- which previously pushed the car's nose/body against the outer wall.
+  local corridorCenter = (safeMin + safeMax) * 0.5
+  local insideBias = clamp(insideSign * 0.22, -0.22, 0.22)
+  local targetLateral = clamp(corridorCenter + insideBias,
+    safeMin + 0.35, safeMax - 0.35)
+  if safeMin + 0.35 > safeMax - 0.35 then
+    targetLateral = corridorCenter
   end
   local lateralError = predictedLateral - targetLateral
 
@@ -700,15 +711,35 @@ local function updateCar(index, car, dt, log, recover)
       if gripOK then p.rearGripDecrease = gripTarget end
     end
   end
-  -- Drift Mode is a continuous power-over mode: no speed planner,
-  -- throttle lift or service brake is allowed to cancel the rear slide.
-  -- Speed is managed by the car/route dynamics and rear-wheelspin feedback.
-  local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
-  local localCurvature = math.abs(safe(localSample.k))
-  local inCorner = localCurvature >= 0.0080
-  local targetSpeed = 95.0
+  -- A single short handbrake pulse is scheduled before a sustained hairpin.
+  -- It is never repeated while entering or travelling through that same bend.
+  p.handbrakeCooldown = math.max(0.0, (p.handbrakeCooldown or 0.0) - dt)
+  p.handbrakePulseTimer = math.max(0.0, (p.handbrakePulseTimer or 0.0) - dt)
+  local targetSpeed = cornerPreview and cornerPreview.targetSpeed or 95.0
   local brake = 0.0
   local handbrake = 0.0
+  local handbrakePulse = false
+  if cornerPreview and cornerPreview.distance > 1.0 and
+      cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
+      speed > cornerPreview.targetSpeed + 2.0 and
+      p.handbrakeCooldown <= 0.0 and p.handbrakePulseTimer <= 0.0 then
+    p.handbrakePulseTimer = clamp(
+      (speed - cornerPreview.targetSpeed) / 55.0, 0.14, 0.30)
+    p.handbrakeCooldown = 8.0
+    handbrakePulse = true
+    if log then
+      log("DRIFT_HANDBRAKE_PREP id=%d entry=%.1f curve=%.1f peakK=%.5f speed=%.1f target=%.1f pulse=%.2f",
+        index, cornerPreview.distance, cornerPreview.length, cornerPreview.peakK,
+        speed, cornerPreview.targetSpeed, p.handbrakePulseTimer)
+    end
+  end
+  if p.handbrakePulseTimer > 0.0 then
+    handbrake = 1.0
+    handbrakePulse = true
+  end
+  local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
+  local localCurvature = math.abs(safe(localSample.k))
+  local inCorner = localCurvature >= 0.0105
   local ok, controls = pcall(ac.overrideCarControls, index)
   if ok and controls then
     controls.combineAxis = false
@@ -722,8 +753,12 @@ local function updateCar(index, car, dt, log, recover)
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f corner=%s localK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
-      index, speed, targetSpeed, brake, tostring(inCorner), localCurvature,
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+      index, speed, targetSpeed, brake, handbrake, tostring(handbrakePulse),
+      tostring(inCorner), localCurvature,
+      cornerPreview and cornerPreview.distance or -1.0,
+      cornerPreview and cornerPreview.length or 0.0,
+      cornerPreview and cornerPreview.peakK or 0.0,
       projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, safeMin, safeMax,
       actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
       gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
