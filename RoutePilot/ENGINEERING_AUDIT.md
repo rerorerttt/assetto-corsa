@@ -106,3 +106,12 @@ Static checks only. No Lua/LuaJIT compiler or Assetto Corsa/CSP runtime is avail
 ## Drift 0.30 review — remaining validation limits
 
 The drift controller now has predictive curvature/corridor speed planning, but this is still a bounded heuristic rather than a vehicle-specific optimal-control solution. The planner uses a conservative fixed lateral-acceleration estimate and braking estimate; actual braking force, tyre grip, steering ratio, differential behaviour, and engine torque vary by car and cannot be guaranteed from route geometry alone. The body-envelope check and saved corridor constrain the target, but they cannot mathematically guarantee zero excursions for every car/track/surface combination. In-game logs and repeated tests are required before calling the behaviour stable. No runtime test has been performed for Drift 0.30 in this environment.
+
+
+## 2026-12-05 Drift Mode speed-planning correction
+
+- Removed the accidental 70 m/s (252 km/h) straight-line speed ceiling from the drift planner; straight-road planning now permits up to 95 m/s (342 km/h), while bend speed remains curvature- and corridor-dependent.
+- Increased the lookahead sampling density to 2–4 m and expanded the braking horizon to 1,800 m, with a conservative 4.0 m/s² deceleration estimate plus reaction-time and distance reserves. This is intended to schedule deceleration on the approach to a bend.
+- Added a local-curvature gate: once the car is committed to a bend, service braking is released; overspeed is handled by a progressive throttle lift with a 0.62 minimum throttle to avoid killing rear-wheel drive. Pre-turn braking remains smooth and is capped at 0.88.
+- Added corner and localK to DRIFT_CAR telemetry so logs distinguish approach braking from in-corner throttle regulation.
+- Static source checks only. The controller has not been run in Assetto Corsa/CSP in this environment; actual corner-entry speed, grip and wall clearance still require a game-session trace.
