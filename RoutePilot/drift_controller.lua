@@ -109,14 +109,22 @@ local function routeProjection(car, hintSeg, allowGlobal, hintProgress, speed, d
     local segment=math.floor(scaled)+1
     local t=scaled-math.floor(scaled)
     if segment>nodeCount then segment=1;t=0 end
-    local steps=route.steps or 8
-    local sub=t*steps
-    local subIndex=math.floor(sub)
-    local subT=sub-subIndex
-    local sampleIndex=1+(segment-1)*steps+subIndex
-    sampleIndex=clamp(sampleIndex,1,#route.samples-1)
-    local a,b=route.samples[sampleIndex],route.samples[sampleIndex+1]
-    local routeDistance=a.s+(b.s-a.s)*subT
+    local targetKey=(segment-1)+t
+    local samples=route.samples
+    local lo,hi=1,#samples
+    while lo<hi do
+      local mid=math.floor((lo+hi)*0.5)
+      local sample=samples[mid]
+      local key=(sample.seg-1)+sample.t
+      if key<targetKey then lo=mid+1 else hi=mid end
+    end
+    local b=samples[lo]
+    local a=samples[math.max(1,lo-1)]
+    local keyA=(a.seg-1)+a.t
+    local keyB=(b.seg-1)+b.t
+    local fraction=keyB>keyA+1e-9 and
+      clamp((targetKey-keyA)/(keyB-keyA),0,1) or 0
+    local routeDistance=a.s+(b.s-a.s)*fraction
     local sample=Geometry.sample(route,routeDistance)
     if not sample then return nil end
     local dx=car.position.x-sample.x
@@ -2527,7 +2535,8 @@ function Drift.update(carIndex, car, dt)
   if projectionHint==nil then allowGlobal=true end
   local progress, projectedLateral, projectedSeg, _, projectionDistance =
     routeProjection(car,p.segIdx,allowGlobal,projectionHint,speed,dt,recovering)
-  if progress==nil and not p.spawnSeeded and previousRouteProgress~=nil then
+  if state.followReferenceCenterline~=true and progress==nil and
+      not p.spawnSeeded and previousRouteProgress~=nil then
     -- Off-track recovery may use a nearby global projection, but only when
     -- heading and route-progress continuity agree. This avoids jumping to a
     -- different branch at a crossing while still allowing a car to rejoin.
