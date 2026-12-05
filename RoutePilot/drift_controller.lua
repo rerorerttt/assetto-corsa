@@ -20,14 +20,14 @@ local DRIFT_PROFILE = {
   rearGripBase = 0.16,
   rearGripMin = 0.06,
   rearGripMax = 0.30,
-  slideAngleMax = 0.58,
+  slideAngleMax = 0.74,
   straightSlideAngle = 0.34,
-  cornerSlideAngle = 0.52,
+  cornerSlideAngle = 0.70,
   lateralAccelLimit = 7.5,
   brakingDecel = 4.0,
   planningDistance = 120.0,
   transitionDuration = 1.35,
-  initiateDuration = 1.25,
+  initiateDuration = 0.72,
   counterSteerGain = 0.68,
   holdBeforeFlip = 4.5,
 }
@@ -549,7 +549,7 @@ local function updateCar(index, car, dt, log, recover)
 
   local slideRate = 0.0
   if dt > 1e-4 then
-    slideRate = clamp((targetSlide - p.lastTargetSlide) / dt, -0.55, 0.55)
+    slideRate = clamp((targetSlide - p.lastTargetSlide) / dt, -1.20, 1.20)
   end
   -- The final slide-rate is committed after the boundary safety checks.
 
@@ -652,7 +652,7 @@ local function updateCar(index, car, dt, log, recover)
     p.phaseTimer = 0.0
     targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
   end
-  if edgeRoom < 1.20 or math.abs(actualSlip) > 0.82 or
+  if edgeRoom < 0.35 or math.abs(actualSlip) > 0.82 or
       (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 2.20) then
     if p.driftPhase ~= "RECOVER" then
       p.driftPhase = "RECOVER"
@@ -665,7 +665,7 @@ local function updateCar(index, car, dt, log, recover)
     end
   end
   slideRate = dt > 1e-4 and
-    clamp((targetSlide - (p.lastTargetSlide or 0.0)) / dt, -0.55, 0.55) or 0.0
+    clamp((targetSlide - (p.lastTargetSlide or 0.0)) / dt, -1.20, 1.20) or 0.0
   p.lastTargetSlide = targetSlide
 
   if edgeRoom < 0.65 then
@@ -710,30 +710,26 @@ local function updateCar(index, car, dt, log, recover)
   end
   local overspeed = speed - targetSpeed
   local brake = 0.0
-  -- Do not brake the car out of its drift initiation. First establish a real
-  -- velocity/body slip angle and rear-wheelspin; then decelerate with
-  -- left-foot braking while retaining engine torque at the driven axle.
+  -- Speed reduction is forbidden until a real slide is measured. During
+  -- initiation the driven axle gets full throttle and no brake, so the car
+  -- can rotate into the bend instead of being slowed before turn-in.
   local slideEstablished = p.slideEstablished == true
   if overspeed > 0.4 then
     if not slideEstablished then
-      -- Initiation has priority: keep the rear tyres driven until the car
-      -- has actually rotated into a controllable slide.
-      gas = math.max(gas, edgeRoom > 0.65 and 0.82 or 0.62)
+      gas = 1.0
       brake = 0.0
-    elseif not inCorner then
-      -- Once the slide is established, shed speed on the approach without
-      -- cancelling rear-wheel torque. This is deliberate left-foot braking.
-      brake = clamp((overspeed - 0.4) * 0.42, 0.0, 0.88)
-      gas = math.max(gas, edgeRoom > 0.65 and 0.72 or 0.58)
-    elseif overspeed > 2.5 or edgeRoom < 0.35 then
-      -- Brake the already-sliding car, but keep the driven wheels spinning.
-      brake = clamp((overspeed - 1.0) * 0.20, 0.0, 0.80)
-      if edgeRoom < 0.35 then brake = math.max(brake, 0.30) end
-      gas = math.max(gas, edgeRoom > 0.65 and 0.68 or 0.55)
     else
-      -- Maintain power-over while using throttle modulation for small
-      -- speed errors; do not use the brake for routine drift control.
-      gas = math.max(gas, clamp(0.84 - overspeed * 0.012, 0.68, 0.84))
+      -- Once the body/velocity slip is established, first lift completely.
+      -- Use the brake only for substantial overspeed or imminent boundary
+      -- loss; never combine braking with throttle and kill the speed target
+      -- by holding the accelerator open.
+      gas = 0.0
+      if overspeed > 2.5 then
+        brake = clamp((overspeed - 2.5) * 0.24, 0.0, 0.72)
+      end
+      if edgeRoom < 0.35 then
+        brake = math.max(brake, 0.30)
+      end
     end
   end
   local handbrake = 0.0
