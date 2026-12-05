@@ -24,7 +24,7 @@ local DRIFT_PROFILE = {
   straightSlideAngle = 0.34,
   cornerSlideAngle = 0.52,
   lateralAccelLimit = 7.5,
-  brakingDecel = 7.0,
+  brakingDecel = 5.0,
   planningDistance = 120.0,
   transitionDuration = 1.35,
   initiateDuration = 1.25,
@@ -316,7 +316,7 @@ local function planDriftSpeed(route, progress, currentSpeed)
   -- At very high speed the braking horizon must grow with v²; a fixed 120 m
   -- preview cannot protect a car approaching a hairpin at 300+ km/h.
   local horizon = clamp(currentSpeed * currentSpeed /
-    (2.0 * DRIFT_PROFILE.brakingDecel) + 80.0, 120.0, 850.0)
+    (2.0 * DRIFT_PROFILE.brakingDecel) + 100.0, 120.0, 1100.0)
   local step = clamp(currentSpeed * 0.075, 3.0, 7.0)
   local distance = step
   while distance <= horizon do
@@ -674,11 +674,11 @@ local function updateCar(index, car, dt, log, recover)
     targetSpeed = math.max(8.0, targetSpeed * edgeScale)
   end
   local overspeed = speed - targetSpeed
-  local brake = clamp((overspeed - 0.6) * 0.28, 0.0, 0.62)
+  local brake = clamp((overspeed - 0.6) * 0.32, 0.0, 0.78)
   -- Keep some drive torque during deceleration so the rear tyres remain
   -- loaded and spinning; never use the handbrake as a corner-speed control.
   if brake > 0.05 then
-    gas = math.max(0.34, gas - brake * 0.78)
+    gas = math.max(0.28, gas - brake * 0.72)
   end
   local handbrake = 0.0
   local ok, controls = pcall(ac.overrideCarControls, index)
