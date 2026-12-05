@@ -80,6 +80,7 @@ end
 local function stopDriftMode(reason)
   if not state.driftMode then return end
   state.driftMode=false
+  state.driftUsingAISpline=false
   if Drift then Drift.releaseAll() end
   state.p={}
   aiDriftState.p={}
@@ -402,7 +403,7 @@ local function recordSecondTelemetry(sim)
   else
     for i=0,sim.carsCount-1 do
       local car=ac.getCar(i)
-      local p=state.driftMode and aiDriftState.p[i] or state.p[i]
+      local p=(state.driftUsingAISpline and aiDriftState.p[i]) or state.p[i]
       if car and car.isActive and car.isAIControlled and p then
         if state.driftMode and Drift and Drift.telemetryLine then
           writeLog(Drift.telemetryLine(i,car,p))
@@ -982,6 +983,7 @@ local function startDriftMode()
   if nodes then
     state.p={}
   end
+  state.driftUsingAISpline=nodes~=nil
   state.driftMode=true
   state.status=source=="AI_SPLINE" and "Дрифт: AI fast_lane" or
     "Дрифт: сохранённая линия (AI fast_lane недоступна)"
