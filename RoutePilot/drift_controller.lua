@@ -98,6 +98,35 @@ end
 local function routeProjection(car, hintSeg, allowGlobal, hintProgress, speed, dt, recovery)
   refreshRouteMetrics()
   if not state.routeGeometry then return nil end
+  if state.followReferenceCenterline==true then
+    if type(ac.worldCoordinateToTrackProgress)~="function" then return nil end
+    local ok,aiProgress=pcall(ac.worldCoordinateToTrackProgress,car.position)
+    if not ok or type(aiProgress)~="number" or aiProgress<0 then return nil end
+    aiProgress=aiProgress-math.floor(aiProgress)
+    local nodeCount=#state.nodes
+    local route=state.routeGeometry
+    local scaled=aiProgress*nodeCount
+    local segment=math.floor(scaled)+1
+    local t=scaled-math.floor(scaled)
+    if segment>nodeCount then segment=1;t=0 end
+    local steps=route.steps or 8
+    local sub=t*steps
+    local subIndex=math.floor(sub)
+    local subT=sub-subIndex
+    local sampleIndex=1+(segment-1)*steps+subIndex
+    sampleIndex=clamp(sampleIndex,1,#route.samples-1)
+    local a,b=route.samples[sampleIndex],route.samples[sampleIndex+1]
+    local routeDistance=a.s+(b.s-a.s)*subT
+    local sample=Geometry.sample(route,routeDistance)
+    if not sample then return nil end
+    local dx=car.position.x-sample.x
+    local dz=car.position.z-sample.z
+    local lateral=dx*(-sample.tz)+dz*sample.tx
+    local distance=math.sqrt(dx*dx+dz*dz)
+    if recovery and distance>100.0 then return nil end
+    return routeDistance,lateral,sample.seg,sample.t,distance,
+      sample.tx,sample.tz
+  end
   local locked=allowGlobal ~= true and hintProgress ~= nil
   local projectionSpeed=speed or safeNumber(car.speedMs)
   local projectionDt=dt or 0.05
@@ -148,6 +177,8 @@ local function newPersonality(carIndex)
   local p = {
     segIdx = 1, cruiseSpeed = math.huge, brakeAccelEstimate = CFG.BRAKE_ACCEL,
     accelEstimate = 4.0, lateralAccelLimit = CFG.MAX_LATERAL_ACCEL,
+    baseLaneOffset = state.followReferenceCenterline==true and 0.0 or nil,
+    laneOffset = state.followReferenceCenterline==true and 0.0 or nil,
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -193,8 +224,8 @@ local function newPersonality(carIndex)
     state.spawnHints[carIndex]=nil
   end
   state.p[carIndex] = p
-  H.log("CAR_INIT id=%d lane=LEFT cruise=PHYSICS_LIMITED",
-    carIndex)
+  H.log("CAR_INIT id=%d lane=%s cruise=PHYSICS_LIMITED",
+    carIndex,state.followReferenceCenterline==true and "AI_CENTERLINE" or "LEFT")
 end
 
 local function readVehicleDynamics(car, p, dt)
@@ -284,80 +315,86 @@ end
 local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
-  if not route or not p.routeProgress then return 11.0 end
-  -- Drift mode deliberately builds speed while weaving between the
-  -- usable lane centres. The added speed is still capped by the combined
-  -- road-corner and weave curvature evaluated below.
-  local zigzagBoost=(p.zigzagActive and 2.5 or 0.0)
-  local target=p.cruiseSpeed+zigzagBoost
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+  if not route or p.routeProgress==nil then return 11.0 end
+
   local currentSpeed=math.max(0,safeNumber(speed))
-  local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
-  local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
+  local referenceMode=state.followReferenceCenterline==true
+  local measuredBrake=clamp(
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+  local brakeAccel=referenceMode and measuredBrake*0.68 or measuredBrake
+  local lateralLimit=referenceMode and clamp(
+    math.min(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),8.0)*0.70,
+    4.0,5.8) or clamp(
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local planAdvance=p.driftPlanStartProgress and
+    math.max(0,routeGap(p.driftPlanStartProgress,p.routeProgress)) or 0
+
+  -- Build a distance-indexed speed envelope, then propagate every future
+  -- corner limit backwards. Independent point checks miss a tighter second
+  -- corner behind a first one and can postpone braking until turn-in.
+  local spacing=2.5
+  local horizon=clamp(math.max(150.0,currentSpeed*2.4+90.0),150.0,240.0)
+  local count=math.floor(horizon/spacing)
+  local curveLimits={}
+  local function pathSample(distance)
+    if referenceMode then
+      return Geometry.sample(route,p.routeProgress+distance)
+    end
+    local planDistance=distance+planAdvance
+    if p.driftPlan and planDistance>=0 and planDistance<=p.driftPlan.horizon then
+      local planned=DriftLine.sample(p.driftPlan,planDistance)
+      if planned then return planned end
+    end
+    return Geometry.sample(route,p.routeProgress+distance)
+  end
+  local function pointCurvature(a,b,c)
+    if not a or not b or not c then return 0 end
+    local abx,abz=b.x-a.x,b.z-a.z
+    local bcx,bcz=c.x-b.x,c.z-b.z
+    local ab=math.sqrt(abx*abx+abz*abz)
+    local bc=math.sqrt(bcx*bcx+bcz*bcz)
+    local acx,acz=c.x-a.x,c.z-a.z
+    local ac=math.sqrt(acx*acx+acz*acz)
+    if ab<0.05 or bc<0.05 or ac<0.05 then return 0 end
+    local cross=abx*bcz-abz*bcx
+    return 2.0*cross/(ab*bc*ac)
+  end
+  local maximumSpeed=90.0
+  for i=0,count do
+    local distance=i*spacing
+    local curvature=math.abs(pointCurvature(
+      pathSample(distance-spacing),pathSample(distance),
+      pathSample(distance+spacing)))
+    local limit=maximumSpeed
+    if curvature>0.00025 then
+      limit=math.sqrt(lateralLimit/curvature)
+    end
+    curveLimits[i+1]=math.min(maximumSpeed,limit)
+  end
+
+  local allowed={}
+  allowed[count+1]=curveLimits[count+1]
+  for i=count,0,-1 do
+    local nextSpeed=allowed[i+2] or allowed[count+1]
+    local reachable=math.sqrt(nextSpeed*nextSpeed+
+      2.0*brakeAccel*spacing)
+    allowed[i+1]=math.min(curveLimits[i+1],reachable)
+  end
+
+  local reactionDistance=referenceMode and
+    (currentSpeed*0.40+4.0) or currentSpeed*0.20
+  local reactionIndex=clamp(
+    math.floor(reactionDistance/spacing)+1,1,count+1)
+  local target=math.min(curveLimits[1],allowed[reactionIndex])
   if p.driftPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.driftPlanBlockedDistance-10.0)
-    local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
-    target=math.min(target,corridorSpeed)
+    target=math.min(target,math.sqrt(2.0*brakeAccel*stoppingRoom))
   end
-  local distance=0
-  while distance<=horizon do
-    local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,p.routeProgress) or 0
-    local planDistance=distance+math.max(0,planAdvance)
-    local planned=p.driftPlan and planDistance<=p.driftPlan.horizon and
-      DriftLine.sample(p.driftPlan,planDistance) or nil
-    local roadSample=Geometry.sample(route,p.routeProgress+distance)
-    local sample=planned or roadSample
-    if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
-    if p.zigzagActive and safeNumber(p.driftWeaveProgress)<32.0 then
-      -- Account for the single, finite lateral set-up arc. Once the car has
-      -- moved to its chosen drift side, this contribution becomes zero:
-      -- there is no periodic left/right path curvature to brake for.
-      local transitionCurvature=safeNumber(p.zigzagAmplitude)*6.0/(32.0*32.0)
-      curvature=curvature+transitionCurvature
-    end
-    local curvatureThreshold=state.followReferenceCenterline==true and
-      0.0005 or math.max(CFG.CURVE_MIN,0.0018)
-    if curvature>curvatureThreshold then
-      -- Use most of the measured lateral grip in a sustained drift arc.
-      -- The full-body corridor remains the hard geometric limit; speed is
-      -- still planned ahead and reduced before tighter curvature.
-      local cornerGripFactor=0.90+0.05*clamp(safeNumber(p.cornerWeaveBlend),0,1)
-      local lateralLimit
-      local effectiveBrake
-      if state.followReferenceCenterline==true then
-        -- A sustained drift has less lateral reserve than a grip-racing line.
-        -- Plan against a conservative lateral limit and measured braking
-        -- capability so the speed reduction is completed before turn-in.
-        lateralLimit=clamp(
-          math.min(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),8.0)*
-            0.72*cornerGripFactor,4.5,6.0)
-        effectiveBrake=brakeAccel*0.75
-      else
-        lateralLimit=clamp(
-          safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*
-          cornerGripFactor
-        effectiveBrake=brakeAccel
-      end
-      local curveSpeed=math.sqrt(lateralLimit/curvature)
-      local reactionAndBuildDistance=state.followReferenceCenterline==true and
-        (currentSpeed*0.35+4.0) or currentSpeed*0.25
-      local brakingDistanceAvailable=math.max(0,distance-reactionAndBuildDistance)
-      local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
-        2*effectiveBrake*brakingDistanceAvailable)
-      if safeSpeed<target then target=safeSpeed end
-    end
-    distance=distance+5.0
-    if not route.loop and p.routeProgress+distance>=route.total then break end
-  end
-  return math.max(0,target)
+  p.speedPlanTarget=target
+  p.speedPlanReactionDistance=reactionDistance
+  p.speedPlanCurvature=pointCurvature(
+    pathSample(0),pathSample(spacing),pathSample(spacing*2))
+  return math.max(0,math.min(target,safeNumber(p.cruiseSpeed,maximumSpeed)))
 end
 
 local function routeBoundsAtSample(sample)
@@ -496,21 +533,31 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
-  local planAdvance=p.driftPlanStartProgress and routeGap(p.driftPlanStartProgress,projection.s) or 0
-  local currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
-    DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
+  local planAdvance=p.driftPlanStartProgress and
+    routeGap(p.driftPlanStartProgress,projection.s) or 0
   local targetPlanDistance=ahead+math.max(0,planAdvance)
-  local raceTarget=p.driftPlan and targetPlanDistance<=p.driftPlan.horizon and
-    DriftLine.sample(p.driftPlan,targetPlanDistance) or nil
-  if raceTarget then
-    p.raceOffsetRaw=raceTarget.offset
-    p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
-    p.laneOffsetCurrent=p.raceOffsetCurrent
+  local currentRace,raceTarget
+  if referenceCenterMode then
+    currentRace=Geometry.sample(route,projection.s+math.max(0,planAdvance))
+    raceTarget=Geometry.sample(route,projection.s+targetPlanDistance)
+    p.raceOffsetRaw=0.0
+    p.raceOffsetCurrent=0.0
+    p.laneOffsetCurrent=0.0
   else
-    local maxStep=1.8*math.max(0,dt or 0)
-    local previousOffset=p.laneOffsetCurrent or laneTarget
-    p.laneOffsetCurrent=previousOffset+
-      clamp(laneTarget-previousOffset,-maxStep,maxStep)
+    currentRace=p.driftPlan and planAdvance<=p.driftPlan.horizon and
+      DriftLine.sample(p.driftPlan,math.max(0,planAdvance)) or nil
+    raceTarget=p.driftPlan and targetPlanDistance<=p.driftPlan.horizon and
+      DriftLine.sample(p.driftPlan,targetPlanDistance) or nil
+    if raceTarget then
+      p.raceOffsetRaw=raceTarget.offset
+      p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
+      p.laneOffsetCurrent=p.raceOffsetCurrent
+    else
+      local maxStep=1.8*math.max(0,dt or 0)
+      local previousOffset=p.laneOffsetCurrent or laneTarget
+      p.laneOffsetCurrent=previousOffset+
+        clamp(laneTarget-previousOffset,-maxStep,maxStep)
+    end
   end
 
   -- The drift trajectory is the velocity path. Keep it on its dedicated
@@ -525,7 +572,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.steeringTargetDistance=targetDist
   p.steeringTargetSource=raceTarget and "DRIFT_PLAN" or "ROUTE_SPLINE"
   p.steeringTargetPlanDistance=targetPlanDistance
-  p.steeringTargetOffset=raceTarget and raceTarget.offset or laneTarget
+  p.steeringTargetOffset=referenceCenterMode and 0.0 or
+    (raceTarget and raceTarget.offset or laneTarget)
   p.zigzagActive=false
   p.zigzagAmplitude=0
   p.zigzagTargetOffset=p.steeringTargetOffset
@@ -1044,7 +1092,8 @@ local function updateDriftPlan(carIndex,car,p,speed,dt)
   local planStartOffset=referenceCenterMode and 0.0 or safeNumber(p.latOff,base)
   nextPlan,planFailure=DriftLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    planStartOffset,preferredOffset,fixedOffset,horizon,7.5,
+    planStartOffset,preferredOffset,fixedOffset,horizon,
+    referenceCenterMode and 3.0 or 7.5,
     previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
@@ -1129,7 +1178,8 @@ local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
 end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
-  local laneOffset=safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
+  local laneOffset=state.followReferenceCenterline==true and 0.0 or
+    safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
   p.trafficTargetOffset=laneOffset
   local gap,leaderSpeed,leaderIndex,leaderLateral=
     carAheadInLane(carIndex,car,laneOffset)
@@ -1500,6 +1550,30 @@ end
 function Drift.prepareTraffic(sim,driveOrder,dt)
   refreshRouteMetrics()
   if not sim or not state.routeGeometry then return end
+  if state.followReferenceCenterline==true then
+    -- Ordinary AI-spline drift has one geometric reference: fast_lane.
+    -- The traffic lane allocator previously initialized every car in the
+    -- leftmost slot, then kept it there through PASS/RETURN reservations.
+    -- Do not run lane allocation or lateral passing in this mode; the
+    -- longitudinal same-line follower still brakes in updateTrafficControl().
+    for _,index in ipairs(driveOrder or {}) do
+      local p=state.p[index]
+      if p then
+        p.coordinatedLane=nil
+        p.homeLane=nil
+        p.coordinatorOffset=nil
+        p.coordinatorTargetLane=nil
+        p.coordinatorFromLane=nil
+        p.coordinatorReturn=false
+        p.passTargetIndex=nil
+        p.yieldingFor=nil
+        p.coordinatorConflictSpeed=nil
+        p.baseLaneOffset=0.0
+        p.laneOffset=0.0
+      end
+    end
+    return
+  end
   local records={}
   local managedSet={}
   for _,index in ipairs(driveOrder or {}) do
