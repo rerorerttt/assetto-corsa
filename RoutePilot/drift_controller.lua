@@ -29,7 +29,8 @@ local DRIFT_PROFILE = {
   transitionDuration = 1.20,
   initiateDuration = 0.62,
   counterSteerGain = 0.78,
-  holdBeforeFlip = 7.5,
+  centerlineGain = 0.38,
+  centerlineDamping = 0.22,
 }
 
 local function clamp(v, lo, hi)
@@ -409,7 +410,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       phaseTimer = 0.0,
       stableHold = 0.0,
       straightKickDone = false,
-      straightKickCount = 0
+      straightKickCount = 0,
+      handbrakeKickSteerTimer = 0.0,
+      handbrakeKickSteerSign = 0
     }
     cars[index] = p
   end
@@ -648,14 +651,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     else
       p.stableHold = 0.0
     end
-    local routeStraightEnough = math.abs(routeCurvature) < 0.0080
-    if not inCorner and p.phaseTimer >= DRIFT_PROFILE.holdBeforeFlip and
-        p.stableHold >= 0.70 and routeStraightEnough and
-        math.abs(projection.lateral) < 0.90 and speed > 8.0 then
-      p.driftPhase = "TRANSITION"
-      p.phaseTimer = 0.0
-      p.stableHold = 0.0
-    end
+    -- Keep one sustained drift direction on straights. Automatic timed flips
+    -- caused repeated left-right oscillation instead of a continuous slide.
   elseif p.driftPhase == "TRANSITION" then
     local t = clamp(p.phaseTimer / DRIFT_PROFILE.transitionDuration, 0.0, 1.0)
     local eased = t * t * (3.0 - 2.0 * t)
@@ -832,8 +829,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- back toward the corridor centre. The correction grows before the car
   -- reaches a boundary, and is clamped so it cannot create a snap turn.
   local velocityHeadingCorrection = clamp(
-    -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
-    -0.48, 0.48)
+    -math.atan(DRIFT_PROFILE.centerlineGain * lateralError +
+      DRIFT_PROFILE.centerlineDamping * lateralVelocity),
+    -0.58, 0.58)
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
@@ -845,7 +843,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- change of drift angle. Heading feedback only stabilizes the body around
   -- that target; it does not replace the velocity-path objective above.
   local yawRateTarget = routeCurvature * speed - slideRate +
-    bodyHeadingError * 2.2
+    bodyHeadingError * 2.8
   local yawRate = -safe(car.localAngularVelocity and
     car.localAngularVelocity.y)
   local yawAlpha = clamp(dt / (0.10 + math.max(0.0, dt)), 0.0, 1.0)
@@ -858,12 +856,16 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- sliding rear axle. The yaw-rate term damps rotation; it is not the whole
   -- steering command.
   local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
-  local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
+  local yawCorrection = yawRateError * 5.0 / math.max(10.0, speed)
+  p.handbrakeKickSteerTimer = math.max(0.0,
+    (p.handbrakeKickSteerTimer or 0.0) - dt)
+  local kickSteer = p.handbrakeKickSteerTimer > 0.0 and
+    -(p.handbrakeKickSteerSign or 0) * 0.32 or 0.0
   local requestedSteer = clamp(
-    counterSteer + yawCorrection, -0.82, 0.82)
-  local steerAlpha = clamp(dt / (0.09 + math.max(0.0, dt)), 0.0, 1.0)
+    counterSteer + yawCorrection + kickSteer, -0.82, 0.82)
+  local steerAlpha = clamp(dt / (0.13 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
-    (requestedSteer - p.steer) * steerAlpha, -3.2 * dt, 3.2 * dt)
+    (requestedSteer - p.steer) * steerAlpha, -2.4 * dt, 2.4 * dt)
   p.steer = clamp(p.steer + steerStep, -0.82, 0.82)
 
   -- Keep drive torque available to create/maintain rear slip. Once rear
@@ -984,13 +986,16 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       speed > cornerPreview.targetSpeed + 2.0 and
       p.handbrakeLastCurveKey ~= curveKey and p.handbrakePulseTimer <= 0.0 then
     p.handbrakePulseTimer = clamp(
-      (speed - cornerPreview.targetSpeed) / 55.0, 0.14, 0.30)
+      (speed - cornerPreview.targetSpeed) / 48.0, 0.22, 0.36)
+    p.handbrakeKickSteerTimer = 0.30
+    p.handbrakeKickSteerSign = cornerPreview.sign
     p.handbrakeLastCurveKey = curveKey
     handbrakePulse = true
     if log then
-      log("DRIFT_HANDBRAKE_PREP id=%d entry=%.1f curve=%.1f peakK=%.5f speed=%.1f target=%.1f pulse=%.2f",
+      log("DRIFT_HANDBRAKE_PREP id=%d entry=%.1f curve=%.1f peakK=%.5f speed=%.1f target=%.1f pulse=%.2f kickSteer=%.2f",
         index, cornerPreview.distance, cornerPreview.length, cornerPreview.peakK,
-        speed, cornerPreview.targetSpeed, p.handbrakePulseTimer)
+        speed, cornerPreview.targetSpeed, p.handbrakePulseTimer,
+        safe(p.handbrakeKickSteerSign))
     end
   end
   -- On a genuinely straight section, initiate a sustained power slide with
@@ -1002,15 +1007,17 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   if straightForKick and not p.straightKickDone and
       not p.slideEstablished and speed >= 12.0 and edgeRoom > 1.0 and
       p.handbrakePulseTimer <= 0.0 then
-    p.handbrakePulseTimer = 0.18
+    p.handbrakePulseTimer = 0.24
+    p.handbrakeKickSteerTimer = 0.30
+    p.handbrakeKickSteerSign = p.driftSign ~= 0 and p.driftSign or 1
     p.straightKickDone = true
     p.straightKickCount = (p.straightKickCount or 0) + 1
     handbrakePulse = true
     gas = 1.0
     if log then
-      log("DRIFT_STRAIGHT_KICK id=%d speed=%.1f pulse=0.18 targetSlide=%.2f rearGrip=%.2f action=handbrake_release_power_over_countersteer",
-        index, speed, DRIFT_PROFILE.straightSlideAngle,
-        safe(p.rearGripDecrease))
+      log("DRIFT_STRAIGHT_KICK id=%d speed=%.1f pulse=0.24 kickSteer=%.2f targetSlide=%.2f rearGrip=%.2f action=handbrake_flick_then_power_over_countersteer",
+        index, speed, safe(p.handbrakeKickSteerSign),
+        DRIFT_PROFILE.straightSlideAngle, safe(p.rearGripDecrease))
     end
   end
   if p.handbrakePulseTimer > 0.0 then
