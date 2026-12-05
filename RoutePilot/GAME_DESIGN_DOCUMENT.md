@@ -494,3 +494,12 @@ README и DEVELOPMENT_STATUS содержат историю предыдущи�
 Целевой угол скольжения на прямой увеличен относительно базового профиля. Переход между направлениями скольжения должен быть плавным и более редким, чтобы не превращать длинную прямую в серию коротких перекладок. Ручник не удерживается постоянно и не используется повторно, пока машина уже находится в устойчивом заносе. При приближении поворота контроллер возвращается к кривизне трассы и проверке полного габарита машины относительно сохранённых границ. Если запаса до границы недостаточно или начинается потеря контроля, приоритет получает стабилизация автомобиля, а не сохранение угла любой ценой.
 
 Для диагностики записываются факт прямого kick-старта, длительность импульса, целевой и фактический угол скольжения, пробуксовка задней оси, газ, контрруление и запас до границ. Игровая проверка должна подтвердить длинный непрерывный занос на прямой, отсутствие разворотов и выездов за границы; изменение параметров само по себе не считается подтверждением результата.
+
+
+## 22. Drift Mode — centreline, decisive handbrake initiation and stable direction
+
+Drift Mode must keep the velocity path centred on the saved AI route, which is the route reference with lateral target zero. The full vehicle footprint remains constrained by the saved left and right boundaries; the controller must not choose an outer lane or invent a fixed lateral offset. Centreline correction uses predicted lateral position and lateral velocity, with smooth steering-rate limiting so recovery does not become a left-right twitch.
+
+A drift initiation is a deliberate sequence: a short handbrake pulse, a brief steering flick into the selected drift direction, then throttle-driven rear-wheel slip and countersteer to sustain the slide. The steering flick is an initiation action, not a repeating oscillation. On straights the drift direction remains stable; timed automatic left-right transitions are disabled. Direction changes are allowed only when the saved route curvature requires a different cornering direction or when a genuine recovery is needed. The handbrake is released immediately after its pulse and must not remain held during the sustained power slide.
+
+Acceptance requires all AI cars to track the saved route centre rather than an outer lane, show one decisive handbrake-and-steering initiation, hold a continuous drift without periodic left-right twitching, and remain within the recorded boundaries. Static review is not a substitute for in-game verification.
