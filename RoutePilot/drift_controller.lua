@@ -416,7 +416,7 @@ local function updateCar(index, car, dt, log, recover)
       controls.combineAxis = false
       controls.steer = 0
       controls.gas = 0
-      controls.brake = 0.35
+      controls.brake = 0.0
       controls.handbrake = 0
     end
     if p.lostTimer >= 0.20 then
@@ -573,8 +573,18 @@ local function updateCar(index, car, dt, log, recover)
   end
 
   local predictedLateral = projection.lateral + lateralVelocity * 0.65
-  local driftInsideOffset = -halfLength * math.sin(targetSlide)
-  local targetLateral = clamp(driftInsideOffset, safeMin + 0.15, safeMax - 0.15)
+  -- Positive route curvature is a left turn; projection.lateral is positive
+  -- on the left side of the route. Move onto the inside before turn-in.
+  local cornerProbe = Geometry.sample(activeRoute, projection.s + 28.0) or routeAhead
+  local cornerK = safe(cornerProbe.k)
+  local insideSign = math.abs(cornerK) >= 0.0080 and
+    (cornerK > 0.0 and 1.0 or -1.0) or 0.0
+  local insideLineOffset = insideSign * 0.45
+  -- The body envelope already accounts for the nose swinging outside;
+  -- the centre of mass is placed slightly inside, never on the outer edge.
+  local driftInsideOffset = halfLength * math.sin(targetSlide)
+  local targetLateral = clamp(insideLineOffset + driftInsideOffset,
+    safeMin + 0.15, safeMax - 0.15)
   if safeMin + 0.15 > safeMax - 0.15 then
     targetLateral = (safeMin + safeMax) * 0.5
   end
@@ -669,16 +679,8 @@ local function updateCar(index, car, dt, log, recover)
     clamp((targetSlide - (p.lastTargetSlide or 0.0)) / dt, -1.20, 1.20) or 0.0
   p.lastTargetSlide = targetSlide
 
-  if edgeRoom < 0.65 then
-    gas = math.min(gas, clamp(0.58 + edgeRoom * 0.20, 0.42, 0.58))
-  end
-  if p.driftPhase == "RECOVER" then
-    -- Preserve enough rear-wheel torque to hold the slide while steering
-    -- corrects the line. Only a critically small edge margin may cut it.
-    if edgeRoom > 0.65 then gas = math.max(gas, 0.72)
-    elseif edgeRoom > 0.15 then gas = math.min(gas, 0.58)
-    else gas = math.min(gas, 0.50) end
-  end
+  -- Do not cut drive torque during a drift correction. Steering and the
+  -- inside-line target recover the corridor; rear wheelspin remains active.
 
   -- Close the loop on actual rear-tyre spin. Grip is adjusted slowly and
   -- only when needed; no per-frame physics setter spam.
@@ -698,41 +700,14 @@ local function updateCar(index, car, dt, log, recover)
       if gripOK then p.rearGripDecrease = gripTarget end
     end
   end
-  -- Read curvature at the car, not only at the distant steering preview.
-  -- Main braking is scheduled on the approach. Only severe overspeed or
-  -- imminent corridor loss may request limited emergency braking in a bend.
-  local currentCurve = Geometry.sample(activeRoute, projection.s + 1.5) or projection
-  local localCurvature = math.abs(safe(currentCurve.k))
+  -- Drift Mode is a continuous power-over mode: no speed planner,
+  -- throttle lift or service brake is allowed to cancel the rear slide.
+  -- Speed is managed by the car/route dynamics and rear-wheelspin feedback.
+  local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
+  local localCurvature = math.abs(safe(localSample.k))
   local inCorner = localCurvature >= 0.0080
-  local targetSpeed = planDriftSpeed(activeRoute, projection.s, speed, bodyEnvelope)
-  if edgeRoom < 1.25 then
-    local edgeScale = clamp((edgeRoom + 0.35) / 1.60, 0.45, 1.0)
-    targetSpeed = math.max(9.0, targetSpeed * edgeScale)
-  end
-  local overspeed = speed - targetSpeed
+  local targetSpeed = 95.0
   local brake = 0.0
-  -- Speed reduction is forbidden until a real slide is measured. During
-  -- initiation the driven axle gets full throttle and no brake, so the car
-  -- can rotate into the bend instead of being slowed before turn-in.
-  local slideEstablished = p.slideEstablished == true
-  if overspeed > 0.4 then
-    if not slideEstablished then
-      gas = 1.0
-      brake = 0.0
-    else
-      -- Once the body/velocity slip is established, first lift completely.
-      -- Use the brake only for substantial overspeed or imminent boundary
-      -- loss; never combine braking with throttle and kill the speed target
-      -- by holding the accelerator open.
-      gas = 0.0
-      if overspeed > 2.5 then
-        brake = clamp((overspeed - 2.5) * 0.24, 0.0, 0.72)
-      end
-      if edgeRoom < 0.35 then
-        brake = math.max(brake, 0.30)
-      end
-    end
-  end
   local handbrake = 0.0
   local ok, controls = pcall(ac.overrideCarControls, index)
   if ok and controls then
