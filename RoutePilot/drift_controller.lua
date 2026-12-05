@@ -313,9 +313,14 @@ end
 -- A nonzero rolling floor prevents the planner from commanding a dead stop.
 local function planDriftSpeed(route, progress, currentSpeed)
   local target = 70.0
-  local distance = 3.0
-  local step = 3.0
-  while distance <= DRIFT_PROFILE.planningDistance do
+  -- At very high speed the braking horizon must grow with v²; a fixed 120 m
+  -- preview cannot protect a car approaching a hairpin at 300+ km/h.
+  local horizon = clamp(currentSpeed * currentSpeed /
+    (2.0 * DRIFT_PROFILE.brakingDecel) + 80.0, 120.0, 850.0)
+  local step = clamp(currentSpeed * 0.075, 3.0, 7.0)
+  local distance = step
+  while distance <= horizon do
+    if not route.loop and progress + distance > route.total then break end
     local sample = Geometry.sample(route, progress + distance)
     if not sample then break end
     local curvature = math.abs(safe(sample.k))
