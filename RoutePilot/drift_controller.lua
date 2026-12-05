@@ -538,8 +538,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local targetPlanDistance=ahead+math.max(0,planAdvance)
   local currentRace,raceTarget
   if referenceCenterMode then
-    currentRace=Geometry.sample(route,projection.s+math.max(0,planAdvance))
-    raceTarget=Geometry.sample(route,projection.s+targetPlanDistance)
+    currentRace=Geometry.sample(route,projection.s)
+    raceTarget=Geometry.sample(route,projection.s+ahead)
     p.raceOffsetRaw=0.0
     p.raceOffsetCurrent=0.0
     p.laneOffsetCurrent=0.0
@@ -570,7 +570,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local targetDist=math.sqrt(dx*dx+dz*dz)
   p.steeringTargetX,p.steeringTargetZ=targetX,targetZ
   p.steeringTargetDistance=targetDist
-  p.steeringTargetSource=raceTarget and "DRIFT_PLAN" or "ROUTE_SPLINE"
+  p.steeringTargetSource=referenceCenterMode and "AI_FAST_LANE" or
+    (raceTarget and "DRIFT_PLAN" or "ROUTE_SPLINE")
   p.steeringTargetPlanDistance=targetPlanDistance
   p.steeringTargetOffset=referenceCenterMode and 0.0 or
     (raceTarget and raceTarget.offset or laneTarget)
