@@ -2213,6 +2213,13 @@ local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
     safeNumber(p.laneOffsetCurrent),safeNumber(p.raceOffsetRaw),
     safeNumber(p.driftPlanGeneration),tostring(p.driftPlanMode or "NONE"),
     controlWriteOk and 1 or 0)
+  H.log("DRIFT_SPEED_PLAN id=%d v=%.2f target=%.2f curvature=%.6f reaction=%.1f brake_est=%.2f blocked=%.1f source=%s offset=%.2f",
+    carIndex,speed,safeNumber(p.speedPlanTarget),
+    safeNumber(p.speedPlanCurvature),safeNumber(p.speedPlanReactionDistance),
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
+    safeNumber(p.driftPlanBlockedDistance,-1),
+    tostring(p.steeringTargetSource or "NONE"),
+    safeNumber(p.steeringTargetOffset))
 end
 
 local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
