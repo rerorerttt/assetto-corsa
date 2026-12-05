@@ -328,3 +328,16 @@ Corrected on Drift-0.31:
 - Removed the immediate off-route control cut and 0.20 s recovery/teleport path. The car keeps receiving steering and throttle commands while outside the route corridor, continues targeting the recorded line, and only requests forward recovery after 10 continuous seconds off-route. If recovery cannot be completed, driving continues and the attempt is retried after one second.
 
 Validation is source-level only. Confirmed the old immediate-recovery branch is absent, exact zero lateral target and 10 s timeout are present, app/manifest versions match at 0.9.15, and the edited Lua structure is balanced. No Assetto Corsa runtime test was possible; actual centreline convergence and recovery behaviour still require an in-game trace.
+
+
+## 2026-12-05 — Screenshot-confirmed AI-line tracking correction
+
+The supplied overhead screenshot shows the car displaced to the left of the yellow AI route line in a bend. Source inspection confirms the yellow line is rendered from state.nodes and the same state.nodes are passed to Drift.build; this is not a separate drift route. The previous cross-track controller declared a path lookahead but did not use it in the correction equation, and path correction was simply added to yaw/countersteer terms that could cancel it.
+
+Updated Drift-0.31:
+- Replaced the weak speed-normalized cross-track angle with a pure-pursuit-style correction whose geometry explicitly uses pathLookAhead and predicted lateral displacement.
+- Added pathAuthority from lateral error. As the car moves away from the AI line, countersteer and yaw stabilization are progressively deprioritized and the line-return command becomes dominant. Near the line, normal drift stabilization retains authority.
+- Added pathAuth to DRIFT_CAR telemetry to show when line recovery is taking control.
+- No separate path, lane offset, or corridor-centre target was introduced; the target remains the exact saved yellow line.
+
+Static source checks only; in-game confirmation is still required. Test logs should show lateral converging toward 0 and pathAuth rising when the car departs from the line.
