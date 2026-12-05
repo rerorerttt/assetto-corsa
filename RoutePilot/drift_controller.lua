@@ -713,19 +713,21 @@ local function updateCar(index, car, dt, log, recover)
   end
   -- A single short handbrake pulse is scheduled before a sustained hairpin.
   -- It is never repeated while entering or travelling through that same bend.
-  p.handbrakeCooldown = math.max(0.0, (p.handbrakeCooldown or 0.0) - dt)
   p.handbrakePulseTimer = math.max(0.0, (p.handbrakePulseTimer or 0.0) - dt)
   local targetSpeed = cornerPreview and cornerPreview.targetSpeed or 95.0
   local brake = 0.0
   local handbrake = 0.0
   local handbrakePulse = false
+  local curveStartS = cornerPreview and
+    ((projection.s + cornerPreview.distance) % activeRoute.total) or nil
+  local curveKey = curveStartS and math.floor((curveStartS + 2.5) / 5.0) or nil
   if cornerPreview and cornerPreview.distance > 1.0 and
       cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
       speed > cornerPreview.targetSpeed + 2.0 and
-      p.handbrakeCooldown <= 0.0 and p.handbrakePulseTimer <= 0.0 then
+      p.handbrakeLastCurveKey ~= curveKey and p.handbrakePulseTimer <= 0.0 then
     p.handbrakePulseTimer = clamp(
       (speed - cornerPreview.targetSpeed) / 55.0, 0.14, 0.30)
-    p.handbrakeCooldown = 8.0
+    p.handbrakeLastCurveKey = curveKey
     handbrakePulse = true
     if log then
       log("DRIFT_HANDBRAKE_PREP id=%d entry=%.1f curve=%.1f peakK=%.5f speed=%.1f target=%.1f pulse=%.2f",
