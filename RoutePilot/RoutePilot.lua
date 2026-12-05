@@ -907,6 +907,9 @@ local function buildAISplineRoute(sim)
       rightBounds[i]=sides.left
     end
   end
+  writeLog("DRIFT_AI_SPLINE_AXIS points=%d positive_offset_right=%d left0=%.2f right0=%.2f track_x=%.4f probe_x=%.4f",
+    count,positiveOffsetIsRight and 1 or 0,
+    leftBounds[1],rightBounds[1],centerTrack.x,probeTrack.x)
   return nodes,leftBounds,rightBounds,nil
 end
 
