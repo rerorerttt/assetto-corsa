@@ -61,6 +61,7 @@ local testDriftState={
 local aiDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
   p={}, spawnHints={}, steeringDiagnostics=false, testMode=false,
+  followReferenceCenterline=true,
 }
 local restoreDriftBinding=nil
 local logger=nil
