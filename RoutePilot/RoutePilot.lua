@@ -58,6 +58,11 @@ local testDriftState={
   enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
   p={}, spawnHints={}, steeringDiagnostics=false, testMode=true,
 }
+local aiDriftState={
+  enabled=true, followGap=8.0, nodes={}, boundsL={}, boundsR={}, loopRoute=true,
+  p={}, spawnHints={}, steeringDiagnostics=false, testMode=false,
+}
+local restoreDriftBinding=nil
 local logger=nil
 if Logger and type(Logger.new)=="function" then
   local ok, result = pcall(function()
@@ -77,6 +82,8 @@ local function stopDriftMode(reason)
   state.driftMode=false
   if Drift then Drift.releaseAll() end
   state.p={}
+  aiDriftState.p={}
+  if restoreDriftBinding then pcall(restoreDriftBinding) end
   state.status=reason or "Drift Mode: выключен"
   writeLog("DRIFT_MODE_OFF reason=%s",tostring(reason or "user"))
   flushLog()
@@ -395,9 +402,13 @@ local function recordSecondTelemetry(sim)
   else
     for i=0,sim.carsCount-1 do
       local car=ac.getCar(i)
-      local p=state.p[i]
+      local p=state.driftMode and aiDriftState.p[i] or state.p[i]
       if car and car.isActive and car.isAIControlled and p then
-        if Driver and Driver.telemetryLine then writeLog(Driver.telemetryLine(i,car,p)) end
+        if state.driftMode and Drift and Drift.telemetryLine then
+          writeLog(Drift.telemetryLine(i,car,p))
+        elseif Driver and Driver.telemetryLine then
+          writeLog(Driver.telemetryLine(i,car,p))
+        end
         any=true
       end
     end
@@ -832,6 +843,147 @@ local function ensureDrift()
   if type(Drift.setup)~="function" then return false end
   Drift.setup(CFG,state,driverHelpers())
   driftReady=true
+  return true
+end
+
+local function buildAISplineRoute(sim)
+  if type(ac.hasTrackSpline)~="function" then return nil,nil,nil,"AI_SPLINE_API_MISSING" end
+  local okSpline,hasSpline=pcall(ac.hasTrackSpline)
+  if not okSpline or not hasSpline then return nil,nil,nil,"TRACK_HAS_NO_AI_SPLINE" end
+  sim=sim or ac.getSim()
+  local trackLength=safeNumber(sim and sim.trackLengthM,0)
+  if trackLength<100 then return nil,nil,nil,"INVALID_AI_SPLINE_LENGTH" end
+  if type(ac.trackProgressToWorldCoordinate)~="function" or
+     type(ac.getTrackAISplineSides)~="function" then
+    return nil,nil,nil,"AI_SPLINE_GEOMETRY_API_MISSING"
+  end
+  local count=clamp(math.ceil(trackLength/5.0),128,4000)
+  local nodes,leftBounds,rightBounds={},{},{}
+  for i=0,count-1 do
+    local progress=i/count
+    local okPos,pos=pcall(ac.trackProgressToWorldCoordinate,progress)
+    local okSides,sides=pcall(ac.getTrackAISplineSides,progress)
+    if not okPos or not pos or not okSides or not sides then
+      return nil,nil,nil,string.format("AI_SPLINE_SAMPLE_FAILED_%d",i)
+    end
+    local left=math.abs(safeNumber(sides.x,0))
+    local right=math.abs(safeNumber(sides.y,0))
+    if left<1.0 or right<1.0 then
+      return nil,nil,nil,string.format("AI_SPLINE_BOUNDS_INVALID_%d",i)
+    end
+    nodes[#nodes+1]=vec3(pos.x,pos.y,pos.z)
+    -- SDK returns positive distances to the left and right road edges.
+    -- RoutePilot's local frame uses negative offsets on the left and
+    -- positive offsets on the right.
+    leftBounds[#leftBounds+1]=-left
+    rightBounds[#rightBounds+1]=right
+  end
+  if #nodes<128 then return nil,nil,nil,"AI_SPLINE_TOO_SHORT" end
+  return nodes,leftBounds,rightBounds,nil
+end
+
+local function aiDriftBoundsAt(index)
+  local n=#aiDriftState.nodes
+  if n<1 then return -1.5,1.5 end
+  local i=((index-1)%n)+1
+  return aiDriftState.boundsL[i] or -1.5,
+    aiDriftState.boundsR[i] or 1.5
+end
+
+local function teleportAISplineHome(carIndex,car)
+  if type(physics)~="table" or type(physics.setAICarPosition)~="function" or
+     type(ac.worldCoordinateToTrackProgress)~="function" or
+     type(ac.trackProgressToWorldCoordinate)~="function" then return false end
+  if not car or not car.position then return false end
+  local okProgress,progress=pcall(ac.worldCoordinateToTrackProgress,car.position)
+  if not okProgress or type(progress)~="number" or progress<0 then return false end
+  local sim=ac.getSim()
+  local length=safeNumber(sim and sim.trackLengthM,0)
+  if length<100 then return false end
+  for distance=20,240,10 do
+    local p0=(progress+distance/length)%1
+    local p1=(progress+(distance+4)/length)%1
+    local ok0,pos=pcall(ac.trackProgressToWorldCoordinate,p0)
+    local ok1,nextPos=pcall(ac.trackProgressToWorldCoordinate,p1)
+    if ok0 and pos and ok1 and nextPos then
+      local safePos=vec3(pos.x,pos.y+0.15,pos.z)
+      if spotIsClear(safePos,carIndex) then
+        local dx,dz=normalize2(nextPos.x-pos.x,nextPos.z-pos.z)
+        local okSet,result=pcall(physics.setAICarPosition,carIndex,
+          safePos,vec3(dx,0,dz))
+        if okSet and result~=false then
+          aiDriftState.p[carIndex]=nil
+          writeLog("DRIFT_AI_SPLINE_RESCUE id=%d distance=%.1f progress=%.6f",
+            carIndex,distance,p0)
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function aiDriftHelpers()
+  return {boundsAt=aiDriftBoundsAt,log=writeLog,teleportHome=teleportAISplineHome}
+end
+
+restoreDriftBinding=function()
+  if not Drift or not driftReady then return end
+  Drift.setup(CFG,state,driverHelpers())
+end
+
+local function startDriftMode()
+  if not Drift or not ensureDrift() then
+    state.status="Drift module unavailable"
+    return false
+  end
+  local sim=ac.getSim()
+  local nodes,leftBounds,rightBounds,aiReason=buildAISplineRoute(sim)
+  local source="AI_SPLINE"
+  if nodes then
+    aiDriftState.nodes=nodes
+    aiDriftState.boundsL=leftBounds
+    aiDriftState.boundsR=rightBounds
+    aiDriftState.loopRoute=true
+    aiDriftState.p={}
+    aiDriftState.spawnHints={}
+    aiDriftState.testMode=false
+    Drift.setup(CFG,aiDriftState,aiDriftHelpers())
+    local route,reason=Drift.build(nodes,leftBounds,rightBounds,true,sim)
+    if not route then
+      writeLog("DRIFT_AI_SPLINE_BUILD_FAIL reason=%s",tostring(reason))
+      Drift.setup(CFG,state,driverHelpers())
+      nodes=nil
+      aiReason=reason or "AI_SPLINE_BUILD_FAILED"
+    end
+  end
+  if not nodes then
+    source="SAVED_ROUTE_FALLBACK"
+    Drift.setup(CFG,state,driverHelpers())
+    if #state.nodes<3 then
+      state.status="Нет AI fast_lane и сохранённого маршрута"
+      writeLog("DRIFT_ENABLE_FAIL ai_reason=%s reason=NO_FALLBACK_ROUTE",
+        tostring(aiReason))
+      return false
+    end
+    local route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
+      state.loopRoute,sim)
+    if not route then
+      state.status="Drift path error: "..tostring(reason)
+      writeLog("DRIFT_BUILD_FAIL source=%s reason=%s",source,tostring(reason))
+      return false
+    end
+    state.p={}
+  end
+  if nodes then
+    state.p={}
+  end
+  state.driftMode=true
+  state.status=string.format("Дрифт: AI-линия, %s",source)
+  writeLog("DRIFT_MODE_ON source=%s points=%d length=%.1f planner=SMOOTH_CURVATURE",
+    source,nodes and #nodes or #state.nodes,
+    safeNumber(Drift.getRoute() and Drift.getRoute().total))
+  flushLog()
   return true
 end
 
@@ -1298,9 +1450,6 @@ end
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
-      ui.tabItem("Дрифт тест", function()
-        windowTestDrift(dt)
-      end)
       ui.tabItem("Маршрут", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
         for idx=1,4 do
@@ -1320,35 +1469,8 @@ function windowMain(dt)
           flushLog()
           if state.testDrift.active then
             state.status="Сначала остановите тест дрифта"
-          elseif not Drift then
-            state.status="Drift module unavailable"
-            writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
           elseif not state.driftMode then
-            local route=nil
-            local reason=nil
-            if not ensureDrift() then
-              reason="DRIFT_DRIVER_SETUP_FAILED"
-            else
-              route=Drift.getRoute()
-              if not route then
-                route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
-                  state.loopRoute,ac.getSim())
-                state.driftPathAttempted=true
-              end
-            end
-            if route then
-              for idx in pairs(state.p) do releaseCar(idx) end
-              state.p={}
-              state.driftMode=true
-              state.status=string.format("Drift Mode: активен, точек %d",#route.samples)
-              writeLog("DRIFT_MODE_ON points=%d length=%.1f model=RALLY_DRIVER",
-                #route.samples,route.total)
-              flushLog()
-            else
-              state.status="Drift path error: "..tostring(reason)
-              writeLog("DRIFT_BUILD_FAIL reason=%s",tostring(reason))
-              flushLog()
-            end
+            startDriftMode()
           else
             stopDriftMode("Drift Mode: выключен")
           end
@@ -1436,6 +1558,9 @@ function windowMain(dt)
     else
       ui.text("Нет линии — нажмите «Запись линии»")
     end
+      end)
+      ui.tabItem("Дрифт тест", function()
+        windowTestDrift(dt)
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
