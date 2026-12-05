@@ -6,9 +6,6 @@ local Boundary = {}
 local EPS = 1e-5
 local CELL = 12.0
 
-local function key(x, z)
-  return math.floor(x / CELL) .. ":" .. math.floor(z / CELL)
-end
 local function cellRange(box)
   return math.floor(box.minX / CELL), math.floor(box.maxX / CELL),
          math.floor(box.minZ / CELL), math.floor(box.maxZ / CELL)
