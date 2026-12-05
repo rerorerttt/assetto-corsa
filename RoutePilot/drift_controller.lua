@@ -668,7 +668,12 @@ local function updateCar(index, car, dt, log, recover)
   if edgeRoom < 0.65 then
     gas = math.min(gas, clamp(0.58 + edgeRoom * 0.20, 0.42, 0.58))
   end
-  if p.driftPhase == "RECOVER" then gas = math.min(gas, 0.58) end
+  if p.driftPhase == "RECOVER" then
+    -- Preserve enough rear-wheel torque to hold the slide while steering
+    -- corrects the line. Only a critically small edge margin may cut it.
+    if edgeRoom > 0.15 then gas = math.max(gas, 0.72)
+    else gas = math.min(gas, 0.50) end
+  end
 
   -- Close the loop on actual rear-tyre spin. Grip is adjusted slowly and
   -- only when needed; no per-frame physics setter spam.
@@ -679,11 +684,10 @@ local function updateCar(index, car, dt, log, recover)
     local gripTarget = DRIFT_PROFILE.rearGripBase +
       (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.42
     gripTarget = clamp(gripTarget, DRIFT_PROFILE.rearGripMin, DRIFT_PROFILE.rearGripMax)
-    if p.driftPhase == "RECOVER" then
-      -- Restore full rear grip during recovery; never leave the rear axle
-      -- permanently weakened after a boundary/yaw safety intervention.
-      gripTarget = 0.0
-    end
+    -- Keep the rear axle in a controlled power-over state even during
+    -- boundary correction. Restoring full grip here kills wheelspin and
+    -- collapses the drift just when the car needs drive torque to rotate.
+    gripTarget = math.max(DRIFT_PROFILE.rearGripBase, gripTarget)
     if math.abs(gripTarget - (p.rearGripDecrease or 0.0)) >= 0.025 then
       local gripOK = pcall(physics.setGripDecrease, index, ac.Wheel.Rear, gripTarget)
       if gripOK then p.rearGripDecrease = gripTarget end
@@ -702,29 +706,34 @@ local function updateCar(index, car, dt, log, recover)
   end
   local overspeed = speed - targetSpeed
   local brake = 0.0
+  -- Do not brake the car out of its drift initiation. First establish a real
+  -- velocity/body slip angle and rear-wheelspin; then decelerate with
+  -- left-foot braking while retaining engine torque at the driven axle.
+  local slideEstablished =
+    (math.abs(actualSlip) >= 0.16 and p.rearSpinFiltered >= 0.08) or
+    p.driftPhase == "HOLD" or p.driftPhase == "TRANSITION"
   if overspeed > 0.4 then
-    if not inCorner then
-      -- Main deceleration belongs before turn-in.
+    if not slideEstablished then
+      -- Initiation has priority: keep the rear tyres driven until the car
+      -- has actually rotated into a controllable slide.
+      gas = math.max(gas, 0.82)
+      brake = 0.0
+    elseif not inCorner then
+      -- Once the slide is established, shed speed on the approach without
+      -- cancelling rear-wheel torque. This is deliberate left-foot braking.
       brake = clamp((overspeed - 0.4) * 0.42, 0.0, 0.88)
-      if brake > 0.05 then
-        gas = math.max(0.62, gas - brake * 0.55)
-      end
+      gas = math.max(gas, 0.72)
     elseif overspeed > 2.5 or edgeRoom < 0.35 then
-      -- Emergency braking must have priority over drift torque. Simultaneous
-      -- 55% throttle and 62% brake left the car accelerating through hairpins.
-      brake = clamp((overspeed - 1.0) * 0.20, 0.0, 0.95)
-      if edgeRoom < 0.35 then brake = math.max(brake, 0.35) end
-      gas = 0.0
+      -- Brake the already-sliding car, but keep the driven wheels spinning.
+      brake = clamp((overspeed - 1.0) * 0.20, 0.0, 0.80)
+      if edgeRoom < 0.35 then brake = math.max(brake, 0.30) end
+      gas = math.max(gas, 0.68)
     else
-      -- Small speed error in a committed drift is corrected with torque,
-      -- not service brake.
-      gas = math.min(gas,
-        clamp(0.84 - overspeed * 0.012, 0.62, 0.84))
+      -- Maintain power-over while using throttle modulation for small
+      -- speed errors; do not use the brake for routine drift control.
+      gas = math.max(gas, clamp(0.84 - overspeed * 0.012, 0.68, 0.84))
     end
   end
-  -- Never command positive engine torque together with service braking.
-  -- This arbitration applies to both approach braking and emergency braking.
-  if brake > 0.05 then gas = 0.0 end
   local handbrake = 0.0
   local ok, controls = pcall(ac.overrideCarControls, index)
   if ok and controls then
