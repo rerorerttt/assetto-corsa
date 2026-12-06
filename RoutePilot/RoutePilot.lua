@@ -998,7 +998,7 @@ local function startBoundsRecording(player)
   state.boundsEdit=edit
   state.recBounds=true; state.recBoundsSeg=seg
   applyBoundsEditRange(edit,seg,false)
-  state.status="Запись границ ВКЛ — ширину можно менять на ходу"
+  state.status="Запись границ активна — ширину можно менять на ходу"
   writeLog("BOUNDS_REC_START seg=%d s=%.1f width=%d",seg,startS,WIDTH_PRESETS[state.widthPreset])
   flushLog()
 end
@@ -1558,7 +1558,7 @@ function windowMain(dt)
         end
 
         -- World-line display and route file actions.
-        if stateButton("Показать линии",vec2(ui.availableSpaceX(),24),state.showWorldLines) then
+        if stateButton(state.showWorldLines and "Скрыть линии" or "Показать линии",vec2(ui.availableSpaceX(),24),state.showWorldLines) then
           state.showWorldLines=not state.showWorldLines
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
         end
