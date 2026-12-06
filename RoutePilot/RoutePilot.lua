@@ -45,13 +45,18 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
-  showWorldLines=false, showArrows=true, steeringDiagnostics=false, widthPreset=2,
+  showWorldLines=false, showBounds=true, steeringDiagnostics=false, widthPreset=2,
 }
 local uiPreferences = uiPreferenceDefaults
 if ac.storage then
   local ok,value=pcall(ac.storage,uiPreferenceDefaults,"RoutePilot.UI")
   if ok and type(value)=="table" then uiPreferences=value end
 end
+-- Migrate the previous arrow toggle to the new boundary-visibility setting.
+if uiPreferences.showBounds==nil then
+  uiPreferences.showBounds=uiPreferences.showArrows~=false
+end
+uiPreferences.showBounds=uiPreferences.showBounds~=false
 local initialWidthPreset=math.floor(tonumber(uiPreferences.widthPreset) or 2)
 if not WIDTH_PRESETS[initialWidthPreset] then initialWidthPreset=2 end
 
@@ -61,8 +66,7 @@ local state = {
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
-  showArrows=uiPreferences.showArrows~=false,
-  arrowAnimationTime=0,
+  showBounds=uiPreferences.showBounds~=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
@@ -1107,7 +1111,6 @@ end
 function script.update(dt)
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
-  state.arrowAnimationTime=(state.arrowAnimationTime+dt)%3600
   local ok,err=pcall(function()
     local sim=ac.getSim()
     if not sim then return end
@@ -1269,7 +1272,7 @@ render.on('main.track.transparent', function()
   local ok=pcall(function()
     local player=ac.getCar(0)
     if not player then return end
-    render.setDepthMode(render.DepthMode.Off)
+    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
     local seg=select(1,findNearestSeg(player.position,1))
@@ -1316,205 +1319,107 @@ render.on('main.track.transparent', function()
       if i2==toI then break end
       i2=nextIndex
     end
+    render.setDepthMode(render.DepthMode.Normal)
   end)
   if not ok then
+    render.setDepthMode(render.DepthMode.Normal)
     writeLog("DRAW3D_ERROR"); flushLog()
   end
 end)
 
--- Predictive turn guidance: signs appear only for meaningful bends.
--- A distant preview sign warns about the next corner; larger directional boards
--- then follow the outside of the bend. The recorded yellow route remains clear.
-local TURN_GUIDANCE = {
-  MIN_DISTANCE=14.0,
-  SAMPLE_STEP=6.0,
-  SAMPLE_HALF=12.0,
-  MIN_ANGLE=0.052,
-  OUTSIDE_MARGIN=1.15,
-  SIGN_HEIGHT=2.20,
-  MAX_SIGNS=22,
-}
-local function routeHeadingAt(startSeg,startT,distance)
-  local _,seg=walkLine(startSeg,startT,math.max(0,distance))
-  if not seg then return nil end
-  local a=state.nodes[seg]
-  local b=segEnd(seg)
-  return normalize2(b.x-a.x,b.z-a.z)
-end
-local function signedTurnAtDistance(startSeg,startT,distance)
-  local beforeX,beforeZ=routeHeadingAt(startSeg,startT,
-    distance-TURN_GUIDANCE.SAMPLE_HALF)
-  local afterX,afterZ=routeHeadingAt(startSeg,startT,
-    distance+TURN_GUIDANCE.SAMPLE_HALF)
-  if not beforeX or not afterX then return 0 end
-  local dot=clamp(beforeX*afterX+beforeZ*afterZ,-1,1)
-  local cross=beforeX*afterZ-beforeZ*afterX
-  if math.abs(cross)<0.0001 then return 0 end
-  local angle=math.acos(dot)
-  return cross>0 and angle or -angle
-end
-local function collectUpcomingTurns(startSeg,startT,maxDistance)
-  local turns={}
-  local active=nil
-  local function finishTurn()
-    if active and (active.samples>=2 or active.peak>=0.16) then
-      turns[#turns+1]=active
-    end
-    active=nil
+-- Ground-projected, depth-tested glowing route boundaries.
+-- Surface height is sampled with CSP raycasts and cached per boundary vertex.
+local function boundaryTangent(index)
+  local n=#state.nodes
+  local node=state.nodes[index]
+  local prevIndex=index>1 and index-1 or (state.loopRoute and n or nil)
+  local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
+  local ix,iz,ox,oz=nil,nil,nil,nil
+  if prevIndex then
+    ix,iz=normalize2(node.x-state.nodes[prevIndex].x,
+      node.z-state.nodes[prevIndex].z)
   end
-  for distance=TURN_GUIDANCE.MIN_DISTANCE,maxDistance,TURN_GUIDANCE.SAMPLE_STEP do
-    local signed=signedTurnAtDistance(startSeg,startT,distance)
-    local magnitude=math.abs(signed)
-    if magnitude>=TURN_GUIDANCE.MIN_ANGLE then
-      local direction=signed>0 and 1 or -1
-      if active and active.direction==direction then
-        active.last=distance
-        active.samples=active.samples+1
-        active.peak=math.max(active.peak,magnitude)
-        active.gap=0
-      else
-        finishTurn()
-        active={first=distance,last=distance,direction=direction,
-          samples=1,peak=magnitude,gap=0}
-      end
-    elseif active then
-      active.gap=active.gap+TURN_GUIDANCE.SAMPLE_STEP
-      if active.gap>TURN_GUIDANCE.SAMPLE_STEP*1.5 then finishTurn() end
+  if nextIndex then
+    ox,oz=normalize2(state.nodes[nextIndex].x-node.x,
+      state.nodes[nextIndex].z-node.z)
+  end
+  if ix and ox then
+    local tx,tz=normalize2(ix+ox,iz+oz)
+    if math.abs(tx)+math.abs(tz)>0.001 then return tx,tz end
+  end
+  if ox then return ox,oz end
+  if ix then return ix,iz end
+  return 0,1
+end
+local function getGroundBoundaryPoint(index,side)
+  local node=state.nodes[index]
+  local leftOffset,rightOffset=boundsAt(index)
+  local offset=side==1 and leftOffset or rightOffset
+  local tx,tz=boundaryTangent(index)
+  local x=node.x-tz*offset
+  local z=node.z+tx*offset
+  local cache=state.boundaryGroundCache
+  if not cache then cache={}; state.boundaryGroundCache=cache end
+  local entry=cache[index]
+  if not entry then entry={}; cache[index]=entry end
+  local old=entry[side]
+  if old and math.abs(old.x-x)<0.035 and math.abs(old.z-z)<0.035 and
+      math.abs(old.routeY-node.y)<0.035 and math.abs(old.offset-offset)<0.035 then
+    return old.point
+  end
+
+  local surfaceY=node.y-0.20
+  if physics and type(physics.raycastTrack)=="function" then
+    local hitPoint=vec3(x,node.y+5.0,z)
+    local rayOK,distance=pcall(physics.raycastTrack,
+      vec3(x,node.y+5.0,z),vec3(0,-1,0),15.0,hitPoint)
+    if rayOK and type(distance)=="number" and distance>=0 then
+      surfaceY=hitPoint.y+0.014
     end
   end
-  finishTurn()
-  return turns
+  local point=vec3(x,surfaceY,z)
+  entry[side]={x=x,z=z,routeY=node.y,offset=offset,point=point}
+  return point
 end
-local function turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,x,y,depth)
-  return vec3(center.x+leftX*x+forwardX*depth,center.y+y,
-    center.z+leftZ*x+forwardZ*depth)
+local function drawGroundBoundaryRibbon(a,b,width,color)
+  local dx,dz=b.x-a.x,b.z-a.z
+  local length=math.sqrt(dx*dx+dz*dz)
+  if length<0.015 then return end
+  local px,pz=-dz/length*width*0.5,dx/length*width*0.5
+  render.quad(
+    vec3(a.x+px,a.y,a.z+pz),
+    vec3(b.x+px,b.y,b.z+pz),
+    vec3(b.x-px,b.y,b.z-pz),
+    vec3(a.x-px,a.y,a.z-pz),
+    color)
 end
-local function drawTurnBoardStroke(center,forwardX,forwardZ,leftX,leftZ,
-    ax,ay,bx,by,thickness,color,depth)
-  local dx,dy=bx-ax,by-ay
-  local length=math.sqrt(dx*dx+dy*dy)
-  if length<0.0001 then return end
-  local px,py=-dy/length*thickness*0.5,dx/length*thickness*0.5
-  local function point(x,y)
-    return turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,x,y,depth)
-  end
-  render.quad(point(ax+px,ay+py),point(bx+px,by+py),
-    point(bx-px,by-py),point(ax-px,ay-py),color)
-end
-local function drawTurnGuidanceSign(center,forwardX,forwardZ,direction,scale,pulse)
-  local leftX,leftZ=-forwardZ,forwardX
-  local halfW,halfH=1.42*scale,0.72*scale
-  local function stroke(ax,ay,bx,by,width,color,depth)
-    drawTurnBoardStroke(center,forwardX,forwardZ,leftX,leftZ,
-      ax,ay,bx,by,width,color,depth)
-  end
-  local panel=rgbm(0.012,0.008,0.012,0.86)
-  local p1=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,-halfW,halfH,0.035)
-  local p2=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,halfW,halfH,0.035)
-  local p3=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,halfW,-halfH,0.035)
-  local p4=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,-halfW,-halfH,0.035)
-  render.quad(p1,p2,p3,p4,panel)
-
-  local glow=rgbm(1.05*pulse,0.004,0.022,0.48)
-  local neon=rgbm(3.0*pulse,0.012,0.042,1.0)
-  local frame={
-    {-halfW+0.08,-halfH+0.08,halfW-0.08,-halfH+0.08},
-    {halfW-0.08,-halfH+0.08,halfW-0.08,halfH-0.08},
-    {halfW-0.08,halfH-0.08,-halfW+0.08,halfH-0.08},
-    {-halfW+0.08,halfH-0.08,-halfW+0.08,-halfH+0.08},
-  }
-  for _,edge in ipairs(frame) do
-    stroke(edge[1],edge[2],edge[3],edge[4],0.19,glow,-0.012)
-    stroke(edge[1],edge[2],edge[3],edge[4],0.055,neon,-0.028)
-  end
-
-  -- One unmistakable open arrow: long stem and a wide head pointing into the bend.
-  local tail=-direction*0.98*scale
-  local neck=direction*0.18*scale
-  local tip=direction*0.98*scale
-  local head=direction*0.27*scale
-  local headY=0.43*scale
-  local arrow={
-    {tail,0,neck,0},
-    {tip,0,head,headY},
-    {tip,0,head,-headY},
-  }
-  for _,part in ipairs(arrow) do
-    stroke(part[1],part[2],part[3],part[4],0.25,glow,-0.045)
-    stroke(part[1],part[2],part[3],part[4],0.082,neon,-0.060)
-  end
-end
-
 render.on('main.track.transparent', function()
-  if not state.showArrows or #state.nodes<2 then return end
+  if not state.showBounds or #state.nodes<2 then return end
   local ok,err=pcall(function()
     local player=ac.getCar(0)
     if not player or not player.isActive then return end
 
-    local routeSeg,routeT=findNearestSeg(player.position,1,true,player.look)
-    local speed=math.max(0,safeNumber(player.speedMs))
-    local maxDistance=clamp(speed*2.8,160,260)
-    local warningDistance=clamp(speed*1.65,50,125)
-    local turns=collectUpcomingTurns(routeSeg,routeT,maxDistance)
-    if #turns==0 then return end
-
+    local glow=rgbm(1.65,0.008,0.035,0.24)
+    local body=rgbm(2.7,0.008,0.035,0.68)
+    local core=rgbm(3.5,0.018,0.055,1.0)
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     render.setCullMode(render.CullMode.None)
 
-    local signCount=0
-    local pulse=0.96+0.04*math.sin(state.arrowAnimationTime*1.7)
-    for _,turn in ipairs(turns) do
-      if signCount>=TURN_GUIDANCE.MAX_SIGNS then break end
-      -- Curvature is measured around each sample; compensate by half the window
-      -- to estimate the physical start and end of the actual bend.
-      local bendStart=math.max(TURN_GUIDANCE.MIN_DISTANCE,
-        turn.first-TURN_GUIDANCE.SAMPLE_HALF)
-      local bendEnd=math.min(maxDistance,
-        turn.last+TURN_GUIDANCE.SAMPLE_HALF)
-      local lastAdded=-1000
-      local function addSign(distance,scale)
-        if signCount>=TURN_GUIDANCE.MAX_SIGNS or distance-lastAdded<7.0 then return end
-        local position,seg,t=walkLine(routeSeg,routeT,distance)
-        if not position or not seg then return end
-        local a=state.nodes[seg]
-        local b=segEnd(seg)
-        local forwardX,forwardZ=normalize2(b.x-a.x,b.z-a.z)
-        local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or seg)
-        local left0,right0=boundsAt(seg)
-        local left1,right1=boundsAt(nextIndex)
-        local leftOffset=lerp(left0,left1,t)
-        local rightOffset=lerp(right0,right1,t)
-
-        -- Positive signed curvature bends toward the positive lateral side;
-        -- place its signs beyond the opposite (outer) edge of the road.
-        local outward=turn.direction>0 and -1 or 1
-        local outerOffset=turn.direction>0 and
-          math.min(leftOffset,rightOffset) or math.max(leftOffset,rightOffset)
-        local lateral=outerOffset+outward*TURN_GUIDANCE.OUTSIDE_MARGIN
-        local leftX,leftZ=-forwardZ,forwardX
-        local center=vec3(position.x+leftX*lateral,
-          position.y+TURN_GUIDANCE.SIGN_HEIGHT,
-          position.z+leftZ*lateral)
-        if not render.isVisible or render.isVisible(center,4.8,false) then
-          drawTurnGuidanceSign(center,forwardX,forwardZ,turn.direction,scale,pulse)
-          signCount=signCount+1
-          lastAdded=distance
+    local n=#state.nodes
+    local maxSteps=segmentCount()
+    for index=1,maxSteps do
+      local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
+      if not nextIndex then break end
+      local node=state.nodes[index]
+      if flatDist(player.position,node)<CFG.DRAW_RANGE then
+        for side=1,2 do
+          local a=getGroundBoundaryPoint(index,side)
+          local b=getGroundBoundaryPoint(nextIndex,side)
+          -- Three static ribbons make a soft red halo around a solid bright core.
+          drawGroundBoundaryRibbon(a,b,0.86,glow)
+          drawGroundBoundaryRibbon(a,b,0.46,body)
+          drawGroundBoundaryRibbon(a,b,0.19,core)
         end
-      end
-
-      -- Three spaced warnings lead into the bend. Their reach scales with speed,
-      -- while the final boards stay close to the actual curve.
-      addSign(math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-warningDistance),1.18)
-      addSign(math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-warningDistance*0.52),1.05)
-      addSign(math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-26.0),0.96)
-
-      -- Smaller boards continue only along the curved section, not down straights.
-      local spacing=turn.peak>=0.38 and 9.0 or
-        (turn.peak>=0.20 and 13.0 or 18.0)
-      local distance=math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-6.0)
-      while distance<=bendEnd+5.0 and signCount<TURN_GUIDANCE.MAX_SIGNS do
-        addSign(distance,0.94)
-        distance=distance+spacing
       end
     end
 
@@ -1524,7 +1429,7 @@ render.on('main.track.transparent', function()
   if not ok then
     render.setCullMode(render.CullMode.Back)
     render.setDepthMode(render.DepthMode.Normal)
-    writeLog("TURN_GUIDANCE_ERROR err=%s",tostring(err))
+    writeLog("BOUNDARY_RENDER_ERROR err=%s",tostring(err))
     flushLog()
   end
 end)
@@ -2035,10 +1940,10 @@ function windowMain(dt)
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
         end
         ui.sameLine(0,visualGap)
-        if stateButton("Повороты",vec2(visualWidth,24),state.showArrows) then
-          state.showArrows=not state.showArrows
-          uiPreferences.showArrows=state.showArrows
-          writeLog("WORLD_ARROWS %s",state.showArrows and "ON" or "OFF")
+        if stateButton("Границы",vec2(visualWidth,24),state.showBounds) then
+          state.showBounds=not state.showBounds
+          uiPreferences.showBounds=state.showBounds
+          writeLog("WORLD_BOUNDARIES %s",state.showBounds and "ON" or "OFF")
           flushLog()
         end
 
