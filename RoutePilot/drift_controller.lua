@@ -296,6 +296,33 @@ local function makeCarState()
   }
 end
 
+-- Re-anchor Drift Mode after a shared open-route wrap or recovery teleport.
+-- The main Driver state is separate; without this seed, Drift.updateAll()
+-- keeps projecting against the car's pre-teleport progress and loses the route.
+function Drift.seedCarProgress(index, segment, parameter)
+  if not activeRoute then return false end
+  local progress = Geometry.distanceAt(activeRoute, segment, parameter)
+  if progress == nil then return false end
+  local p = cars[index] or makeCarState()
+  p.progress = progress
+  p.progressSeg = segment
+  p.progressT = clamp(parameter or 0.0, 0.0, 1.0)
+  p.lostTimer = 0.0
+  p.stuckTimer = 0.0
+  p.offRouteLogged = false
+  p.driftPhase = "APPROACH"
+  p.phaseTimer = 0.0
+  p.driftSign = 0
+  p.transitionSign = 0
+  p.lastTargetSlide = 0.0
+  p.steer = 0.0
+  p.yawRateFiltered = 0.0
+  p.stationaryLeadIndex = nil
+  p.stationaryLeadTimer = 0.0
+  cars[index] = p
+  return true
+end
+
 local function movementDirection(car)
   local velocity = car and car.velocity
   local vx, vz = safe(velocity and velocity.x), safe(velocity and velocity.z)
