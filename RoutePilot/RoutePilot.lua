@@ -1672,7 +1672,6 @@ local function drawModeBanners()
     ui.drawRectFilled(p1,p2,rgbm(0.025,0.03,0.04,1.0))
     ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),
       nil,nil,ui.ImageFit.Fit)
-    ui.drawRectFilled(vec2(p1.x,p1.y+drawHeight*0.58),p2,rgbm(0,0,0,0.48))
 
     if selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
