@@ -43,14 +43,29 @@ local CFG = {
 }
 local WIDTH_PRESETS = {3, 7, 11, 15}
 
+-- Persist user-facing interface toggles and selections between sessions.
+local uiPreferenceDefaults = {
+  showWorldLines=false, showArrows=true, steeringDiagnostics=false, widthPreset=2,
+}
+local uiPreferences = uiPreferenceDefaults
+if ac.storage then
+  local ok,value=pcall(ac.storage,uiPreferenceDefaults,"RoutePilot.UI")
+  if ok and type(value)=="table" then uiPreferences=value end
+end
+local initialWidthPreset=math.floor(tonumber(uiPreferences.widthPreset) or 2)
+if not WIDTH_PRESETS[initialWidthPreset] then initialWidthPreset=2 end
+
 local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
-  followGap=8.0, widthPreset=2,
+  followGap=8.0, widthPreset=initialWidthPreset,
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
-  recordDistance=0.0, lineWidthKeys={}, showWorldLines=false,
+  recordDistance=0.0, lineWidthKeys={},
+  showWorldLines=uiPreferences.showWorldLines==true,
+  showArrows=uiPreferences.showArrows~=false,
+  arrowAnimationTime=0,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
-  playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
+  playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
@@ -1042,6 +1057,7 @@ local function applyWidthPreset(preset)
   if not WIDTH_PRESETS[preset] then return end
   local oldPreset=state.widthPreset
   state.widthPreset=preset
+  uiPreferences.widthPreset=preset
   local width=WIDTH_PRESETS[preset]
   if state.recLine then
     if #state.nodes==0 then state.lineWidthKeys={{s=0.0,width=width}}
@@ -1080,6 +1096,7 @@ end
 function script.update(dt)
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
+  state.arrowAnimationTime=(state.arrowAnimationTime+dt)%3600
   local ok,err=pcall(function()
     local sim=ac.getSim()
     if not sim then return end
@@ -1291,6 +1308,96 @@ render.on('main.track.transparent', function()
   end)
   if not ok then
     writeLog("DRAW3D_ERROR"); flushLog()
+  end
+end)
+
+-- NFS-style upright direction markers, anchored to both stored road boundaries.
+-- A moving phase carries the arrows forward along the recorded route. The near
+-- zone stays clear so the player can see the corner immediately around the car.
+local ARROW_RENDER = {
+  NEAR=27.0,
+  FAR=126.0,
+  SPACING=17.0,
+  FLOW_SPEED=4.8,
+  CENTER_HEIGHT=1.32,
+}
+local function arrowWorldPoint(center,forwardX,forwardZ,along,vertical)
+  return vec3(center.x+forwardX*along,center.y+vertical,center.z+forwardZ*along)
+end
+local function drawDirectionalArrow(center,forwardX,forwardZ,scale,color)
+  local function point(along,vertical)
+    return arrowWorldPoint(center,forwardX,forwardZ,along*scale,vertical*scale)
+  end
+
+  -- Long horizontal shaft and a broad arrowhead form a vertical sign silhouette.
+  render.quad(
+    point(-0.92,-0.19),point(0.28,-0.19),
+    point(0.28,0.19),point(-0.92,0.19),color)
+  render.glSetColor(color)
+  render.glBegin(render.GLPrimitiveType.Triangles)
+  render.glVertex(point(0.12,-0.72))
+  render.glVertex(point(1.10,0.0))
+  render.glVertex(point(0.12,0.72))
+  render.glEnd()
+end
+
+render.on('main.track.transparent', function()
+  if not state.showArrows or #state.nodes<2 then return end
+  local ok,err=pcall(function()
+    local player=ac.getCar(0)
+    if not player or not player.isActive then return end
+
+    local routeSeg,routeT=findNearestSeg(player.position,1,true,player.look)
+    local flow=(state.arrowAnimationTime*ARROW_RENDER.FLOW_SPEED)%ARROW_RENDER.SPACING
+    local distance=ARROW_RENDER.NEAR+flow
+    local arrowIndex=0
+
+    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+    render.setCullMode(render.CullMode.None)
+
+    while distance<ARROW_RENDER.FAR and arrowIndex<8 do
+      local position,seg,t=walkLine(routeSeg,routeT,distance)
+      if not position then break end
+
+      local a=state.nodes[seg]
+      local b=segEnd(seg)
+      local forwardX,forwardZ=normalize2(b.x-a.x,b.z-a.z)
+      local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or seg)
+      local left0,right0=boundsAt(seg)
+      local left1,right1=boundsAt(nextIndex)
+      local leftOffset=lerp(left0,left1,t)
+      local rightOffset=lerp(right0,right1,t)
+      local pulse=0.88+0.12*math.sin(state.arrowAnimationTime*3.6-arrowIndex*0.55)
+
+      for side=1,2 do
+        local offset=side==1 and leftOffset or rightOffset
+        local inward=side==1 and 1 or -1
+        local normalX,normalZ=-forwardZ,forwardX
+        local center=vec3(
+          position.x+normalX*(offset+inward*0.045),
+          position.y+ARROW_RENDER.CENTER_HEIGHT,
+          position.z+normalZ*(offset+inward*0.045))
+
+        if not render.isVisible or render.isVisible(center,2.5,false) then
+          -- Dark edge under a bright red face keeps the sign readable at speed.
+          drawDirectionalArrow(center,forwardX,forwardZ,1.13,rgbm(0.20,0.006,0.012,1))
+          drawDirectionalArrow(center,forwardX,forwardZ,1.0,
+            rgbm(2.25*pulse,0.018*pulse,0.035*pulse,1))
+        end
+      end
+
+      distance=distance+ARROW_RENDER.SPACING
+      arrowIndex=arrowIndex+1
+    end
+
+    render.setCullMode(render.CullMode.Back)
+    render.setDepthMode(render.DepthMode.Normal)
+  end)
+  if not ok then
+    render.setCullMode(render.CullMode.Back)
+    render.setDepthMode(render.DepthMode.Normal)
+    writeLog("ARROW_RENDER_ERROR err=%s",tostring(err))
+    flushLog()
   end
 end)
 
@@ -1790,10 +1897,21 @@ function windowMain(dt)
           end
         end
 
-        -- World-line display and route file actions.
-        if stateButton(state.showWorldLines and "Скрыть линии" or "Показать линии",vec2(ui.availableSpaceX(),24),state.showWorldLines) then
+        -- Visual overlays; both settings survive application restarts.
+        local visualGap=4
+        local visualWidth=math.max(1,(ui.availableSpaceX()-visualGap)*0.5)
+        if stateButton(state.showWorldLines and "Скрыть линии" or "Показать линии",
+            vec2(visualWidth,24),state.showWorldLines) then
           state.showWorldLines=not state.showWorldLines
+          uiPreferences.showWorldLines=state.showWorldLines
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
+        end
+        ui.sameLine(0,visualGap)
+        if stateButton("Стрелки",vec2(visualWidth,24),state.showArrows) then
+          state.showArrows=not state.showArrows
+          uiPreferences.showArrows=state.showArrows
+          writeLog("WORLD_ARROWS %s",state.showArrows and "ON" or "OFF")
+          flushLog()
         end
 
         local actionGap=4
@@ -1840,6 +1958,7 @@ function windowMain(dt)
         ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
         if stateButton("Логи руля",vec2(ui.availableSpaceX(),28),state.steeringDiagnostics) then
           state.steeringDiagnostics=not state.steeringDiagnostics
+          uiPreferences.steeringDiagnostics=state.steeringDiagnostics
           writeLog("STEERING_DIAGNOSTICS %s",state.steeringDiagnostics and "ON" or "OFF")
           flushLog()
         end
