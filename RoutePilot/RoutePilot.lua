@@ -52,6 +52,7 @@ local state = {
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
+  selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
 if Logger and type(Logger.new)=="function" then
@@ -70,6 +71,7 @@ end
 local function stopDriftMode(reason)
   if not state.driftMode then return end
   state.driftMode=false
+  state.selectedMode="Race"
   if Drift then Drift.releaseAll() end
   state.p={}
   state.status=reason or "Drift Mode: остановлен"
@@ -1467,10 +1469,259 @@ local function stateButton(label,size,active)
   return clicked
 end
 
+local MODE_BANNERS = {
+  {id="Race", label="RACE", file="Race.jpg", enabled=true},
+  {id="Drift", label="DRIFT", file="Drift.jpg", enabled=true},
+  {id="Armageddon", label="ARMAGEDDON", file="Armageddon.jpg", enabled=false},
+}
+local MODE_BANNER_ASPECT_FALLBACK = 868/375
+
+local function selectMode(modeID)
+  if modeID=="Race" then
+    stopDriftMode("Race Mode: активен")
+    state.selectedMode="Race"
+    state.status="Race Mode: активен"
+    writeLog("MODE_SELECTED mode=Race")
+    flushLog()
+    return true
+  end
+
+  if modeID~="Drift" then return false end
+  if state.driftMode then
+    state.selectedMode="Drift"
+    return true
+  end
+  if not Drift then
+    state.status="Drift module unavailable"
+    writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
+    flushLog()
+    return false
+  end
+  if state.recLine then
+    state.status="Сначала завершите запись линии"
+    return false
+  end
+  if state.recBounds then finishBoundsRecording() end
+
+  local route=Drift.getRoute()
+  local reason=nil
+  if not route then
+    route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
+      state.loopRoute,ac.getSim())
+    state.driftPathAttempted=true
+  end
+  if route then
+    for idx in pairs(state.p) do releaseCar(idx) end
+    state.p={}
+    state.driftMode=true
+    state.selectedMode="Drift"
+    state.status=string.format("Drift Mode: активен, точек %d",#route.samples)
+    writeLog("DRIFT_MODE_ON points=%d length=%.1f wavelength=%.1f body_envelope=%.2f",
+      #route.samples,route.total,safeNumber(route.weaveWavelength),
+      safeNumber(route.bodyEnvelope))
+    flushLog()
+    return true
+  end
+
+  state.status="Drift path error: "..tostring(reason)
+  writeLog("DRIFT_BUILD_FAIL reason=%s",tostring(reason))
+  flushLog()
+  return false
+end
+
+local function ensureModeBannerAssets()
+  if state.modeBannerAssetsLoaded then return end
+  local appRoot=""
+  if ac.getFolder and ac.FolderID and ac.FolderID.ScriptOrigin then
+    local ok,folder=pcall(ac.getFolder,ac.FolderID.ScriptOrigin)
+    if ok and type(folder)=="string" then appRoot=folder end
+  end
+
+  for i=1,#MODE_BANNERS do
+    local banner=MODE_BANNERS[i]
+    local relativePath="Banners/"..banner.file
+    local imageSource=nil
+    if appRoot~="" and io and io.open and ui.decodeImage then
+      local opened,file=pcall(io.open,appRoot.."/"..relativePath,"rb")
+      if opened and file then
+        local readOK,bytes=pcall(function()
+          local data=file:read("*all")
+          file:close()
+          return data
+        end)
+        if readOK and type(bytes)=="string" and #bytes>0 then
+          local decodedOK,decoded=pcall(ui.decodeImage,bytes)
+          if decodedOK and decoded then
+            imageSource=decoded
+            banner.decoded=true
+          end
+        elseif file then
+          pcall(function() file:close() end)
+        end
+      end
+    end
+
+    banner.image=imageSource or relativePath
+    local size=vec2(0,0)
+    if ui.imageSize then
+      local sizeOK,value=pcall(ui.imageSize,banner.image)
+      if sizeOK and value then size=value end
+    end
+    if (not size.x or size.x<=1 or not size.y or size.y<=1) and ui.isImageReady then
+      pcall(ui.isImageReady,banner.image)
+      if ui.imageSize then
+        local sizeOK,value=pcall(ui.imageSize,banner.image)
+        if sizeOK and value then size=value end
+      end
+    end
+    if size.x and size.x>1 and size.y and size.y>1 then
+      banner.aspect=size.x/size.y
+    else
+      banner.aspect=MODE_BANNER_ASPECT_FALLBACK
+    end
+  end
+  state.modeBannerAssetsLoaded=true
+end
+
+local function drawModeBanners()
+  ensureModeBannerAssets()
+
+  local start=ui.getCursor()
+  local availableX=math.max(1,ui.availableSpaceX())
+  local availableY=math.max(1,ui.availableSpaceY())
+  local sidePadding=12
+  local verticalPadding=8
+  local gap=7
+  local inverseAspectSum=0
+  for i=1,#MODE_BANNERS do
+    inverseAspectSum=inverseAspectSum+1/math.max(0.1,MODE_BANNERS[i].aspect or MODE_BANNER_ASPECT_FALLBACK)
+  end
+
+  -- Every slot is reserved for the largest possible animated banner.
+  -- This keeps edge margins and inter-banner gaps stable during scaling.
+  local widthLimit=math.max(1,availableX-sidePadding*2)
+  local heightLimit=(availableY-verticalPadding*2-gap*(#MODE_BANNERS-1))/math.max(0.1,inverseAspectSum)
+  local cardWidth=math.min(widthLimit,math.max(1,heightLimit))
+  if heightLimit<100 then cardWidth=widthLimit end
+  local left=start.x+(availableX-cardWidth)*0.5
+  local slotTop=start.y+verticalPadding
+  local mouse=ui.mouseLocalPos()
+  local hoveredIndex=nil
+  local slotHeights={}
+  local slotTops={}
+  local totalSlotsHeight=0
+
+  for i=1,#MODE_BANNERS do
+    local banner=MODE_BANNERS[i]
+    local slotHeight=cardWidth/math.max(0.1,banner.aspect or MODE_BANNER_ASPECT_FALLBACK)
+    slotHeights[i]=slotHeight
+    slotTops[i]=slotTop
+    if mouse.x>=left and mouse.x<=left+cardWidth and
+        mouse.y>=slotTop and mouse.y<=slotTop+slotHeight then
+      hoveredIndex=i
+    end
+    totalSlotsHeight=totalSlotsHeight+slotHeight
+    slotTop=slotTop+slotHeight+gap
+  end
+
+  local frameDt=clamp(safeNumber(ui.deltaTime(),0.016),0,0.05)
+  if hoveredIndex then
+    state.bannerPulseTime=state.bannerPulseTime+frameDt
+  else
+    state.bannerPulseTime=math.max(0,state.bannerPulseTime-frameDt*2.5)
+  end
+  local pulse=(math.sin(state.bannerPulseTime*5.2)+1)*0.5
+  local smooth=1-math.exp(-frameDt*12)
+  local maximumScale=1.08
+
+  for i=1,#MODE_BANNERS do
+    local banner=MODE_BANNERS[i]
+    local selected=state.selectedMode==banner.id
+    local targetScale
+    if hoveredIndex then
+      targetScale=(hoveredIndex==i) and (1.052+0.028*pulse) or 0.945
+    else
+      targetScale=selected and 1.035 or 0.955
+    end
+    local current=state.bannerScales[banner.id]
+    if not current then current=targetScale end
+    local scale=current+(targetScale-current)*smooth
+    state.bannerScales[banner.id]=scale
+
+    local drawWidth=cardWidth*scale/maximumScale
+    local drawHeight=drawWidth/math.max(0.1,banner.aspect or MODE_BANNER_ASPECT_FALLBACK)
+    local slotHeight=slotHeights[i]
+    local x=left+(cardWidth-drawWidth)*0.5
+    local y=slotTops[i]+(slotHeight-drawHeight)*0.5
+
+    ui.setCursor(vec2(left,slotTops[i]))
+    local clicked=ui.invisibleButton("##mode_banner_"..banner.id,vec2(cardWidth,slotHeight))
+    local hovered=ui.itemHovered()
+    local p1=vec2(x,y)
+    local p2=vec2(x+drawWidth,y+drawHeight)
+
+    local brightness
+    if not banner.enabled then
+      brightness=(hoveredIndex==i) and 0.58 or 0.48
+    elseif hoveredIndex then
+      brightness=(hoveredIndex==i) and 1.0 or 0.72
+    else
+      brightness=selected and 1.0 or 0.76
+    end
+
+    ui.drawRectFilled(p1,p2,rgbm(0.025,0.03,0.04,1.0))
+    ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),
+      nil,nil,ui.ImageFit.Fit)
+    ui.drawRectFilled(vec2(p1.x,p1.y+drawHeight*0.58),p2,rgbm(0,0,0,0.48))
+
+    if selected then
+      ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
+    elseif hovered then
+      ui.drawRect(p1,p2,rgbm(0.88,0.92,1,0.72),2,ui.CornerFlags.All,1.0)
+    end
+
+    local titleMin=vec2(p1.x+16,p1.y+drawHeight*0.58)
+    local titleMax=vec2(p2.x-16,p2.y-5)
+    local titleSize=math.max(18,math.min(30,drawHeight*0.24))
+    if ui.dwriteDrawTextClipped then
+      ui.dwriteDrawTextClipped(banner.label,titleSize,titleMin,titleMax,
+        ui.Alignment.Start,ui.Alignment.Center,false,rgbm(1,1,1,1))
+      if not banner.enabled then
+        ui.dwriteDrawTextClipped("COMING SOON",14,
+          vec2(p1.x+drawWidth*0.52,p1.y+8),vec2(p2.x-16,p1.y+34),
+          ui.Alignment.End,ui.Alignment.Center,false,rgbm(1,1,1,0.9))
+      end
+    else
+      ui.drawTextClipped(banner.label,titleMin,titleMax,rgbm(1,1,1,1),vec2(0,0.5))
+      if not banner.enabled then
+        ui.drawTextClipped("COMING SOON",vec2(p1.x+drawWidth*0.52,p1.y+8),
+          vec2(p2.x-16,p1.y+34),rgbm(1,1,1,0.9),vec2(1,0.5))
+      end
+    end
+
+    if clicked then
+      if banner.enabled then
+        selectMode(banner.id)
+      else
+        state.status="Armageddon пока недоступен"
+      end
+    end
+
+    ui.setCursor(vec2(start.x,slotTops[i]+slotHeight+gap))
+  end
+
+  local contentBottom=start.y+verticalPadding+totalSlotsHeight+
+    gap*(#MODE_BANNERS-1)+verticalPadding
+  ui.setCursor(vec2(start.x,contentBottom))
+end
+
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
-      ui.tabItem("Маршрут", function()
+      ui.tabItem("Режимы", function()
+        drawModeBanners()
+      end)
+      ui.tabItem("Карта", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
 
         -- Road-width presets are always the first control row.
@@ -1484,10 +1735,9 @@ function windowMain(dt)
           end
         end
 
-        -- Route and driving modes.
+        -- Route controls. Mode selection now lives in the first tab.
         local pairGap=4
-        local pairWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
-        if stateButton("Закольцовка",vec2(pairWidth,26),state.loopRoute) then
+        if stateButton("Закольцовка",vec2(ui.availableSpaceX(),26),state.loopRoute) then
           if state.recBounds then finishBoundsRecording() end
           stopDriftMode("Drift Mode остановлен: изменена замкнутость маршрута")
           invalidateDriftPath()
@@ -1502,39 +1752,6 @@ function windowMain(dt)
           state.endRouteMetrics=nil; state.endRouteMetricCount=nil
           state.endTeleportCooldown={}
           saveLoopPreference()
-        end
-        ui.sameLine(0,pairGap)
-        if stateButton("Дрифт",vec2(pairWidth,26),state.driftMode) then
-          writeLog("DRIFT_BUTTON_CLICK current=%s",tostring(state.driftMode))
-          flushLog()
-          if not Drift then
-            state.status="Drift module unavailable"
-            writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
-          elseif not state.driftMode then
-            local route=Drift.getRoute()
-            local reason=nil
-            if not route then
-              route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
-                state.loopRoute,ac.getSim())
-              state.driftPathAttempted=true
-            end
-            if route then
-              for idx in pairs(state.p) do releaseCar(idx) end
-              state.p={}
-              state.driftMode=true
-              state.status=string.format("Drift Mode: активен, точек %d",#route.samples)
-              writeLog("DRIFT_MODE_ON points=%d length=%.1f wavelength=%.1f body_envelope=%.2f",
-                #route.samples,route.total,safeNumber(route.weaveWavelength),
-                safeNumber(route.bodyEnvelope))
-              flushLog()
-            else
-              state.status="Drift path error: "..tostring(reason)
-              writeLog("DRIFT_BUILD_FAIL reason=%s",tostring(reason))
-              flushLog()
-            end
-          else
-            stopDriftMode("Drift Mode: остановлен")
-          end
         end
 
         -- Recording controls.
@@ -1589,6 +1806,7 @@ function windowMain(dt)
         if ui.button("Очистить",vec2(actionWidth,24)) then
           if state.driftMode and Drift then Drift.releaseAll() end
           state.driftMode=false
+          state.selectedMode="Race"
           invalidateDriftPath()
           state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
@@ -1646,6 +1864,12 @@ if ac.onRelease then
   ac.onRelease(function()
     if Drift then Drift.releaseAll() end
     for idx in pairs(state.p) do releaseCar(idx) end
+    if ui.unloadImage then
+      for i=1,#MODE_BANNERS do
+        local banner=MODE_BANNERS[i]
+        if banner.decoded and banner.image then pcall(ui.unloadImage,banner.image) end
+      end
+    end
     if logger and logger.shutdown then
       pcall(logger.shutdown,logger,"RoutePilot released")
     end
