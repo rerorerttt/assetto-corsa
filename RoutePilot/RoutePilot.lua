@@ -72,7 +72,7 @@ local function stopDriftMode(reason)
   state.driftMode=false
   if Drift then Drift.releaseAll() end
   state.p={}
-  state.status=reason or "Drift Mode: выключен"
+  state.status=reason or "Drift Mode: остановлен"
   writeLog("DRIFT_MODE_OFF reason=%s",tostring(reason or "user"))
   flushLog()
 end
@@ -285,7 +285,7 @@ local function saveLine()
 end
 local function loadLine()
   if state.recBounds then finishBoundsRecording() end
-  stopDriftMode("Drift Mode выключен: маршрут перезагружен")
+  stopDriftMode("Drift Mode остановлен: маршрут перезагружен")
   invalidateDriftPath()
   local loaded=nil
   if io and io.open then
@@ -981,7 +981,7 @@ local function addPoint(pos)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=-width*0.5,width*0.5
 end
 local function startBoundsRecording(player)
-  stopDriftMode("Drift Mode выключен: запись границ")
+  stopDriftMode("Drift Mode остановлен: запись границ")
   invalidateDriftPath()
   if #state.nodes<2 then state.status="Сначала запишите линию ИИ"; return end
   local seg,t=findNearestSeg(player.position,1,true,player.look)
@@ -1068,7 +1068,7 @@ function script.update(dt)
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
       if state.recBounds then finishBoundsRecording() end
-      stopDriftMode("Drift Mode выключен: смена трассы")
+      stopDriftMode("Drift Mode остановлен: смена трассы")
       invalidateDriftPath()
       state.activeTrackTag=currentTrackTag
       loadLoopPreference(currentTrackTag)
@@ -1472,7 +1472,7 @@ function windowMain(dt)
         local pairWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
         if stateButton("Закольцовка",vec2(pairWidth,26),state.loopRoute) then
           if state.recBounds then finishBoundsRecording() end
-          stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
+          stopDriftMode("Drift Mode остановлен: изменена замкнутость маршрута")
           invalidateDriftPath()
           if state.loopRoute then
             restoreLoopSource()
@@ -1516,7 +1516,7 @@ function windowMain(dt)
               flushLog()
             end
           else
-            stopDriftMode("Drift Mode: выключен")
+            stopDriftMode("Drift Mode: остановлен")
           end
         end
 
@@ -1524,7 +1524,7 @@ function windowMain(dt)
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
         if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
-            stopDriftMode("Drift Mode выключен: запись линии")
+            stopDriftMode("Drift Mode остановлен: запись линии")
             invalidateDriftPath()
           end
           state.recLine=not state.recLine
@@ -1611,7 +1611,7 @@ function windowMain(dt)
         end
         ui.text(state.steeringDiagnostics and
           "Подробные STEER_DIAG и DYN_TRACE включены для ИИ; PLAYER_DYN_TRACE — для ручного управления игроком. Обычные CAR= строки остаются отдельным базовым логом." or
-          "Подробная диагностика выключена. Для ИИ и игрока продолжается запись обычных CAR= логов.")
+          "Подробная диагностика неактивна. Для ИИ и игрока продолжается запись обычных CAR= логов.")
       end)
     end)
   end)
