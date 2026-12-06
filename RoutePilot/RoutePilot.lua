@@ -1260,6 +1260,21 @@ function script.update(dt)
   end
 end
 
+-- Draw one solid, thick boundary stroke along the exact map boundary segment.
+-- CSP render.debugLine has no width parameter, so a single quad is used instead.
+local function drawThickBoundaryLine(a,b,color,width)
+  local dx,dz=b.x-a.x,b.z-a.z
+  local length=math.sqrt(dx*dx+dz*dz)
+  if length<0.015 then return end
+  local px,pz=-dz/length*width*0.5,dx/length*width*0.5
+  render.quad(
+    vec3(a.x+px,a.y,a.z+pz),
+    vec3(b.x+px,b.y,b.z+pz),
+    vec3(b.x-px,b.y,b.z-pz),
+    vec3(a.x-px,a.y,a.z-pz),
+    color)
+end
+
 -- 3D WORLD LINES.
 -- Recording: only existing nodes within 8 m back .. 30 m ahead of the player
 -- (data is written only under the car; the loop segment is never shown far).
@@ -1322,19 +1337,8 @@ render.on('main.track.transparent', function()
           render.debugLine(rightA,rightB,RED)
         end
         if state.showBounds then
-          -- CSP render.debugLine has no width parameter: tightly spaced copies
-          -- thicken the same boundary segments without changing their renderer.
-          local offsets={-0.12,-0.06,0.0,0.06,0.12}
-          for _,offset in ipairs(offsets) do
-            local ox=-lz*offset
-            local oz=lx*offset
-            render.debugLine(
-              vec3(leftA.x+ox,leftA.y,leftA.z+oz),
-              vec3(leftB.x+ox,leftB.y,leftB.z+oz),RED)
-            render.debugLine(
-              vec3(rightA.x+ox,rightA.y,rightA.z+oz),
-              vec3(rightB.x+ox,rightB.y,rightB.z+oz),RED)
-          end
+          drawThickBoundaryLine(leftA,leftB,RED,0.36)
+          drawThickBoundaryLine(rightA,rightB,RED,0.36)
         end
       end
       if i2==toI then break end
