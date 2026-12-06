@@ -1439,6 +1439,17 @@ local function drawMapInRect(q0,q1)
     end
   end
 end
+local function stateButton(label,size,active)
+  if active then
+    ui.pushStyleColor(ui.StyleColor.Button,rgbm(0.62,0.045,0.045,1.0))
+    ui.pushStyleColor(ui.StyleColor.ButtonHovered,rgbm(0.82,0.075,0.075,1.0))
+    ui.pushStyleColor(ui.StyleColor.ButtonActive,rgbm(0.42,0.025,0.025,1.0))
+  end
+  local clicked=ui.button(label,size)
+  if active then ui.popStyleColor(3) end
+  return clicked
+end
+
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
@@ -1451,7 +1462,7 @@ function windowMain(dt)
         for idx=1,4 do
           if idx>1 then ui.sameLine(0,presetGap) end
           local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
-          if ui.button(label,vec2(presetWidth,26)) then
+          if stateButton(label,vec2(presetWidth,26),state.widthPreset==idx) then
             applyWidthPreset(idx)
           end
         end
@@ -1459,8 +1470,7 @@ function windowMain(dt)
         -- Route and driving modes.
         local pairGap=4
         local pairWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
-        if ui.button(state.loopRoute and "Закольцовка: ВКЛ" or "Закольцовка: ВЫКЛ",
-            vec2(pairWidth,26)) then
+        if stateButton("Закольцовка",vec2(pairWidth,26),state.loopRoute) then
           if state.recBounds then finishBoundsRecording() end
           stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
           invalidateDriftPath()
@@ -1477,8 +1487,7 @@ function windowMain(dt)
           saveLoopPreference()
         end
         ui.sameLine(0,pairGap)
-        if ui.button(state.driftMode and "Дрифт: ВКЛ" or "Дрифт: ВЫКЛ",
-            vec2(pairWidth,26)) then
+        if stateButton("Дрифт",vec2(pairWidth,26),state.driftMode) then
           writeLog("DRIFT_BUTTON_CLICK current=%s",tostring(state.driftMode))
           flushLog()
           if not Drift then
@@ -1513,8 +1522,7 @@ function windowMain(dt)
 
         -- Recording controls.
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
-        if ui.button(state.recLine and "СТОП запись линии" or "Запись линии",
-            vec2(recordWidth,26)) then
+        if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
             stopDriftMode("Drift Mode выключен: запись линии")
             invalidateDriftPath()
@@ -1537,8 +1545,7 @@ function windowMain(dt)
           end
         end
         ui.sameLine(0,pairGap)
-        if ui.button(state.recBounds and "Запись границ: ВЫКЛ" or "Запись границ: ВКЛ",
-            vec2(recordWidth,26)) then
+        if stateButton("Запись границ",vec2(recordWidth,26),state.recBounds) then
           if state.recBounds then
             finishBoundsRecording()
           else
@@ -1551,8 +1558,7 @@ function windowMain(dt)
         end
 
         -- World-line display and route file actions.
-        if ui.button(state.showWorldLines and "Скрыть линии на трассе" or "Показать линии",
-            vec2(ui.availableSpaceX(),24)) then
+        if stateButton("Показать линии",vec2(ui.availableSpaceX(),24),state.showWorldLines) then
           state.showWorldLines=not state.showWorldLines
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
         end
