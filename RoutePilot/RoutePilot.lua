@@ -264,6 +264,7 @@ local function restoreLoopSource()
   state.driftPathAttempted=false
   return true
 end
+local finishBoundsRecording
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
@@ -937,7 +938,7 @@ local function addWidthKey(keys,distance,width)
   if last and math.abs(last.s-distance)<2.0 then last.s,last.width=distance,width
   elseif not last or math.abs(last.width-width)>0.01 then keys[#keys+1]={s=distance,width=width} end
 end
-local function finishBoundsRecording()
+finishBoundsRecording = function()
   local edit=state.boundsEdit
   if not edit then state.recBounds=false; return end
   edit.endS=math.max(edit.startS,edit.currentS)
@@ -1488,8 +1489,8 @@ function windowMain(dt)
           end
           state.recLine=not state.recLine
           if state.recLine then
-            state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
             if state.recBounds then finishBoundsRecording() end
+            state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
             state.recordDistance=0.0
             state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
