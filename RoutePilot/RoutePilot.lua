@@ -122,13 +122,24 @@ local function loopStorageKey(tag)
 end
 local function loadLoopPreference(tag)
   if not ac.storage then state.loopRoute=true; return end
-  local ok,value=pcall(ac.storage,loopStorageKey(tag))
-  state.loopRoute=not (ok and (value==false or value=="0" or value==0))
+  local ok,stored=pcall(ac.storage,loopStorageKey(tag),true)
+  if ok and stored and type(stored.get)=="function" then
+    local readOK,value=pcall(function() return stored:get() end)
+    if readOK then
+      state.loopRoute=not (value==false or value=="0" or value==0)
+    end
+  end
 end
 local function saveLoopPreference()
   if ac.storage then
-    local ok=pcall(ac.storage,loopStorageKey(state.activeTrackTag),state.loopRoute and "1" or "0")
-    if not ok then writeLog("LOOP_PREF_SAVE_FAILED track=%s",tostring(state.activeTrackTag)) end
+    local ok,stored=pcall(ac.storage,loopStorageKey(state.activeTrackTag),true)
+    local saved=false
+    if ok and stored and type(stored.set)=="function" then
+      saved=pcall(function() stored:set(state.loopRoute) end)
+    end
+    if not saved then
+      writeLog("LOOP_PREF_SAVE_FAILED track=%s",tostring(state.activeTrackTag))
+    end
   end
   writeLog("LOOP_PREF track=%s enabled=%s",tostring(state.activeTrackTag),tostring(state.loopRoute))
 end
