@@ -600,7 +600,6 @@ local function tryEndTeleport(sim,dt)
         if t>=0.88 and endDistance<=8.0 and heading>=0.15 then
           local moved=false
           for routeDistance=12,96,6 do
-            local position,direction=sampleSpawnRoute(metrics,routeDistance)
             local position,direction,routeSegment,routeParameter=sampleSpawnRoute(metrics,routeDistance)
             if position and direction and routeSegment and routeParameter and
                 spotIsClear(position,carIndex) then
@@ -611,10 +610,11 @@ local function tryEndTeleport(sim,dt)
                 -- Seed the next controller update at the exact destination.
                 -- Clearing only Driver state is insufficient in Drift Mode,
                 -- which keeps an independent private progress reference.
-                state.spawnHints=state.spawnHints or {}
-                state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
-                if Drift and Drift.seedCarProgress then
+                if state.driftMode and Drift and Drift.seedCarProgress then
                   Drift.seedCarProgress(carIndex,routeSegment,routeParameter)
+                else
+                  state.spawnHints=state.spawnHints or {}
+                  state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
                 end
                 state.p[carIndex]=nil
                 state.endTeleportCooldown[carIndex]=3.0
@@ -786,10 +786,11 @@ local function teleportHome(carIndex,car,driftSeg,driftT)
             safePos,vec3(-dx,0,-dz))
           if ok and result~=false then
             -- Preserve the exact forward route location through reacquisition.
-            state.spawnHints=state.spawnHints or {}
-            state.spawnHints[carIndex]={segment=sampleSeg,parameter=sampleT}
-            if Drift and Drift.seedCarProgress then
+            if state.driftMode and Drift and Drift.seedCarProgress then
               Drift.seedCarProgress(carIndex,sampleSeg,sampleT)
+            else
+              state.spawnHints=state.spawnHints or {}
+              state.spawnHints[carIndex]={segment=sampleSeg,parameter=sampleT}
             end
             state.p[carIndex]=nil
             state.rescueWatch=state.rescueWatch or {}
