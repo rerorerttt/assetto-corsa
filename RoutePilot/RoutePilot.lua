@@ -1429,10 +1429,10 @@ local function drawTurnGuidanceSign(center,forwardX,forwardZ,direction,scale,pul
   end
 
   -- One unmistakable open arrow: long stem and a wide head pointing into the bend.
-  local tail=-direction*0.98
-  local neck=direction*0.18
-  local tip=direction*0.98
-  local head=direction*0.27
+  local tail=-direction*0.98*scale
+  local neck=direction*0.18*scale
+  local tip=direction*0.98*scale
+  local head=direction*0.27*scale
   local headY=0.43*scale
   local arrow={
     {tail,0,neck,0},
@@ -1502,8 +1502,11 @@ render.on('main.track.transparent', function()
         end
       end
 
-      -- A larger advance-warning board is placed according to current speed.
+      -- Three spaced warnings lead into the bend. Their reach scales with speed,
+      -- while the final boards stay close to the actual curve.
       addSign(math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-warningDistance),1.18)
+      addSign(math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-warningDistance*0.52),1.05)
+      addSign(math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-26.0),0.96)
 
       -- Smaller boards continue only along the curved section, not down straights.
       local spacing=turn.peak>=0.38 and 9.0 or
@@ -2032,7 +2035,7 @@ function windowMain(dt)
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
         end
         ui.sameLine(0,visualGap)
-        if stateButton("Указатели поворотов",vec2(visualWidth,24),state.showArrows) then
+        if stateButton("Повороты",vec2(visualWidth,24),state.showArrows) then
           state.showArrows=not state.showArrows
           uiPreferences.showArrows=state.showArrows
           writeLog("WORLD_ARROWS %s",state.showArrows and "ON" or "OFF")
