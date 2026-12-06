@@ -1444,6 +1444,17 @@ function windowMain(dt)
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Маршрут", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
+        if ui.button(state.recBounds and "Запись границ: ВЫКЛ" or "Запись границ: ВКЛ",vec2(190,26)) then
+          if state.recBounds then
+            finishBoundsRecording()
+          else
+            local player=ac.getCar(0)
+            if player then
+              state.recLine=false
+              startBoundsRecording(player)
+            end
+          end
+        end
         if ui.button(state.loopRoute and "Закольцовка: ВКЛ" or "Закольцовка: ВЫКЛ",vec2(-0.5,26)) then
           if state.recBounds then finishBoundsRecording() end
           stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
@@ -1461,9 +1472,8 @@ function windowMain(dt)
           saveLoopPreference()
         end
         for idx=1,4 do
-          local label=string.format("%dм · %d авто",WIDTH_PRESETS[idx],idx)
+          local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
           if idx>1 then ui.sameLine(0,4) end
-          if state.widthPreset==idx then label=label.." *" end
           if ui.button(label,vec2(92,22)) then
             applyWidthPreset(idx)
           end
@@ -1522,17 +1532,6 @@ function windowMain(dt)
           end
         end
         ui.sameLine(0,4)
-        if ui.button(state.recBounds and "Запись границ: ВЫКЛ" or "Запись границ: ВКЛ",vec2(-0.5,24)) then
-          if state.recBounds then
-            finishBoundsRecording()
-          else
-            local player=ac.getCar(0)
-            if player then
-              state.recLine=false
-              startBoundsRecording(player)
-            end
-          end
-        end
         if ui.button(state.showWorldLines and "Скрыть линии на трассе" or "Показать линии",vec2(-0.5,22)) then
           state.showWorldLines=not state.showWorldLines
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
