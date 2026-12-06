@@ -1322,52 +1322,126 @@ render.on('main.track.transparent', function()
   end
 end)
 
--- NFS-style upright direction markers, anchored to both stored road boundaries.
--- A moving phase carries the arrows forward along the recorded route. The near
--- zone stays clear so the player can see the corner immediately around the car.
-local ARROW_RENDER = {
-  NEAR=22.0,
-  FAR=150.0,
-  SPACING=4.0,
-  FLOW_SPEED=0.58,
-  CENTER_HEIGHT=1.62,
+-- Predictive turn guidance: signs appear only for meaningful bends.
+-- A distant preview sign warns about the next corner; larger directional boards
+-- then follow the outside of the bend. The recorded yellow route remains clear.
+local TURN_GUIDANCE = {
+  MIN_DISTANCE=14.0,
+  SAMPLE_STEP=6.0,
+  SAMPLE_HALF=12.0,
+  MIN_ANGLE=0.052,
+  OUTSIDE_MARGIN=1.15,
+  SIGN_HEIGHT=2.20,
+  MAX_SIGNS=22,
 }
-local function arrowWorldPoint(center,forwardX,forwardZ,along,vertical,depthOffset)
-  local depth=depthOffset or 0
-  return vec3(center.x+forwardX*along-forwardZ*depth,
-    center.y+vertical,center.z+forwardZ*along+forwardX*depth)
+local function routeHeadingAt(startSeg,startT,distance)
+  local _,seg=walkLine(startSeg,startT,math.max(0,distance))
+  if not seg then return nil end
+  local a=state.nodes[seg]
+  local b=segEnd(seg)
+  return normalize2(b.x-a.x,b.z-a.z)
 end
-local function drawChevronStroke(center,forwardX,forwardZ,ax,ay,bx,by,
-    thickness,color,depthOffset)
+local function signedTurnAtDistance(startSeg,startT,distance)
+  local beforeX,beforeZ=routeHeadingAt(startSeg,startT,
+    distance-TURN_GUIDANCE.SAMPLE_HALF)
+  local afterX,afterZ=routeHeadingAt(startSeg,startT,
+    distance+TURN_GUIDANCE.SAMPLE_HALF)
+  if not beforeX or not afterX then return 0 end
+  local dot=clamp(beforeX*afterX+beforeZ*afterZ,-1,1)
+  local cross=beforeX*afterZ-beforeZ*afterX
+  if math.abs(cross)<0.0001 then return 0 end
+  local angle=math.acos(dot)
+  return cross>0 and angle or -angle
+end
+local function collectUpcomingTurns(startSeg,startT,maxDistance)
+  local turns={}
+  local active=nil
+  local function finishTurn()
+    if active and (active.samples>=2 or active.peak>=0.16) then
+      turns[#turns+1]=active
+    end
+    active=nil
+  end
+  for distance=TURN_GUIDANCE.MIN_DISTANCE,maxDistance,TURN_GUIDANCE.SAMPLE_STEP do
+    local signed=signedTurnAtDistance(startSeg,startT,distance)
+    local magnitude=math.abs(signed)
+    if magnitude>=TURN_GUIDANCE.MIN_ANGLE then
+      local direction=signed>0 and 1 or -1
+      if active and active.direction==direction then
+        active.last=distance
+        active.samples=active.samples+1
+        active.peak=math.max(active.peak,magnitude)
+        active.gap=0
+      else
+        finishTurn()
+        active={first=distance,last=distance,direction=direction,
+          samples=1,peak=magnitude,gap=0}
+      end
+    elseif active then
+      active.gap=active.gap+TURN_GUIDANCE.SAMPLE_STEP
+      if active.gap>TURN_GUIDANCE.SAMPLE_STEP*1.5 then finishTurn() end
+    end
+  end
+  finishTurn()
+  return turns
+end
+local function turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,x,y,depth)
+  return vec3(center.x+leftX*x+forwardX*depth,center.y+y,
+    center.z+leftZ*x+forwardZ*depth)
+end
+local function drawTurnBoardStroke(center,forwardX,forwardZ,leftX,leftZ,
+    ax,ay,bx,by,thickness,color,depth)
   local dx,dy=bx-ax,by-ay
   local length=math.sqrt(dx*dx+dy*dy)
   if length<0.0001 then return end
   local px,py=-dy/length*thickness*0.5,dx/length*thickness*0.5
   local function point(x,y)
-    return arrowWorldPoint(center,forwardX,forwardZ,x,y,depthOffset)
+    return turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,x,y,depth)
   end
-  render.quad(
-    point(ax+px,ay+py),point(bx+px,by+py),
+  render.quad(point(ax+px,ay+py),point(bx+px,by+py),
     point(bx-px,by-py),point(ax-px,ay-py),color)
 end
-local function drawDirectionalArrow(center,forwardX,forwardZ,pulse)
-  -- Open, wide-angle chevron made from two slim neon tubes, not filled bands.
-  local backX,backY=-0.90,1.12
-  local tipX,tipY=0.45,0.0
+local function drawTurnGuidanceSign(center,forwardX,forwardZ,direction,scale,pulse)
+  local leftX,leftZ=-forwardZ,forwardX
+  local halfW,halfH=1.42*scale,0.72*scale
   local function stroke(ax,ay,bx,by,width,color,depth)
-    drawChevronStroke(center,forwardX,forwardZ,ax,ay,bx,by,width,color,depth)
+    drawTurnBoardStroke(center,forwardX,forwardZ,leftX,leftZ,
+      ax,ay,bx,by,width,color,depth)
+  end
+  local panel=rgbm(0.012,0.008,0.012,0.86)
+  local p1=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,-halfW,halfH,0.035)
+  local p2=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,halfW,halfH,0.035)
+  local p3=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,halfW,-halfH,0.035)
+  local p4=turnBoardPoint(center,forwardX,forwardZ,leftX,leftZ,-halfW,-halfH,0.035)
+  render.quad(p1,p2,p3,p4,panel)
+
+  local glow=rgbm(1.05*pulse,0.004,0.022,0.48)
+  local neon=rgbm(3.0*pulse,0.012,0.042,1.0)
+  local frame={
+    {-halfW+0.08,-halfH+0.08,halfW-0.08,-halfH+0.08},
+    {halfW-0.08,-halfH+0.08,halfW-0.08,halfH-0.08},
+    {halfW-0.08,halfH-0.08,-halfW+0.08,halfH-0.08},
+    {-halfW+0.08,halfH-0.08,-halfW+0.08,-halfH+0.08},
+  }
+  for _,edge in ipairs(frame) do
+    stroke(edge[1],edge[2],edge[3],edge[4],0.19,glow,-0.012)
+    stroke(edge[1],edge[2],edge[3],edge[4],0.055,neon,-0.028)
   end
 
-  -- A restrained outer halo surrounds a narrow, bright red contour.
-  local glow=rgbm(1.15*pulse,0.004,0.022,0.34)
-  local tube=rgbm(2.9*pulse,0.012,0.045,1.0)
-  for _,segment in ipairs({
-    {backX,backY,tipX,tipY},
-    {tipX,tipY,backX,-backY},
-  }) do
-    local ax,ay,bx,by=segment[1],segment[2],segment[3],segment[4]
-    stroke(ax,ay,bx,by,0.34,glow,0.028)
-    stroke(ax,ay,bx,by,0.095,tube,0.010)
+  -- One unmistakable open arrow: long stem and a wide head pointing into the bend.
+  local tail=-direction*0.98
+  local neck=direction*0.18
+  local tip=direction*0.98
+  local head=direction*0.27
+  local headY=0.43*scale
+  local arrow={
+    {tail,0,neck,0},
+    {tip,0,head,headY},
+    {tip,0,head,-headY},
+  }
+  for _,part in ipairs(arrow) do
+    stroke(part[1],part[2],part[3],part[4],0.25,glow,-0.045)
+    stroke(part[1],part[2],part[3],part[4],0.082,neon,-0.060)
   end
 end
 
@@ -1378,43 +1452,67 @@ render.on('main.track.transparent', function()
     if not player or not player.isActive then return end
 
     local routeSeg,routeT=findNearestSeg(player.position,1,true,player.look)
-    local flow=(state.arrowAnimationTime*ARROW_RENDER.FLOW_SPEED)%ARROW_RENDER.SPACING
-    local distance=ARROW_RENDER.NEAR+flow
-    local arrowIndex=0
+    local speed=math.max(0,safeNumber(player.speedMs))
+    local maxDistance=clamp(speed*2.8,160,260)
+    local warningDistance=clamp(speed*1.65,50,125)
+    local turns=collectUpcomingTurns(routeSeg,routeT,maxDistance)
+    if #turns==0 then return end
 
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     render.setCullMode(render.CullMode.None)
 
-    while distance<ARROW_RENDER.FAR and arrowIndex<33 do
-      local position,seg,t=walkLine(routeSeg,routeT,distance)
-      if not position then break end
+    local signCount=0
+    local pulse=0.96+0.04*math.sin(state.arrowAnimationTime*1.7)
+    for _,turn in ipairs(turns) do
+      if signCount>=TURN_GUIDANCE.MAX_SIGNS then break end
+      -- Curvature is measured around each sample; compensate by half the window
+      -- to estimate the physical start and end of the actual bend.
+      local bendStart=math.max(TURN_GUIDANCE.MIN_DISTANCE,
+        turn.first-TURN_GUIDANCE.SAMPLE_HALF)
+      local bendEnd=math.min(maxDistance,
+        turn.last+TURN_GUIDANCE.SAMPLE_HALF)
+      local lastAdded=-1000
+      local function addSign(distance,scale)
+        if signCount>=TURN_GUIDANCE.MAX_SIGNS or distance-lastAdded<7.0 then return end
+        local position,seg,t=walkLine(routeSeg,routeT,distance)
+        if not position or not seg then return end
+        local a=state.nodes[seg]
+        local b=segEnd(seg)
+        local forwardX,forwardZ=normalize2(b.x-a.x,b.z-a.z)
+        local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or seg)
+        local left0,right0=boundsAt(seg)
+        local left1,right1=boundsAt(nextIndex)
+        local leftOffset=lerp(left0,left1,t)
+        local rightOffset=lerp(right0,right1,t)
 
-      local a=state.nodes[seg]
-      local b=segEnd(seg)
-      local forwardX,forwardZ=normalize2(b.x-a.x,b.z-a.z)
-      local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or seg)
-      local left0,right0=boundsAt(seg)
-      local left1,right1=boundsAt(nextIndex)
-      local leftOffset=lerp(left0,left1,t)
-      local rightOffset=lerp(right0,right1,t)
-      local pulse=0.84+0.16*math.sin(state.arrowAnimationTime*3.0-arrowIndex*0.42)
-
-      for side=1,2 do
-        local offset=side==1 and leftOffset or rightOffset
-        local inward=side==1 and 1 or -1
-        local normalX,normalZ=-forwardZ,forwardX
-        local center=vec3(
-          position.x+normalX*(offset+inward*0.045),
-          position.y+ARROW_RENDER.CENTER_HEIGHT,
-          position.z+normalZ*(offset+inward*0.045))
-
-        if not render.isVisible or render.isVisible(center,3.8,false) then
-          drawDirectionalArrow(center,forwardX,forwardZ,pulse)
+        -- Positive signed curvature bends toward the positive lateral side;
+        -- place its signs beyond the opposite (outer) edge of the road.
+        local outward=turn.direction>0 and -1 or 1
+        local outerOffset=turn.direction>0 and
+          math.min(leftOffset,rightOffset) or math.max(leftOffset,rightOffset)
+        local lateral=outerOffset+outward*TURN_GUIDANCE.OUTSIDE_MARGIN
+        local leftX,leftZ=-forwardZ,forwardX
+        local center=vec3(position.x+leftX*lateral,
+          position.y+TURN_GUIDANCE.SIGN_HEIGHT,
+          position.z+leftZ*lateral)
+        if not render.isVisible or render.isVisible(center,4.8,false) then
+          drawTurnGuidanceSign(center,forwardX,forwardZ,turn.direction,scale,pulse)
+          signCount=signCount+1
+          lastAdded=distance
         end
       end
 
-      distance=distance+ARROW_RENDER.SPACING
-      arrowIndex=arrowIndex+1
+      -- A larger advance-warning board is placed according to current speed.
+      addSign(math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-warningDistance),1.18)
+
+      -- Smaller boards continue only along the curved section, not down straights.
+      local spacing=turn.peak>=0.38 and 9.0 or
+        (turn.peak>=0.20 and 13.0 or 18.0)
+      local distance=math.max(TURN_GUIDANCE.MIN_DISTANCE,bendStart-6.0)
+      while distance<=bendEnd+5.0 and signCount<TURN_GUIDANCE.MAX_SIGNS do
+        addSign(distance,0.94)
+        distance=distance+spacing
+      end
     end
 
     render.setCullMode(render.CullMode.Back)
@@ -1423,7 +1521,7 @@ render.on('main.track.transparent', function()
   if not ok then
     render.setCullMode(render.CullMode.Back)
     render.setDepthMode(render.DepthMode.Normal)
-    writeLog("ARROW_RENDER_ERROR err=%s",tostring(err))
+    writeLog("TURN_GUIDANCE_ERROR err=%s",tostring(err))
     flushLog()
   end
 end)
@@ -1934,7 +2032,7 @@ function windowMain(dt)
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
         end
         ui.sameLine(0,visualGap)
-        if stateButton("Стрелки",vec2(visualWidth,24),state.showArrows) then
+        if stateButton("Указатели поворотов",vec2(visualWidth,24),state.showArrows) then
           state.showArrows=not state.showArrows
           uiPreferences.showArrows=state.showArrows
           writeLog("WORLD_ARROWS %s",state.showArrows and "ON" or "OFF")
