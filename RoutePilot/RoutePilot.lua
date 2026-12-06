@@ -1317,11 +1317,11 @@ render.on('main.track.transparent', function()
         local leftB=vec3(nx.x-lz*bl,nx.y+0.05,nx.z+lx*bl)
         local rightA=vec3(node.x-lz*ar,node.y+0.05,node.z+lx*ar)
         local rightB=vec3(nx.x-lz*br,node.y+0.05,nx.z+lx*br)
-        if isRec or (state.showWorldLines and not state.showBounds) then
+        if not state.showBounds and (isRec or state.showWorldLines) then
           render.debugLine(leftA,leftB,RED)
           render.debugLine(rightA,rightB,RED)
         end
-        if not isRec and state.showBounds then
+        if state.showBounds then
           -- CSP render.debugLine has no width parameter: tightly spaced copies
           -- thicken the same boundary segments without changing their renderer.
           local offsets={-0.12,-0.06,0.0,0.06,0.12}
