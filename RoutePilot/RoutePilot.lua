@@ -265,6 +265,7 @@ local function restoreLoopSource()
   return true
 end
 local function saveLine()
+  if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
   closeLoopGap()
   local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
@@ -1238,12 +1239,13 @@ render.on('main.track.transparent', function()
       local nx=state.nodes[nextIndex]
       local lx,lz=normalize2(nx.x-node.x,nx.z-node.z)
       local al,ar=boundsAt(i2)
+      local bl,br=boundsAt(nextIndex)
       if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
         render.debugLine(vec3(node.x,node.y+0.05,node.z),vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
         render.debugLine(vec3(node.x-lz*al,node.y+0.05,node.z+lx*al),
-          vec3(nx.x-lz*al,nx.y+0.05,nx.z+lx*al),RED)
+          vec3(nx.x-lz*bl,nx.y+0.05,nx.z+lx*bl),RED)
         render.debugLine(vec3(node.x-lz*ar,node.y+0.05,node.z+lx*ar),
-          vec3(nx.x-lz*ar,nx.y+0.05,nx.z+lx*ar),RED)
+          vec3(nx.x-lz*br,node.y+0.05,nx.z+lx*br),RED)
       end
       if i2==toI then break end
       i2=nextIndex
@@ -1487,6 +1489,7 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
+            if state.recBounds then finishBoundsRecording() end
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
             state.recordDistance=0.0
             state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
@@ -1524,6 +1527,7 @@ function windowMain(dt)
           state.driftMode=false
           invalidateDriftPath()
           state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
+          state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
     ui.separator()
