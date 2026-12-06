@@ -1405,12 +1405,29 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     render.setCullMode(render.CullMode.None)
 
-    local n=#state.nodes
     local maxSteps=segmentCount()
-    for index=1,maxSteps do
-      local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
+    local hint=state.boundaryRenderSegment
+    local routeSeg,routeT,routeError=findNearestSeg(
+      player.position,hint or 1,hint==nil,player.look)
+    if hint and routeError>40.0 then
+      routeSeg,routeT,routeError=findNearestSeg(player.position,routeSeg,true,player.look)
+    end
+    state.boundaryRenderSegment=routeSeg
+
+    -- Start one render radius behind the car and walk only the visible route span.
+    local _,startSeg,startT=walkLineSigned(
+      routeSeg,routeT,CFG.DRAW_RANGE,-1)
+    if not startSeg then startSeg,startT=1,0 end
+    local index,parameter=startSeg,startT
+    local travelled=0.0
+    local visited={}
+    for _=1,maxSteps do
+      if visited[index] then break end
+      visited[index]=true
+      local nextIndex=index<maxSteps and index+1 or (state.loopRoute and 1 or nil)
       if not nextIndex then break end
       local node=state.nodes[index]
+      local segmentLength=flatDist(node,state.nodes[nextIndex])
       if flatDist(player.position,node)<CFG.DRAW_RANGE then
         for side=1,2 do
           local a=getGroundBoundaryPoint(index,side)
@@ -1421,6 +1438,10 @@ render.on('main.track.transparent', function()
           drawGroundBoundaryRibbon(a,b,0.19,core)
         end
       end
+      travelled=travelled+segmentLength*(1.0-parameter)
+      if travelled>=CFG.DRAW_RANGE*2.0 then break end
+      index=nextIndex
+      parameter=0.0
     end
 
     render.setCullMode(render.CullMode.Back)
