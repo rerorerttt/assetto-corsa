@@ -1334,8 +1334,9 @@ local ARROW_RENDER = {
   SIGN_SCALE=1.0,
 }
 local function arrowWorldPoint(center,forwardX,forwardZ,along,vertical,depthOffset)
-  return vec3(center.x+forwardX*along+forwardX*(depthOffset or 0),
-    center.y+vertical,center.z+forwardZ*along+forwardZ*(depthOffset or 0))
+  local depth=depthOffset or 0
+  return vec3(center.x+forwardX*along-forwardZ*depth,
+    center.y+vertical,center.z+forwardZ*along+forwardX*depth)
 end
 local function drawChevronStroke(center,forwardX,forwardZ,ax,ay,bx,by,
     thickness,color,depthOffset)
