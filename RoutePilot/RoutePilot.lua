@@ -46,7 +46,8 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=2,
-  boundsL={}, boundsR={}, recBoundsSeg=0, showWorldLines=false,
+  boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
+  recordDistance=0.0, lineWidthKeys={}, showWorldLines=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=false, driftPathAttempted=false,
@@ -853,74 +854,168 @@ local function updateRescueWatchdog(carIndex,car,dt)
   end
   return false
 end
+local WIDTH_BLEND_DISTANCE = 4.0
+local function buildBoundsMetrics()
+  local n=#state.nodes
+  local cumulative={}
+  local total=0.0
+  for i=1,n do
+    cumulative[i]=total
+    local nextIndex=i<n and i+1 or (state.loopRoute and 1 or nil)
+    if nextIndex then total=total+flatDist(state.nodes[i],state.nodes[nextIndex]) end
+  end
+  return {cumulative=cumulative,total=total,count=n,loop=state.loopRoute}
+end
+local function routeDistanceAt(seg,t,metrics)
+  if not metrics or metrics.count<2 then return 0.0 end
+  seg=clamp(seg,1,metrics.loop and metrics.count or metrics.count-1)
+  return (metrics.cumulative[seg] or 0.0)+flatDist(state.nodes[seg],segEnd(seg))*clamp(t or 0.0,0.0,1.0)
+end
+local function smoothWidthBlend(value,center)
+  local t=clamp((value-(center-WIDTH_BLEND_DISTANCE))/(WIDTH_BLEND_DISTANCE*2.0),0.0,1.0)
+  return t*t*(3.0-2.0*t)
+end
+local function widthFromKeys(distance,keys)
+  if not keys or #keys==0 then return WIDTH_PRESETS[state.widthPreset] end
+  local width=keys[1].width
+  for i=2,#keys do width=lerp(width,keys[i].width,smoothWidthBlend(distance,keys[i].s)) end
+  return width
+end
+local function applyRecordedLineWidths()
+  local distance=0.0
+  for i=1,#state.nodes do
+    if i>1 then distance=distance+flatDist(state.nodes[i-1],state.nodes[i]) end
+    local width=widthFromKeys(distance,state.lineWidthKeys)
+    state.boundsL[i],state.boundsR[i]=-width*0.5,width*0.5
+  end
+end
+local function editNodeDistance(edit,index)
+  local distance=edit.metrics.cumulative[index] or 0.0
+  if edit.metrics.loop then
+    local total=edit.metrics.total
+    while distance-edit.startS>total*0.5 do distance=distance-total end
+    while distance-edit.startS< -total*0.5 do distance=distance+total end
+  end
+  return distance
+end
+local function applyBoundsEditNode(edit,index,finalize)
+  local baseL,baseR=edit.baseL[index] or -3.5,edit.baseR[index] or 3.5
+  local distance=editNodeDistance(edit,index)
+  local first=edit.keys[1]
+  local initialBlend=smoothWidthBlend(distance,edit.startS)
+  local left=lerp(baseL,-first.width*0.5,initialBlend)
+  local right=lerp(baseR,first.width*0.5,initialBlend)
+  for keyIndex=2,#edit.keys do
+    local key=edit.keys[keyIndex]
+    local t=smoothWidthBlend(distance,key.s)
+    left=lerp(left,-key.width*0.5,t)
+    right=lerp(right,key.width*0.5,t)
+  end
+  if finalize then
+    local endBlend=smoothWidthBlend(distance,edit.endS)
+    left=lerp(left,baseL,endBlend)
+    right=lerp(right,baseR,endBlend)
+  end
+  state.boundsL[index],state.boundsR[index]=left,right
+end
+local function applyBoundsEditRange(edit,seg,finalize)
+  local n=#state.nodes
+  if n==0 then return end
+  if finalize then
+    for i=1,n do applyBoundsEditNode(edit,i,true) end
+    return
+  end
+  for offset=-5,5 do
+    local index=seg+offset
+    if edit.metrics.loop then index=((index-1)%n)+1 end
+    if index>=1 and index<=n then applyBoundsEditNode(edit,index,false) end
+  end
+end
+local function addWidthKey(keys,distance,width)
+  local last=keys[#keys]
+  if last and math.abs(last.s-distance)<2.0 then last.s,last.width=distance,width
+  elseif not last or math.abs(last.width-width)>0.01 then keys[#keys+1]={s=distance,width=width} end
+end
+local function finishBoundsRecording()
+  local edit=state.boundsEdit
+  if not edit then state.recBounds=false; return end
+  edit.endS=math.max(edit.startS,edit.currentS)
+  applyBoundsEditRange(edit,1,true)
+  state.recBounds=false
+  state.boundsEdit=nil
+  state.recBoundsSeg=0
+  invalidateDriftPath()
+  saveBounds()
+  state.status="Границы записаны и сохранены"
+  writeLog("BOUNDS_REC_STOP start=%.1f end=%.1f keys=%d auto_saved=true",edit.startS,edit.endS,#edit.keys)
+  flushLog()
+end
+
 local function addPoint(pos)
-  if #state.nodes>=CFG.MAX_ROUTE_POINTS then
-    state.recLine=false; state.status="Достигнут лимит точек"; return
+  if #state.nodes>=CFG.MAX_ROUTE_POINTS then state.recLine=false; state.status="Достигнут лимит точек"; return end
+  local distance=0.0
+  if #state.nodes>0 then
+    distance=flatDist(state.nodes[#state.nodes],pos)
+    if distance<CFG.RECORD_DISTANCE then return end
+    state.recordDistance=state.recordDistance+distance
   end
-  if #state.nodes==0 or flatDist(state.nodes[#state.nodes],pos)>=CFG.RECORD_DISTANCE then
-    state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
-    local half=WIDTH_PRESETS[state.widthPreset]/2
-    state.boundsL[#state.nodes]=-half
-    state.boundsR[#state.nodes]=half
-  end
+  state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+  local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
+  state.boundsL[#state.nodes],state.boundsR[#state.nodes]=-width*0.5,width*0.5
 end
 local function startBoundsRecording(player)
   stopDriftMode("Drift Mode выключен: запись границ")
   invalidateDriftPath()
-  if #state.nodes<2 then
-    state.status="Сначала запишите линию ИИ"; return
+  if #state.nodes<2 then state.status="Сначала запишите линию ИИ"; return end
+  local seg,t=findNearestSeg(player.position,1,true,player.look)
+  local metrics=buildBoundsMetrics()
+  local startS=routeDistanceAt(seg,t,metrics)
+  local baseL,baseR={},{}
+  for i=1,#state.nodes do
+    baseL[i]=safeNumber(state.boundsL[i],-3.5)
+    baseR[i]=safeNumber(state.boundsR[i],3.5)
   end
-  local seg=select(1,findNearestSeg(player.position,1))
-  local off=lateralOf(player.position,seg)
-  local l,r=boundsAt(seg)
-  if off<l or off>r then
-    state.status="Машина вне границ — встаньте внутри границ трассы"
-    writeLog("BOUNDS_REC_DENIED seg=%d off=%.1f bounds=[%.1f,%.1f]",seg,off,l,r)
-    flushLog(); return
-  end
+  local edit={metrics=metrics,startS=startS,currentS=startS,lastRawS=startS,lastSeg=seg,
+    baseL=baseL,baseR=baseR,keys={{s=startS,width=WIDTH_PRESETS[state.widthPreset]}}}
+  state.boundsEdit=edit
   state.recBounds=true; state.recBoundsSeg=seg
-  state.status="Запись границ... ведите машину вдоль участка"
-  writeLog("BOUNDS_REC_START seg=%d off=%.1f",seg,off)
+  applyBoundsEditRange(edit,seg,false)
+  state.status="Запись границ ВКЛ — ширину можно менять на ходу"
+  writeLog("BOUNDS_REC_START seg=%d s=%.1f width=%d",seg,startS,WIDTH_PRESETS[state.widthPreset])
   flushLog()
 end
 local function updateBoundsRecording(player)
-  local n=#state.nodes
-  local seg=select(1,findNearestSeg(player.position,state.recBoundsSeg or 1))
-  local off=lateralOf(player.position,seg)
-  local l,r=boundsAt(seg)
-  local newL,newR=l,r
-  if off>=0 then
-    newR=math.max(off+0.5,1.5)
-    newL=math.min(l,newR-CFG.BOUNDS_MIN_PASS)
-    if newL>-1.5 then newL=-1.5 end
-  else
-    newL=math.min(off-0.5,-1.5)
-    newR=math.max(r,newL+CFG.BOUNDS_MIN_PASS)
-    if newR<1.5 then newR=1.5 end
+  local edit=state.boundsEdit
+  if not edit then return end
+  local seg,t=findNearestSeg(player.position,edit.lastSeg or state.recBoundsSeg,false,player.look)
+  local rawS=routeDistanceAt(seg,t,edit.metrics)
+  local delta=rawS-edit.lastRawS
+  if edit.metrics.loop then
+    if delta< -edit.metrics.total*0.5 then delta=delta+edit.metrics.total
+    elseif delta>edit.metrics.total*0.5 then delta=delta-edit.metrics.total end
   end
-  local idx=seg
-  if state.loopRoute then idx=((seg-1)%n)+1 end
-  if idx>=1 and idx<=n then
-    state.boundsL[idx]=newL; state.boundsR[idx]=newR
-  end
-  if state.recBoundsSeg and seg~=state.recBoundsSeg then
-    state.boundsL[state.recBoundsSeg]=newL
-    state.boundsR[state.recBoundsSeg]=newR
-    state.recBoundsSeg=seg
-  end
+  if delta>=0.0 then edit.currentS=edit.currentS+delta end
+  edit.lastRawS=rawS; edit.lastSeg=seg; edit.endS=edit.currentS
+  state.recBoundsSeg=seg
+  applyBoundsEditRange(edit,seg,false)
 end
 local function applyWidthPreset(preset)
-  stopDriftMode("Drift Mode выключен: изменены границы")
-  invalidateDriftPath()
+  if not WIDTH_PRESETS[preset] then return end
+  local oldPreset=state.widthPreset
   state.widthPreset=preset
-  local n=#state.nodes
-  if n<2 then return end
-  local half=WIDTH_PRESETS[preset]/2
-  for i=1,n do
-    state.boundsL[i]=-half
-    state.boundsR[i]=half
+  local width=WIDTH_PRESETS[preset]
+  if state.recLine then
+    if #state.nodes==0 then state.lineWidthKeys={{s=0.0,width=width}}
+    else addWidthKey(state.lineWidthKeys,state.recordDistance,width); applyRecordedLineWidths() end
+    writeLog("WIDTH_PRESET_RECORD_LINE preset=%d width=%dm s=%.1f",preset,width,state.recordDistance)
+  elseif state.recBounds and state.boundsEdit then
+    local edit=state.boundsEdit
+    addWidthKey(edit.keys,edit.currentS,width)
+    applyBoundsEditRange(edit,edit.lastSeg or state.recBoundsSeg,false)
+    writeLog("WIDTH_PRESET_RECORD_BOUNDS preset=%d width=%dm s=%.1f",preset,width,edit.currentS)
+  else
+    writeLog("WIDTH_PRESET_SELECTED preset=%d width=%dm previous=%d",preset,width,oldPreset)
   end
-  writeLog("WIDTH_PRESET preset=%d width=%dm",preset,WIDTH_PRESETS[preset])
 end
 local function releaseCar(carIndex)
   local ok,controls=pcall(ac.overrideCarControls,carIndex)
@@ -952,6 +1047,7 @@ function script.update(dt)
     local player=ac.getCar(0)
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
+      if state.recBounds then finishBoundsRecording() end
       stopDriftMode("Drift Mode выключен: смена трассы")
       invalidateDriftPath()
       state.activeTrackTag=currentTrackTag
@@ -1345,6 +1441,7 @@ function windowMain(dt)
         for idx=1,4 do
           local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
           if idx>1 then ui.sameLine(0,4) end
+          if state.widthPreset==idx then label=label.." *" end
           if ui.button(label,vec2(92,22)) then
             applyWidthPreset(idx)
           end
@@ -1390,7 +1487,9 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
-            state.loaded=false; state.recBounds=false
+            state.loaded=false; state.recBounds=false; state.boundsEdit=nil
+            state.recordDistance=0.0
+            state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
             state.status="Запись линии и границ..."
           else
             closeLoopGap()
@@ -1400,9 +1499,9 @@ function windowMain(dt)
           end
         end
         ui.sameLine(0,4)
-        if ui.button(state.recBounds and "СТОП запись границ" or "Запись границ",vec2(-0.5,24)) then
+        if ui.button(state.recBounds and "Запись границ: ВЫКЛ" or "Запись границ: ВКЛ",vec2(-0.5,24)) then
           if state.recBounds then
-            state.recBounds=false; state.status="Границы записаны"
+            finishBoundsRecording()
           else
             local player=ac.getCar(0)
             if player then
