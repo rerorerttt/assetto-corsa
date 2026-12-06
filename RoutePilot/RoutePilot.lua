@@ -284,6 +284,7 @@ local function saveLine()
   else state.status="Ошибка сохранения" end
 end
 local function loadLine()
+  if state.recBounds then finishBoundsRecording() end
   stopDriftMode("Drift Mode выключен: маршрут перезагружен")
   invalidateDriftPath()
   local loaded=nil
