@@ -1326,12 +1326,11 @@ end)
 -- A moving phase carries the arrows forward along the recorded route. The near
 -- zone stays clear so the player can see the corner immediately around the car.
 local ARROW_RENDER = {
-  NEAR=34.0,
-  FAR=174.0,
-  SPACING=38.0,
-  FLOW_SPEED=5.6,
+  NEAR=22.0,
+  FAR=150.0,
+  SPACING=4.0,
+  FLOW_SPEED=0.58,
   CENTER_HEIGHT=1.62,
-  SIGN_SCALE=1.0,
 }
 local function arrowWorldPoint(center,forwardX,forwardZ,along,vertical,depthOffset)
   local depth=depthOffset or 0
@@ -1352,27 +1351,23 @@ local function drawChevronStroke(center,forwardX,forwardZ,ax,ay,bx,by,
     point(bx-px,by-py),point(ax-px,ay-py),color)
 end
 local function drawDirectionalArrow(center,forwardX,forwardZ,pulse)
-  -- A broad, isolated neon chevron: two arms only, deliberately no arrow shaft.
-  local leftX,leftY=-1.55,0.98
-  local tipX,tipY=1.18,0.0
-  local rightX,rightY=-1.55,-0.98
+  -- Open, wide-angle chevron made from two slim neon tubes, not filled bands.
+  local backX,backY=-0.90,1.12
+  local tipX,tipY=0.45,0.0
   local function stroke(ax,ay,bx,by,width,color,depth)
     drawChevronStroke(center,forwardX,forwardZ,ax,ay,bx,by,width,color,depth)
   end
 
-  -- Soft red halo, saturated body and a bright inner core recreate the
-  -- multi-layer illuminated signs from NFS Underground.
-  local glow=rgbm(0.85*pulse,0.006,0.025,0.44)
-  local body=rgbm(2.0*pulse,0.018,0.055,1.0)
-  local core=rgbm(3.2*pulse,0.16*pulse,0.24*pulse,1.0)
+  -- A restrained outer halo surrounds a narrow, bright red contour.
+  local glow=rgbm(1.15*pulse,0.004,0.022,0.34)
+  local tube=rgbm(2.9*pulse,0.012,0.045,1.0)
   for _,segment in ipairs({
-    {leftX,leftY,tipX,tipY},
-    {tipX,tipY,rightX,rightY},
+    {backX,backY,tipX,tipY},
+    {tipX,tipY,backX,-backY},
   }) do
     local ax,ay,bx,by=segment[1],segment[2],segment[3],segment[4]
-    stroke(ax,ay,bx,by,0.62,glow,0.035)
-    stroke(ax,ay,bx,by,0.34,body,0.018)
-    stroke(ax,ay,bx,by,0.12,core,0.008)
+    stroke(ax,ay,bx,by,0.34,glow,0.028)
+    stroke(ax,ay,bx,by,0.095,tube,0.010)
   end
 end
 
@@ -1390,7 +1385,7 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     render.setCullMode(render.CullMode.None)
 
-    while distance<ARROW_RENDER.FAR and arrowIndex<5 do
+    while distance<ARROW_RENDER.FAR and arrowIndex<33 do
       local position,seg,t=walkLine(routeSeg,routeT,distance)
       if not position then break end
 
