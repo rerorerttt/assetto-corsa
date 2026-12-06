@@ -1268,7 +1268,7 @@ render.on('main.track.transparent', function()
   local n=#state.nodes
   if n<2 then return end
   local isRec=state.recLine or state.recBounds
-  if not (state.showWorldLines or isRec) then return end
+  if not (state.showWorldLines or state.showBounds or isRec) then return end
   local ok=pcall(function()
     local player=ac.getCar(0)
     if not player then return end
@@ -1310,11 +1310,32 @@ render.on('main.track.transparent', function()
       local al,ar=boundsAt(i2)
       local bl,br=boundsAt(nextIndex)
       if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
-        render.debugLine(vec3(node.x,node.y+0.05,node.z),vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
-        render.debugLine(vec3(node.x-lz*al,node.y+0.05,node.z+lx*al),
-          vec3(nx.x-lz*bl,nx.y+0.05,nx.z+lx*bl),RED)
-        render.debugLine(vec3(node.x-lz*ar,node.y+0.05,node.z+lx*ar),
-          vec3(nx.x-lz*br,node.y+0.05,nx.z+lx*br),RED)
+        if isRec or state.showWorldLines then
+          render.debugLine(vec3(node.x,node.y+0.05,node.z),vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
+        end
+        local leftA=vec3(node.x-lz*al,node.y+0.05,node.z+lx*al)
+        local leftB=vec3(nx.x-lz*bl,nx.y+0.05,nx.z+lx*bl)
+        local rightA=vec3(node.x-lz*ar,node.y+0.05,node.z+lx*ar)
+        local rightB=vec3(nx.x-lz*br,node.y+0.05,nx.z+lx*br)
+        if isRec or (state.showWorldLines and not state.showBounds) then
+          render.debugLine(leftA,leftB,RED)
+          render.debugLine(rightA,rightB,RED)
+        end
+        if not isRec and state.showBounds then
+          -- CSP render.debugLine has no width parameter: tightly spaced copies
+          -- thicken the same boundary segments without changing their renderer.
+          local offsets={-0.12,-0.06,0.0,0.06,0.12}
+          for _,offset in ipairs(offsets) do
+            local ox=-lz*offset
+            local oz=lx*offset
+            render.debugLine(
+              vec3(leftA.x+ox,leftA.y,leftA.z+oz),
+              vec3(leftB.x+ox,leftB.y,leftB.z+oz),RED)
+            render.debugLine(
+              vec3(rightA.x+ox,rightA.y,rightA.z+oz),
+              vec3(rightB.x+ox,rightB.y,rightB.z+oz),RED)
+          end
+        end
       end
       if i2==toI then break end
       i2=nextIndex
@@ -1324,134 +1345,6 @@ render.on('main.track.transparent', function()
   if not ok then
     render.setDepthMode(render.DepthMode.Normal)
     writeLog("DRAW3D_ERROR"); flushLog()
-  end
-end)
-
--- Ground-projected, depth-tested glowing route boundaries.
--- Surface height is sampled with CSP raycasts and cached per boundary vertex.
-local function boundaryTangent(index)
-  local n=#state.nodes
-  local node=state.nodes[index]
-  local prevIndex=index>1 and index-1 or (state.loopRoute and n or nil)
-  local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
-  local ix,iz,ox,oz=nil,nil,nil,nil
-  if prevIndex then
-    ix,iz=normalize2(node.x-state.nodes[prevIndex].x,
-      node.z-state.nodes[prevIndex].z)
-  end
-  if nextIndex then
-    ox,oz=normalize2(state.nodes[nextIndex].x-node.x,
-      state.nodes[nextIndex].z-node.z)
-  end
-  if ix and ox then
-    local tx,tz=normalize2(ix+ox,iz+oz)
-    if math.abs(tx)+math.abs(tz)>0.001 then return tx,tz end
-  end
-  if ox then return ox,oz end
-  if ix then return ix,iz end
-  return 0,1
-end
-local function getGroundBoundaryPoint(index,side)
-  local node=state.nodes[index]
-  local leftOffset,rightOffset=boundsAt(index)
-  local offset=side==1 and leftOffset or rightOffset
-  local tx,tz=boundaryTangent(index)
-  local x=node.x-tz*offset
-  local z=node.z+tx*offset
-  local cache=state.boundaryGroundCache
-  if not cache then cache={}; state.boundaryGroundCache=cache end
-  local entry=cache[index]
-  if not entry then entry={}; cache[index]=entry end
-  local old=entry[side]
-  if old and math.abs(old.x-x)<0.035 and math.abs(old.z-z)<0.035 and
-      math.abs(old.routeY-node.y)<0.035 and math.abs(old.offset-offset)<0.035 then
-    return old.point
-  end
-
-  local surfaceY=node.y-0.20
-  if physics and type(physics.raycastTrack)=="function" then
-    local hitPoint=vec3(x,node.y+5.0,z)
-    local rayOK,distance=pcall(physics.raycastTrack,
-      vec3(x,node.y+5.0,z),vec3(0,-1,0),15.0,hitPoint)
-    if rayOK and type(distance)=="number" and distance>=0 then
-      surfaceY=hitPoint.y+0.014
-    end
-  end
-  local point=vec3(x,surfaceY,z)
-  entry[side]={x=x,z=z,routeY=node.y,offset=offset,point=point}
-  return point
-end
-local function drawGroundBoundaryRibbon(a,b,width,color)
-  local dx,dz=b.x-a.x,b.z-a.z
-  local length=math.sqrt(dx*dx+dz*dz)
-  if length<0.015 then return end
-  local px,pz=-dz/length*width*0.5,dx/length*width*0.5
-  render.quad(
-    vec3(a.x+px,a.y,a.z+pz),
-    vec3(b.x+px,b.y,b.z+pz),
-    vec3(b.x-px,b.y,b.z-pz),
-    vec3(a.x-px,a.y,a.z-pz),
-    color)
-end
-render.on('main.track.transparent', function()
-  if not state.showBounds or #state.nodes<2 then return end
-  local ok,err=pcall(function()
-    local player=ac.getCar(0)
-    if not player or not player.isActive then return end
-
-    local glow=rgbm(1.65,0.008,0.035,0.24)
-    local body=rgbm(2.7,0.008,0.035,0.68)
-    local core=rgbm(3.5,0.018,0.055,1.0)
-    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
-    render.setCullMode(render.CullMode.None)
-
-    local maxSteps=segmentCount()
-    local hint=state.boundaryRenderSegment
-    local routeSeg,routeT,routeError=findNearestSeg(
-      player.position,hint or 1,hint==nil,player.look)
-    if hint and routeError>40.0 then
-      routeSeg,routeT,routeError=findNearestSeg(player.position,routeSeg,true,player.look)
-    end
-    state.boundaryRenderSegment=routeSeg
-
-    -- Start one render radius behind the car and walk only the visible route span.
-    local _,startSeg,startT=walkLineSigned(
-      routeSeg,routeT,CFG.DRAW_RANGE,-1)
-    if not startSeg then startSeg,startT=1,0 end
-    local index,parameter=startSeg,startT
-    local travelled=0.0
-    local visited={}
-    for _=1,maxSteps do
-      if visited[index] then break end
-      visited[index]=true
-      local nextIndex=index<maxSteps and index+1 or (state.loopRoute and 1 or nil)
-      if not nextIndex then break end
-      local node=state.nodes[index]
-      local segmentLength=flatDist(node,state.nodes[nextIndex])
-      if flatDist(player.position,node)<CFG.DRAW_RANGE then
-        for side=1,2 do
-          local a=getGroundBoundaryPoint(index,side)
-          local b=getGroundBoundaryPoint(nextIndex,side)
-          -- Three static ribbons make a soft red halo around a solid bright core.
-          drawGroundBoundaryRibbon(a,b,0.86,glow)
-          drawGroundBoundaryRibbon(a,b,0.46,body)
-          drawGroundBoundaryRibbon(a,b,0.19,core)
-        end
-      end
-      travelled=travelled+segmentLength*(1.0-parameter)
-      if travelled>=CFG.DRAW_RANGE*2.0 then break end
-      index=nextIndex
-      parameter=0.0
-    end
-
-    render.setCullMode(render.CullMode.Back)
-    render.setDepthMode(render.DepthMode.Normal)
-  end)
-  if not ok then
-    render.setCullMode(render.CullMode.Back)
-    render.setDepthMode(render.DepthMode.Normal)
-    writeLog("BOUNDARY_RENDER_ERROR err=%s",tostring(err))
-    flushLog()
   end
 end)
 
