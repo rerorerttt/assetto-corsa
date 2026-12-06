@@ -1444,18 +1444,23 @@ function windowMain(dt)
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Маршрут", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
-        if ui.button(state.recBounds and "Запись границ: ВЫКЛ" or "Запись границ: ВКЛ",vec2(190,26)) then
-          if state.recBounds then
-            finishBoundsRecording()
-          else
-            local player=ac.getCar(0)
-            if player then
-              state.recLine=false
-              startBoundsRecording(player)
-            end
+
+        -- Road-width presets are always the first control row.
+        local presetGap=4
+        local presetWidth=math.max(1,(ui.availableSpaceX()-presetGap*3)/4)
+        for idx=1,4 do
+          if idx>1 then ui.sameLine(0,presetGap) end
+          local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
+          if ui.button(label,vec2(presetWidth,26)) then
+            applyWidthPreset(idx)
           end
         end
-        if ui.button(state.loopRoute and "Закольцовка: ВКЛ" or "Закольцовка: ВЫКЛ",vec2(-0.5,26)) then
+
+        -- Route and driving modes.
+        local pairGap=4
+        local pairWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
+        if ui.button(state.loopRoute and "Закольцовка: ВКЛ" or "Закольцовка: ВЫКЛ",
+            vec2(pairWidth,26)) then
           if state.recBounds then finishBoundsRecording() end
           stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
           invalidateDriftPath()
@@ -1471,15 +1476,9 @@ function windowMain(dt)
           state.endTeleportCooldown={}
           saveLoopPreference()
         end
-        for idx=1,4 do
-          local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
-          if idx>1 then ui.sameLine(0,4) end
-          if ui.button(label,vec2(92,22)) then
-            applyWidthPreset(idx)
-          end
-        end
-        ui.sameLine(0,4)
-        if ui.button(state.driftMode and "Дрифт: ВКЛ" or "Дрифт: ВЫКЛ",vec2(118,22)) then
+        ui.sameLine(0,pairGap)
+        if ui.button(state.driftMode and "Дрифт: ВКЛ" or "Дрифт: ВЫКЛ",
+            vec2(pairWidth,26)) then
           writeLog("DRIFT_BUTTON_CLICK current=%s",tostring(state.driftMode))
           flushLog()
           if not Drift then
@@ -1511,7 +1510,11 @@ function windowMain(dt)
             stopDriftMode("Drift Mode: выключен")
           end
         end
-        if ui.button(state.recLine and "СТОП запись линии" or "Запись линии",vec2(-0.5,24)) then
+
+        -- Recording controls.
+        local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
+        if ui.button(state.recLine and "СТОП запись линии" or "Запись линии",
+            vec2(recordWidth,26)) then
           if not state.recLine then
             stopDriftMode("Drift Mode выключен: запись линии")
             invalidateDriftPath()
@@ -1519,7 +1522,9 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}; state.playerTelemetry=nil; state.routeGeometry=nil; state.boundsL={}; state.boundsR={}
+            state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}
+            state.playerTelemetry=nil; state.routeGeometry=nil
+            state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
             state.recordDistance=0.0
             state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
@@ -1531,17 +1536,34 @@ function windowMain(dt)
             invalidateDriftPath()
           end
         end
-        ui.sameLine(0,4)
-        if ui.button(state.showWorldLines and "Скрыть линии на трассе" or "Показать линии",vec2(-0.5,22)) then
+        ui.sameLine(0,pairGap)
+        if ui.button(state.recBounds and "Запись границ: ВЫКЛ" or "Запись границ: ВКЛ",
+            vec2(recordWidth,26)) then
+          if state.recBounds then
+            finishBoundsRecording()
+          else
+            local player=ac.getCar(0)
+            if player then
+              state.recLine=false
+              startBoundsRecording(player)
+            end
+          end
+        end
+
+        -- World-line display and route file actions.
+        if ui.button(state.showWorldLines and "Скрыть линии на трассе" or "Показать линии",
+            vec2(ui.availableSpaceX(),24)) then
           state.showWorldLines=not state.showWorldLines
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
         end
-        -- Loop control is kept above the map with the other primary controls.
-        if ui.button("Сохранить",vec2(-0.25,22)) then saveLine() end
-        ui.sameLine(0,4)
-        if ui.button("Загрузить",vec2(-0.25,22)) then loadLine() end
-        ui.sameLine(0,4)
-        if ui.button("Очистить",vec2(-0.25,22)) then
+
+        local actionGap=4
+        local actionWidth=math.max(1,(ui.availableSpaceX()-actionGap*2)/3)
+        if ui.button("Сохранить",vec2(actionWidth,24)) then saveLine() end
+        ui.sameLine(0,actionGap)
+        if ui.button("Загрузить",vec2(actionWidth,24)) then loadLine() end
+        ui.sameLine(0,actionGap)
+        if ui.button("Очистить",vec2(actionWidth,24)) then
           if state.driftMode and Drift then Drift.releaseAll() end
           state.driftMode=false
           invalidateDriftPath()
@@ -1549,21 +1571,29 @@ function windowMain(dt)
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
-    ui.separator()
-    if #state.nodes>=2 then
-      local ws=ui.windowSize()
-      if ws.y>CFG.MAP_TOP+60 then
-        if ui.pushClipRect and ui.popClipRect then
-          ui.pushClipRect(vec2(0,0),ws)
+
+        ui.separator()
+        ui.dummy(vec2(1,6))
+        local ws=ui.windowSize()
+        -- Keep the original map top/scale when controls fit. If UI scaling or
+        -- a smaller window pushes the controls lower, move the map with them.
+        local mapTop=math.max(CFG.MAP_TOP,ui.getCursorY())
+        if #state.nodes>=2 then
+          if ws.y>mapTop+1 then
+            if ui.pushClipRect and ui.popClipRect then
+              ui.pushClipRect(vec2(0,mapTop),ws)
+            end
+            drawMapInRect(vec2(0,mapTop),vec2(ws.x,ws.y))
+            if ui.pushClipRect and ui.popClipRect then
+              ui.popClipRect()
+            end
+            ui.dummy(vec2(1,math.max(1,ws.y-mapTop)))
+          else
+            ui.dummy(vec2(1,math.max(1,mapTop-ws.y+80)))
+          end
+        else
+          ui.text("Нет линии — нажмите «Запись линии»")
         end
-        drawMapInRect(vec2(0,CFG.MAP_TOP),vec2(ws.x,ws.y))
-        if ui.pushClipRect and ui.popClipRect then
-          ui.popClipRect()
-        end
-      end
-    else
-      ui.text("Нет линии — нажмите «Запись линии»")
-    end
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
