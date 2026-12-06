@@ -1009,6 +1009,31 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     controls.handbrake = handbrake
   end
 
+  -- Drift mode has its own controller and therefore does not pass through
+  -- Driver.update()'s stuck watchdog. Detect a genuine no-progress stall here,
+  -- but never rescue a car that is deliberately queuing behind traffic.
+  if speed < 1.5 and gas >= 0.65 and not (lead and lead.gap < 18.0) then
+    p.stuckTimer = (p.stuckTimer or 0.0) + dt
+  else
+    p.stuckTimer = 0.0
+  end
+  if p.stuckTimer >= 10.0 and recover then
+    if log then
+      log("DRIFT_STUCK_TIMEOUT id=%d seconds=%.1f speed=%.2f gas=%.2f recovery=attempt",
+        index, p.stuckTimer, speed, gas)
+    end
+    local restoredOK, restored = pcall(recover, index, car,
+      p.progressSeg, p.progressT)
+    if restoredOK and restored then
+      p.progress = nil
+      p.lostTimer = 0.0
+      p.stuckTimer = 0.0
+      if log then log("DRIFT_STUCK_RECOVERY id=%d success=true", index) end
+      return
+    end
+    p.stuckTimer = 8.0
+  end
+
   p.logTimer = p.logTimer + dt
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
