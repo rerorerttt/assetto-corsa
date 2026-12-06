@@ -874,8 +874,9 @@ local function routeDistanceAt(seg,t,metrics)
   seg=clamp(seg,1,metrics.loop and metrics.count or metrics.count-1)
   return (metrics.cumulative[seg] or 0.0)+flatDist(state.nodes[seg],segEnd(seg))*clamp(t or 0.0,0.0,1.0)
 end
-local function smoothWidthBlend(value,center)
-  local t=clamp((value-(center-WIDTH_BLEND_DISTANCE))/(WIDTH_BLEND_DISTANCE*2.0),0.0,1.0)
+local function smoothWidthBlend(value,center,radius)
+  radius=math.max(0.25,radius or WIDTH_BLEND_DISTANCE)
+  local t=clamp((value-(center-radius))/(radius*2.0),0.0,1.0)
   return t*t*(3.0-2.0*t)
 end
 local function widthFromKeys(distance,keys)
@@ -905,17 +906,18 @@ local function applyBoundsEditNode(edit,index,finalize)
   local baseL,baseR=edit.baseL[index] or -3.5,edit.baseR[index] or 3.5
   local distance=editNodeDistance(edit,index)
   local first=edit.keys[1]
-  local initialBlend=smoothWidthBlend(distance,edit.startS)
+  local radius=edit.blendDistance or WIDTH_BLEND_DISTANCE
+  local initialBlend=smoothWidthBlend(distance,edit.startS,radius)
   local left=lerp(baseL,-first.width*0.5,initialBlend)
   local right=lerp(baseR,first.width*0.5,initialBlend)
   for keyIndex=2,#edit.keys do
     local key=edit.keys[keyIndex]
-    local t=smoothWidthBlend(distance,key.s)
+    local t=smoothWidthBlend(distance,key.s,radius)
     left=lerp(left,-key.width*0.5,t)
     right=lerp(right,key.width*0.5,t)
   end
   if finalize then
-    local endBlend=smoothWidthBlend(distance,edit.endS)
+    local endBlend=smoothWidthBlend(distance,edit.endS,radius)
     left=lerp(left,baseL,endBlend)
     right=lerp(right,baseR,endBlend)
   end
@@ -943,6 +945,8 @@ finishBoundsRecording = function()
   local edit=state.boundsEdit
   if not edit then state.recBounds=false; return end
   edit.endS=math.max(edit.startS,edit.currentS)
+  edit.blendDistance=math.min(WIDTH_BLEND_DISTANCE,
+    math.max(0.5,(edit.endS-edit.startS)*0.25))
   applyBoundsEditRange(edit,1,true)
   state.recBounds=false
   state.boundsEdit=nil
@@ -979,7 +983,8 @@ local function startBoundsRecording(player)
     baseR[i]=safeNumber(state.boundsR[i],3.5)
   end
   local edit={metrics=metrics,startS=startS,currentS=startS,lastRawS=startS,lastSeg=seg,
-    baseL=baseL,baseR=baseR,keys={{s=startS,width=WIDTH_PRESETS[state.widthPreset]}}}
+    blendDistance=0.5,baseL=baseL,baseR=baseR,
+    keys={{s=startS,width=WIDTH_PRESETS[state.widthPreset]}}}
   state.boundsEdit=edit
   state.recBounds=true; state.recBoundsSeg=seg
   applyBoundsEditRange(edit,seg,false)
@@ -998,6 +1003,8 @@ local function updateBoundsRecording(player)
     elseif delta>edit.metrics.total*0.5 then delta=delta-edit.metrics.total end
   end
   if delta>=0.0 then edit.currentS=edit.currentS+delta end
+  edit.blendDistance=math.min(WIDTH_BLEND_DISTANCE,
+    math.max(0.5,(edit.currentS-edit.startS)*0.25))
   edit.lastRawS=rawS; edit.lastSeg=seg; edit.endS=edit.currentS
   state.recBoundsSeg=seg
   applyBoundsEditRange(edit,seg,false)
