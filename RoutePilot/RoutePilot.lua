@@ -882,7 +882,14 @@ end
 local function widthFromKeys(distance,keys)
   if not keys or #keys==0 then return WIDTH_PRESETS[state.widthPreset] end
   local width=keys[1].width
-  for i=2,#keys do width=lerp(width,keys[i].width,smoothWidthBlend(distance,keys[i].s)) end
+  local previous=keys[1]
+  for i=2,#keys do
+    local key=keys[i]
+    local radius=math.min(WIDTH_BLEND_DISTANCE,
+      math.max(0.5,(key.s-previous.s)*0.45))
+    width=lerp(width,key.width,smoothWidthBlend(distance,key.s,radius))
+    previous=key
+  end
   return width
 end
 local function applyRecordedLineWidths()
@@ -910,11 +917,14 @@ local function applyBoundsEditNode(edit,index,finalize)
   local initialBlend=smoothWidthBlend(distance,edit.startS,radius)
   local left=lerp(baseL,-first.width*0.5,initialBlend)
   local right=lerp(baseR,first.width*0.5,initialBlend)
+  local previousKey=first
   for keyIndex=2,#edit.keys do
     local key=edit.keys[keyIndex]
-    local t=smoothWidthBlend(distance,key.s,radius)
+    local keyRadius=math.min(radius,math.max(0.5,(key.s-previousKey.s)*0.45))
+    local t=smoothWidthBlend(distance,key.s,keyRadius)
     left=lerp(left,-key.width*0.5,t)
     right=lerp(right,key.width*0.5,t)
+    previousKey=key
   end
   if finalize then
     local endBlend=smoothWidthBlend(distance,edit.endS,radius)
