@@ -1445,6 +1445,7 @@ function windowMain(dt)
       ui.tabItem("Маршрут", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
         if ui.button(state.loopRoute and "Закольцовка: ВКЛ" or "Закольцовка: ВЫКЛ",vec2(-0.5,26)) then
+          if state.recBounds then finishBoundsRecording() end
           stopDriftMode("Drift Mode выключен: изменена замкнутость маршрута")
           invalidateDriftPath()
           if state.loopRoute then
@@ -1460,7 +1461,7 @@ function windowMain(dt)
           saveLoopPreference()
         end
         for idx=1,4 do
-          local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
+          local label=string.format("%dм · %d авто",WIDTH_PRESETS[idx],idx)
           if idx>1 then ui.sameLine(0,4) end
           if state.widthPreset==idx then label=label.." *" end
           if ui.button(label,vec2(92,22)) then
