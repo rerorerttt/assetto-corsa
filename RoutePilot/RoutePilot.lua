@@ -1604,7 +1604,7 @@ function windowMain(dt)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
         ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
-        if ui.button(state.steeringDiagnostics and "ЛогиРуля: ВКЛ" or "ЛогиРуля: ВЫКЛ",vec2(-0.5,28)) then
+        if stateButton("Логи руля",vec2(ui.availableSpaceX(),28),state.steeringDiagnostics) then
           state.steeringDiagnostics=not state.steeringDiagnostics
           writeLog("STEERING_DIAGNOSTICS %s",state.steeringDiagnostics and "ON" or "OFF")
           flushLog()
