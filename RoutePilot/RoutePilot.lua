@@ -1326,30 +1326,53 @@ end)
 -- A moving phase carries the arrows forward along the recorded route. The near
 -- zone stays clear so the player can see the corner immediately around the car.
 local ARROW_RENDER = {
-  NEAR=27.0,
-  FAR=126.0,
-  SPACING=17.0,
-  FLOW_SPEED=4.8,
-  CENTER_HEIGHT=1.32,
+  NEAR=34.0,
+  FAR=174.0,
+  SPACING=38.0,
+  FLOW_SPEED=5.6,
+  CENTER_HEIGHT=1.62,
+  SIGN_SCALE=1.0,
 }
-local function arrowWorldPoint(center,forwardX,forwardZ,along,vertical)
-  return vec3(center.x+forwardX*along,center.y+vertical,center.z+forwardZ*along)
+local function arrowWorldPoint(center,forwardX,forwardZ,along,vertical,depthOffset)
+  return vec3(center.x+forwardX*along+forwardX*(depthOffset or 0),
+    center.y+vertical,center.z+forwardZ*along+forwardZ*(depthOffset or 0))
 end
-local function drawDirectionalArrow(center,forwardX,forwardZ,scale,color)
-  local function point(along,vertical)
-    return arrowWorldPoint(center,forwardX,forwardZ,along*scale,vertical*scale)
+local function drawChevronStroke(center,forwardX,forwardZ,ax,ay,bx,by,
+    thickness,color,depthOffset)
+  local dx,dy=bx-ax,by-ay
+  local length=math.sqrt(dx*dx+dy*dy)
+  if length<0.0001 then return end
+  local px,py=-dy/length*thickness*0.5,dx/length*thickness*0.5
+  local function point(x,y)
+    return arrowWorldPoint(center,forwardX,forwardZ,x,y,depthOffset)
+  end
+  render.quad(
+    point(ax+px,ay+py),point(bx+px,by+py),
+    point(bx-px,by-py),point(ax-px,ay-py),color)
+end
+local function drawDirectionalArrow(center,forwardX,forwardZ,pulse)
+  -- A broad, isolated neon chevron: two arms only, deliberately no arrow shaft.
+  local leftX,leftY=-1.55,0.98
+  local tipX,tipY=1.18,0.0
+  local rightX,rightY=-1.55,-0.98
+  local function stroke(ax,ay,bx,by,width,color,depth)
+    drawChevronStroke(center,forwardX,forwardZ,ax,ay,bx,by,width,color,depth)
   end
 
-  -- Long horizontal shaft and a broad arrowhead form a vertical sign silhouette.
-  render.quad(
-    point(-0.92,-0.19),point(0.28,-0.19),
-    point(0.28,0.19),point(-0.92,0.19),color)
-  render.glSetColor(color)
-  render.glBegin(render.GLPrimitiveType.Triangles)
-  render.glVertex(point(0.12,-0.72))
-  render.glVertex(point(1.10,0.0))
-  render.glVertex(point(0.12,0.72))
-  render.glEnd()
+  -- Soft red halo, saturated body and a bright inner core recreate the
+  -- multi-layer illuminated signs from NFS Underground.
+  local glow=rgbm(0.85*pulse,0.006,0.025,0.44)
+  local body=rgbm(2.0*pulse,0.018,0.055,1.0)
+  local core=rgbm(3.2*pulse,0.16*pulse,0.24*pulse,1.0)
+  for _,segment in ipairs({
+    {leftX,leftY,tipX,tipY},
+    {tipX,tipY,rightX,rightY},
+  }) do
+    local ax,ay,bx,by=segment[1],segment[2],segment[3],segment[4]
+    stroke(ax,ay,bx,by,0.62,glow,0.035)
+    stroke(ax,ay,bx,by,0.34,body,0.018)
+    stroke(ax,ay,bx,by,0.12,core,0.008)
+  end
 end
 
 render.on('main.track.transparent', function()
@@ -1366,7 +1389,7 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     render.setCullMode(render.CullMode.None)
 
-    while distance<ARROW_RENDER.FAR and arrowIndex<8 do
+    while distance<ARROW_RENDER.FAR and arrowIndex<5 do
       local position,seg,t=walkLine(routeSeg,routeT,distance)
       if not position then break end
 
@@ -1378,7 +1401,7 @@ render.on('main.track.transparent', function()
       local left1,right1=boundsAt(nextIndex)
       local leftOffset=lerp(left0,left1,t)
       local rightOffset=lerp(right0,right1,t)
-      local pulse=0.88+0.12*math.sin(state.arrowAnimationTime*3.6-arrowIndex*0.55)
+      local pulse=0.84+0.16*math.sin(state.arrowAnimationTime*3.0-arrowIndex*0.42)
 
       for side=1,2 do
         local offset=side==1 and leftOffset or rightOffset
@@ -1389,11 +1412,8 @@ render.on('main.track.transparent', function()
           position.y+ARROW_RENDER.CENTER_HEIGHT,
           position.z+normalZ*(offset+inward*0.045))
 
-        if not render.isVisible or render.isVisible(center,2.5,false) then
-          -- Dark edge under a bright red face keeps the sign readable at speed.
-          drawDirectionalArrow(center,forwardX,forwardZ,1.13,rgbm(0.20,0.006,0.012,1))
-          drawDirectionalArrow(center,forwardX,forwardZ,1.0,
-            rgbm(2.25*pulse,0.018*pulse,0.035*pulse,1))
+        if not render.isVisible or render.isVisible(center,3.8,false) then
+          drawDirectionalArrow(center,forwardX,forwardZ,pulse)
         end
       end
 
