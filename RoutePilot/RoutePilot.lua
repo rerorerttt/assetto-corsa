@@ -601,11 +601,21 @@ local function tryEndTeleport(sim,dt)
           local moved=false
           for routeDistance=12,96,6 do
             local position,direction=sampleSpawnRoute(metrics,routeDistance)
-            if position and direction and spotIsClear(position,carIndex) then
+            local position,direction,routeSegment,routeParameter=sampleSpawnRoute(metrics,routeDistance)
+            if position and direction and routeSegment and routeParameter and
+                spotIsClear(position,carIndex) then
               local safePos=vec3(position.x,position.y+0.15,position.z)
               local ok,result=pcall(physics.setAICarPosition,carIndex,safePos,
                 vec3(-direction.x,0,-direction.z))
               if ok and result~=false then
+                -- Seed the next controller update at the exact destination.
+                -- Clearing only Driver state is insufficient in Drift Mode,
+                -- which keeps an independent private progress reference.
+                state.spawnHints=state.spawnHints or {}
+                state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
+                if Drift and Drift.seedCarProgress then
+                  Drift.seedCarProgress(carIndex,routeSegment,routeParameter)
+                end
                 state.p[carIndex]=nil
                 state.endTeleportCooldown[carIndex]=3.0
                 state.rescueWatch=state.rescueWatch or {}
@@ -775,6 +785,12 @@ local function teleportHome(carIndex,car,driftSeg,driftT)
           local ok,result=pcall(physics.setAICarPosition,carIndex,
             safePos,vec3(-dx,0,-dz))
           if ok and result~=false then
+            -- Preserve the exact forward route location through reacquisition.
+            state.spawnHints=state.spawnHints or {}
+            state.spawnHints[carIndex]={segment=sampleSeg,parameter=sampleT}
+            if Drift and Drift.seedCarProgress then
+              Drift.seedCarProgress(carIndex,sampleSeg,sampleT)
+            end
             state.p[carIndex]=nil
             state.rescueWatch=state.rescueWatch or {}
             state.rescueWatch[carIndex]={cooldown=3.0}
