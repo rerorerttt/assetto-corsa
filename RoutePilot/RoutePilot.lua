@@ -1049,7 +1049,6 @@ local function addPoint(pos)
   end
   state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
   state.arrowRouteMetrics=nil
-  state.arrowVisibleGroupKeys={}
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=-width*0.5,width*0.5
 end
@@ -1403,7 +1402,6 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
-local OUTER_ARROW_ROUTE_HYSTERESIS=24.0
 
 local function buildOuterCornerArrowGroups(visibleIndices)
   local groups={}
@@ -1515,12 +1513,6 @@ local function buildOuterCornerArrowGroups(visibleIndices)
   return groups
 end
 
-local function getArrowRouteMetrics()
-  local count=#state.nodes
-  local cached=state.arrowRouteMetrics
-  if cached and cached.count==count and cached.loop==state.loopRoute then
-    return cached
-  end
 
   local cumulative={}
   local total=0.0
