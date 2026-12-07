@@ -1446,6 +1446,54 @@ local function drawCareerScreen(screen)
       ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.88, 0.92, 0.89, 1))
   end
 
+  local chartTop = panelY + panelHeight - 168 * scale
+  local chartHeight = 92 * scale
+  ui.drawRectFilled(vec2(rightX, chartTop),
+    vec2(rightX + rightWidth, chartTop + chartHeight),
+    rgbm(0.045, 0.065, 0.075, 0.92), 7)
+  ui.drawRect(vec2(rightX, chartTop),
+    vec2(rightX + rightWidth, chartTop + chartHeight),
+    rgbm(0.24, 0.52, 0.39, 0.72), 7, nil, 1)
+  ui.dwriteDrawTextClipped("ТРАЕКТОРИЯ РЕЙТИНГА  /  ПОСЛЕДНИЕ 10 РАУНДОВ",
+    10.5 * scale, vec2(rightX + 10 * scale, chartTop + 4 * scale),
+    vec2(rightX + rightWidth - 10 * scale, chartTop + 23 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.68, 0.86, 0.75, 1))
+  local history = view.rankHistory or {}
+  local chartLeft = rightX + 14 * scale
+  local chartRight = rightX + rightWidth - 14 * scale
+  local chartLineTop = chartTop + 27 * scale
+  local chartLineBottom = chartTop + chartHeight - 8 * scale
+  ui.drawLine(vec2(chartLeft, chartLineTop),
+    vec2(chartRight, chartLineTop), rgbm(0.24, 0.34, 0.31, 0.48), 1)
+  ui.drawLine(vec2(chartLeft, chartLineBottom),
+    vec2(chartRight, chartLineBottom), rgbm(0.24, 0.34, 0.31, 0.48), 1)
+  local previousPoint = nil
+  local historyCount = #history
+  for i = historyCount, 1, -1 do
+    local plottedIndex = historyCount - i
+    local fraction = historyCount > 1 and plottedIndex / (historyCount - 1) or 1
+    local x = chartLeft + fraction * (chartRight - chartLeft)
+    local normalizedRank = (clamp(history[i], 1, 100) - 1) / 99
+    local y = chartLineTop + normalizedRank * (chartLineBottom - chartLineTop)
+    local point = vec2(x, y)
+    if previousPoint then
+      ui.drawLine(previousPoint, point, rgbm(0.24, 1.0, 0.48, 0.95), 2.5 * scale)
+    end
+    local pointSize = i == 1 and (4 + reportPulse * 2) * scale or 2.5 * scale
+    ui.drawRectFilled(vec2(x - pointSize, y - pointSize),
+      vec2(x + pointSize, y + pointSize),
+      i == 1 and rgbm(0.74, 1.0, 0.72, 1) or rgbm(0.30, 0.86, 0.48, 0.92), 3)
+    previousPoint = point
+  end
+  ui.dwriteDrawTextClipped("1", 9 * scale,
+    vec2(rightX + rightWidth - 28 * scale, chartLineTop - 8 * scale),
+    vec2(rightX + rightWidth - 8 * scale, chartLineTop + 5 * scale),
+    ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.72, 0.86, 0.76, 0.8))
+  ui.dwriteDrawTextClipped("100", 9 * scale,
+    vec2(rightX + rightWidth - 34 * scale, chartLineBottom - 5 * scale),
+    vec2(rightX + rightWidth - 8 * scale, chartLineBottom + 8 * scale),
+    ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.72, 0.86, 0.76, 0.8))
+
   local buttonWidth = math.min(340 * scale, rightWidth)
   ui.setCursor(vec2(rightX + (rightWidth - buttonWidth) * 0.5,
     panelY + panelHeight - 54 * scale))
