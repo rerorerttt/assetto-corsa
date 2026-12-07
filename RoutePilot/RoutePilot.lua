@@ -1808,7 +1808,11 @@ local function selectPathCornerGroups(
       or gap>=OUTER_ARROW_MIN_STRAIGHT_GAP
 
     if not nearOrEntered and allowed then
-      if spatiallyOnApproach(candidate) then
+      -- The first upcoming corner is already selected by continuous route
+      -- progress: never reject a real hairpin just because its chord is short.
+      -- Use the spatial sanity check only for additional distant corners.
+      local firstUpcoming=#selected==0 and previousEndDistance==nil
+      if firstUpcoming or spatiallyOnApproach(candidate) then
         selected[#selected+1]=candidate.group
         previousEndDistance=candidate.endGap
         if #selected>=OUTER_ARROW_MAX_GROUPS then break end
