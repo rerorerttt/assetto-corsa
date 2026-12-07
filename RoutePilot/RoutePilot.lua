@@ -1402,7 +1402,10 @@ local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
 local OUTER_ARROW_DETECTION_BACK=14.0
-local OUTER_ARROW_ENTRY_HIDE_DISTANCE=22.0
+local OUTER_ARROW_ENTRY_HIDE_BASE=22.0
+local OUTER_ARROW_ENTRY_HIDE_SPEED=0.55
+local OUTER_ARROW_ENTRY_HIDE_MAX=65.0
+local OUTER_ARROW_EXIT_CLEARANCE=18.0
 local OUTER_ARROW_MIN_STRAIGHT_GAP=120.0
 local OUTER_ARROW_MAX_GROUPS=3
 local OUTER_ARROW_LOOKAHEAD_BASE=140.0
@@ -1746,7 +1749,7 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
 end
 
 local function selectPathCornerGroups(
-    groups,progressDistance,metrics,playerPosition)
+    groups,progressDistance,metrics,playerPosition,entryHideDistance)
   if #groups==0 then return {} end
   local candidates={}
   for _,group in ipairs(groups) do
@@ -1754,7 +1757,7 @@ local function selectPathCornerGroups(
     local endGap=group.endDistance-progressDistance
     -- A group completely behind the car is discarded; a group intersecting
     -- the current position remains a blocker for later groups.
-    if endGap>=-4.0 then
+    if endGap>=-OUTER_ARROW_EXIT_CLEARANCE then
       candidates[#candidates+1]={
         group=group,startGap=startGap,endGap=endGap,
       }
@@ -1774,7 +1777,7 @@ local function selectPathCornerGroups(
 
   local first=candidates[1]
   -- Never skip an imminent or already-entered turn to display arrows beyond it.
-  if first.startGap<=OUTER_ARROW_ENTRY_HIDE_DISTANCE
+  if first.startGap<=entryHideDistance
       or not spatiallyOnApproach(first) then
     return {}
   end
@@ -1929,7 +1932,10 @@ render.on('main.track.transparent', function()
         local pathCornerGroups=buildOuterCornerArrowGroups(
           arrowIndices,arrowProgress.distance,arrowMetrics)
         outerCornerGroups=selectPathCornerGroups(
-          pathCornerGroups,arrowProgress.distance,arrowMetrics,player.position)
+          pathCornerGroups,arrowProgress.distance,arrowMetrics,player.position,
+          clamp(OUTER_ARROW_ENTRY_HIDE_BASE
+            +arrowSpeed*OUTER_ARROW_ENTRY_HIDE_SPEED,
+            OUTER_ARROW_ENTRY_HIDE_BASE,OUTER_ARROW_ENTRY_HIDE_MAX))
       end
       for _,group in ipairs(outerCornerGroups) do
         for _,marker in ipairs(group.markers) do
