@@ -1250,8 +1250,9 @@ local function drawCareerScreen(screen)
     vec2(panelX + panelWidth - 24 * scale, panelY + 52 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.55, 1.0, 0.65, 1))
   ui.dwriteDrawTextClipped(
-    string.format("ВАША ПОЗИЦИЯ   #%02d / 100       РЕЙТИНГ   %d       ЗАЕЗДОВ   %d",
-      view.playerRank, view.playerRating, view.rounds), 15 * scale,
+    string.format("ПОЗИЦИЯ   #%02d / 100   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
+      view.playerRank, view.playerRating, view.rounds,
+      view.contractWins or 0, view.contractStreak or 0), 13.5 * scale,
     vec2(panelX + 24 * scale, panelY + 55 * scale),
     vec2(panelX + panelWidth - 24 * scale, panelY + 84 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.83, 0.48, 1))
@@ -1668,6 +1669,49 @@ local function drawAchievementBanner(screen)
     rgbm(0.97, 0.98, 0.98, alpha))
 end
 
+local function drawCareerContract(screen)
+  local round = runtime.round
+  local contract = round and round.careerContract
+  if not contract or not contract.description then return end
+
+  local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
+  local width = math.min(430 * scale, screen.x - 32 * scale)
+  local height = 88 * scale
+  local left = 16 * scale
+  local top = screen.y * 0.225
+  local min = vec2(left, top)
+  local max = vec2(left + width, top + height)
+  local pulse = 0.5 + 0.5 * math.sin(runtime.time * 2.8)
+
+  ui.drawRectFilled(vec2(left - 3 * scale, top + 4 * scale),
+    vec2(left + width + 3 * scale, top + height + 5 * scale),
+    rgbm(0, 0, 0, 0.58), 8)
+  ui.drawRectFilled(min, max, rgbm(0.018, 0.032, 0.038, 0.94), 7)
+  ui.drawRect(min, max,
+    rgbm(0.22, 0.88, 0.40, 0.62 + pulse * 0.26), 7, nil, 1.5 * scale)
+  ui.drawRectFilled(vec2(left + 1 * scale, top + 5 * scale),
+    vec2(left + 4 * scale, top + height - 5 * scale),
+    rgbm(0.24, 1.0, 0.43, 0.95), 2)
+  ui.dwriteDrawTextClipped("КАРЬЕРНЫЙ КОНТРАКТ  •  " .. tostring(contract.title),
+    12.5 * scale,
+    vec2(left + 13 * scale, top + 7 * scale),
+    vec2(left + width - 12 * scale, top + 27 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    rgbm(0.56, 1.0, 0.66, 1))
+  ui.dwriteDrawTextClipped(tostring(contract.description),
+    14 * scale,
+    vec2(left + 13 * scale, top + 29 * scale),
+    vec2(left + width - 12 * scale, top + 54 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    rgbm(0.98, 0.99, 0.98, 1))
+  ui.dwriteDrawTextClipped("НАГРАДА  +" .. tostring(contract.reward or 0) .. " РЕЙТИНГА",
+    11.5 * scale,
+    vec2(left + 13 * scale, top + 57 * scale),
+    vec2(left + width - 12 * scale, top + height - 6 * scale),
+    ui.Alignment.End, ui.Alignment.Center, false,
+    rgbm(1.0, 0.82, 0.43, 1))
+end
+
 local function drawArmageddonScreenOverlay()
   if not runtime.active then return end
   local uiState = ac.getUI()
@@ -1695,6 +1739,7 @@ local function drawArmageddonScreenOverlay()
         ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
       end
       if runtime.round and runtime.round.phase == "playing" then
+        drawCareerContract(screen)
         if runtime.round.eventText and runtime.time < safe(runtime.round.eventUntil) then
           local eventWidth = math.min(screen.x - 48, 1120)
           local eventHeight = 58
@@ -2717,11 +2762,13 @@ local function updateRoundFreeze(sim, dt)
       round.commentary = chooseRoundBanter(round.results)
       addRoundAwards(round.results)
       if not round.careerApplied then
-        local careerOK, careerError = pcall(
+        local careerOK, careerReport = pcall(
           Career.completeRound, round.results, runtime.careerDriverByCarIndex)
         round.careerApplied = true
         if not careerOK then
-          logEvent("ARMAGEDDON_CAREER_UPDATE_FAILED error=%s", tostring(careerError))
+          logEvent("ARMAGEDDON_CAREER_UPDATE_FAILED error=%s", tostring(careerReport))
+        elseif type(careerReport) == "table" and careerReport.message then
+          round.commentary = careerReport.message
         end
       end
       runtime.careerOpen = false
@@ -2878,6 +2925,7 @@ restartRound = function()
     if score then score.name = Career.getDriverName(driverId) end
   end
   runtime.round.scores[0].name = Career.getDriverName(1)
+  runtime.round.careerContract = Career.getActiveContract()
   releaseControls(0)
   logEvent("ARMAGEDDON_ROUND_RESTART bots=%d protection=%.1f",
     #runtime.aiOrder, PLAYER_PROTECTION_TIME)
