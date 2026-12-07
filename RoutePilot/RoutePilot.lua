@@ -1651,6 +1651,7 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
       or (metrics.loop and 1 or nil)
     local previousIndex=index>1 and index-1
       or (metrics.loop and metrics.count or nil)
+    local segmentStartDistance=nil
 
     if previousNext and index~=previousNext then
       finishGroup()
