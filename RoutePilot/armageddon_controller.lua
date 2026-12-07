@@ -227,27 +227,119 @@ local function collisionCallback(carIndex)
   damageCar(otherIndex, carIndex)
 end
 
-local function drawBotHealthTag(car)
-  if not runtime.active or not car or car.index == 0 then return end
-  local carState = runtime.cars[car.index]
-  if not carState then return end
-
-  local origin = ui.getCursor()
-  local width, height = 86, 6
-  local fill = width * clamp(carState.health / MAX_HEALTH, 0, 1)
-  ui.drawRectFilled(origin, vec2(origin.x + width, origin.y + height),
-    rgbm(0.31, 0.32, 0.34, 0.94), 1)
-  if fill > 0 then
-    ui.drawRectFilled(origin, vec2(origin.x + fill, origin.y + height),
-      rgbm(0.92, 0.045, 0.035, 1), 1)
+local function validScreenPoint(point)
+  if not point or type(point.x) ~= "number" or type(point.y) ~= "number" then
+    return false
   end
+  return point.x == point.x and point.y == point.y and
+    point.x ~= math.huge and point.x ~= -math.huge and
+    point.y ~= math.huge and point.y ~= -math.huge and
+    math.abs(point.x) < 100000 and math.abs(point.y) < 100000
+end
+
+local function drawOpponentHealthBars(screen)
+  if not render or type(render.projectPoint) ~= "function" then return end
+  local sim = ac.getSim()
+  if not sim then return end
+
+  local sourceSize = sim.windowSize
+  local sourceWidth = safe(sourceSize and sourceSize.x, safe(sim.windowWidth, screen.x))
+  local sourceHeight = safe(sourceSize and sourceSize.y, safe(sim.windowHeight, screen.y))
+  local scaleX = screen.x / math.max(1, sourceWidth)
+  local scaleY = screen.y / math.max(1, sourceHeight)
+  local width, panelHeight, barHeight = 112, 22, 7
+
+  for carIndex = 1, sim.carsCount - 1 do
+    local health = runtime.cars[carIndex]
+    local car = health and ac.getCar(carIndex) or nil
+    if health and car and car.isActive and car.position then
+      local boxHeight = safe(car.aabbSize and car.aabbSize.y, 1.4)
+      local lift = clamp(boxHeight * 0.72 + 0.9, 1.8, 3.2)
+      local worldPoint = vec3(
+        car.position.x,
+        car.position.y + lift,
+        car.position.z)
+      local ok, projected = pcall(render.projectPoint, worldPoint)
+      if ok and validScreenPoint(projected) then
+        local x = projected.x * scaleX
+        local y = projected.y * scaleY
+        local left = x - width * 0.5
+        local top = y - panelHeight - 4
+        if x >= -width and x <= screen.x + width and
+            y >= -panelHeight and y <= screen.y + panelHeight then
+          local healthRatio = clamp(health.health / MAX_HEALTH, 0, 1)
+          local barLeft = left + 5
+          local barTop = top + 13
+          local barWidth = width - 10
+
+          -- Screen-space drawing keeps each bar flat and readable, while its
+          -- projected anchor follows the opponent's world position every frame.
+          ui.drawRectFilled(
+            vec2(left, top), vec2(left + width, top + panelHeight),
+            rgbm(0.012, 0.015, 0.02, 0.88), 3)
+          ui.drawRectFilled(
+            vec2(barLeft, barTop),
+            vec2(barLeft + barWidth, barTop + barHeight),
+            rgbm(0.36, 0.37, 0.39, 1), 2)
+          if healthRatio > 0 then
+            ui.drawRectFilled(
+              vec2(barLeft, barTop),
+              vec2(barLeft + barWidth * healthRatio, barTop + barHeight),
+              rgbm(0.94, 0.035, 0.025, 1), 2)
+          end
+          ui.dwriteDrawTextClipped(
+            string.format("BOT %02d   %d/%d", carIndex, health.health, MAX_HEALTH),
+            11, vec2(left + 4, top + 1), vec2(left + width - 4, top + 13),
+            ui.Alignment.Center, ui.Alignment.Center, false,
+            rgbm(1, 1, 1, 1))
+        end
+      end
+    end
+  end
+end
+
+local function drawDeathBanner(screen)
+  if runtime.player.phase == "active" then return end
+
+  local centerY = screen.y * 0.43
+  local bannerWidth = math.min(screen.x - 24, 620)
+  local left = (screen.x - bannerWidth) * 0.5
+  local top = centerY - 67
+
+  ui.drawRectFilled(
+    vec2(left, top), vec2(left + bannerWidth, top + 134),
+    rgbm(0.015, 0.008, 0.012, 0.86), 8)
+  ui.drawRect(
+    vec2(left, top), vec2(left + bannerWidth, top + 134),
+    rgbm(0.92, 0.035, 0.025, 0.98), 8, nil, 2)
   ui.dwriteDrawTextClipped(
-    string.format("%d/%d", carState.health, MAX_HEALTH), 10,
-    vec2(origin.x, origin.y + height + 1),
-    vec2(origin.x + width, origin.y + height + 13),
+    "СМЕРТЬ", 82,
+    vec2(left + 12, top + 8), vec2(left + bannerWidth - 12, top + 99),
     ui.Alignment.Center, ui.Alignment.Center, false,
-    rgbm(1, 1, 1, 0.95))
-  ui.dummy(vec2(width, height + 14))
+    rgbm(1, 0.035, 0.025, 1))
+
+  local subtitle = runtime.player.phase == "stopping"
+    and "ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"
+    or string.format("ВОЗВРАЩЕНИЕ ЧЕРЕЗ %.1f СЕК.", safe(runtime.player.wait))
+  ui.dwriteDrawTextClipped(
+    subtitle, 15,
+    vec2(left + 12, top + 99), vec2(left + bannerWidth - 12, top + 128),
+    ui.Alignment.Center, ui.Alignment.Center, false,
+    rgbm(1, 0.88, 0.88, 1))
+end
+
+local function drawArmageddonScreenOverlay(screen)
+  local ok = pcall(function()
+    ui.beginTransparentWindow("RoutePilotArmageddonScreenOverlay",
+      vec2(0, 0), screen, true, false)
+    drawOpponentHealthBars(screen)
+    drawDeathBanner(screen)
+    ui.endTransparentWindow()
+  end)
+  if not ok then
+    -- Overlay failures must never interrupt the combat/control update.
+    pcall(ui.endTransparentWindow)
+  end
 end
 
 local function drawPlayerHUD(mode)
@@ -255,6 +347,8 @@ local function drawPlayerHUD(mode)
 
   local uiState = ac.getUI()
   local screen = uiState and uiState.windowSize or vec2(1920, 1080)
+  drawArmageddonScreenOverlay(screen)
+
   local width, height = 226, 76
   if runtime.hudX == nil then
     runtime.hudX = safe(hudStorage.x, -1)
@@ -734,9 +828,8 @@ function Armageddon.start(sim, helpers)
   if type(ac.onCarCollision) ~= "function" then
     return false, "CSP не предоставляет события столкновений"
   end
-  if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" or
-      type(ui.onDriverNameTag) ~= "function" then
-    return false, "CSP не предоставляет HUD для шкал здоровья"
+  if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" then
+    return false, "CSP не предоставляет игровой HUD"
   end
 
   runtime.active = true
@@ -770,13 +863,11 @@ function Armageddon.start(sim, helpers)
 
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
-  local nameTagOK, nameTagHook = pcall(ui.onDriverNameTag, false, nil, drawBotHealthTag)
-  if nameTagOK then runtime.nameTagHook = nameTagHook end
   local hudOK, hudHook = pcall(ui.onExclusiveHUD, drawPlayerHUD, true)
   if hudOK then runtime.hudHook = hudHook end
-  if not runtime.collisionHook or not runtime.nameTagHook or not runtime.hudHook then
+  if not runtime.collisionHook or not runtime.hudHook then
     Armageddon.stop()
-    return false, "Не удалось включить регистрацию столкновений или HUD"
+    return false, "Не удалось включить регистрацию столкновений или игровой HUD"
   end
 
   logEvent("ARMAGEDDON_MODE_ON bots=%d route=%s",
