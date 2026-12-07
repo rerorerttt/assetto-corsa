@@ -1386,25 +1386,25 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   end
 end
 
--- Build sparse direction markers only where the route keeps turning in one
--- direction. Positive signed curvature is a left turn (outside = right);
--- negative curvature is a right turn (outside = left).
+-- Create a dense row of vertical chevrons along sustained corners.
+-- Markers are sampled by distance, not by route-node count, so even routes
+-- recorded every 3 m get closely spaced arrows.
+local OUTER_ARROW_SPACING=1.35
 local function buildOuterCornerArrowMarkers(visibleIndices)
   local markers={}
   local previousNext=nil
   local curveSign=0
-  local curveDistance=0.0
-  local curveAngle=0.0
+  local distanceUntilMarker=OUTER_ARROW_SPACING
 
   for _,index in ipairs(visibleIndices) do
-    local n=#state.nodes
-    local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
-    local previousIndex=index>1 and index-1 or (state.loopRoute and n or nil)
+    local nextIndex=index<#state.nodes and index+1
+      or (state.loopRoute and 1 or nil)
+    local previousIndex=index>1 and index-1
+      or (state.loopRoute and #state.nodes or nil)
 
     if previousNext and index~=previousNext then
       curveSign=0
-      curveDistance=0.0
-      curveAngle=0.0
+      distanceUntilMarker=OUTER_ARROW_SPACING
     end
 
     if previousIndex and nextIndex then
@@ -1417,33 +1417,48 @@ local function buildOuterCornerArrowMarkers(visibleIndices)
       local dot=clamp(ax*bx+az*bz,-1.0,1.0)
       local turn=math.acos(dot)
       local segmentLength=flatDist(current,following)
+      local averageLength=math.max(0.1,
+        (flatDist(previous,current)+segmentLength)*0.5)
+      local curvature=turn/averageLength
       local sign=cross>=0 and 1 or -1
 
-      if turn>0.00012 and segmentLength>0.05 then
+      -- Ignore tiny recording noise and keep markers on actual continuous bends.
+      if turn>=0.0025 and curvature>=0.0008 and segmentLength>0.05 then
         if curveSign~=sign then
           curveSign=sign
-          curveDistance=0.0
-          curveAngle=0.0
+          distanceUntilMarker=OUTER_ARROW_SPACING
         end
-        curveDistance=curveDistance+segmentLength
-        curveAngle=curveAngle+turn
 
-        -- Require a sustained bend, not a single noisy route point. Markers
-        -- repeat about every 12 m and remain sparse on tight as well as wide turns.
-        if curveDistance>=12.0 and curveAngle/math.max(curveDistance,0.001)>=0.00035 then
-          markers[#markers+1]={index=index,side=sign>0 and "left" or "right"}
-          curveDistance=0.0
-          curveAngle=0.0
+        -- In the route coordinate convention, positive turn bends to the
+        -- right; its outside is the left boundary. Negative turn is vice versa.
+        local side=sign>0 and "left" or "right"
+        local edgeA=getBoundaryPoint(index,side)
+        local edgeB=getBoundaryPoint(nextIndex,side)
+        local centerA=getCenterLinePoint(index)
+        local centerB=getCenterLinePoint(nextIndex)
+        local tx,tz=normalize2(following.x-current.x,following.z-current.z)
+
+        while distanceUntilMarker<segmentLength do
+          local t=distanceUntilMarker/segmentLength
+          local x=lerp(lerp(edgeA.x,edgeB.x,t),
+            lerp(centerA.x,centerB.x,t),0.10)
+          local z=lerp(lerp(edgeA.z,edgeB.z,t),
+            lerp(centerA.z,centerB.z,t),0.10)
+          local referenceY=lerp(current.y,following.y,t)+0.05
+          local markerKey=string.format("%d_%.3f",index,t)
+          local point=trackSurfacePoint("cornerArrow:"..side,
+            markerKey,x,referenceY,z)
+          markers[#markers+1]={point=point,tx=tx,tz=tz,turnSign=sign}
+          distanceUntilMarker=distanceUntilMarker+OUTER_ARROW_SPACING
         end
+        distanceUntilMarker=distanceUntilMarker-segmentLength
       else
         curveSign=0
-        curveDistance=0.0
-        curveAngle=0.0
+        distanceUntilMarker=OUTER_ARROW_SPACING
       end
     else
       curveSign=0
-      curveDistance=0.0
-      curveAngle=0.0
+      distanceUntilMarker=OUTER_ARROW_SPACING
     end
 
     previousNext=nextIndex
@@ -1451,36 +1466,47 @@ local function buildOuterCornerArrowMarkers(visibleIndices)
   return markers
 end
 
--- Underground-style road arrow: one forward shaft and two chevron wings.
--- Every stroke uses the exact same solid-quad renderer as the large borders.
-local function drawOuterCornerArrow(index,side,color,width)
-  local n=#state.nodes
-  local previousIndex=index>1 and index-1 or (state.loopRoute and n or nil)
-  local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
-  if not previousIndex or not nextIndex then return end
+-- Draw an upright stroke in a vertical sign plane. Its quad, material,
+-- thickness and color path are identical to the thick road-boundary renderer.
+local function drawThickVerticalStroke(a,b,normalX,normalZ,color,width)
+  local across=(b.x-a.x)*normalX+(b.z-a.z)*normalZ
+  local vertical=b.y-a.y
+  local length=math.sqrt(across*across+vertical*vertical)
+  if length<0.015 then return end
+  local half=width*0.5
+  local wx=vertical/length*normalX*half
+  local wy=-across/length*half
+  local wz=vertical/length*normalZ*half
+  render.quad(
+    vec3(a.x+wx,a.y+wy,a.z+wz),
+    vec3(b.x+wx,b.y+wy,b.z+wz),
+    vec3(b.x-wx,b.y-wy,b.z-wz),
+    vec3(a.x-wx,a.y-wy,a.z-wz),
+    color,nil,true)
+end
 
-  local previous=state.nodes[previousIndex]
-  local following=state.nodes[nextIndex]
-  local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
-  local nx,nz=-tz,tx
+-- A tall, broad-angle chevron, not a cursor arrowhead or a flat road marking.
+-- Its tip points into the turn; the complete row stands on the outside edge.
+local function drawOuterCornerArrow(marker,color,width)
+  local normalX,normalZ=-marker.tz,marker.tx
+  local sign=marker.turnSign
+  local ground=marker.point
+  local halfWidth=0.40
+  local halfHeight=1.20
+  local middleY=ground.y+1.25
 
-  local outside=getBoundaryPoint(index,side)
-  local center=getCenterLinePoint(index)
-  -- Keep the arrow just inside the outer edge so the whole glyph stays on asphalt.
-  local x=lerp(outside.x,center.x,0.22)
-  local y=lerp(outside.y,center.y,0.22)+0.02
-  local z=lerp(outside.z,center.z,0.22)
+  local tip=vec3(
+    ground.x+normalX*sign*halfWidth,middleY,
+    ground.z+normalZ*sign*halfWidth)
+  local upperTail=vec3(
+    ground.x-normalX*sign*halfWidth,middleY+halfHeight,
+    ground.z-normalZ*sign*halfWidth)
+  local lowerTail=vec3(
+    ground.x-normalX*sign*halfWidth,middleY-halfHeight,
+    ground.z-normalZ*sign*halfWidth)
 
-  local tail=vec3(x-tx*0.88,y,z-tz*0.88)
-  local join=vec3(x+tx*0.18,y,z+tz*0.18)
-  local tip=vec3(x+tx*0.98,y,z+tz*0.98)
-  local wing=0.52
-  local leftWing=vec3(x+tx*0.12+nx*wing,y,z+tz*0.12+nz*wing)
-  local rightWing=vec3(x+tx*0.12-nx*wing,y,z+tz*0.12-nz*wing)
-
-  drawThickBoundaryLine(tail,join,color,width)
-  drawThickBoundaryLine(leftWing,tip,color,width)
-  drawThickBoundaryLine(tip,rightWing,color,width)
+  drawThickVerticalStroke(upperTail,tip,normalX,normalZ,color,width)
+  drawThickVerticalStroke(tip,lowerTail,normalX,normalZ,color,width)
 end
 
 -- 3D WORLD LINES.
@@ -1565,7 +1591,7 @@ render.on('main.track.transparent', function()
         end
         for arrowIndex=1,#outerCornerArrows do
           local arrow=outerCornerArrows[arrowIndex]
-          drawOuterCornerArrow(arrow.index,arrow.side,color,0.36)
+          drawOuterCornerArrow(arrow,color,0.36)
         end
       end
 
