@@ -1220,8 +1220,8 @@ local function drawCombatDialogue(screen)
     and clamp((dialogue.duration - age) / 0.55, 0, 1) or 1
   local alpha = math.min(fadeIn, fadeOut)
   local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
-  local top = math.min(screen.y - 164 * scale,
-    math.max(24 * scale, screen.y * 0.72))
+  local top = math.min(screen.y - 124 * scale,
+    math.max(24 * scale, screen.y * 0.82))
   local portraitSize = 148 * scale
   local gap = 13 * scale
   local panelWidth = math.min(650 * scale,
