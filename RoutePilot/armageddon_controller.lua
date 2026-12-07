@@ -1342,7 +1342,7 @@ local function drawArmageddonScreenOverlay()
           local eventWidth = math.min(screen.x - 48, 1120)
           local eventHeight = 58
           local eventLeft = (screen.x - eventWidth) * 0.5
-          local eventTop = math.max(24, screen.y * 0.085)
+          local eventTop = math.max(24, screen.y * 0.145)
           local eventMin = vec2(eventLeft, eventTop)
           local eventMax = vec2(eventLeft + eventWidth, eventTop + eventHeight)
           ui.drawRectFilled(
@@ -2374,6 +2374,8 @@ restartRound = function()
   runtime.pairHitTimes = {}
   runtime.killBanner = nil
   runtime.round = newRoundState()
+  runtime.achievementBanner = nil
+  runtime.dialogue = nil
   runtime.round.medkitSpawnTimer = randomRange(
     MEDKIT_FIRST_SPAWN_MIN, MEDKIT_FIRST_SPAWN_MAX)
   ensureRoundParticipant(0, playerCar)
@@ -3124,6 +3126,7 @@ function Armageddon.stop()
   end
   runtime.gifPlayers = {}
   runtime.dialogue = nil
+  runtime.achievementBanner = nil
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
   runtime.driftCooldownUntil = 0
