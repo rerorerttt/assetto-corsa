@@ -679,8 +679,12 @@ function Career.completeRound(results, carToDriver)
           (playerRankAtStart >= 25 and 80 or 65)))
         delta = math.max(delta, winFloor)
       end
-      if id == PLAYER_ID then delta = delta + contractBonus end
-      delta = math.floor(clamp(delta, -110, 150))
+      local maximumDelta = 150
+      if id == PLAYER_ID then
+        delta = delta + contractBonus
+        maximumDelta = maximumDelta + contractBonus
+      end
+      delta = math.floor(clamp(delta, -110, maximumDelta))
 
       if id == PLAYER_ID then
         playerPlace, playerDelta = place, delta
