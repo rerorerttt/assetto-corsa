@@ -48,7 +48,7 @@ local FLIP_RECOVERY_TIME = 10.0
 local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
 local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
-local BOT_VS_BOT_SCORE_MULTIPLIER = 0.35
+local BOT_VS_BOT_SCORE_MULTIPLIER = 0.20
 local EXPLOSION_KICK_DURATION = 0.30
 local EXPLOSION_LAUNCH_SPEED = 5.0
 local EXPLOSION_TORQUE_PER_MASS = 18.0
@@ -446,7 +446,7 @@ local function awardRoundKill(killerIndex, victimIndex)
   if killerState and killerState.revengeTargetIndex == victimIndex and
       runtime.time <= safe(killerState.revengeUntil) then
     entry.revengeKills = safe(entry.revengeKills) + 1
-    local revengeAward = aiVsAiKill and 32 or 90
+    local revengeAward = aiVsAiKill and 18 or 90
     entry.points = entry.points + revengeAward
     addRoundHighlight("МЕСТЬ СОВЕРШЕНА: " .. entry.name .. "  +" .. tostring(revengeAward), 6)
     killerState.revengeTargetIndex = nil
