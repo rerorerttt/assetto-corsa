@@ -84,6 +84,7 @@ local runtime = {
   explosionKicks = {},
   gifPlayers = {},
   dialogue = nil,
+  achievementBanner = nil,
   dialogueCooldownUntil = 0,
   driftTime = 0,
   driftCooldownUntil = 0,
@@ -316,7 +317,20 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   }
   runtime.dialogueCooldownUntil = runtime.time + (priority >= 5 and 1.25 or COMBAT_DIALOGUE_COOLDOWN)
   startGifPlayer(portraitKey)
-  if achievementKey then startGifPlayer(achievementKey) end
+  if achievementKey then
+    local captions = {
+      drift = "ЭФФЕКТНЫЙ ДРИФТ",
+      killer = "УНИЧТОЖЕНИЕ СОПЕРНИКА",
+      crash = "ЖЁСТКОЕ СТОЛКНОВЕНИЕ"
+    }
+    runtime.achievementBanner = {
+      key = achievementKey,
+      caption = captions[achievementKey] or tostring(title or "ДОСТИЖЕНИЕ"),
+      startedAt = runtime.time,
+      duration = 4.8
+    }
+    startGifPlayer(achievementKey)
+  end
   logEvent("ARMAGEDDON_DIALOGUE speaker=%d title=%s achievement=%s",
     speakerIndex, tostring(title), tostring(achievementKey or "none"))
   return true
@@ -1205,13 +1219,15 @@ local function drawCombatDialogue(screen)
     and clamp((dialogue.duration - age) / 0.55, 0, 1) or 1
   local alpha = math.min(fadeIn, fadeOut)
   local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
-  local left = 30 * scale
   local top = math.min(screen.y - 180 * scale,
     math.max(24 * scale, screen.y * 0.62))
   local portraitSize = 148 * scale
-  local panelLeft = left + portraitSize + 13 * scale
+  local gap = 13 * scale
   local panelWidth = math.min(650 * scale,
-    math.max(250 * scale, screen.x - panelLeft - 30 * scale))
+    math.max(250 * scale, screen.x - portraitSize - gap - 48 * scale))
+  local groupWidth = portraitSize + gap + panelWidth
+  local left = math.max(12 * scale, (screen.x - groupWidth) * 0.5)
+  local panelLeft = left + portraitSize + gap
   local panelHeight = portraitSize
 
   local portraitMin = vec2(left, top)
@@ -1242,23 +1258,7 @@ local function drawCombatDialogue(screen)
     vec2(panelLeft + panelWidth - 2 * scale, top + panelHeight - 2 * scale),
     rgbm(0.58, 0.34, 0.08, 0.96 * alpha), 7, nil, 1)
 
-  local achievement = dialogue.achievementKey and
-    runtime.gifPlayers[dialogue.achievementKey] or nil
-  local badgeSize = achievement and 104 * scale or 0
-  if achievement then
-    local badgeLeft = panelLeft + panelWidth - badgeSize - 15 * scale
-    local badgeTop = top + (panelHeight - badgeSize) * 0.5
-    local badgeMin = vec2(badgeLeft, badgeTop)
-    local badgeMax = vec2(badgeLeft + badgeSize, badgeTop + badgeSize)
-    ui.drawRectFilled(badgeMin, badgeMax,
-      rgbm(0.006, 0.008, 0.012, 0.9 * alpha), 5)
-    drawSquareGif(achievement, badgeMin, badgeMax, alpha)
-    ui.drawRect(badgeMin, badgeMax,
-      rgbm(0.62, 0.37, 0.10, 0.96 * alpha), 5, nil, 1.5)
-  end
-
-  local textRight = panelLeft + panelWidth -
-    (achievement and badgeSize + 24 * scale or 14 * scale)
+  local textRight = panelLeft + panelWidth - 14 * scale
   ui.dwriteDrawTextClipped(
     dialogue.title .. "  •  " .. dialogue.speakerName,
     16 * scale, vec2(panelLeft + 16 * scale, top + 10 * scale),
@@ -1270,6 +1270,48 @@ local function drawCombatDialogue(screen)
     vec2(panelLeft + 16 * scale, top + 43 * scale),
     vec2(textRight, top + panelHeight - 10 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false,
+    rgbm(0.97, 0.98, 0.98, alpha))
+end
+
+local function drawAchievementBanner(screen)
+  local banner = runtime.achievementBanner
+  if not banner then return end
+  local age = runtime.time - banner.startedAt
+  if age < 0 or age >= banner.duration then
+    runtime.achievementBanner = nil
+    return
+  end
+
+  local fadeIn = clamp(age / 0.18, 0, 1)
+  local fadeOut = age > banner.duration - 0.45
+    and clamp((banner.duration - age) / 0.45, 0, 1) or 1
+  local alpha = math.min(fadeIn, fadeOut)
+  local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
+  local imageSize = 104 * scale
+  local panelWidth = 390 * scale
+  local panelHeight = 116 * scale
+  local totalWidth = imageSize + panelWidth + 12 * scale
+  local left = (screen.x - totalWidth) * 0.5
+  local top = math.max(16 * scale, screen.y * 0.022)
+  local imageMin = vec2(left, top)
+  local imageMax = vec2(left + imageSize, top + imageSize)
+  ui.drawRectFilled(imageMin, imageMax, rgbm(0.006, 0.008, 0.012, 0.94 * alpha), 7)
+  drawSquareGif(runtime.gifPlayers[banner.key], imageMin, imageMax, alpha)
+  ui.drawRect(imageMin, imageMax, rgbm(0.62, 0.37, 0.10, 0.98 * alpha), 7, nil, 2)
+
+  local panelMin = vec2(left + imageSize + 12 * scale, top)
+  local panelMax = vec2(panelMin.x + panelWidth, top + panelHeight)
+  ui.drawRectFilled(panelMin, panelMax, rgbm(0.018, 0.024, 0.03, 0.94 * alpha), 8)
+  ui.drawRect(panelMin, panelMax, rgbm(0.58, 0.34, 0.08, 0.96 * alpha), 8, nil, 2)
+  ui.dwriteDrawTextClipped("ДОСТИЖЕНИЕ", 13 * scale,
+    vec2(panelMin.x + 12 * scale, panelMin.y + 13 * scale),
+    vec2(panelMax.x - 12 * scale, panelMin.y + 39 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false,
+    rgbm(1.0, 0.82, 0.48, alpha))
+  ui.dwriteDrawTextClipped(banner.caption, 19 * scale,
+    vec2(panelMin.x + 12 * scale, panelMin.y + 43 * scale),
+    vec2(panelMax.x - 12 * scale, panelMax.y - 12 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false,
     rgbm(0.97, 0.98, 0.98, alpha))
 end
 
@@ -1300,7 +1342,7 @@ local function drawArmageddonScreenOverlay()
           local eventWidth = math.min(screen.x - 48, 1120)
           local eventHeight = 58
           local eventLeft = (screen.x - eventWidth) * 0.5
-          local eventTop = math.max(24, screen.y * 0.025)
+          local eventTop = math.max(24, screen.y * 0.085)
           local eventMin = vec2(eventLeft, eventTop)
           local eventMax = vec2(eventLeft + eventWidth, eventTop + eventHeight)
           ui.drawRectFilled(
@@ -1331,6 +1373,7 @@ local function drawArmageddonScreenOverlay()
             textMin, textMax, ui.Alignment.Center, ui.Alignment.Center, false,
             rgbm(1.0, 0.82, 0.48, 1))
         end
+        drawAchievementBanner(screen)
         drawMedkits(screen)
         drawOpponentHealthBars(screen)
         drawDeathBanner(screen)
@@ -2860,6 +2903,7 @@ function Armageddon.start(sim, helpers)
   runtime.explosionSmokeEmitter = nil
   runtime.explosionKicks = {}
   runtime.dialogue = nil
+  runtime.achievementBanner = nil
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
   runtime.driftCooldownUntil = 0
