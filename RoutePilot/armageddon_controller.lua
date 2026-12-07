@@ -1708,7 +1708,7 @@ local function chooseTarget(carIndex, carState, car, sim)
   local ordinal = safe(carState.ordinal, 1)
   local preferPlayer = playerAvailable or Career.shouldHuntPlayer(carState.careerId)
   if count == 2 then
-    preferPlayer = playerAvailable and ordinal == 1
+    preferPlayer = (playerAvailable and ordinal == 1) or Career.shouldHuntPlayer(carState.careerId)
   elseif count >= 3 then
     preferPlayer = preferPlayer and ((ordinal % 3) ~= 0 or Career.shouldHuntPlayer(carState.careerId))
   end
