@@ -956,7 +956,7 @@ local function drawOpponentHealthBars(screen)
         car.position.x,
         car.position.y + roofHeight,
         car.position.z)
-      local ok, projected = pcall(ui.projectPoint, worldPoint, true)
+      local ok, projected = pcall(ui.projectPoint, worldPoint)
       if ok and validScreenPoint(projected) then
         local x = projected.x
         local y = projected.y
@@ -1803,7 +1803,7 @@ local function drawCareerContract(screen)
   if not contract or not contract.description then return end
 
   local playerEntry = round.scores and round.scores[0]
-  local completed = contract.targetEliminated == true
+  local completed = contract.id == "bounty" and contract.targetEliminated == true
   local failed = false
   if contract.id == "predator" and playerEntry and safe(playerEntry.kills) >= 3 then
     completed = true
