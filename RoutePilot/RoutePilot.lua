@@ -45,7 +45,7 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
-  showWorldLines=false, showBounds=true, steeringDiagnostics=false, widthPreset=2,
+  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true, widthPreset=2,
   boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
 }
 local uiPreferences = uiPreferenceDefaults
@@ -58,6 +58,7 @@ if uiPreferences.showBounds==nil then
   uiPreferences.showBounds=uiPreferences.showArrows~=false
 end
 uiPreferences.showBounds=uiPreferences.showBounds~=false
+uiPreferences.logsEnabled=uiPreferences.logsEnabled~=false
 local function preferenceNumber(key,fallback,minimum,maximum)
   local value=tonumber(uiPreferences[key])
   if not value or value~=value then value=fallback end
@@ -83,24 +84,58 @@ local state = {
   showBounds=uiPreferences.showBounds~=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
-  playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
+  playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
+  logsEnabled=uiPreferences.logsEnabled==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
-if Logger and type(Logger.new)=="function" then
+local function createLogger()
+  if not state.logsEnabled or logger or not Logger or type(Logger.new)~="function" then
+    return logger~=nil
+  end
   local ok, result = pcall(function()
-    local l=Logger.new("routepilot_trace.txt",6000); l:init(); return l
+    local l=Logger.new("routepilot_trace.txt",6000)
+    l:init()
+    return l
   end)
   if ok then logger=result end
+  return logger~=nil
 end
+if state.logsEnabled then createLogger() end
 local function writeLog(fmt,...)
-  if not logger or not logger.log then return end
+  if not state.logsEnabled or not logger or not logger.log then return end
   pcall(logger.log, logger, fmt, ...)
 end
 local function flushLog()
-  if logger and logger.flush then pcall(logger.flush, logger) end
+  if not state.logsEnabled or not logger or not logger.flush then return end
+  pcall(logger.flush, logger)
+end
+local function setLogsEnabled(enabled)
+  enabled=enabled==true
+  if state.logsEnabled==enabled then return end
+  state.logsEnabled=enabled
+  uiPreferences.logsEnabled=enabled
+  state.logAccum=0
+  if not enabled then
+    -- Drop the unflushed in-memory batch as well: turning logging off must not
+    -- cause delayed disk writes if the app later flushes for another reason.
+    if logger then
+      logger.lines={}
+      logger.dirty=false
+    end
+    state.playerTelemetry=nil
+    for _,carState in pairs(state.p) do
+      carState.dynTraceTimer=nil
+      carState.steerDiagTimer=nil
+      carState.steerEventCooldown=nil
+    end
+    return
+  end
+  createLogger()
+  writeLog("LOGGING_ENABLED source=Dev")
+  flushLog()
 end
 local function stopDriftMode(reason)
   if not state.driftMode then return end
@@ -512,6 +547,7 @@ local function carAheadFull(carIndex,car,lateralWidth)
   return bestGap,bestSpeed,bestIndex
 end
 local function recordSecondTelemetry(sim)
+  if not state.logsEnabled then return end
   local any=false
   for i=0,sim.carsCount-1 do
     local car=ac.getCar(i)
@@ -1183,7 +1219,7 @@ function script.update(dt)
     local playerAI = player and player.isActive and player.isAIControlled
     if playerAI then
       state.playerTelemetry=nil
-    elseif #state.nodes>=2 and not state.recLine and not state.driftMode and Driver and ensureDriver() then
+    elseif state.logsEnabled and #state.nodes>=2 and not state.recLine and not state.driftMode and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
         local steerInput=0
         if ac.getControllerSteerValue then
@@ -1196,7 +1232,7 @@ function script.update(dt)
           writeLog("PLAYER_TELEMETRY_ERROR err=%s",tostring(observeError))
         end
       end
-    elseif state.recLine then
+    elseif state.recLine or not state.logsEnabled then
       state.playerTelemetry=nil
     end
 
@@ -1270,14 +1306,18 @@ function script.update(dt)
       for idx in pairs(state.p) do releaseCar(idx) end
       if Drift then Drift.releaseAll() end
     end
-    state.logAccum=state.logAccum+dt
-    if state.logAccum>=CFG.LOG_INTERVAL then
-      state.logAccum=state.logAccum-CFG.LOG_INTERVAL
-      recordSecondTelemetry(sim)
+    if state.logsEnabled then
+      state.logAccum=state.logAccum+dt
+      if state.logAccum>=CFG.LOG_INTERVAL then
+        state.logAccum=state.logAccum-CFG.LOG_INTERVAL
+        recordSecondTelemetry(sim)
+      end
+    else
+      state.logAccum=0
     end
   end)
   if not ok then
-    if logger then writeLog("UPDATE_ERROR err=%s",tostring(err)); flushLog() end
+    if state.logsEnabled and logger then writeLog("UPDATE_ERROR err=%s",tostring(err)); flushLog() end
   end
 end
 
@@ -2561,6 +2601,14 @@ function windowMain(dt)
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
+        if stateButton(state.logsEnabled and "Отключить логи" or "Включить логи",
+            vec2(ui.availableSpaceX(),28),state.logsEnabled) then
+          setLogsEnabled(not state.logsEnabled)
+        end
+        ui.text(state.logsEnabled and
+          "Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика." or
+          "Логирование отключено: запись в файл, снимки телеметрии и расчёты подробной диагностики остановлены.")
+        ui.separator()
         ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
         if stateButton("Логи руля",vec2(ui.availableSpaceX(),28),state.steeringDiagnostics) then
           state.steeringDiagnostics=not state.steeringDiagnostics
@@ -2568,14 +2616,16 @@ function windowMain(dt)
           writeLog("STEERING_DIAGNOSTICS %s",state.steeringDiagnostics and "ON" or "OFF")
           flushLog()
         end
-        ui.text(state.steeringDiagnostics and
-          "Подробные STEER_DIAG и DYN_TRACE включены для ИИ; PLAYER_DYN_TRACE — для ручного управления игроком. Обычные CAR= строки остаются отдельным базовым логом." or
-          "Подробная диагностика неактивна. Для ИИ и игрока продолжается запись обычных CAR= логов.")
+        ui.text(not state.logsEnabled and
+          "Расчёты подробной диагностики приостановлены общим переключателем логов." or
+          (state.steeringDiagnostics and
+          "Подробные STEER_DIAG и DYN_TRACE включены для ИИ; PLAYER_DYN_TRACE — для ручного управления игроком. Обычные CAR= строки записываются отдельно." or
+          "Подробная диагностика неактивна. Записываются только обычные CAR= строки."))
       end)
     end)
   end)
   if not okDraw then
-    if logger then
+    if state.logsEnabled and logger then
       writeLog("UI_ERROR err=%s",tostring(errDraw))
       flushLog()
       pcall(ui.text,"UI error (в логе)")
@@ -2594,7 +2644,7 @@ if ac.onRelease then
         if banner.decoded and banner.image then pcall(ui.unloadImage,banner.image) end
       end
     end
-    if logger and logger.shutdown then
+    if state.logsEnabled and logger and logger.shutdown then
       pcall(logger.shutdown,logger,"RoutePilot released")
     end
   end)
