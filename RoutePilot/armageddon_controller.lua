@@ -192,6 +192,9 @@ local function newRoundState()
 end
 
 local function getDriverName(carIndex, car)
+  if carIndex == 0 then return Career.getDriverName(1) end
+  local careerId = runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex]
+  if careerId then return Career.getDriverName(careerId) end
   if car then
     local ok, name = pcall(function() return car:driverName() end)
     if ok and type(name) == "string" and name ~= "" then return name end
