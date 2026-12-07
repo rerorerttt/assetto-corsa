@@ -60,7 +60,7 @@ local function clamp(v, lo, hi)
 end
 
 local function storageValue(key, default)
-  if storageCache[key] ~= nil then return storageCache[key] end
+  if storageCache[key] ~= nil then return storageCache[key].value end
   local value = default
   if type(ac) == "table" and type(ac.storage) == "function" then
     local ok, stored = pcall(ac.storage, STORAGE_PREFIX .. key, default)
