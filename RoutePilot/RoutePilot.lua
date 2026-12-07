@@ -93,6 +93,11 @@ local state = {
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
+local function invalidateArrowCornerCache()
+  state.arrowCornerGroups=nil
+  state.arrowCornerGroupsMetrics=nil
+  state.arrowVisibleGroupKeys={}
+end
 local function createLogger()
   if not state.logsEnabled or logger or not Logger or type(Logger.new)~="function" then
     return logger~=nil
@@ -267,6 +272,7 @@ local function loadBounds()
         end
         if #L==n then
           state.boundsL,state.boundsR=L,R
+          invalidateArrowCornerCache()
           writeLog("BOUNDS_LOADED points=%d",n)
           return true
         end
@@ -274,6 +280,7 @@ local function loadBounds()
     end
   end
   state.boundsL,state.boundsR={},{}
+  invalidateArrowCornerCache()
   local half=WIDTH_PRESETS[state.widthPreset]/2
   for i=1,n do state.boundsL[i]=-half state.boundsR[i]=half end
   writeLog("BOUNDS_DEFAULT points=%d",n)
@@ -1006,6 +1013,7 @@ local function applyRecordedLineWidths()
     local width=widthFromKeys(distance,state.lineWidthKeys)
     state.boundsL[i],state.boundsR[i]=-width*0.5,width*0.5
   end
+  invalidateArrowCornerCache()
 end
 local function editNodeDistance(edit,index)
   local distance=edit.metrics.cumulative[index] or 0.0
@@ -1039,6 +1047,7 @@ local function applyBoundsEditNode(edit,index,finalize)
     right=lerp(right,baseR,endBlend)
   end
   state.boundsL[index],state.boundsR[index]=left,right
+  invalidateArrowCornerCache()
 end
 local function applyBoundsEditRange(edit,seg,finalize)
   local n=#state.nodes
@@ -1477,7 +1486,9 @@ local function getArrowRouteMetrics()
     lengths[index]=length
     total=total+length
   end
-  cumulative[count]=total
+  -- In a loop, cumulative[count] is the start of the final segment and was
+  -- already written inside the loop. Only open routes need the terminal value.
+  if not state.loopRoute then cumulative[count]=total end
 
   cached={
     count=count,segmentTotal=segmentTotal,loop=state.loopRoute,
