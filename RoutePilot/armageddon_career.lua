@@ -501,7 +501,7 @@ function Career.recordElimination(killerId, victimId)
     addNews("Игрок уничтожил " .. victim.name .. ". Их отношения резко ухудшились.")
     if state.activeContract and state.activeContract.targetDriverId == victimId then
       state.activeContract.targetEliminated = true
-      addNews("ЦЕЛЬ КОНТРАКТА УНИЧТОЖЕНА: " .. victim.name .. ". Условие выполнено лично Игроком.")
+      addNews("ЦЕЛЬ КОНТРАКТА УНИЧТОЖЕНА ЛИЧНО ИГРОКОМ: " .. victim.name .. ".")
     end
   elseif victimId == PLAYER_ID then
     addNews(killer.name .. " уничтожил Игрока и теперь считается его личным врагом.")
@@ -832,14 +832,14 @@ function Career.completeRound(results, carToDriver)
   if leader and leader.id ~= previousLeaderId then
     addNews("СМЕНА ЛИДЕРА: " .. leader.name .. " занял первую строчку рейтинга.")
   end
-  if after <= 10 and before > 10 then
-    addNews("ЭЛИТА: Игрок ворвался в первую десятку. Теперь каждый раунд будет под пристальным вниманием.")
-  elseif after <= 25 and before > 25 then
-    addNews("ПРОРЫВ: Игрок вошёл в первую двадцать пятёрку рейтинга.")
-  elseif after <= 50 and before > 50 then
-    addNews("ПОЛОВИНА ПОЗАДИ: Игрок вошёл в топ-50 чемпионата.")
-  elseif after > 75 and before <= 75 then
-    addNews("ПАДЕНИЕ: Игрок вылетел из первой половины рейтинга. Пора отыгрываться.")
+  if after <= 3 and before > 3 then
+    addNews("ЭЛИТА: Игрок ворвался в первую тройку. Теперь каждый раунд будет под пристальным вниманием.")
+  elseif after <= 5 and before > 5 then
+    addNews("ПРОРЫВ: Игрок вошёл в первую пятёрку чемпионата.")
+  elseif after <= 10 and before > 10 then
+    addNews("ПОЛОВИНА ПОЗАДИ: Игрок вошёл в топ-10 из 20.")
+  elseif after > 15 and before <= 15 then
+    addNews("ПАДЕНИЕ: Игрок вылетел из первой пятнадцатки рейтинга. Пора отыгрываться.")
   end
 
   -- A living rivalry can cool down, but a serious grudge never disappears after one event.
