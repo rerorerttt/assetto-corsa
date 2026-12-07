@@ -295,11 +295,18 @@ function Career.targetBias(attackerId, targetId)
       bias = bias + hostility * 0.30
     elseif attacker.style == "Охотник" and target and target.rank < attacker.rank then
       bias = bias + 12
-    elseif attacker.style == "Агрессор" or attacker.style == "Таран" or
-        attacker.style == "Безумец" then
-      bias = bias + 6
-    elseif attacker.style == "Выживальщик" then
-      bias = bias - 6
+    elseif attacker.style == "Агрессор" and target and target.rank < attacker.rank then
+      bias = bias + 14
+    elseif attacker.style == "Таран" and target and target.kills > attacker.kills then
+      bias = bias + 10
+    elseif attacker.style == "Хищник" and target and target.rank > attacker.rank then
+      bias = bias + 10
+    elseif attacker.style == "Провокатор" and hostility > 0 then
+      bias = bias + 12
+    elseif attacker.style == "Безумец" then
+      bias = bias + ((attackerId * 17 + targetId * 13) % 9) - 4
+    elseif attacker.style == "Выживальщик" and target and target.rating > attacker.rating then
+      bias = bias - 12
     end
   end
   if targetId == PLAYER_ID and state.huntPlayer[attackerId] then bias = bias + 95 end
