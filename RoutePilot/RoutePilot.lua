@@ -1783,14 +1783,30 @@ local function selectPathCornerGroups(
     return detour<=allowedDetour
   end
 
-  -- The primary bend must be ahead of the vehicle by the lead distance.
-  -- No current-corner group is allowed to pop up next to the bumper.
-  local selected={candidates[1].group}
-  local previousEndDistance=candidates[1].endGap
-  local newVisible={[candidates[1].group.key]=true}
+  -- Require both route distance and a real world-space gap from the car.
+  -- On hairpins, two route positions can be close in world space; hiding that
+  -- first group prevents arrows appearing beside the vehicle on another leg.
+  local minimumSpatialLead=clamp(minimumLead*0.65,50.0,110.0)
+  local primaryIndex=nil
+  for index,candidate in ipairs(candidates) do
+    local marker=candidate.group.markers[1]
+    if marker and flatDist(playerPosition,marker.point)>=minimumSpatialLead then
+      primaryIndex=index
+      break
+    end
+  end
+  if not primaryIndex then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
+
+  local primary=candidates[primaryIndex]
+  local selected={primary.group}
+  local previousEndDistance=primary.endGap
+  local newVisible={[primary.group.key]=true}
 
   -- Extra distant bends are shown only after a genuinely long straight.
-  for index=2,#candidates do
+  for index=primaryIndex+1,#candidates do
     local candidate=candidates[index]
     local straightGap=candidate.startGap-previousEndDistance
     if straightGap>=OUTER_ARROW_MIN_STRAIGHT_GAP
