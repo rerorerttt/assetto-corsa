@@ -68,7 +68,7 @@ local initialBoundsColor=rgb(
   preferenceNumber("boundsColorR",1.0,0.0,1.0),
   preferenceNumber("boundsColorG",0.015,0.0,1.0),
   preferenceNumber("boundsColorB",0.015,0.0,1.0))
-local initialBoundsGlow=preferenceNumber("boundsGlow",6.0,0.0,12.0)
+local initialBoundsGlow=preferenceNumber("boundsGlow",6.0,0.0,100.0)
 local initialWidthPreset=math.floor(tonumber(uiPreferences.widthPreset) or 2)
 if not WIDTH_PRESETS[initialWidthPreset] then initialWidthPreset=2 end
 
@@ -2018,9 +2018,9 @@ function windowMain(dt)
             uiPreferences.boundsColorB=state.boundsColor.b
           end
           local glow,glowChanged=ui.slider(
-            "Яркость свечения",state.boundsGlow,0.0,12.0,"%.1f")
+            "Яркость свечения",state.boundsGlow,0.0,100.0,"%.1f")
           if glowChanged then
-            state.boundsGlow=clamp(glow,0.0,12.0)
+            state.boundsGlow=clamp(glow,0.0,100.0)
             uiPreferences.boundsGlow=state.boundsGlow
           end
           ui.endPopup()
