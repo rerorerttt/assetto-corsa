@@ -1768,7 +1768,8 @@ local function selectPathCornerGroups(
     local straightDistance=flatDist(playerPosition,marker.point)
     local routeDistance=math.max(0.0,candidate.startGap)
     local detour=routeDistance-straightDistance
-    return detour<=math.max(65.0,routeDistance*0.45)
+    local allowedDetour=math.max(30.0,math.min(65.0,routeDistance*0.38))
+    return detour<=allowedDetour
   end
 
   local first=candidates[1]
