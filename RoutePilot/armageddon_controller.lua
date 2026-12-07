@@ -1087,11 +1087,30 @@ local function drawRoundResults(screen)
   if commentary ~= "" then
     ui.dwriteDrawTextClipped(commentary, 12 * scale,
       vec2(panelX + 18, panelY + 94),
-      vec2(panelX + panelWidth - 18, panelY + 120),
+      vec2(panelX + panelWidth - 18, panelY + 118),
       ui.Alignment.Center, ui.Alignment.Center, false,
       rgbm(1.0, 0.78, 0.36, 1))
   end
-  local tableTop = panelY + 126
+  local contractReport = round and round.contractReport
+  if contractReport and contractReport.title then
+    local success = contractReport.success == true
+    local cardTop = panelY + 121 * scale
+    local cardBottom = cardTop + 35 * scale
+    ui.drawRectFilled(vec2(panelX + 14 * scale, cardTop),
+      vec2(panelX + panelWidth - 14 * scale, cardBottom),
+      success and rgbm(0.13, 0.16, 0.09, 0.96) or rgbm(0.19, 0.085, 0.065, 0.96), 6)
+    ui.drawRect(vec2(panelX + 14 * scale, cardTop),
+      vec2(panelX + panelWidth - 14 * scale, cardBottom),
+      success and rgbm(0.72, 0.52, 0.22, 0.95) or rgbm(0.72, 0.30, 0.20, 0.95), 6, nil, 1.3)
+    ui.dwriteDrawTextClipped(
+      (success and "КОНТРАКТ ВЫПОЛНЕН  •  " or "КОНТРАКТ ПРОВАЛЕН  •  ") ..
+        tostring(contractReport.title) .. "  •  " .. tostring(contractReport.message or ""),
+      11 * scale, vec2(panelX + 24 * scale, cardTop + 3 * scale),
+      vec2(panelX + panelWidth - 24 * scale, cardBottom - 3 * scale),
+      ui.Alignment.Center, ui.Alignment.Center, false,
+      success and rgbm(1.0, 0.84, 0.52, 1) or rgbm(1.0, 0.60, 0.48, 1))
+  end
+  local tableTop = panelY + (contractReport and contractReport.title and 163 or 126) * scale
   local rankWidth = 42 * scale
   local nameWidth = panelWidth * 0.46
   local killsWidth = 88 * scale
@@ -1386,7 +1405,7 @@ local function drawCareerScreen(screen)
   if actualPlayer then getDriverName(0, actualPlayer) end
   local report = view.lastReport or {}
   local reportTop = sectionY
-  local reportHeight = 164 * scale
+  local reportHeight = 218 * scale
   local reportMin = vec2(rightX, reportTop)
   local reportMax = vec2(rightX + rightWidth, reportTop + reportHeight)
   local reportPulse = 0.5 + 0.5 * math.sin(runtime.time * 4.1)
@@ -1421,9 +1440,52 @@ local function drawCareerScreen(screen)
     ui.Alignment.End, ui.Alignment.Center, false,
     safe(report.ratingDelta) >= 0 and rgbm(0.60, 1.0, 0.66, 1) or rgbm(1.0, 0.50, 0.40, 1))
   ui.dwriteDrawTextClipped(tostring(report.detail or ""), 11 * scale,
-    vec2(rightX + 14 * scale, reportTop + 126 * scale),
-    vec2(rightX + rightWidth - 14 * scale, reportTop + reportHeight - 8 * scale),
+    vec2(rightX + 14 * scale, reportTop + 124 * scale),
+    vec2(rightX + rightWidth - 14 * scale, reportTop + 158 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.91, 0.95, 0.92, 1))
+
+  local newsTop = reportTop + reportHeight + 15 * scale
+
+  local contractReport = view.lastContractReport
+  if contractReport and contractReport.title and contractReport.title ~= "" then
+    local success = contractReport.success == true
+    local cardTop = reportTop + 166 * scale
+    local cardBottom = reportTop + reportHeight - 7 * scale
+    local cardMin = vec2(rightX + 10 * scale, cardTop)
+    local cardMax = vec2(rightX + rightWidth - 10 * scale, cardBottom)
+    local pulse = 0.5 + 0.5 * math.sin(runtime.time * 4.8)
+    ui.drawRectFilled(cardMin, cardMax,
+      success and rgbm(0.13, 0.12, 0.065, 0.98) or rgbm(0.18, 0.075, 0.06, 0.98), 7)
+    ui.drawRect(cardMin, cardMax,
+      success and rgbm(0.82, 0.56, 0.22, 0.72 + pulse * 0.22)
+        or rgbm(0.80, 0.32, 0.22, 0.88), 7, nil, 1.5)
+    ui.dwriteDrawTextClipped(
+      (success and "ЗАДАНИЕ ВЫПОЛНЕНО" or "ЗАДАНИЕ ПРОВАЛЕНО") ..
+        "  •  " .. tostring(contractReport.title),
+      11.5 * scale, vec2(cardMin.x + 9 * scale, cardTop + 3 * scale),
+      vec2(cardMax.x - 9 * scale, cardTop + 22 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false,
+      success and rgbm(1.0, 0.84, 0.52, 1) or rgbm(1.0, 0.62, 0.48, 1))
+    local detail = tostring(contractReport.description or "")
+    if contractReport.targetName and contractReport.targetName ~= "" then
+      detail = detail .. "  •  ЦЕЛЬ: " .. tostring(contractReport.targetName)
+    end
+    ui.dwriteDrawTextClipped(detail, 10.5 * scale,
+      vec2(cardMin.x + 9 * scale, cardTop + 22 * scale),
+      vec2(cardMax.x - 9 * scale, cardBottom - 3 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.96, 0.91, 0.82, 1))
+    ui.dwriteDrawTextClipped(
+      (success and "+" or "") .. tostring(contractReport.bonus or 0) ..
+        " РЕЙТИНГА   •   СЕРИЯ " .. tostring(contractReport.streak or 0),
+      10.5 * scale, vec2(cardMin.x + 9 * scale, cardBottom - 21 * scale),
+      vec2(cardMax.x - 9 * scale, cardBottom - 3 * scale),
+      ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.46, 1))
+  else
+    ui.dwriteDrawTextClipped("КОНТРАКТЫ БУДУТ ПОЯВЛЯТЬСЯ В КАЖДОМ РАУНДЕ",
+      10 * scale, vec2(rightX + 12 * scale, reportTop + 170 * scale),
+      vec2(rightX + rightWidth - 12 * scale, reportTop + reportHeight - 8 * scale),
+      ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.92, 0.78, 0.56, 0.85))
+  end
 
   local newsTop = reportTop + reportHeight + 15 * scale
   ui.dwriteDrawTextClipped("ЧТО ПРОИСХОДИТ В ЧЕМПИОНАТЕ", 15 * scale,
@@ -2773,6 +2835,7 @@ local function updateRoundFreeze(sim, dt)
         if not careerOK then
           logEvent("ARMAGEDDON_CAREER_UPDATE_FAILED error=%s", tostring(careerReport))
         elseif type(careerReport) == "table" and careerReport.message then
+          round.contractReport = careerReport
           addRoundHighlight(careerReport.message, 8)
         end
       end
