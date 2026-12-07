@@ -41,7 +41,6 @@ local DRIVER_NAMES = {
   "Такеши «Ками» Ямамото", "Густав «Валькирия» Эк", "Фил «Стервятник» Доусон",
   "Лоренцо «Саботёр» Романо", "Расти «Гремлин» Коул", "Мартин «Терминатор» Шульц",
   "Джереми «Хаос» Нокс", "Эмиль «Палач» Дюпон", "Родриго «Кровь» Фернандес",
-  "Стив «Последний» Мёрфи", "Альберт «Король» Крамер"
 }
 
 local styles = {
@@ -343,8 +342,6 @@ function Career.completeRound(results, carToDriver)
         if place == 1 then driver.wins = driver.wins + 1 else driver.losses = driver.losses + 1 end
       end
       driver.rating = math.max(300, driver.rating + delta)
-      driver.kills = driver.kills + (result.kills or 0)
-      driver.deaths = driver.deaths + (result.deaths or 0)
       if delta > 0 then driver.streak = driver.streak + 1 else driver.streak = 0 end
       persistDriver(driver)
     end
