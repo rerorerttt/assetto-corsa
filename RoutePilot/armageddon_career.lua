@@ -435,7 +435,7 @@ function Career.getView()
   local rivalries = {}
   for id = 2, DRIVER_COUNT do
     local value = relation(PLAYER_ID, id)
-    if value >= 20 then
+    if value >= 15 then
       rivalries[#rivalries + 1] = { name = state.drivers[id].name, value = value }
     end
   end
