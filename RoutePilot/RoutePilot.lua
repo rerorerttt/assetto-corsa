@@ -1476,45 +1476,64 @@ local function keepNearestNonOverlappingCornerArrows(markers)
     return markers
   end
 
+  local inFront={}
   for _,marker in ipairs(markers) do
     local p=marker.point
     local dx=p.x-camera.x
     local dy=p.y+1.25-camera.y
     local dz=p.z-camera.z
-    marker.cameraDepth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
-    if marker.cameraDepth>0.1 then
-      marker.screenX=(dx*cameraSide.x+dy*cameraSide.y+dz*cameraSide.z)/marker.cameraDepth
-      marker.screenY=(dx*cameraUp.x+dy*cameraUp.y+dz*cameraUp.z)/marker.cameraDepth
-      marker.screenHalfX=(OUTER_ARROW_HALF_LENGTH+0.08)/marker.cameraDepth
-      marker.screenHalfY=(OUTER_ARROW_HALF_HEIGHT+0.08)/marker.cameraDepth
-    else
-      marker.screenX=nil
+    local depth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
+    if depth>0.1 then
+      marker.cameraDepth=depth
+      marker.screenX=(dx*cameraSide.x+dy*cameraSide.y+dz*cameraSide.z)/depth
+      marker.screenY=(dx*cameraUp.x+dy*cameraUp.y+dz*cameraUp.z)/depth
+      marker.screenHalfX=(OUTER_ARROW_HALF_LENGTH+0.08)/depth
+      marker.screenHalfY=(OUTER_ARROW_HALF_HEIGHT+0.08)/depth
+      inFront[#inFront+1]=marker
     end
   end
 
-  table.sort(markers,function(a,b)
-    return (a.cameraDepth or math.huge)<(b.cameraDepth or math.huge)
-  end)
+  table.sort(inFront,function(a,b) return a.cameraDepth<b.cameraDepth end)
 
+  -- Spatial bins keep overlap removal close to linear even on long routes.
+  local cellSize=0.05
+  local bins={}
   local kept={}
-  for _,candidate in ipairs(markers) do
-    if candidate.screenX==nil then
-      kept[#kept+1]=candidate
-    else
-      local overlaps=false
-      for _,nearer in ipairs(kept) do
-        if nearer.screenX~=nil then
-          local overlapX=math.abs(candidate.screenX-nearer.screenX)
-            < candidate.screenHalfX+nearer.screenHalfX
-          local overlapY=math.abs(candidate.screenY-nearer.screenY)
-            < candidate.screenHalfY+nearer.screenHalfY
-          if overlapX and overlapY then
-            overlaps=true
-            break
+  for _,candidate in ipairs(inFront) do
+    local minX=math.floor((candidate.screenX-candidate.screenHalfX)/cellSize)
+    local maxX=math.floor((candidate.screenX+candidate.screenHalfX)/cellSize)
+    local minY=math.floor((candidate.screenY-candidate.screenHalfY)/cellSize)
+    local maxY=math.floor((candidate.screenY+candidate.screenHalfY)/cellSize)
+    local overlaps=false
+    for gx=minX,maxX do
+      for gy=minY,maxY do
+        local bucket=bins[gx..":"..gy]
+        if bucket then
+          for _,nearer in ipairs(bucket) do
+            local overlapX=math.abs(candidate.screenX-nearer.screenX)
+              < candidate.screenHalfX+nearer.screenHalfX
+            local overlapY=math.abs(candidate.screenY-nearer.screenY)
+              < candidate.screenHalfY+nearer.screenHalfY
+            if overlapX and overlapY then
+              overlaps=true
+              break
+            end
           end
         end
+        if overlaps then break end
       end
-      if not overlaps then kept[#kept+1]=candidate end
+      if overlaps then break end
+    end
+    if not overlaps then
+      kept[#kept+1]=candidate
+      for gx=minX,maxX do
+        for gy=minY,maxY do
+          local key=gx..":"..gy
+          local bucket=bins[key]
+          if not bucket then bucket={}; bins[key]=bucket end
+          bucket[#bucket+1]=candidate
+        end
+      end
     end
   end
   return kept
@@ -1526,17 +1545,6 @@ local function drawVerticalChevron(marker,color,width)
   local tx,tz=marker.tx,marker.tz
   local ground=marker.point
   local centerY=ground.y+1.25
-
-  local p0=vec3(
-    ground.x-tx*OUTER_ARROW_HALF_LENGTH,
-    centerY+OUTER_ARROW_HALF_HEIGHT,
-    ground.z-tz*OUTER_ARROW_HALF_LENGTH)
-  local p1=vec3(ground.x+tx*OUTER_ARROW_HALF_LENGTH,
-    centerY,ground.z+tz*OUTER_ARROW_HALF_LENGTH)
-  local p2=vec3(
-    ground.x-tx*OUTER_ARROW_HALF_LENGTH,
-    centerY-OUTER_ARROW_HALF_HEIGHT,
-    ground.z-tz*OUTER_ARROW_HALF_LENGTH)
 
   -- Work in the (distance along boundary, height) plane.
   local function segmentNormal(a,b)
@@ -1562,7 +1570,7 @@ local function drawVerticalChevron(marker,color,width)
       centerY+y+oy*offsetSign,
       ground.z+tz*s+tz*os*offsetSign)
   end
-  local function drawArm(aS,aY,bS,bY,offsetA,offsetB)
+  local function drawArm(aS,aY,bS,bY)
     local aPlus=worldPoint(aS,aY,1)
     local bPlus=worldPoint(bS,bY,1)
     local bMinus=worldPoint(bS,bY,-1)
@@ -1571,8 +1579,8 @@ local function drawVerticalChevron(marker,color,width)
   end
 
   -- Both quads use the exact same miter edge at the shared vertex.
-  drawArm(a.s,a.y,b.s,b.y,1,1)
-  drawArm(b.s,b.y,c.s,c.y,1,1)
+  drawArm(a.s,a.y,b.s,b.y)
+  drawArm(b.s,b.y,c.s,c.y)
 end
 
 -- 3D WORLD LINES.
