@@ -1272,7 +1272,7 @@ local function drawThickBoundaryLine(a,b,color,width)
     vec3(b.x+px,b.y,b.z+pz),
     vec3(b.x-px,b.y,b.z-pz),
     vec3(a.x-px,a.y,a.z-pz),
-    color)
+    color,nil,true)
 end
 
 local function boundaryNodeIndex(index,count)
@@ -1335,8 +1335,8 @@ render.on('main.track.transparent', function()
     if not player then return end
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
-    -- Same HDR red level as CSP debug-line defaults, applied to the full-width stroke.
-    local GLOW_RED=rgbm(3.0,0.0,0.0,1)
+    -- HDR intensity is carried by rgbm.mult for the entire wide quad.
+    local GLOW_RED=rgbm(1.0,0.015,0.015,6.0)
     local seg=select(1,findNearestSeg(player.position,1))
     local fromI,toI=1,n
     if isRec then
@@ -1444,7 +1444,9 @@ local function drawMapInRect(q0,q1)
   end
   local n=#state.nodes
   local minOff=CFG.MAP_MIN_OFFSET
-  -- bounds: dark red, thick, min offset from the line
+  -- The thin 2D map boundaries are only the fallback when large 3D
+  -- boundaries are disabled; do not draw them over the large-boundary mode.
+  if not state.showBounds then
   for pass=1,2 do
     local prev
     for i=1,n do
@@ -1491,6 +1493,7 @@ local function drawMapInRect(q0,q1)
         ui.drawLine(vec2(px,py),vec2(ex,ey),rgbm(0.55,0.05,0.05,1),3)
       end
     end
+  end
   end
   -- AI line: yellow, thick
   do
