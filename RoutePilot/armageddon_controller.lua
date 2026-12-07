@@ -48,6 +48,9 @@ local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
 local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
 local BOT_VS_BOT_SCORE_MULTIPLIER = 1.5
+local EXPLOSION_KICK_DURATION = 0.28
+local EXPLOSION_LAUNCH_SPEED = 5.0
+local EXPLOSION_TORQUE_PER_MASS = 15.0
 
 local defaults = { x = -1, y = -1 }
 local hudStorage = defaults
@@ -65,6 +68,7 @@ local runtime = {
     lastX = nil, lastZ = nil },
   killBanner = nil,
   fireEmitter = nil,
+  explosionKicks = {},
   time = 0,
   playerProtection = 0,
   pairHitTimes = {},
@@ -449,9 +453,58 @@ local function emitExplosionForCar(carIndex, car)
       runtime.explosionSmokeEmitter, position, burstVelocity, 12)
   end
 
-  logEvent("ARMAGEDDON_EXPLOSION car=%d particles=%s",
+  local kickStarted = false
+  if canWritePhysicsChanges() and
+      type(physics.setCarVelocity) == "function" then
+    local launchVelocity = vec3(
+      safe(velocity.x),
+      clamp(safe(velocity.y) + EXPLOSION_LAUNCH_SPEED, EXPLOSION_LAUNCH_SPEED, 8.0),
+      safe(velocity.z))
+    local launchOK = pcall(physics.setCarVelocity, carIndex, launchVelocity)
+    if launchOK and type(physics.addForce) == "function" then
+      if type(physics.awakeCar) == "function" then
+        pcall(physics.awakeCar, carIndex)
+      end
+      runtime.explosionKicks[carIndex] = {
+        remaining = EXPLOSION_KICK_DURATION,
+        mass = clamp(safe(car.mass, 1200), 450, 3500),
+        side = carIndex % 2 == 0 and 1 or -1
+      }
+      kickStarted = true
+    end
+  end
+
+  logEvent("ARMAGEDDON_EXPLOSION car=%d particles=%s physical_kick=%s",
     carIndex, tostring(runtime.explosionFlameEmitter ~= nil or
-      runtime.explosionSparksEmitter ~= nil or runtime.explosionSmokeEmitter ~= nil))
+      runtime.explosionSparksEmitter ~= nil or runtime.explosionSmokeEmitter ~= nil),
+    tostring(kickStarted))
+end
+
+local function updateExplosionKick(carIndex, car, dt)
+  local kick = runtime.explosionKicks[carIndex]
+  if not kick then return end
+  if not car or not car.isActive or type(physics) ~= "table" or
+      type(physics.addForce) ~= "function" then
+    runtime.explosionKicks[carIndex] = nil
+    return
+  end
+
+  local impulse = kick.mass * EXPLOSION_TORQUE_PER_MASS * dt
+  local side = kick.side
+  local rearPoint = vec3(side * 0.34, 0, -1.12)
+  local frontPoint = vec3(-side * 0.34, 0, 1.12)
+  local upwardForce = vec3(0, impulse, 0)
+  local downwardForce = vec3(0, -impulse, 0)
+
+  -- Equal and opposite vertical forces create a short pitching/rolling couple
+  -- without adding another large vertical impulse to the launch velocity.
+  pcall(physics.addForce, carIndex, rearPoint, true, upwardForce, true, -1)
+  pcall(physics.addForce, carIndex, frontPoint, true, downwardForce, true, -1)
+
+  kick.remaining = math.max(0, safe(kick.remaining) - dt)
+  if kick.remaining <= 0 then
+    runtime.explosionKicks[carIndex] = nil
+  end
 end
 
 local function damageCar(carIndex, sourceIndex, amount)
@@ -971,7 +1024,7 @@ local function drawArmageddonScreenOverlay()
           local eventWidth = math.min(screen.x - 48, 1120)
           local eventHeight = 58
           local eventLeft = (screen.x - eventWidth) * 0.5
-          local eventTop = screen.y * 0.61
+          local eventTop = screen.y * 0.45 - eventHeight * 0.5
           local eventMin = vec2(eventLeft, eventTop)
           local eventMax = vec2(eventLeft + eventWidth, eventTop + eventHeight)
           ui.drawRectFilled(
@@ -1571,7 +1624,12 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
   if carState.phase == "active" then return false end
 
   if carState.phase == "stopping" then
-    setControls(carIndex, 0, 0, 1, 1)
+    local kick = runtime.explosionKicks[carIndex]
+    if kick and kick.remaining > 0 then
+      setControls(carIndex, 0, 0, 0, 0)
+    else
+      setControls(carIndex, 0, 0, 1, 1)
+    end
     if safe(car.speedMs) <= 0.65 then
       carState.phase = "waiting"
       carState.wait = isPlayer and PLAYER_STOP_WAIT or BOT_STOP_WAIT
@@ -2523,20 +2581,21 @@ function Armageddon.start(sim, helpers)
   runtime.explosionFlameEmitter = nil
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
+  runtime.explosionKicks = {}
   if ac.Particles and type(ac.Particles.Flame) == "function" then
     local flameOK, emitter = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.48, 0.08, 0.92),
-      size = 2.65,
+      size = 2.35,
       temperatureMultiplier = 1.22,
-      flameIntensity = 2.35
+      flameIntensity = 2.15
     })
     if flameOK then runtime.fireEmitter = emitter end
 
     local burstFlameOK, burstFlame = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.62, 0.16, 1.0),
-      size = 3.8,
+      size = 3.5,
       temperatureMultiplier = 1.3,
-      flameIntensity = 2.8
+      flameIntensity = 2.65
     })
     if burstFlameOK then runtime.explosionFlameEmitter = burstFlame end
   end
@@ -2659,6 +2718,7 @@ function Armageddon.update(sim, dt)
 
   local playerCar = ac.getCar(0)
   if playerCar and playerCar.isActive then
+    updateExplosionKick(0, playerCar, dt)
     local playerHandled = updateDeathState(0, playerCar, runtime.player, dt, true)
     emitFireForCar(0, playerCar, runtime.player, dt)
     if not playerHandled and runtime.player.phase == "active" then
@@ -2670,6 +2730,7 @@ function Armageddon.update(sim, dt)
     local car = ac.getCar(carIndex)
     local carState = runtime.cars[carIndex]
     if car and car.isActive and carState then
+      updateExplosionKick(carIndex, car, dt)
       local handled = updateDeathState(carIndex, car, carState, dt, false)
       emitFireForCar(carIndex, car, carState, dt)
       if not handled and carState.health > 0 then
@@ -2728,6 +2789,7 @@ function Armageddon.stop()
   runtime.explosionFlameEmitter = nil
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
+  runtime.explosionKicks = {}
   runtime.pairHitTimes = {}
   runtime.originalAggression = {}
   runtime.aiOrder = {}
