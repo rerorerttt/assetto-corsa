@@ -51,6 +51,19 @@ local BOT_VS_BOT_SCORE_MULTIPLIER = 1.5
 local EXPLOSION_KICK_DURATION = 0.30
 local EXPLOSION_LAUNCH_SPEED = 5.0
 local EXPLOSION_TORQUE_PER_MASS = 18.0
+local COMBAT_DIALOGUE_DURATION = 6.4
+local COMBAT_DIALOGUE_COOLDOWN = 2.8
+local DRIFT_AWARD_SPEED = 12.5
+local DRIFT_AWARD_ANGLE = math.rad(18.0)
+local DRIFT_AWARD_HOLD = 1.7
+local DRIFT_AWARD_COOLDOWN = 22.0
+local GIF_ASSET_PATHS = {
+  portrait2 = "../Gifs/portrait_2.gif",
+  portrait3 = "../Gifs/portrait_3.gif",
+  crash = "../Gifs/Crash.gif",
+  drift = "../Gifs/Drift.gif",
+  killer = "../Gifs/Killer.gif"
+}
 
 local defaults = { x = -1, y = -1 }
 local hudStorage = defaults
@@ -69,6 +82,11 @@ local runtime = {
   killBanner = nil,
   fireEmitter = nil,
   explosionKicks = {},
+  gifPlayers = {},
+  dialogue = nil,
+  dialogueCooldownUntil = 0,
+  driftTime = 0,
+  driftCooldownUntil = 0,
   time = 0,
   playerProtection = 0,
   pairHitTimes = {},
@@ -224,6 +242,100 @@ local function startParticipantLife(carIndex)
   entry.lastKillAt = -1000
 end
 
+local function loadCombatGifPlayers()
+  runtime.gifPlayers = {}
+  if type(ui) ~= "table" or type(ui.GIFPlayer) ~= "function" then
+    logEvent("ARMAGEDDON_GIF_UNAVAILABLE")
+    return
+  end
+  for key, path in pairs(GIF_ASSET_PATHS) do
+    local ok, player = pcall(ui.GIFPlayer, path, true)
+    if ok and player then
+      runtime.gifPlayers[key] = player
+      player.keepRunning = false
+      if type(player.pause) == "function" then pcall(player.pause, player) end
+      logEvent("ARMAGEDDON_GIF_READY key=%s path=%s", key, path)
+    else
+      logEvent("ARMAGEDDON_GIF_LOAD_FAILED key=%s path=%s", key, path)
+    end
+  end
+end
+
+local function startGifPlayer(key)
+  local player = runtime.gifPlayers and runtime.gifPlayers[key]
+  if not player then return end
+  if type(player.rewind) == "function" then pcall(player.rewind, player) end
+  if type(player.resume) == "function" then pcall(player.resume, player) end
+end
+
+local function chooseDialogue(lines)
+  if type(lines) ~= "table" or #lines == 0 then return "" end
+  return lines[math.random(1, #lines)]
+end
+
+local function showCombatDialogue(speakerIndex, title, message, achievementKey, priority, duration)
+  if not runtime.active or not runtime.round or runtime.round.phase ~= "playing" then return false end
+  priority = safe(priority, 1)
+  local current = runtime.dialogue
+  if current and runtime.time < current.startedAt + current.duration and priority < current.priority then
+    return false
+  end
+  if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
+
+  local speakerCar = ac.getCar(speakerIndex)
+  local portraitKey = (speakerIndex == 0 or speakerIndex % 2 == 0) and "portrait2" or "portrait3"
+  runtime.dialogue = {
+    speakerIndex = speakerIndex,
+    speakerName = getDriverName(speakerIndex, speakerCar),
+    title = tostring(title or "В БОЮ"),
+    message = tostring(message or ""),
+    portraitKey = portraitKey,
+    achievementKey = achievementKey,
+    startedAt = runtime.time,
+    duration = clamp(safe(duration, COMBAT_DIALOGUE_DURATION), 3.0, 10.0),
+    priority = priority
+  }
+  runtime.dialogueCooldownUntil = runtime.time + (priority >= 5 and 1.25 or COMBAT_DIALOGUE_COOLDOWN)
+  startGifPlayer(portraitKey)
+  if achievementKey then startGifPlayer(achievementKey) end
+  logEvent("ARMAGEDDON_DIALOGUE speaker=%d title=%s achievement=%s",
+    speakerIndex, tostring(title), tostring(achievementKey or "none"))
+  return true
+end
+
+local function updateDriftAchievement(car, dt)
+  if not car or not car.isActive or runtime.player.phase ~= "active" then
+    runtime.driftTime = math.max(0, safe(runtime.driftTime) - dt * 2.0)
+    return
+  end
+  local velocity = car.velocity
+  local speed = math.sqrt(safe(velocity and velocity.x) ^ 2 + safe(velocity and velocity.z) ^ 2)
+  local drifting = false
+  if speed >= DRIFT_AWARD_SPEED and car.look and safe(car.wheelsOutside) <= 2 then
+    local fx, fz = normalize2(car.look.x, car.look.z)
+    local vx, vz = normalize2(safe(velocity and velocity.x), safe(velocity and velocity.z))
+    local slipAngle = math.abs(signedAngle(fx, fz, vx, vz))
+    drifting = slipAngle >= DRIFT_AWARD_ANGLE and slipAngle <= math.rad(115.0)
+  end
+  if drifting then
+    runtime.driftTime = safe(runtime.driftTime) + dt
+  else
+    runtime.driftTime = math.max(0, safe(runtime.driftTime) - dt * 2.0)
+  end
+  if runtime.driftTime >= DRIFT_AWARD_HOLD and runtime.time >= safe(runtime.driftCooldownUntil) then
+    runtime.driftTime = 0
+    runtime.driftCooldownUntil = runtime.time + DRIFT_AWARD_COOLDOWN
+    showCombatDialogue(0, "ДРИФТ-МАНЁВР",
+      chooseDialogue({
+        "Вот это угол! Пусть соперники глотают дым.\n",
+        "Красиво прошёл боком. Ни метра не отдал!\n",
+        "Держу скольжение. Теперь попробуйте меня догнать.\n"
+      }), "drift", 5, 6.8)
+    addRoundHighlight("ДРИФТ-МАНЁВР: эффектное продолжительное скольжение", 5)
+    logEvent("ARMAGEDDON_ACHIEVEMENT type=DRIFT speed=%.1f", speed)
+  end
+end
+
 local function awardRoundKill(killerIndex, victimIndex)
   if type(killerIndex) ~= "number" or killerIndex < 0 or killerIndex == victimIndex then return end
   local entry = ensureRoundParticipant(killerIndex, ac.getCar(killerIndex))
@@ -298,6 +410,19 @@ local function awardRoundKill(killerIndex, victimIndex)
     round.eventText = nil
     round.eventUntil = runtime.time
   end
+
+  local destroyer = entry.killStreak >= 3
+  showCombatDialogue(killerIndex,
+    destroyer and ("РАЗРУШИТЕЛЬ  ×" .. tostring(entry.killStreak)) or "ЛИКВИДАЦИЯ",
+    chooseDialogue(destroyer and {
+      "Три подряд! Кто-нибудь вообще собирается меня остановить?\n",
+      "Это уже не гонка, это зачистка трассы. Следующий!\n",
+      "Соперники заканчиваются быстрее, чем круги.\n"
+    } or {
+      "Минус один соперник. Не сбавляем темп.\n",
+      "Чистая работа. Кто следующий в списке?\n",
+      "Он сам выбрал не ту траекторию.\n"
+    }), "killer", destroyer and 7 or 6, 6.8)
 
   logEvent("ARMAGEDDON_SCORE_KILL killer=%d victim=%d ai_vs_ai=%s duel_multiplier=%.2f points=%d streak=%d",
     killerIndex, victimIndex, tostring(aiVsAiKill), duelMultiplier,
@@ -662,6 +787,20 @@ local function collisionCallback(carIndex)
       and BOT_ATTACK_DAMAGE_MULTIPLIER * pressure or 1.0
     damageCar(otherIndex, carIndex,
       damageB * sourceMultiplier * duelDamageMultiplier)
+  end
+  if relativeImpact >= 13.5 then
+    local speakerIndex = approachA >= approachB and carIndex or otherIndex
+    showCombatDialogue(speakerIndex,
+      relativeImpact >= 20.0 and "ЖЁСТКАЯ АВАРИЯ" or "БОЕВОЙ КОНТАКТ",
+      chooseDialogue(relativeImpact >= 20.0 and {
+        "Вот это был удар! Кузов ещё звенит.\n",
+        "Серьёзный контакт. Но я всё ещё в строю.\n",
+        "Отличный таран. Только в следующий раз попробуй точнее.\n"
+      } or {
+        "Смотри в зеркала — я уже рядом.\n",
+        "Не расслабляйся. Это был только первый контакт.\n",
+        "Так и будем разговаривать — бамперами?\n"
+      }), relativeImpact >= 20.0 and "crash" or nil, 3, 5.8)
   end
 end
 
