@@ -395,6 +395,11 @@ local function awardRoundKill(killerIndex, victimIndex)
   end
 
   local round = runtime.round
+  if killerIndex == 0 and round.careerContract and
+      round.careerContract.id == "bounty" and
+      round.careerContract.targetDriverId == victimCareerId then
+    round.careerContract.completed = true
+  end
   local aiVsAiKill = killerIndex > 0 and victimIndex > 0
   local duelMultiplier = aiVsAiKill and BOT_VS_BOT_SCORE_MULTIPLIER or 1.0
   local eventMultiplier = round.doublePointsUntil > runtime.time and 2 or 1
@@ -488,21 +493,28 @@ local function updateRoundSurvival()
     if alive and entry.aliveSince ~= nil then
       local survived = math.max(0, runtime.time - entry.aliveSince)
       entry.bestSurvival = math.max(entry.bestSurvival, survived)
+      local isBot = carIndex > 0
+      local intervalAward = isBot and math.max(1, math.floor(SURVIVAL_REWARD_POINTS * 0.4 + 0.5))
+        or SURVIVAL_REWARD_POINTS
       while survived >= entry.nextSurvivalReward do
-        entry.points = entry.points + SURVIVAL_REWARD_POINTS
+        entry.points = entry.points + intervalAward
         entry.nextSurvivalReward = entry.nextSurvivalReward + SURVIVAL_REWARD_INTERVAL
       end
       if survived >= 30 and not entry.survival30Awarded then
         entry.survival30Awarded = true
-        entry.points = entry.points + SURVIVAL_30_BONUS
+        local award = isBot and math.floor(SURVIVAL_30_BONUS * 0.4 + 0.5)
+          or SURVIVAL_30_BONUS
+        entry.points = entry.points + award
         addRoundHighlight(string.format("%s продержался 30 секунд  +%d",
-          entry.name, SURVIVAL_30_BONUS), 3)
+          entry.name, award), 3)
       end
       if survived >= 60 and not entry.survival60Awarded then
         entry.survival60Awarded = true
-        entry.points = entry.points + SURVIVAL_60_BONUS
+        local award = isBot and math.floor(SURVIVAL_60_BONUS * 0.4 + 0.5)
+          or SURVIVAL_60_BONUS
+        entry.points = entry.points + award
         addRoundHighlight(string.format("%s долго выживал — 60 секунд!  +%d",
-          entry.name, SURVIVAL_60_BONUS), 4)
+          entry.name, award), 4)
       end
     end
   end
@@ -1257,7 +1269,7 @@ local function drawCareerScreen(screen)
     vec2(panelX + panelWidth - 24 * scale, panelY + 52 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.55, 1.0, 0.65, 1))
   ui.dwriteDrawTextClipped(
-    string.format("ПОЗИЦИЯ   #%02d / 100   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
+    string.format("ПОЗИЦИЯ   #%02d / 20   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
       view.playerRank, view.playerRating, view.rounds,
       view.contractWins or 0, view.contractStreak or 0), 13.5 * scale,
     vec2(panelX + 24 * scale, panelY + 55 * scale),
@@ -1265,7 +1277,7 @@ local function drawCareerScreen(screen)
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.83, 0.48, 1))
 
   local sectionY = panelY + 104 * scale
-  ui.dwriteDrawTextClipped("РЕЙТИНГ 100 СИЛЬНЕЙШИХ", 16 * scale,
+  ui.dwriteDrawTextClipped("РЕЙТИНГ 20 СИЛЬНЕЙШИХ", 16 * scale,
     vec2(leftX, sectionY), vec2(leftX + leftWidth - 34 * scale, sectionY + 28 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.64, 1.0, 0.70, 1))
   ui.dwriteDrawTextClipped("№ 1 — ВЕРШИНА", 10.5 * scale,
@@ -1277,9 +1289,9 @@ local function drawCareerScreen(screen)
   local listBottom = panelY + panelHeight - 66 * scale
   local listHeight = math.max(80 * scale, listBottom - listTop)
   local rowHeight = 76 * scale
-  local visibleRows = math.max(1, math.min(100, math.floor(listHeight / rowHeight)))
-  local maxFirst = math.max(1, 100 - visibleRows + 1)
-  local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 100)
+  local visibleRows = math.max(1, math.min(20, math.floor(listHeight / rowHeight)))
+  local maxFirst = math.max(1, 20 - visibleRows + 1)
+  local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 20)
 
   -- The thumb represents an absolute championship position: #1 at the top, #100 at the bottom.
   local trackX = leftX + leftWidth - 25 * scale
@@ -1297,20 +1309,20 @@ local function drawCareerScreen(screen)
     local thumbHeight = math.max(48 * scale, listHeight * 0.105)
     local travel = math.max(1, listHeight - thumbHeight)
     local fraction = clamp((mouse.y - trackMin.y - thumbHeight * 0.5) / travel, 0, 1)
-    focusRank = math.floor(1 + fraction * 99 + 0.5)
+    focusRank = math.floor(1 + fraction * 19 + 0.5)
   end
   local mouseInList = mouse.x >= leftX and mouse.x <= trackX and
     mouse.y >= listTop and mouse.y <= listTop + listHeight
   if trackHovered or mouseInList then
     local wheel = ui.mouseWheel()
-    if wheel ~= 0 then focusRank = clamp(focusRank - math.floor(wheel * 4 + 0.5), 1, 100) end
+    if wheel ~= 0 then focusRank = clamp(focusRank - math.floor(wheel * 4 + 0.5), 1, 20) end
   end
   runtime.careerFocusRank = focusRank
 
   local firstRank = clamp(focusRank - math.floor(visibleRows * 0.5), 1, maxFirst)
   local thumbHeight = math.max(48 * scale, listHeight * 0.105)
   local thumbTravel = math.max(1, listHeight - thumbHeight)
-  local thumbTop = listTop + ((focusRank - 1) / 99) * thumbTravel
+  local thumbTop = listTop + ((focusRank - 1) / 19) * thumbTravel
   ui.drawRectFilled(vec2(trackX + 1 * scale, thumbTop),
     vec2(trackX + trackWidth - 1 * scale, thumbTop + thumbHeight),
     rgbm(0.18, 0.95, 0.38, 0.98), 6)
@@ -1321,13 +1333,13 @@ local function drawCareerScreen(screen)
     vec2(trackX - 2 * scale, listTop - 18 * scale),
     vec2(trackX + trackWidth + 2 * scale, listTop - 2 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.65, 1.0, 0.7, 1))
-  ui.dwriteDrawTextClipped("100", 10 * scale,
+  ui.dwriteDrawTextClipped("20", 10 * scale,
     vec2(trackX - 8 * scale, listTop + listHeight + 2 * scale),
     vec2(trackX + trackWidth + 8 * scale, listTop + listHeight + 18 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.65, 1.0, 0.7, 1))
 
   local rowsRight = trackX - 12 * scale
-  for rank = firstRank, math.min(100, firstRank + visibleRows - 1) do
+  for rank = firstRank, math.min(20, firstRank + visibleRows - 1) do
     local item = view.ranking[rank]
     if item then
       local y = listTop + (rank - firstRank) * rowHeight
@@ -1506,7 +1518,7 @@ local function drawCareerScreen(screen)
     local plottedIndex = historyCount - i
     local fraction = historyCount > 1 and plottedIndex / (historyCount - 1) or 1
     local x = chartLeft + fraction * (chartRight - chartLeft)
-    local normalizedRank = (clamp(history[i], 1, 100) - 1) / 99
+    local normalizedRank = (clamp(history[i], 1, 20) - 1) / 19
     local y = chartLineTop + normalizedRank * (chartLineBottom - chartLineTop)
     local point = vec2(x, y)
     if previousPoint then
@@ -1522,7 +1534,7 @@ local function drawCareerScreen(screen)
     vec2(rightX + rightWidth - 28 * scale, chartLineTop - 8 * scale),
     vec2(rightX + rightWidth - 8 * scale, chartLineTop + 5 * scale),
     ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.72, 0.86, 0.76, 0.8))
-  ui.dwriteDrawTextClipped("100", 9 * scale,
+  ui.dwriteDrawTextClipped("20", 9 * scale,
     vec2(rightX + rightWidth - 34 * scale, chartLineBottom - 5 * scale),
     vec2(rightX + rightWidth - 8 * scale, chartLineBottom + 8 * scale),
     ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.72, 0.86, 0.76, 0.8))
@@ -2386,9 +2398,11 @@ local function collectMedkit(carIndex, car, carState)
       local entry = ensureRoundParticipant(carIndex, car)
       if entry then
         entry.heals = entry.heals + 1
-        entry.points = entry.points + MEDKIT_HEAL_POINTS
+        local healAward = carIndex == 0 and MEDKIT_HEAL_POINTS
+          or math.floor(MEDKIT_HEAL_POINTS * 0.40 + 0.5)
+        entry.points = entry.points + healAward
         addRoundHighlight(string.format("%s нашёл аптечку и восстановил здоровье  +%d",
-          entry.name, MEDKIT_HEAL_POINTS), 3)
+          entry.name, healAward), 3)
       end
       logEvent("ARMAGEDDON_MEDKIT_PICKUP id=%d car=%d restored=%.1f",
         medkit.id, carIndex, restored)
