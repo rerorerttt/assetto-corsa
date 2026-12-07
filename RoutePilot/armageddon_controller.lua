@@ -1084,6 +1084,14 @@ local function drawRoundResults(screen)
     rgbm(1, 1, 1, 0.92))
 
   local commentary = round and round.commentary or ""
+  if runtime.debugSummaryOpen then
+    for rank = 1, #results do
+      if results[rank].index == 0 then
+        commentary = string.format("АВТОРАУНД  •  ВАШ РЕЗУЛЬТАТ: #%d ИЗ %d", rank, #results)
+        break
+      end
+    end
+  end
   if commentary ~= "" then
     ui.dwriteDrawTextClipped(commentary, 12 * scale,
       vec2(panelX + 18, panelY + 94),
