@@ -3089,6 +3089,9 @@ function Armageddon.start(sim, helpers)
   runtime.explosionKicks = {}
   runtime.dialogue = nil
   runtime.achievementBanner = nil
+  runtime.careerOpen = false
+  runtime.careerPage = 1
+  runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
   runtime.driftCooldownUntil = 0
