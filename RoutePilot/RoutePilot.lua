@@ -2166,6 +2166,7 @@ local function selectMode(modeID)
       sampleSpawnRoute=sampleSpawnRoute,
       findRouteDistanceAtPosition=findRouteDistanceAtPosition,
       spotIsClear=spotIsClear,
+      boundsAt=boundsAt,
       log=writeLog,
     })
     if started then
