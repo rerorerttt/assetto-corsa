@@ -4,7 +4,7 @@
 
 local Armageddon = {}
 
-local MAX_HEALTH = 20
+local MAX_HEALTH = 5
 local HIT_COOLDOWN = 0.78
 local MIN_IMPACT_SPEED = 1.35
 local MIN_COLLISION_DEPTH = 0.007
@@ -36,6 +36,7 @@ local runtime = {
   collisionHook = nil,
   nameTagHook = nil,
   hudHook = nil,
+  hudFinaleHook = nil,
   hudX = nil,
   hudY = nil
 }
@@ -242,11 +243,9 @@ local function drawOpponentHealthBars(screen)
   local sim = ac.getSim()
   if not sim then return end
 
-  local sourceSize = sim.windowSize
-  local sourceWidth = safe(sourceSize and sourceSize.x, safe(sim.windowWidth, screen.x))
-  local sourceHeight = safe(sourceSize and sourceSize.y, safe(sim.windowHeight, screen.y))
-  local scaleX = screen.x / math.max(1, sourceWidth)
-  local scaleY = screen.y / math.max(1, sourceHeight)
+  local uiState = ac.getUI()
+  local uiScale = math.max(0.1, safe(uiState and uiState.uiScale, 1))
+  -- projectPoint returns physical screen pixels; IMGUI coordinates are UI-scaled.
   local width, panelHeight, barHeight = 112, 22, 7
 
   for carIndex = 1, sim.carsCount - 1 do
@@ -261,8 +260,8 @@ local function drawOpponentHealthBars(screen)
         car.position.z)
       local ok, projected = pcall(render.projectPoint, worldPoint)
       if ok and validScreenPoint(projected) then
-        local x = projected.x * scaleX
-        local y = projected.y * scaleY
+        local x = projected.x / uiScale
+        local y = projected.y / uiScale
         local left = x - width * 0.5
         local top = y - panelHeight - 4
         if x >= -width and x <= screen.x + width and
@@ -328,10 +327,20 @@ local function drawDeathBanner(screen)
     rgbm(1, 0.88, 0.88, 1))
 end
 
-local function drawArmageddonScreenOverlay(screen)
+local function drawArmageddonScreenOverlay()
+  if not runtime.active then return end
+  local uiState = ac.getUI()
+  local screen = uiState and uiState.windowSize or vec2(1920, 1080)
   local ok = pcall(function()
     ui.beginTransparentWindow("RoutePilotArmageddonScreenOverlay",
       vec2(0, 0), screen, true, false)
+    ui.bringWindowToFront()
+
+    -- Darken the entire game view while the player is in the death sequence.
+    if runtime.player.phase ~= "active" then
+      ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
+    end
+
     drawOpponentHealthBars(screen)
     drawDeathBanner(screen)
     ui.endTransparentWindow()
@@ -347,7 +356,6 @@ local function drawPlayerHUD(mode)
 
   local uiState = ac.getUI()
   local screen = uiState and uiState.windowSize or vec2(1920, 1080)
-  drawArmageddonScreenOverlay(screen)
 
   local width, height = 226, 76
   if runtime.hudX == nil then
@@ -420,6 +428,7 @@ local function drawPlayerHUD(mode)
     -- Do not let a transient HUD drawing error interrupt vehicle control.
     pcall(ui.endTransparentWindow)
   end
+  return "finalize"
 end
 
 local function clearPairCooldowns()
@@ -865,7 +874,9 @@ function Armageddon.start(sim, helpers)
   if collisionOK then runtime.collisionHook = collisionHook end
   local hudOK, hudHook = pcall(ui.onExclusiveHUD, drawPlayerHUD, true)
   if hudOK then runtime.hudHook = hudHook end
-  if not runtime.collisionHook or not runtime.hudHook then
+  local finaleOK, finaleHook = pcall(ui.onUIFinale, drawArmageddonScreenOverlay)
+  if finaleOK then runtime.hudFinaleHook = finaleHook end
+  if not runtime.collisionHook or not runtime.hudHook or not runtime.hudFinaleHook then
     Armageddon.stop()
     return false, "Не удалось включить регистрацию столкновений или игровой HUD"
   end
@@ -916,6 +927,9 @@ function Armageddon.stop()
   if runtime.hudHook and runtime.hudHook.dispose then
     pcall(runtime.hudHook.dispose, runtime.hudHook)
   end
+  if runtime.hudFinaleHook and runtime.hudFinaleHook.dispose then
+    pcall(runtime.hudFinaleHook.dispose, runtime.hudFinaleHook)
+  end
 
   for carIndex, _ in pairs(runtime.cars) do
     releaseControls(carIndex)
@@ -939,6 +953,7 @@ function Armageddon.stop()
   runtime.collisionHook = nil
   runtime.nameTagHook = nil
   runtime.hudHook = nil
+  runtime.hudFinaleHook = nil
 end
 
 function Armageddon.isActive()
