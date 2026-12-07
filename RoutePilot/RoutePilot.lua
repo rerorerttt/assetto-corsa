@@ -2593,6 +2593,24 @@ function windowMain(dt)
           (state.steeringDiagnostics and
           "Подробные STEER_DIAG и DYN_TRACE включены для ИИ; PLAYER_DYN_TRACE — для ручного управления игроком. Обычные CAR= строки записываются отдельно." or
           "Подробная диагностика неактивна. Записываются только обычные CAR= строки."))
+
+        ui.separator()
+        ui.text("Ускоренное завершение текущего раунда Armageddon.")
+        if stateButton("Автораунд",vec2(ui.availableSpaceX(),34),false) then
+          if Armageddon and type(Armageddon.autoRound)=="function" then
+            local callOK,finished,place=pcall(Armageddon.autoRound)
+            if callOK and finished then
+              state.autoRoundStatus=place==1 and
+                "Автораунд завершён: победа!" or
+                string.format("Автораунд завершён: %d-е место",place)
+            else
+              state.autoRoundStatus="Автораунд: "..tostring(callOK and place or finished)
+            end
+          else
+            state.autoRoundStatus="Контроллер Armageddon недоступен"
+          end
+        end
+        if state.autoRoundStatus then ui.text(state.autoRoundStatus) end
       end)
     end)
   end)
