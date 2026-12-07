@@ -12,8 +12,8 @@ local PLAYER_STOP_WAIT = 4.0
 local BOT_STOP_WAIT = 1.35
 local PLAYER_PROTECTION_TIME = 5.5
 local TARGET_REFRESH_TIME = 3.2
-local ATTACK_SPEED_MIN = 30.0
-local ATTACK_SPEED_MAX = 56.0
+local ATTACK_SPEED_MIN = 38.0
+local ATTACK_SPEED_MAX = 64.0
 local KILL_BANNER_DURATION = 2.25
 local CRITICAL_HEALTH_THRESHOLD = 1.5
 local CRITICAL_RESTRICTOR_INCREASE = 2.0
@@ -27,7 +27,7 @@ local MEDKIT_LIFETIME = 55.0
 local MEDKIT_PICKUP_RADIUS = 3.4
 local MEDKIT_MAX_ACTIVE = 1
 local MEDKIT_HEAL_POINTS = 25
-local ROUND_DURATION = 300.0
+local ROUND_DURATION = 180.0
 local KILL_POINTS = 100
 local DOUBLE_KILL_WINDOW = 8.5
 local DOUBLE_KILL_BONUS = 50
@@ -37,9 +37,15 @@ local SURVIVAL_REWARD_POINTS = 5
 local SURVIVAL_30_BONUS = 25
 local SURVIVAL_60_BONUS = 60
 local ROUND_STOP_FORCE_TIME = 3.0
-local WALL_ESCAPE_DURATION = 1.45
-local WALL_ESCAPE_COOLDOWN = 5.0
-local WALL_DETECTION_DISTANCE = 5.5
+local WALL_ESCAPE_DURATION = 1.55
+local WALL_ESCAPE_COOLDOWN = 1.25
+local WALL_DETECTION_DISTANCE = 6.5
+local WALL_AVOIDANCE_LOOKAHEAD = 16.0
+local STUCK_TELEPORT_TIME = 10.0
+local OFF_ROUTE_TELEPORT_TIME = 10.0
+local FLIP_RECOVERY_TIME = 10.0
+local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
+local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
 
 local defaults = { x = -1, y = -1 }
 local hudStorage = defaults
@@ -53,7 +59,8 @@ local runtime = {
   cars = {},
   player = { hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
     originalRestrictor = 0, restrictorApplied = false, appliedRestrictor = nil,
-    fireActive = false, fireAccum = 0 },
+    fireActive = false, fireAccum = 0, flipTimer = 0, stuckTime = 0,
+    lastX = nil, lastZ = nil },
   killBanner = nil,
   fireEmitter = nil,
   time = 0,
@@ -71,7 +78,7 @@ local runtime = {
   round = {
     phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 35,
     nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
-    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}
+    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}, commentary = nil
   }
 }
 
@@ -143,7 +150,7 @@ local function newRoundState()
   return {
     phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 35,
     nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
-    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}
+    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}, commentary = nil
   }
 end
 
@@ -270,34 +277,20 @@ local function newBotState(carIndex, car)
   local roleIndex = (ordinal - 1) % 4
   local role = "ram"
   if roleIndex == 1 then role = "flank_left"
-  elseif roleIndex == 2 then role = "flank_right"
-  elseif roleIndex == 3 then role = "brake_check" end
+  elseif roleIndex == 2 then role = "flank_right" end
 
   runtime.cars[carIndex] = {
-    hits = 0,
-    health = MAX_HEALTH,
-    damage = 0,
-    phase = "active",
-    wait = 0,
+    hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
     originalRestrictor = clamp(safe(car and car.restrictor, 0), 0, 20),
-    restrictorApplied = false,
-    appliedRestrictor = nil,
-    fireActive = false,
-    fireAccum = 0,
-    wallEscapeTimer = 0,
-    wallEscapeCooldown = 0,
-    wallEscapeMode = nil,
-    wallEscapeSteer = 0,
-    routeChaseUntil = 0,
-    steer = 0,
-    targetIndex = nil,
-    targetRefresh = 0,
-    role = role,
-    brakeHold = 0,
-    retireTimer = 0,
-    stuckTime = 0,
-    offRouteTime = 0,
-    routeCheckTimer = 0,
+    restrictorApplied = false, appliedRestrictor = nil,
+    fireActive = false, fireAccum = 0,
+    wallEscapeTimer = 0, wallEscapeCooldown = 0, wallEscapeMode = nil,
+    wallEscapeSteer = 0, wallEscapeSide = 0, wallEscapeFailures = 0,
+    wallEscapeStartX = nil, wallEscapeStartZ = nil,
+    wallAvoidanceTimer = 0, wallAvoidanceSide = 0, flipTimer = 0,
+    routeChaseUntil = 0, steer = 0, targetIndex = nil, targetRefresh = 0,
+    role = role, brakeHold = 0, retireTimer = 0,
+    stuckTime = 0, offRouteTime = 0, routeCheckTimer = 0,
     lastX = car and car.position and car.position.x or nil,
     lastZ = car and car.position and car.position.z or nil,
     ordinal = ordinal
@@ -459,7 +452,7 @@ local function collisionCallback(carIndex)
   if stateA and stateA.targetIndex == otherIndex then approachA = approachA + 0.65 end
   if stateB and stateB.targetIndex == carIndex then approachB = approachB + 0.65 end
 
-  local impactDamage = clamp((relativeImpact - MIN_IMPACT_SPEED) / 8.0, 0.12, 1.4)
+  local impactDamage = clamp((relativeImpact - MIN_IMPACT_SPEED) / 7.0, 0.16, 1.65)
   local damageA, damageB
   if approachA >= 2.4 and approachA > approachB * 1.5 then
     damageA, damageB = 0, impactDamage
@@ -477,8 +470,14 @@ local function collisionCallback(carIndex)
 
   logEvent("ARMAGEDDON_IMPACT a=%d b=%d relative=%.2f approachA=%.2f approachB=%.2f damageA=%.2f damageB=%.2f depth=%.3f",
     carIndex, otherIndex, relativeImpact, approachA, approachB, damageA, damageB, depth)
-  if damageA > 0.05 then damageCar(carIndex, otherIndex, damageA) end
-  if damageB > 0.05 then damageCar(otherIndex, carIndex, damageB) end
+  if damageA > 0.05 then
+    local sourceMultiplier = otherIndex > 0 and BOT_ATTACK_DAMAGE_MULTIPLIER or 1.0
+    damageCar(carIndex, otherIndex, damageA * sourceMultiplier)
+  end
+  if damageB > 0.05 then
+    local sourceMultiplier = carIndex > 0 and BOT_ATTACK_DAMAGE_MULTIPLIER or 1.0
+    damageCar(otherIndex, carIndex, damageB * sourceMultiplier)
+  end
 end
 
 local function validScreenPoint(point)
@@ -711,7 +710,15 @@ local function drawRoundResults(screen)
     ui.Alignment.Center, ui.Alignment.Center, false,
     rgbm(1, 1, 1, 0.92))
 
-  local tableTop = panelY + 112
+  local commentary = round and round.commentary or ""
+  if commentary ~= "" then
+    ui.dwriteDrawTextClipped(commentary, 12 * scale,
+      vec2(panelX + 18, panelY + 94),
+      vec2(panelX + panelWidth - 18, panelY + 120),
+      ui.Alignment.Center, ui.Alignment.Center, false,
+      rgbm(1.0, 0.78, 0.36, 1))
+  end
+  local tableTop = panelY + 126
   local rankWidth = 42 * scale
   local nameWidth = panelWidth * 0.46
   local killsWidth = 88 * scale
@@ -961,6 +968,14 @@ end
 
 local function chooseTarget(carIndex, carState, car, sim)
   local playerAvailable = targetIsAvailable(0)
+  local player = playerAvailable and ac.getCar(0) or nil
+  if player and player.isActive and
+      distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE then
+    carState.targetIndex = 0
+    carState.role = "ram"
+    carState.targetRefresh = runtime.time + 0.65
+    return 0
+  end
   local count = #runtime.aiOrder
   local ordinal = 1
   for i = 1, count do
@@ -982,7 +997,7 @@ local function chooseTarget(carIndex, carState, car, sim)
     if roleIndex == 0 then carState.role = "ram"
     elseif roleIndex == 1 then carState.role = "flank_left"
     elseif roleIndex == 2 then carState.role = "flank_right"
-    else carState.role = "brake_check" end
+    else carState.role = "ram" end
     carState.targetRefresh = runtime.time + TARGET_REFRESH_TIME
     return 0
   end
@@ -1108,6 +1123,80 @@ end
 local function respawnCar(carIndex, car)
   if tryRespawnOnRoute(carIndex, car) or tryRespawnFallback(carIndex, car) then
     return true
+  end
+  return false
+end
+
+local function resetRecoveryState(carState)
+  if not carState then return end
+  carState.wallEscapeTimer = 0
+  carState.wallEscapeCooldown = WALL_ESCAPE_COOLDOWN
+  carState.wallEscapeMode = nil
+  carState.wallEscapeSteer = 0
+  carState.wallEscapeSide = 0
+  carState.wallEscapeFailures = 0
+  carState.wallEscapeStartX = nil
+  carState.wallEscapeStartZ = nil
+  carState.wallAvoidanceTimer = 0
+  carState.wallAvoidanceSide = 0
+  carState.flipTimer = 0
+  carState.stuckTime = 0
+  carState.offRouteTime = 0
+  carState.routeCheckTimer = 0.55
+  carState.lastX = nil
+  carState.lastZ = nil
+  carState.targetIndex = nil
+  carState.targetRefresh = 0
+  carState.steer = 0
+  carState.brakeHold = 0
+  carState.routeChaseUntil = runtime.time + 1.8
+end
+
+local function teleportForRecovery(carIndex, car, carState, reason)
+  if not respawnCar(carIndex, car) then return false end
+  if carIndex ~= 0 and carState.wallEscapeMode == "reverse" and
+      type(physics) == "table" and type(physics.setCarAutoShifter) == "function" then
+    pcall(physics.setCarAutoShifter, carIndex, true)
+  end
+  resetRecoveryState(carState)
+  if carIndex == 0 then
+    runtime.playerProtection = math.max(runtime.playerProtection, 2.0)
+  end
+  logEvent("ARMAGEDDON_RECOVERY_TELEPORT car=%s reason=%s health=%.1f",
+    carIndex == 0 and "PLAYER" or tostring(carIndex),
+    tostring(reason), safe(carState.health))
+  return true
+end
+
+local function recoverPlayerIfNeeded(car, dt)
+  local state = runtime.player
+  if not car or not car.position or state.phase ~= "active" then return false end
+
+  local speed = math.max(0, safe(car.speedMs))
+  local upY = safe(car.up and car.up.y, 1)
+  if upY < -0.12 or (upY < 0.28 and speed < 1.8) then
+    state.flipTimer = safe(state.flipTimer) + dt
+  else
+    state.flipTimer = 0
+  end
+
+  local moved = math.huge
+  if state.lastX ~= nil and state.lastZ ~= nil then
+    local dx, dz = car.position.x - state.lastX, car.position.z - state.lastZ
+    moved = math.sqrt(dx * dx + dz * dz)
+  end
+  state.lastX, state.lastZ = car.position.x, car.position.z
+  if speed < 0.9 and safe(car.gas) > 0.55 and moved < 0.12 then
+    state.stuckTime = safe(state.stuckTime) + dt
+  else
+    state.stuckTime = 0
+  end
+
+  if state.flipTimer >= FLIP_RECOVERY_TIME then
+    return teleportForRecovery(0, car, state, "PLAYER_ROLLOVER")
+  end
+  if state.stuckTime >= STUCK_TELEPORT_TIME then
+    return teleportForRecovery(0, car, state, "PLAYER_STUCK")
   end
   return false
 end
@@ -1261,6 +1350,11 @@ local function resetBotAfterRespawn(carIndex, carState)
   carState.wallEscapeTimer = 0
   carState.wallEscapeCooldown = 0
   carState.wallEscapeMode = nil
+  carState.wallEscapeSide = 0
+  carState.wallEscapeFailures = 0
+  carState.wallAvoidanceTimer = 0
+  carState.wallAvoidanceSide = 0
+  carState.flipTimer = 0
   carState.routeChaseUntil = 0
   carState.phase = "active"
   carState.wait = 0
@@ -1339,6 +1433,132 @@ local function buildRoundResults()
   return results
 end
 
+local ROUND_BANTER = {
+  player_dominant = {
+    "Три минуты. Пять фрагов. Остальным выдали роль декораций.",
+    "Игрок сегодня не участвовал в заезде — он проводил зачистку.",
+    "Похоже, у соперников закончились запасные бамперы раньше времени.",
+    "Это был не Armageddon, а персональная экскурсия по чужим респаунам.",
+    "Пять уничтоженных машин — и ни одного сожаления. Красиво.",
+    "Соперники собрались на гонку, но попали на техническое обслуживание.",
+    "Кто-то явно нажал не ту кнопку: вместо гонки запустилась утилизация.",
+    "На табло фраги, в боксах тишина, у механиков бессрочная смена.",
+    "Игрок доказал: лучший способ обогнать соперника — убрать его с трассы.",
+    "Столько выбывших, что стартовая решётка стала заметно просторнее."
+  },
+  player_wins = {
+    "Первое место у игрока. Остальным остаётся спорить о настройках подвески.",
+    "Игрок забрал раунд. Кубок виртуальный, удовольствие вполне настоящее.",
+    "Победа! Соперники уже ищут в настройках пункт «не трогать меня».",
+    "Сегодня главный хищник трассы найден. И это не самый быстрый автомобиль.",
+    "Таблица всё сказала: игрок сегодня был убедительнее всех.",
+    "Раунд закрыт в пользу игрока. Протесты принимаются только после респауна.",
+    "Победитель определён. У проигравших есть три минуты на оправдания.",
+    "Игрок наверху таблицы. Остальные — в разделе статистики повреждений."
+  },
+  player_survivor = {
+    "Ни одной смерти. Похоже, игрок приехал не воевать, а пережить всех.",
+    "Игрок выжил без потерь. Остальные проверяли прочность ограждений.",
+    "Живучесть уровня легенды: три минуты хаоса — и всё ещё на колёсах.",
+    "Пока остальные возрождались, игрок просто продолжал существовать.",
+    "Без единого респауна. Иногда лучшая атака — вовремя уехать."
+  },
+  player_unlucky = {
+    "Сегодня трасса была настроена против игрока. Или это игрок был настроен против трассы?",
+    "Респаун работал сверхурочно. Механики требуют отпуск.",
+    "Не лучший день для кузовного ремонта: очередь уже до горизонта.",
+    "Игрок познакомился с асфальтом настолько близко, что они почти друзья.",
+    "Смертей много, опыта ещё больше. Следующий раунд обязан быть личным.",
+    "Похоже, соперники договорились. Или просто очень удачно совпали.",
+    "Три минуты пролетели быстро. Особенно между одним респауном и следующим."
+  },
+  player_low_kills = {
+    "Игрок сегодня экономил силы. Соперники почему-то не оценили деликатность.",
+    "Фрагов немного, зато каждый контакт был наполнен смыслом.",
+    "Тактическая пауза длилась почти весь раунд. В следующем можно активнее.",
+    "Игрок выбирал моменты. Иногда моменты выбирали кого-то другого.",
+    "Не каждый раунд обязан быть бойней. Хотя соперники явно не согласны."
+  },
+  bot_winner = {
+    "%s забрал первое место. Искусственный интеллект сегодня без шуток.",
+    "%s выиграл раунд и теперь требует отдельный гараж.",
+    "Победитель — %s. Похоже, боту выдали секретный гоночный диплом.",
+    "%s оказался опаснее всех. Пора проверить, кто писал ему поведение.",
+    "Сегодня %s раздавал удары, а не советы по траектории.",
+    "%s на вершине таблицы. Его процессор явно был в ударе.",
+    "%s победил. Остальным ботам рекомендовано обновить тактику.",
+    "Лучший результат у %s. Человек, кажется, недооценил соперника."
+  },
+  no_kills = {
+    "Ни одного убийства. Зато кузовные панели познакомились друг с другом.",
+    "Раунд без фрагов: редкий случай, когда все почти договорились.",
+    "Все выжили? Нет. Просто никто не оформил результативный контакт.",
+    "Оружия нет, но бамперы старались изо всех сил.",
+    "Слишком много манёвров и слишком мало решительности. Бывает.",
+    "Три минуты контактов, дыма и вопросов без ответов."
+  },
+  general = {
+    "Три минуты хаоса закончились. Страховые компании временно недоступны.",
+    "Асфальт остался на месте. Автомобили — не все.",
+    "Механики просят больше не называть это обычной тренировкой.",
+    "В этом раунде победила скорость. А иногда — случайность и плохой тормозной путь.",
+    "Гонка закончилась, но несколько бамперов до сих пор не нашли владельцев.",
+    "Кажется, трасса видела многое. Но к такому её не готовили.",
+    "Три минуты пролетели. У кого-то — вместе с капотом.",
+    "Судьи пересмотрели повторы и решили: лучше просто показать таблицу.",
+    "Никаких обид. Это всего лишь игра. Бамперы, правда, могут не согласиться.",
+    "Пилоты разошлись по гаражам. Кузовщики остались на ночную смену.",
+    "Неплохой раунд: немного скорости, немного дыма и много работы для эвакуатора.",
+    "Соперники сделали всё возможное. Некоторые — даже несколько раз."
+  }
+}
+
+local function chooseRoundBanter(results)
+  local player, playerRank = nil, nil
+  for i = 1, #results do
+    if results[i].index == 0 then player, playerRank = results[i], i; break end
+  end
+  local function pick(key)
+    local pool = ROUND_BANTER[key] or ROUND_BANTER.general
+    return pool[math.random(1, #pool)]
+  end
+  if not player then return pick("general") end
+  if player.kills >= 4 then return pick("player_dominant") end
+  if player.deaths == 0 and player.bestSurvival >= 100 then return pick("player_survivor") end
+  if playerRank == 1 then return pick("player_wins") end
+  if player.deaths >= 3 and player.kills <= 1 then return pick("player_unlucky") end
+  if player.kills <= 1 and player.deaths <= 1 and
+      (results[1] and results[1].kills or 0) == 0 then return pick("no_kills") end
+  if results[1] and results[1].index ~= 0 then
+    return string.format(pick("bot_winner"), results[1].name)
+  end
+  if player.kills <= 1 then return pick("player_low_kills") end
+  return pick("general")
+end
+
+local function addRoundAwards(results)
+  local mostKills, longestSurvivor, mostDeaths, mostHeals = nil, nil, nil, nil
+  for i = 1, #results do
+    local item = results[i]
+    if not mostKills or item.kills > mostKills.kills then mostKills = item end
+    if not longestSurvivor or item.bestSurvival > longestSurvivor.bestSurvival then longestSurvivor = item end
+    if not mostDeaths or item.deaths > mostDeaths.deaths then mostDeaths = item end
+    if not mostHeals or item.heals > mostHeals.heals then mostHeals = item end
+  end
+  if mostKills and mostKills.kills > 0 then
+    addRoundHighlight(string.format("ГЛАВНЫЙ УНИЧТОЖИТЕЛЬ: %s — %d фрагов", mostKills.name, mostKills.kills), 5)
+  end
+  if longestSurvivor and longestSurvivor.bestSurvival >= 45 then
+    addRoundHighlight(string.format("НЕУБИВАЕМЫЙ: %s — %.0f сек. без респауна", longestSurvivor.name, longestSurvivor.bestSurvival), 4)
+  end
+  if mostDeaths and mostDeaths.deaths >= 3 then
+    addRoundHighlight(string.format("МАГНИТ ДЛЯ БАМПЕРОВ: %s — %d смертей", mostDeaths.name, mostDeaths.deaths), 3)
+  end
+  if mostHeals and mostHeals.heals > 0 then
+    addRoundHighlight(string.format("АПТЕЧНЫЙ РЕЙДЕР: %s — %d аптечек", mostHeals.name, mostHeals.heals), 3)
+  end
+end
+
 local function beginRoundEnd(sim)
   local round = runtime.round
   if round.phase ~= "playing" then return end
@@ -1349,7 +1569,7 @@ local function beginRoundEnd(sim)
   round.elapsed = math.min(runtime.time, ROUND_DURATION)
   round.endReason = "time"
   updateRoundSurvival()
-  addRoundHighlight("Время раунда истекло — 5:00", 7)
+  addRoundHighlight("Время раунда истекло — 3:00", 7)
   for index = 0, sim.carsCount - 1 do
     local car = ac.getCar(index)
     if car and car.isActive then setControls(index, 0, 0, 1, 1) end
@@ -1385,6 +1605,8 @@ local function updateRoundFreeze(sim, dt)
         end
       end
       round.results = buildRoundResults()
+      round.commentary = chooseRoundBanter(round.results)
+      addRoundAwards(round.results)
       round.phase = "summary"
       logEvent("ARMAGEDDON_ROUND_SUMMARY participants=%d elapsed=%.1f",
         #round.results, round.elapsed)
@@ -1419,7 +1641,8 @@ restartRound = function()
     hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
     originalRestrictor = originalPlayerRestrictor,
     restrictorApplied = false, appliedRestrictor = nil,
-    fireActive = false, fireAccum = 0
+    fireActive = false, fireAccum = 0,
+    flipTimer = 0, stuckTime = 0, lastX = nil, lastZ = nil
   }
   for i = 1, #runtime.aiOrder do
     local carIndex = runtime.aiOrder[i]
@@ -1438,6 +1661,11 @@ restartRound = function()
       carState.wallEscapeCooldown = 0
       carState.wallEscapeMode = nil
       carState.wallEscapeSteer = 0
+      carState.wallEscapeSide = 0
+      carState.wallEscapeFailures = 0
+      carState.wallAvoidanceTimer = 0
+      carState.wallAvoidanceSide = 0
+      carState.flipTimer = 0
       carState.routeChaseUntil = 0
       carState.steer = 0
       carState.targetIndex = nil
@@ -1485,35 +1713,41 @@ local function raycastWallDistance(position, directionX, directionZ, length)
   return clamp(distance, 0, length)
 end
 
-local function senseNearbyWalls(car)
+local function senseNearbyWalls(car, rayLength)
+  rayLength = rayLength or WALL_DETECTION_DISTANCE
   local fx, fz = normalize2(car.look.x, car.look.z)
   local leftX, leftZ = normalize2(fx * math.cos(-0.62) + fz * math.sin(-0.62),
     -fx * math.sin(-0.62) + fz * math.cos(-0.62))
   local rightX, rightZ = normalize2(fx * math.cos(0.62) + fz * math.sin(0.62),
     -fx * math.sin(0.62) + fz * math.cos(0.62))
   return
-    raycastWallDistance(car.position, fx, fz, WALL_DETECTION_DISTANCE),
-    raycastWallDistance(car.position, leftX, leftZ, WALL_DETECTION_DISTANCE),
-    raycastWallDistance(car.position, rightX, rightZ, WALL_DETECTION_DISTANCE),
-    raycastWallDistance(car.position, -fx, -fz, WALL_DETECTION_DISTANCE)
+    raycastWallDistance(car.position, fx, fz, rayLength),
+    raycastWallDistance(car.position, leftX, leftZ, rayLength),
+    raycastWallDistance(car.position, rightX, rightZ, rayLength),
+    raycastWallDistance(car.position, -fx, -fz, rayLength)
 end
 
 local function beginWallEscape(carIndex, car, carState, front, left, right, rear)
-  local openSide = left >= right and 1 or -1
+  local side
+  if math.abs(left - right) < 0.65 then
+    side = ((carIndex + safe(carState.wallEscapeFailures)) % 2 == 0) and 1 or -1
+  else
+    side = left > right and 1 or -1
+  end
+
   local speed = math.max(0, safe(car.speedMs))
-  carState.wallEscapeMode = rear > 3.5 and speed < 4.5 and "reverse" or "turn"
-  carState.wallEscapeSteer = carState.wallEscapeMode == "reverse"
-    and -openSide * 0.48 or openSide * 0.58
+  carState.wallEscapeFailures = safe(carState.wallEscapeFailures) + 1
+  carState.wallEscapeSide = side
+  carState.wallEscapeMode = rear > 3.2 and speed < 6.0 and "reverse" or "detour"
+  carState.wallEscapeSteer = side
   carState.wallEscapeTimer = carState.wallEscapeMode == "reverse"
-    and WALL_ESCAPE_DURATION or 0.95
-  carState.wallEscapeCooldown = WALL_ESCAPE_COOLDOWN
+    and WALL_ESCAPE_DURATION or WALL_ESCAPE_DURATION + 0.45
+  carState.wallEscapeCooldown = 0
   carState.wallEscapeStartX = car.position.x
   carState.wallEscapeStartZ = car.position.z
   carState.routeChaseUntil = runtime.time + 2.4
   carState.stuckTime = 0
 
-  -- Once a wall escape begins, abandon role-based target preference and select
-  -- the nearest living opponent, regardless of which side of the route they occupy.
   local sim = ac.getSim()
   local bestTarget, bestDistance = nil, math.huge
   if sim then
@@ -1531,73 +1765,141 @@ local function beginWallEscape(carIndex, car, carState, front, left, right, rear
   end
   if bestTarget ~= nil then
     carState.targetIndex = bestTarget
-    carState.targetRefresh = runtime.time + 5.5
+    carState.targetRefresh = runtime.time + 2.0
+  else
+    carState.targetIndex = nil
+    carState.targetRefresh = 0
   end
-  if carState.wallEscapeMode == "reverse" and
-      type(physics) == "table" then
-    if type(physics.setCarAutoShifter) == "function" then
-      pcall(physics.setCarAutoShifter, carIndex, false)
-    end
-    if type(physics.engageGear) == "function" then
+
+  if carState.wallEscapeMode == "reverse" then
+    local reverseReady = type(physics) == "table" and
+      type(physics.setCarAutoShifter) == "function" and
+      type(physics.engageGear) == "function"
+    if reverseReady then
+      local autoOK = pcall(physics.setCarAutoShifter, carIndex, false)
       local gearOK = pcall(physics.engageGear, carIndex, -1)
-      if not gearOK then
-        carState.wallEscapeMode = "turn"
-        carState.wallEscapeSteer = openSide * 0.58
-        carState.wallEscapeTimer = 0.95
+      if not autoOK or not gearOK then
+        carState.wallEscapeMode = "detour"
+        carState.wallEscapeTimer = WALL_ESCAPE_DURATION + 0.45
         pcall(physics.setCarAutoShifter, carIndex, true)
       end
+    else
+      carState.wallEscapeMode = "detour"
+      carState.wallEscapeTimer = WALL_ESCAPE_DURATION + 0.45
     end
   end
-  logEvent("ARMAGEDDON_WALL_ESCAPE car=%d mode=%s front=%.2f left=%.2f right=%.2f rear=%.2f",
-    carIndex, carState.wallEscapeMode, front, left, right, rear)
+
+  logEvent("ARMAGEDDON_WALL_ESCAPE car=%d mode=%s side=%d attempt=%d front=%.2f left=%.2f right=%.2f rear=%.2f",
+    carIndex, carState.wallEscapeMode, side, carState.wallEscapeFailures,
+    front, left, right, rear)
 end
 
 local function runWallEscape(carIndex, car, carState, dt)
-  carState.wallEscapeTimer = math.max(0, safe(carState.wallEscapeTimer) - dt)
-
   if carState.wallEscapeMode == "reverse" then
-    local dx = car.position.x - safe(carState.wallEscapeStartX, car.position.x)
-    local dz = car.position.z - safe(carState.wallEscapeStartZ, car.position.z)
-    local backedAway = math.sqrt(dx * dx + dz * dz) >= 2.8
-    if backedAway then carState.wallEscapeTimer = 0 end
-    if carState.wallEscapeTimer > 0 then
-      setControls(carIndex, carState.wallEscapeSteer, 0.48, 0, 0)
+    carState.wallEscapeTimer = math.max(0, safe(carState.wallEscapeTimer) - dt)
+    local backedAway = distance2(car.position, {
+      x = safe(carState.wallEscapeStartX, car.position.x),
+      z = safe(carState.wallEscapeStartZ, car.position.z)
+    }) >= 2.0
+    if carState.wallEscapeTimer > 0 and not backedAway then
+      setControls(carIndex, -safe(carState.wallEscapeSide, 1) * 0.62, 0.58, 0, 0)
+      return true
     end
-  else
-    local speed = math.max(0, safe(car.speedMs))
-    if speed > 5.0 then
-      setControls(carIndex, carState.wallEscapeSteer, 0, 0.42, 0)
-    else
-      setControls(carIndex, carState.wallEscapeSteer, 0.30, 0, 0)
+
+    if type(physics) == "table" and type(physics.setCarAutoShifter) == "function" then
+      pcall(physics.setCarAutoShifter, carIndex, true)
     end
+    carState.wallEscapeMode = "detour"
+    carState.wallEscapeTimer = WALL_ESCAPE_DURATION + 0.55
+    carState.wallEscapeStartX = car.position.x
+    carState.wallEscapeStartZ = car.position.z
   end
 
-  if carState.wallEscapeTimer > 0 then return true end
-  if type(physics) == "table" and type(physics.setCarAutoShifter) == "function" then
-    pcall(physics.setCarAutoShifter, carIndex, true)
+  if carState.wallEscapeMode == "detour" then
+    carState.wallEscapeTimer = math.max(0, safe(carState.wallEscapeTimer) - dt)
+    local front, left, right = senseNearbyWalls(car, 9.0)
+    local side = safe(carState.wallEscapeSide, 1)
+    local chosenClearance = side > 0 and left or right
+    local alternateClearance = side > 0 and right or left
+    if chosenClearance < 2.5 and alternateClearance > chosenClearance + 0.7 then
+      side = -side
+      carState.wallEscapeSide = side
+    end
+
+    local speed = math.max(0, safe(car.speedMs))
+    local steer = clamp(side * 0.92, -1, 1)
+    local gas = speed < 5.5 and 0.66 or 0.40
+    local brake = speed > 13 and front < 2.1 and 0.18 or 0
+    setControls(carIndex, steer, gas, brake, 0)
+
+    if carState.wallEscapeTimer > 0 then return true end
+
+    local progress = distance2(car.position, {
+      x = safe(carState.wallEscapeStartX, car.position.x),
+      z = safe(carState.wallEscapeStartZ, car.position.z)
+    })
+    local escaped = progress >= 1.8 or (front > 5.0 and progress >= 1.0)
+    if escaped then
+      carState.wallEscapeFailures = 0
+      carState.wallEscapeCooldown = WALL_ESCAPE_COOLDOWN
+      carState.wallEscapeMode = nil
+      carState.wallEscapeSteer = 0
+      carState.wallEscapeStartX = nil
+      carState.wallEscapeStartZ = nil
+      carState.stuckTime = 0
+      carState.lastX, carState.lastZ = car.position.x, car.position.z
+      carState.targetRefresh = 0
+      carState.routeChaseUntil = runtime.time + 2.0
+      logEvent("ARMAGEDDON_WALL_ESCAPE_END car=%d result=DETOURED progress=%.2f",
+        carIndex, progress)
+      return false
+    end
+
+    logEvent("ARMAGEDDON_WALL_ESCAPE_END car=%d result=BLOCKED progress=%.2f attempts=%d",
+      carIndex, progress, safe(carState.wallEscapeFailures))
+    if safe(carState.wallEscapeFailures) >= 2 then
+      if teleportForRecovery(carIndex, car, carState, "WALL_ESCAPE_FAILED") then
+        return true
+      end
+      carState.wallEscapeFailures = 1
+    end
+
+    if type(physics) == "table" and type(physics.setCarAutoShifter) == "function" then
+      pcall(physics.setCarAutoShifter, carIndex, true)
+    end
+    carState.wallEscapeMode = nil
+    carState.wallEscapeSteer = 0
+    carState.wallEscapeTimer = 0
+    carState.wallEscapeStartX = nil
+    carState.wallEscapeStartZ = nil
+    carState.wallEscapeCooldown = 0.8
+    carState.stuckTime = 0
+    carState.lastX, carState.lastZ = car.position.x, car.position.z
+    return false
   end
-  carState.wallEscapeMode = nil
-  carState.wallEscapeSteer = 0
-  carState.wallEscapeStartX = nil
-  carState.wallEscapeStartZ = nil
-  carState.stuckTime = 0
-  carState.wallEscapeCooldown = math.max(
-    safe(carState.wallEscapeCooldown), WALL_ESCAPE_COOLDOWN)
-  carState.targetRefresh = 0
-  logEvent("ARMAGEDDON_WALL_ESCAPE_END car=%d route_chase=%.1f",
-    carIndex, math.max(0, carState.routeChaseUntil - runtime.time))
   return false
 end
 
 local function recoverBotIfNeeded(carIndex, car, carState, dt)
+  local speed = math.max(0, safe(car.speedMs))
+  local upY = safe(car.up and car.up.y, 1)
+  if upY < -0.12 or (upY < 0.28 and speed < 1.8) then
+    carState.flipTimer = safe(carState.flipTimer) + dt
+  else
+    carState.flipTimer = 0
+  end
+  if carState.flipTimer >= FLIP_RECOVERY_TIME then
+    if teleportForRecovery(carIndex, car, carState, "BOT_ROLLOVER") then return true end
+    carState.flipTimer = FLIP_RECOVERY_TIME - 1.0
+  end
+
   carState.wallEscapeCooldown = math.max(0, safe(carState.wallEscapeCooldown) - dt)
-  if safe(carState.wallEscapeTimer) > 0 then
+  if safe(carState.wallEscapeTimer) > 0 or carState.wallEscapeMode ~= nil then
     return runWallEscape(carIndex, car, carState, dt)
   end
 
   local position = car.position
   if not position then return false end
-
   local previousX, previousZ = carState.lastX, carState.lastZ
   local moved = math.huge
   if previousX ~= nil and previousZ ~= nil then
@@ -1606,25 +1908,19 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
   end
   carState.lastX, carState.lastZ = position.x, position.z
 
-  local intentionallyBraking = carState.role == "brake_check" and
-    safe(carState.brakeHold) > 0
-  if not intentionallyBraking and safe(car.speedMs) < 2.0 and
-      safe(car.gas) > 0.35 and moved < 0.18 then
+  if speed < 2.0 and safe(car.gas) > 0.35 and moved < 0.18 then
     carState.stuckTime = safe(carState.stuckTime) + dt
   else
     carState.stuckTime = 0
   end
 
-  -- Detect the wall ahead early; side rays are used only to choose the clear
-  -- escape direction, so a nearby side boundary cannot send the bot into a loop.
   if carState.wallEscapeCooldown <= 0 then
     local front, left, right, rear = senseNearbyWalls(car)
-    local speed = math.max(0, safe(car.speedMs))
     local trackContact = safe(car.collidedWith, -1) == 0 and
       safe(car.collisionDepth) > 0.015
-    local blockedAhead = front < WALL_DETECTION_DISTANCE * 0.72
-    local wallStuck = speed < 7.0 or
-      (trackContact and speed < 12.0) or carState.stuckTime > 0.35 or front < 2.8
+    local blockedAhead = front < WALL_DETECTION_DISTANCE * 0.78
+    local wallStuck = speed < 8.5 or
+      (trackContact and speed < 13.0) or carState.stuckTime > 0.35 or front < 3.0
     if ((trackContact or blockedAhead) and wallStuck) or
         carState.stuckTime > 0.35 then
       beginWallEscape(carIndex, car, carState, front, left, right, rear)
@@ -1646,24 +1942,15 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
     end
   end
 
-  if carState.stuckTime >= 4.5 or carState.offRouteTime >= 7.0 then
-    local recoveryReason = carState.stuckTime >= 4.5 and "STUCK" or "OFF_ROUTE"
-    if respawnCar(carIndex, car) then
-      carState.stuckTime = 0
-      carState.offRouteTime = 0
-      carState.routeCheckTimer = 0.55
-      carState.lastX = nil
-      carState.lastZ = nil
-      carState.targetIndex = nil
-      carState.targetRefresh = 0
-      carState.steer = 0
-      carState.routeChaseUntil = 0
-      logEvent("ARMAGEDDON_RECOVERY car=%d reason=%s health=%.1f",
-        carIndex, recoveryReason, carState.health)
+  if carState.stuckTime >= STUCK_TELEPORT_TIME or
+      carState.offRouteTime >= OFF_ROUTE_TELEPORT_TIME then
+    local recoveryReason = carState.stuckTime >= STUCK_TELEPORT_TIME
+      and "STUCK_10_SECONDS" or "OFF_ROUTE_10_SECONDS"
+    if teleportForRecovery(carIndex, car, carState, recoveryReason) then
       return true
     end
-    carState.stuckTime = math.min(carState.stuckTime, 3.0)
-    carState.offRouteTime = math.min(carState.offRouteTime, 5.0)
+    carState.stuckTime = math.min(carState.stuckTime, STUCK_TELEPORT_TIME - 1.0)
+    carState.offRouteTime = math.min(carState.offRouteTime, OFF_ROUTE_TELEPORT_TIME - 1.0)
   end
   return false
 end
@@ -1671,25 +1958,20 @@ end
 local function calculateAttackAim(car, target, carState)
   local speed = math.max(0, safe(car.speedMs))
   local separation = distance2(car.position, target.position)
-  local predictionTime = clamp(separation / math.max(17, speed), 0.25, 1.15)
+  local predictionTime = clamp(separation / math.max(22, speed + 8), 0.18, 0.95)
   local velocity = target.velocity
   local px = target.position.x + safe(velocity and velocity.x) * predictionTime
   local pz = target.position.z + safe(velocity and velocity.z) * predictionTime
-
   local targetFx, targetFz = normalize2(target.look.x, target.look.z)
   local targetRx, targetRz = targetFz, -targetFx
 
-  if carState.role == "flank_left" then
-    px = px - targetRx * 2.6 + targetFx * 1.4
-    pz = pz - targetRz * 2.6 + targetFz * 1.4
-  elseif carState.role == "flank_right" then
-    px = px + targetRx * 2.6 + targetFx * 1.4
-    pz = pz + targetRz * 2.6 + targetFz * 1.4
-  elseif carState.role == "brake_check" then
-    px = px + targetFx * 11.5
-    pz = pz + targetFz * 11.5
+  if separation > 16.0 and carState.role == "flank_left" then
+    px = px - targetRx * 2.1 + targetFx * 1.0
+    pz = pz - targetRz * 2.1 + targetFz * 1.0
+  elseif separation > 16.0 and carState.role == "flank_right" then
+    px = px + targetRx * 2.1 + targetFx * 1.0
+    pz = pz + targetRz * 2.1 + targetFz * 1.0
   end
-
   return px, pz, separation
 end
 
@@ -1728,8 +2010,47 @@ local function routeChaseAim(car, target, carState)
   return point.x, point.z
 end
 
+local function applyWallAvoidanceAim(car, carState, aimX, aimZ, dt)
+  carState.wallAvoidanceTimer = math.max(0, safe(carState.wallAvoidanceTimer) - dt)
+  local front, left, right = senseNearbyWalls(car, WALL_AVOIDANCE_LOOKAHEAD)
+
+  if front < WALL_AVOIDANCE_LOOKAHEAD * 0.82 then
+    local side
+    if math.abs(left - right) < 0.7 then
+      side = (safe(carState.ordinal, 1) % 2 == 0) and 1 or -1
+    else
+      side = left > right and 1 or -1
+    end
+    carState.wallAvoidanceSide = side
+    carState.wallAvoidanceTimer = 0.95
+  end
+  if carState.wallAvoidanceTimer <= 0 then return aimX, aimZ end
+
+  local side = safe(carState.wallAvoidanceSide, 1)
+  local chosenClearance = side > 0 and left or right
+  local alternateClearance = side > 0 and right or left
+  if chosenClearance < 3.0 and alternateClearance > chosenClearance + 0.8 then
+    side = -side
+    carState.wallAvoidanceSide = side
+  end
+
+  local fx, fz = normalize2(car.look.x, car.look.z)
+  local leftX, leftZ = -fz, fx
+  local forwardDistance = clamp(front * 0.52, 2.8, 7.5)
+  local lateralDistance = clamp((WALL_AVOIDANCE_LOOKAHEAD - front) * 0.48, 3.0, 6.0)
+  return car.position.x + fx * forwardDistance + leftX * side * lateralDistance,
+    car.position.z + fz * forwardDistance + leftZ * side * lateralDistance
+end
+
 local function updateAttacker(carIndex, car, carState, sim, dt)
-  if carState.targetIndex == nil or runtime.time >= safe(carState.targetRefresh) or
+  local player = ac.getCar(0)
+  local playerClose = targetIsAvailable(0) and player and player.isActive and
+    distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE
+  if playerClose then
+    carState.targetIndex = 0
+    carState.role = "ram"
+    carState.targetRefresh = runtime.time + 0.65
+  elseif carState.targetIndex == nil or runtime.time >= safe(carState.targetRefresh) or
       not targetIsAvailable(carState.targetIndex) then
     chooseTarget(carIndex, carState, car, sim)
   end
@@ -1740,49 +2061,36 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
     targetIndex = chooseTarget(carIndex, carState, car, sim)
     target = targetIndex ~= nil and ac.getCar(targetIndex) or nil
   end
-
   if not target then
-    -- Keep moving through the session instead of parking while the player is protected.
-    local fx, fz = normalize2(car.look.x, car.look.z)
-    setControls(carIndex, 0, 0.72, 0, 0)
+    setControls(carIndex, 0, 0.78, 0, 0)
     carState.steer = 0
     return
   end
 
-  local aimX, aimZ, targetSeparation = calculateAttackAim(car, target, carState)
+  local aimX, aimZ = calculateAttackAim(car, target, carState)
   local routeAimX, routeAimZ = routeChaseAim(car, target, carState)
   if routeAimX and routeAimZ then
     aimX, aimZ = routeAimX, routeAimZ
   end
+  aimX, aimZ = applyWallAvoidanceAim(car, carState, aimX, aimZ, dt)
+
   local dx = aimX - car.position.x
   local dz = aimZ - car.position.z
   local targetDistance = math.sqrt(dx * dx + dz * dz)
   if targetDistance < 0.5 then targetDistance = 0.5 end
-
   local fx, fz = normalize2(car.look.x, car.look.z)
   local alpha = signedAngle(fx, fz, dx / targetDistance, dz / targetDistance)
-  local curvature = 2 * math.sin(alpha) / math.max(4.5, targetDistance)
-  local steerTarget = clamp(curvature * 4.8 + alpha * 0.055, -1, 1)
-  local steerMix = clamp(dt * 5.5, 0, 1)
-  carState.steer = safe(carState.steer) + (steerTarget - safe(carState.steer)) * steerMix
+  local curvature = 2 * math.sin(alpha) / math.max(4.0, targetDistance)
+  local steerTarget = clamp(curvature * 5.8 + alpha * 0.09, -1, 1)
+  local steerMix = clamp(dt * 8.5, 0, 1)
+  carState.steer = safe(carState.steer) +
+    (steerTarget - safe(carState.steer)) * steerMix
 
-  if carState.role == "brake_check" and targetIndex == 0 then
-    if targetDistance < 7.0 and carState.brakeHold <= 0 then
-      carState.brakeHold = 1.45
-    end
-    if carState.brakeHold > 0 then
-      carState.brakeHold = math.max(0, carState.brakeHold - dt)
-      setControls(carIndex, carState.steer, 0, 1, 0.28)
-      return
-    end
-  end
-
-  local targetSpeed = clamp(safe(target.speedMs) + 15.0, ATTACK_SPEED_MIN, ATTACK_SPEED_MAX)
-  if targetDistance > 38 then targetSpeed = math.min(ATTACK_SPEED_MAX, targetSpeed + 4) end
-  if math.abs(alpha) > 1.65 then targetSpeed = math.min(targetSpeed, 23.0) end
-  if math.abs(alpha) > 2.25 then targetSpeed = math.min(targetSpeed, 15.0) end
-  -- Damaged bots keep their normal attack pace until health is critical.
-  -- At critical health, reduce the requested speed slightly; do not brake hard.
+  local targetSpeed = clamp(safe(target.speedMs) + 18.0,
+    ATTACK_SPEED_MIN, ATTACK_SPEED_MAX)
+  if targetDistance > 38 then targetSpeed = math.min(ATTACK_SPEED_MAX, targetSpeed + 5) end
+  if math.abs(alpha) > 1.65 then targetSpeed = math.min(targetSpeed, 29.0) end
+  if math.abs(alpha) > 2.25 then targetSpeed = math.min(targetSpeed, 21.0) end
   if carState.health <= CRITICAL_HEALTH_THRESHOLD then
     targetSpeed = math.min(targetSpeed, ATTACK_SPEED_MAX * CRITICAL_BOT_SPEED_RATIO)
   end
@@ -1791,19 +2099,20 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   local error = targetSpeed - speed
   local gas, brake
   if error >= 0 then
-    gas = clamp(0.48 + error * 0.045, 0, 1)
+    gas = clamp(0.66 + error * 0.05, 0.35, 1)
     brake = 0
   else
     gas = 0
-    brake = clamp(-error * 0.085, 0, 1)
+    brake = clamp(-error * 0.07, 0, 0.82)
   end
-  if targetDistance < 4.5 and carState.role ~= "brake_check" then
-    gas = math.max(gas, 0.72)
+  if targetDistance < 6.0 then
+    gas = math.max(gas, 0.78)
     brake = 0
   end
-
   setControls(carIndex, carState.steer, gas, brake, 0)
 end
+
+function Armageddon.start
 
 function Armageddon.start(sim, helpers)
   if runtime.active then return true end
@@ -1829,7 +2138,8 @@ function Armageddon.start(sim, helpers)
   runtime.player = {
     hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
     originalRestrictor = playerRestrictor, restrictorApplied = false,
-    appliedRestrictor = nil, fireActive = false, fireAccum = 0
+    appliedRestrictor = nil, fireActive = false, fireAccum = 0,
+    flipTimer = 0, stuckTime = 0, lastX = nil, lastZ = nil
   }
   -- Clear any throttle/brake override left by the previous Armageddon controller
   -- version once, then leave the player's controls untouched during normal play.
@@ -1939,8 +2249,11 @@ function Armageddon.update(sim, dt)
 
   local playerCar = ac.getCar(0)
   if playerCar and playerCar.isActive then
-    updateDeathState(0, playerCar, runtime.player, dt, true)
+    local playerHandled = updateDeathState(0, playerCar, runtime.player, dt, true)
     emitFireForCar(0, playerCar, runtime.player, dt)
+    if not playerHandled and runtime.player.phase == "active" then
+      recoverPlayerIfNeeded(playerCar, dt)
+    end
   end
 
   for _, carIndex in ipairs(runtime.aiOrder) do
@@ -1996,7 +2309,9 @@ function Armageddon.stop()
   runtime.active = false
   runtime.cars = {}
   runtime.player = { hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
-    originalRestrictor = 0, restrictorApplied = false, appliedRestrictor = nil, fireActive = false }
+    originalRestrictor = 0, restrictorApplied = false, appliedRestrictor = nil,
+    fireActive = false, fireAccum = 0, flipTimer = 0, stuckTime = 0,
+    lastX = nil, lastZ = nil }
   runtime.round = newRoundState()
   runtime.killBanner = nil
   runtime.fireEmitter = nil
