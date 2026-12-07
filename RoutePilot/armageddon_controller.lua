@@ -1192,8 +1192,8 @@ function Armageddon.start(sim, helpers)
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
   -- This game-level HUD callback stays alive when the RoutePilot app window
-  -- is collapsed or hidden. "apps-nonexclusive" keeps the stock AC HUD and
-  -- every other app rendering normally; Armageddon does not take over them.
+  -- is collapsed or hidden. Returning false lets CSP continue its normal UI
+  -- pass without requesting a second draw of every app window.
   local hudOK, hudHook = pcall(ui.onExclusiveHUD, function(mode)
     if mode == "game" then
       drawArmageddonScreenOverlay()
