@@ -48,9 +48,9 @@ local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
 local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
 local BOT_VS_BOT_SCORE_MULTIPLIER = 1.5
-local EXPLOSION_KICK_DURATION = 0.28
+local EXPLOSION_KICK_DURATION = 0.30
 local EXPLOSION_LAUNCH_SPEED = 5.0
-local EXPLOSION_TORQUE_PER_MASS = 15.0
+local EXPLOSION_TORQUE_PER_MASS = 18.0
 
 local defaults = { x = -1, y = -1 }
 local hudStorage = defaults
@@ -489,7 +489,12 @@ local function updateExplosionKick(carIndex, car, dt)
     return
   end
 
-  local impulse = kick.mass * EXPLOSION_TORQUE_PER_MASS * dt
+  local kickDt = math.min(dt, safe(kick.remaining))
+  if kickDt <= 0 then
+    runtime.explosionKicks[carIndex] = nil
+    return
+  end
+  local impulse = kick.mass * EXPLOSION_TORQUE_PER_MASS * kickDt
   local side = kick.side
   local rearPoint = vec3(side * 0.34, 0, -1.12)
   local frontPoint = vec3(-side * 0.34, 0, 1.12)
@@ -498,10 +503,10 @@ local function updateExplosionKick(carIndex, car, dt)
 
   -- Equal and opposite vertical forces create a short pitching/rolling couple
   -- without adding another large vertical impulse to the launch velocity.
-  pcall(physics.addForce, carIndex, rearPoint, true, upwardForce, true, -1)
-  pcall(physics.addForce, carIndex, frontPoint, true, downwardForce, true, -1)
+  pcall(physics.addForce, carIndex, rearPoint, true, upwardForce, false, -1)
+  pcall(physics.addForce, carIndex, frontPoint, true, downwardForce, false, -1)
 
-  kick.remaining = math.max(0, safe(kick.remaining) - dt)
+  kick.remaining = math.max(0, safe(kick.remaining) - kickDt)
   if kick.remaining <= 0 then
     runtime.explosionKicks[carIndex] = nil
   end
