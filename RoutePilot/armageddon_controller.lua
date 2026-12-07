@@ -1096,15 +1096,13 @@ local function spawnMedkit()
 
   local candidates = {}
   local player = ac.getCar(0)
-  if player and player.isActive and runtime.player.health < MAX_HEALTH and
-      runtime.player.phase == "active" then
+  if player and player.isActive and runtime.player.phase == "active" then
     candidates[#candidates + 1] = {index = 0, car = player}
   end
   for i = 1, #runtime.aiOrder do
     local index = runtime.aiOrder[i]
     local car, state = ac.getCar(index), runtime.cars[index]
-    if car and car.isActive and state and state.health < MAX_HEALTH and
-        state.phase == "active" then
+    if car and car.isActive and state and state.phase == "active" then
       candidates[#candidates + 1] = {index = index, car = car}
     end
   end
@@ -1114,11 +1112,17 @@ local function spawnMedkit()
     local anchor = candidates[math.random(1, #candidates)]
     local routeDistance, routeError =
       helpers.findRouteDistanceAtPosition(anchor.car.position, metrics, anchor.car.look)
-    if routeDistance ~= nil and safe(routeError, 999) <= 42 then
+    if routeDistance ~= nil and safe(routeError, 999) <= 30 then
       local sign = math.random() < 0.5 and -1 or 1
-      local offset = randomRange(16, 42) * sign
+      local offset = randomRange(13, 28) * sign
+      local itemRouteDistance = routeDistance + offset
+      if metrics.loop then
+        itemRouteDistance = itemRouteDistance % metrics.length
+      else
+        itemRouteDistance = clamp(itemRouteDistance, 0, metrics.length)
+      end
       local position, direction, segmentIndex, t =
-        helpers.sampleSpawnRoute(metrics, routeDistance + offset)
+        helpers.sampleSpawnRoute(metrics, itemRouteDistance)
       if position and direction and segmentIndex and t then
         local leftA, rightA = helpers.boundsAt(segmentIndex)
         local leftB, rightB = helpers.boundsAt(segmentIndex + 1)
@@ -1144,6 +1148,7 @@ local function spawnMedkit()
             local medkit = {
               id = round.nextMedkitId,
               x = candidate.x, y = candidate.y, z = candidate.z,
+              routeDistance = itemRouteDistance,
               createdAt = runtime.time, expiresAt = runtime.time + MEDKIT_LIFETIME,
               pulse = randomRange(0, 6.28)
             }
@@ -1225,11 +1230,32 @@ local function seekMedkit(carIndex, car, carState, dt)
   end
   if not best then return false end
 
-  local dx, dz = best.x - car.position.x, best.z - car.position.z
+  local aimX, aimZ = best.x, best.z
+  local helpers, metrics = runtime.helpers, runtime.routeMetrics
+  if bestDistance > 28 and best.routeDistance ~= nil and metrics and helpers and
+      type(helpers.findRouteDistanceAtPosition) == "function" and
+      type(helpers.sampleSpawnRoute) == "function" then
+    local carRouteDistance, routeError =
+      helpers.findRouteDistanceAtPosition(car.position, metrics, car.look)
+    if carRouteDistance ~= nil and safe(routeError, 999) <= 30 then
+      local delta = best.routeDistance - carRouteDistance
+      if metrics.loop then
+        delta = (delta + metrics.length * 0.5) % metrics.length - metrics.length * 0.5
+      end
+      local direction = delta >= 0 and 1 or -1
+      local lookAhead = math.min(math.abs(delta), clamp(math.abs(delta) * 0.45, 8, 18))
+      local routeAim = helpers.sampleSpawnRoute(metrics,
+        carRouteDistance + direction * lookAhead)
+      if routeAim then aimX, aimZ = routeAim.x, routeAim.z end
+    end
+  end
+
+  local dx, dz = aimX - car.position.x, aimZ - car.position.z
+  local aimDistance = math.sqrt(dx * dx + dz * dz)
   local fx, fz = normalize2(car.look.x, car.look.z)
-  local alpha = signedAngle(fx, fz, dx / math.max(0.5, bestDistance),
-    dz / math.max(0.5, bestDistance))
-  local curvature = 2 * math.sin(alpha) / math.max(4.5, bestDistance)
+  local alpha = signedAngle(fx, fz, dx / math.max(0.5, aimDistance),
+    dz / math.max(0.5, aimDistance))
+  local curvature = 2 * math.sin(alpha) / math.max(4.5, aimDistance)
   local steerTarget = clamp(curvature * 4.8 + alpha * 0.055, -1, 1)
   carState.steer = safe(carState.steer) +
     (steerTarget - safe(carState.steer)) * clamp(dt * 5.5, 0, 1)
@@ -1448,6 +1474,9 @@ restartRound = function()
       carState.lastX, carState.lastZ = car.position.x, car.position.z
       if physics and type(physics.setAIAggression) == "function" then
         pcall(physics.setAIAggression, carIndex, 0.95)
+      end
+      if physics and type(physics.setCarAutoShifter) == "function" then
+        pcall(physics.setCarAutoShifter, carIndex, true)
       end
     end
   end
