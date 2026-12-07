@@ -1405,7 +1405,7 @@ local function drawCareerScreen(screen)
   -- A large animated race report makes career progression the focal point.
   local report = view.lastReport or {}
   local reportTop = sectionY
-  local reportHeight = 218 * scale
+  local reportHeight = 252 * scale
   local reportMin = vec2(rightX, reportTop)
   local reportMax = vec2(rightX + rightWidth, reportTop + reportHeight)
   local reportPulse = 0.5 + 0.5 * math.sin(runtime.time * 4.1)
@@ -1472,8 +1472,12 @@ local function drawCareerScreen(screen)
     end
     ui.dwriteDrawTextClipped(detail, 9.5 * scale,
       vec2(cardMin.x + 9 * scale, cardTop + 19 * scale),
-      vec2(cardMax.x - 9 * scale, cardBottom - 19 * scale),
+      vec2(cardMax.x - 9 * scale, cardTop + 39 * scale),
       ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.96, 0.91, 0.82, 1))
+    ui.dwriteDrawTextClipped(tostring(contractReport.commentary or ""),
+      9.5 * scale, vec2(cardMin.x + 9 * scale, cardTop + 39 * scale),
+      vec2(cardMax.x - 9 * scale, cardBottom - 19 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.92, 0.83, 0.70, 1))
     ui.dwriteDrawTextClipped(
       (success and "+" or "") .. tostring(contractReport.bonus or 0) ..
         " РЕЙТИНГА   •   СЕРИЯ " .. tostring(contractReport.streak or 0),
@@ -1498,10 +1502,10 @@ local function drawCareerScreen(screen)
     local item = view.news[i]
     ui.drawRectFilled(vec2(rightX, y),
       vec2(rightX + rightWidth, y + 38 * scale),
-      i == 1 and rgbm(0.10, 0.17, 0.12, 0.90) or rgbm(0.055, 0.075, 0.085, 0.88), 5)
+      i == 1 and rgbm(0.16, 0.11, 0.055, 0.92) or rgbm(0.075, 0.065, 0.058, 0.90), 5)
     ui.drawRectFilled(vec2(rightX + 1 * scale, y + 5 * scale),
       vec2(rightX + 4 * scale, y + 33 * scale),
-      i == 1 and rgbm(0.28, 1.0, 0.44, 0.95) or rgbm(0.72, 0.52, 0.24, 0.9), 2)
+      i == 1 and rgbm(0.88, 0.58, 0.22, 0.95) or rgbm(0.72, 0.52, 0.24, 0.9), 2)
     ui.dwriteDrawTextClipped(item, 12.5 * scale,
       vec2(rightX + 12 * scale, y + 2 * scale),
       vec2(rightX + rightWidth - 10 * scale, y + 36 * scale),
