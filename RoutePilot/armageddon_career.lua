@@ -140,8 +140,10 @@ local function initialize()
     end
   end
   state.lastReport = {
-    rankBefore = storageValue("report_rank_before", 20),
-    rankAfter = storageValue("report_rank_after", 20),
+    rankBefore = math.min(DRIVER_COUNT,
+      tonumber(storageValue("report_rank_before", DRIVER_COUNT)) or DRIVER_COUNT),
+    rankAfter = math.min(DRIVER_COUNT,
+      tonumber(storageValue("report_rank_after", DRIVER_COUNT)) or DRIVER_COUNT),
     ratingBefore = storageValue("report_rating_before", 650),
     ratingAfter = storageValue("report_rating_after", 650),
     ratingDelta = storageValue("report_rating_delta", 0),
