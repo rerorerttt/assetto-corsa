@@ -1442,9 +1442,6 @@ local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
 local OUTER_ARROW_DETECTION_BACK=14.0
-local OUTER_ARROW_ENTRY_HIDE_BASE=22.0
-local OUTER_ARROW_ENTRY_HIDE_SPEED=0.55
-local OUTER_ARROW_ENTRY_HIDE_MAX=65.0
 local OUTER_ARROW_EXIT_CLEARANCE=18.0
 local OUTER_ARROW_MIN_STRAIGHT_GAP=120.0
 local OUTER_ARROW_MAX_GROUPS=3
@@ -1772,14 +1769,20 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
 end
 
 local function selectPathCornerGroups(
-    groups,progressDistance,metrics,playerPosition,entryHideDistance)
+    groups,progressDistance,metrics,playerPosition)
   if #groups==0 then return {} end
+
   local candidates={}
   for _,group in ipairs(groups) do
     local startGap=group.startDistance-progressDistance
     local endGap=group.endDistance-progressDistance
+    -- Retain the active bend until the route progress has passed its end.
+    -- This prevents the selector from hiding the current bend and every
+    -- following bend on tracks where corners are close together.
     if endGap>=-OUTER_ARROW_EXIT_CLEARANCE then
-      candidates[#candidates+1]={group=group,startGap=startGap,endGap=endGap}
+      candidates[#candidates+1]={
+        group=group,startGap=startGap,endGap=endGap,
+      }
     end
   end
   if #candidates==0 then return {} end
@@ -1790,42 +1793,31 @@ local function selectPathCornerGroups(
     local straightDistance=flatDist(playerPosition,marker.point)
     local routeDistance=math.max(0.0,candidate.startGap)
     local detour=routeDistance-straightDistance
-    -- Route progress disambiguates the branch. This is only a sanity check
-    -- for a wildly indirect candidate, not a tight chord-distance cutoff.
     local allowedDetour=math.max(80.0,math.min(220.0,routeDistance*0.65))
     return detour<=allowedDetour
   end
 
-  local selected={}
-  local previousEndDistance=nil
-  for _,candidate in ipairs(candidates) do
-    local nearOrEntered=candidate.startGap<=entryHideDistance
-    local gap=previousEndDistance and
-      (candidate.startGap-previousEndDistance) or math.huge
-    local allowed=#selected==0 and previousEndDistance==nil
-      or gap>=OUTER_ARROW_MIN_STRAIGHT_GAP
+  -- The nearest non-passed group is always the primary group. Route progress
+  -- already identifies which branch the car is following, so do not discard
+  -- this group because it is close or because a hairpin has a short chord.
+  local selected={candidates[1].group}
+  local previousEndDistance=candidates[1].endGap
 
-    if not nearOrEntered and allowed then
-      -- The first upcoming corner is already selected by continuous route
-      -- progress: never reject a real hairpin just because its chord is short.
-      -- Use the spatial sanity check only for additional distant corners.
-      local firstUpcoming=#selected==0 and previousEndDistance==nil
-      if firstUpcoming or spatiallyOnApproach(candidate) then
+  -- Only additional distant groups need a long straight between corners.
+  -- This keeps the next real bend visible without filling the whole route
+  -- with arrows around a sequence of closely-spaced turns.
+  for index=2,#candidates do
+    local candidate=candidates[index]
+    local straightGap=candidate.startGap-previousEndDistance
+    if straightGap>=OUTER_ARROW_MIN_STRAIGHT_GAP then
+      if spatiallyOnApproach(candidate) then
         selected[#selected+1]=candidate.group
-        previousEndDistance=candidate.endGap
         if #selected>=OUTER_ARROW_MAX_GROUPS then break end
-      else
-        -- A topologically next but spatially remote bend blocks turns behind it.
-        previousEndDistance=candidate.endGap
-      end
-    else
-      -- Hide a bend at entry, but allow a later bend after a genuinely long
-      -- straight instead of suppressing every arrow on the whole horizon.
-      if not previousEndDistance or candidate.endGap>previousEndDistance then
-        previousEndDistance=candidate.endGap
       end
     end
+    previousEndDistance=candidate.endGap
   end
+
   return selected
 end
 
@@ -1965,9 +1957,7 @@ render.on('main.track.transparent', function()
           arrowIndices,arrowProgress.distance,arrowMetrics)
         outerCornerGroups=selectPathCornerGroups(
           pathCornerGroups,arrowProgress.distance,arrowMetrics,player.position,
-          clamp(OUTER_ARROW_ENTRY_HIDE_BASE
-            +arrowSpeed*OUTER_ARROW_ENTRY_HIDE_SPEED,
-            OUTER_ARROW_ENTRY_HIDE_BASE,OUTER_ARROW_ENTRY_HIDE_MAX))
+          player.position)
       end
       for _,group in ipairs(outerCornerGroups) do
         for _,marker in ipairs(group.markers) do
@@ -2593,14 +2583,10 @@ function windowMain(dt)
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
-        local logButtonGap=4
-        local logButtonWidth=math.max(1,(ui.availableSpaceX()-logButtonGap)*0.5)
-        if stateButton("Включить логи",vec2(logButtonWidth,28),state.logsEnabled) then
-          setLogsEnabled(true)
-        end
-        ui.sameLine(0,logButtonGap)
-        if stateButton("Отключить логи",vec2(logButtonWidth,28),not state.logsEnabled) then
-          setLogsEnabled(false)
+        local logButtonLabel=state.logsEnabled and "Отключить логи" or "Включить логи"
+        if stateButton(logButtonLabel,vec2(ui.availableSpaceX(),28),
+            not state.logsEnabled) then
+          setLogsEnabled(not state.logsEnabled)
         end
         ui.text(state.logsEnabled and
           "Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика." or
