@@ -46,6 +46,8 @@ local OFF_ROUTE_TELEPORT_TIME = 10.0
 local FLIP_RECOVERY_TIME = 10.0
 local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
+local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
+local BOT_VS_BOT_SCORE_MULTIPLIER = 1.5
 
 local defaults = { x = -1, y = -1 }
 local hudStorage = defaults
@@ -228,8 +230,10 @@ local function awardRoundKill(killerIndex, victimIndex)
   if victimIndex == 0 then entry.playerKills = safe(entry.playerKills) + 1 end
 
   local round = runtime.round
-  local multiplier = round.doublePointsUntil > runtime.time and 2 or 1
-  local award = KILL_POINTS * multiplier
+  local aiVsAiKill = killerIndex > 0 and victimIndex > 0
+  local duelMultiplier = aiVsAiKill and BOT_VS_BOT_SCORE_MULTIPLIER or 1.0
+  local eventMultiplier = round.doublePointsUntil > runtime.time and 2 or 1
+  local award = math.floor(KILL_POINTS * eventMultiplier * duelMultiplier + 0.5)
   entry.points = entry.points + award
 
   if runtime.time - entry.lastKillAt <= DOUBLE_KILL_WINDOW then
@@ -241,21 +245,30 @@ local function awardRoundKill(killerIndex, victimIndex)
 
   addRoundHighlight(string.format("%s уничтожил %s  +%d",
     entry.name, victim.name, award), 2)
-  if multiplier > 1 then
+  if aiVsAiKill then
+    addRoundHighlight(string.format("БОНУС ЗА БОЙ БОТОВ: %s  ×%.1f",
+      entry.name, duelMultiplier), 3)
+  end
+  if eventMultiplier > 1 then
     addRoundHighlight("ДВОЙНЫЕ ОЧКИ: " .. entry.name, 5)
   end
 
+  local streakScale = duelMultiplier
   if entry.killStreak == 2 then
-    entry.points = entry.points + DOUBLE_KILL_BONUS
+    local bonus = math.floor(DOUBLE_KILL_BONUS * streakScale + 0.5)
+    entry.points = entry.points + bonus
     addRoundHighlight("ДВОЙНОЕ УБИЙСТВО! " .. entry.name, 5)
   elseif entry.killStreak == 3 then
-    entry.points = entry.points + TRIPLE_KILL_BONUS
+    local bonus = math.floor(TRIPLE_KILL_BONUS * streakScale + 0.5)
+    entry.points = entry.points + bonus
     addRoundHighlight("ТРОЙНОЕ УБИЙСТВО! " .. entry.name, 6)
   elseif entry.killStreak == 4 then
-    entry.points = entry.points + 150
+    local bonus = math.floor(150 * streakScale + 0.5)
+    entry.points = entry.points + bonus
     addRoundHighlight("RAMPAGE! ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД: " .. entry.name, 7)
   elseif entry.killStreak >= 5 then
-    entry.points = entry.points + 200
+    local bonus = math.floor(200 * streakScale + 0.5)
+    entry.points = entry.points + bonus
     addRoundHighlight("НЕОСТАНОВИМЫЙ: " .. entry.name ..
       " — " .. tostring(entry.killStreak) .. " УБИЙСТВ ПОДРЯД", 7)
   end
@@ -282,8 +295,9 @@ local function awardRoundKill(killerIndex, victimIndex)
     round.eventUntil = runtime.time
   end
 
-  logEvent("ARMAGEDDON_SCORE_KILL killer=%d victim=%d points=%d streak=%d",
-    killerIndex, victimIndex, entry.points, entry.killStreak)
+  logEvent("ARMAGEDDON_SCORE_KILL killer=%d victim=%d ai_vs_ai=%s duel_multiplier=%.2f points=%d streak=%d",
+    killerIndex, victimIndex, tostring(aiVsAiKill), duelMultiplier,
+    entry.points, entry.killStreak)
 end
 
 local function updateRoundSurvival()
@@ -408,6 +422,38 @@ local function triggerKillBanner(victimIndex)
   logEvent("ARMAGEDDON_PLAYER_KILL victim=%d", victimIndex)
 end
 
+local function emitExplosionForCar(carIndex, car)
+  if not car or not car.isActive or not car.position then return end
+
+  local centerY = math.max(0.55, safe(car.aabbCenter and car.aabbCenter.y) + 0.42)
+  local position = vec3(car.position.x, car.position.y + centerY, car.position.z)
+  local velocity = car.velocity or vec3(0, 0, 0)
+  local burstVelocity = vec3(
+    safe(velocity.x) * 0.18,
+    math.max(2.6, safe(velocity.y) + 2.6),
+    safe(velocity.z) * 0.18)
+
+  if runtime.explosionFlameEmitter and
+      type(runtime.explosionFlameEmitter.emit) == "function" then
+    pcall(runtime.explosionFlameEmitter.emit,
+      runtime.explosionFlameEmitter, position, burstVelocity, 14)
+  end
+  if runtime.explosionSparksEmitter and
+      type(runtime.explosionSparksEmitter.emit) == "function" then
+    pcall(runtime.explosionSparksEmitter.emit,
+      runtime.explosionSparksEmitter, position, burstVelocity, 30)
+  end
+  if runtime.explosionSmokeEmitter and
+      type(runtime.explosionSmokeEmitter.emit) == "function" then
+    pcall(runtime.explosionSmokeEmitter.emit,
+      runtime.explosionSmokeEmitter, position, burstVelocity, 12)
+  end
+
+  logEvent("ARMAGEDDON_EXPLOSION car=%d particles=%s",
+    carIndex, tostring(runtime.explosionFlameEmitter ~= nil or
+      runtime.explosionSparksEmitter ~= nil or runtime.explosionSmokeEmitter ~= nil))
+end
+
 local function damageCar(carIndex, sourceIndex, amount)
   local carState = carIndex == 0 and runtime.player or runtime.cars[carIndex]
   if not carState or carState.phase ~= "active" or carState.health <= 0 then return end
@@ -436,6 +482,7 @@ local function damageCar(carIndex, sourceIndex, amount)
       carState.revengeTargetIndex = sourceIndex
       carState.revengeUntil = runtime.time + 32.0
     end
+    emitExplosionForCar(carIndex, ac.getCar(carIndex))
     carState.phase = "stopping"
     carState.wait = 0
     recordParticipantDeath(carIndex)
@@ -524,6 +571,9 @@ local function collisionCallback(carIndex)
   if stateB and stateB.targetIndex == carIndex then approachB = approachB + 0.65 end
 
   local impactDamage = clamp((relativeImpact - MIN_IMPACT_SPEED) / 7.0, 0.16, 1.65)
+  local aiVsAiCollision = carIndex > 0 and otherIndex > 0
+  local duelDamageMultiplier = aiVsAiCollision
+    and BOT_VS_BOT_DAMAGE_MULTIPLIER or 1.0
   local damageA, damageB
   if approachA >= 2.4 and approachA > approachB * 1.5 then
     damageA, damageB = 0, impactDamage
@@ -545,13 +595,15 @@ local function collisionCallback(carIndex)
     local pressure = safe(runtime.round and runtime.round.difficultyPressure, 1.0)
     local sourceMultiplier = otherIndex > 0
       and BOT_ATTACK_DAMAGE_MULTIPLIER * pressure or 1.0
-    damageCar(carIndex, otherIndex, damageA * sourceMultiplier)
+    damageCar(carIndex, otherIndex,
+      damageA * sourceMultiplier * duelDamageMultiplier)
   end
   if damageB > 0.05 then
     local pressure = safe(runtime.round and runtime.round.difficultyPressure, 1.0)
     local sourceMultiplier = carIndex > 0
       and BOT_ATTACK_DAMAGE_MULTIPLIER * pressure or 1.0
-    damageCar(otherIndex, carIndex, damageB * sourceMultiplier)
+    damageCar(otherIndex, carIndex,
+      damageB * sourceMultiplier * duelDamageMultiplier)
   end
 end
 
@@ -916,10 +968,39 @@ local function drawArmageddonScreenOverlay()
       end
       if runtime.round and runtime.round.phase == "playing" then
         if runtime.round.eventText and runtime.time < safe(runtime.round.eventUntil) then
+          local eventWidth = math.min(screen.x - 48, 1120)
+          local eventHeight = 58
+          local eventLeft = (screen.x - eventWidth) * 0.5
+          local eventTop = screen.y * 0.61
+          local eventMin = vec2(eventLeft, eventTop)
+          local eventMax = vec2(eventLeft + eventWidth, eventTop + eventHeight)
+          ui.drawRectFilled(
+            vec2(eventLeft - 3, eventTop + 3),
+            vec2(eventLeft + eventWidth + 3, eventTop + eventHeight + 4),
+            rgbm(0, 0, 0, 0.72), 9)
+          ui.drawRectFilled(eventMin, eventMax, rgbm(0.018, 0.024, 0.03, 0.93), 8)
+          ui.drawRect(eventMin, eventMax, rgbm(0.0, 0.0, 0.0, 1.0), 8, nil, 3)
+          ui.drawRect(
+            vec2(eventLeft + 2, eventTop + 2),
+            vec2(eventLeft + eventWidth - 2, eventTop + eventHeight - 2),
+            rgbm(0.58, 0.34, 0.08, 0.95), 7, nil, 1)
+          local textMin = vec2(eventLeft + 14, eventTop + 8)
+          local textMax = vec2(eventLeft + eventWidth - 14, eventTop + eventHeight - 8)
           ui.dwriteDrawTextClipped(runtime.round.eventText, 18,
-            vec2(20, 24), vec2(screen.x - 20, 62),
-            ui.Alignment.Center, ui.Alignment.Center, false,
-            rgbm(1.0, 0.78, 0.28, 1))
+            vec2(textMin.x - 2, textMin.y), vec2(textMax.x - 2, textMax.y),
+            ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0, 0, 0, 1))
+          ui.dwriteDrawTextClipped(runtime.round.eventText, 18,
+            vec2(textMin.x + 2, textMin.y), vec2(textMax.x + 2, textMax.y),
+            ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0, 0, 0, 1))
+          ui.dwriteDrawTextClipped(runtime.round.eventText, 18,
+            vec2(textMin.x, textMin.y - 2), vec2(textMax.x, textMax.y - 2),
+            ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0, 0, 0, 1))
+          ui.dwriteDrawTextClipped(runtime.round.eventText, 18,
+            vec2(textMin.x, textMin.y + 2), vec2(textMax.x, textMax.y + 2),
+            ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0, 0, 0, 1))
+          ui.dwriteDrawTextClipped(runtime.round.eventText, 18,
+            textMin, textMax, ui.Alignment.Center, ui.Alignment.Center, false,
+            rgbm(1.0, 0.82, 0.48, 1))
         end
         drawMedkits(screen)
         drawOpponentHealthBars(screen)
@@ -2439,14 +2520,48 @@ function Armageddon.start(sim, helpers)
   releaseControls(0)
   runtime.killBanner = nil
   runtime.fireEmitter = nil
+  runtime.explosionFlameEmitter = nil
+  runtime.explosionSparksEmitter = nil
+  runtime.explosionSmokeEmitter = nil
   if ac.Particles and type(ac.Particles.Flame) == "function" then
     local flameOK, emitter = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.48, 0.08, 0.92),
-      size = 0.68,
-      temperatureMultiplier = 1.15,
-      flameIntensity = 1.4
+      size = 2.65,
+      temperatureMultiplier = 1.22,
+      flameIntensity = 2.35
     })
     if flameOK then runtime.fireEmitter = emitter end
+
+    local burstFlameOK, burstFlame = pcall(ac.Particles.Flame, {
+      color = rgbm(1.0, 0.62, 0.16, 1.0),
+      size = 3.8,
+      temperatureMultiplier = 1.3,
+      flameIntensity = 2.8
+    })
+    if burstFlameOK then runtime.explosionFlameEmitter = burstFlame end
+  end
+  if ac.Particles and type(ac.Particles.Sparks) == "function" then
+    local sparksOK, sparks = pcall(ac.Particles.Sparks, {
+      color = rgbm(1.0, 0.62, 0.18, 1.0),
+      life = 1.7,
+      size = 0.52,
+      directionSpread = 1.35,
+      positionSpread = 0.5
+    })
+    if sparksOK then runtime.explosionSparksEmitter = sparks end
+  end
+  if ac.Particles and type(ac.Particles.Smoke) == "function" then
+    local smokeOK, smoke = pcall(ac.Particles.Smoke, {
+      color = rgbm(0.10, 0.085, 0.065, 0.88),
+      colorConsistency = 0.8,
+      thickness = 0.95,
+      life = 2.1,
+      size = 1.35,
+      spreadK = 1.4,
+      growK = 1.8,
+      targetYVelocity = 0.65
+    })
+    if smokeOK then runtime.explosionSmokeEmitter = smoke end
   end
   runtime.time = 0
   runtime.playerProtection = 0
@@ -2610,6 +2725,9 @@ function Armageddon.stop()
   runtime.round = newRoundState()
   runtime.killBanner = nil
   runtime.fireEmitter = nil
+  runtime.explosionFlameEmitter = nil
+  runtime.explosionSparksEmitter = nil
+  runtime.explosionSmokeEmitter = nil
   runtime.pairHitTimes = {}
   runtime.originalAggression = {}
   runtime.aiOrder = {}
