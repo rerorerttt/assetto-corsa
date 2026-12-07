@@ -474,7 +474,12 @@ function Career.completeRound(results, carToDriver)
       -- A win against a field of established drivers must visibly move a newcomer
       -- through the standings, rather than awarding a token number of rating points.
       if id == PLAYER_ID and place == 1 then
-        delta = math.max(delta, 125)
+        local playerRankAtStart = previousRanks[PLAYER_ID]
+        local winFloor = playerRankAtStart >= 90 and 125 or
+          (playerRankAtStart >= 75 and 110 or
+          (playerRankAtStart >= 50 and 95 or
+          (playerRankAtStart >= 25 and 80 or 65)))
+        delta = math.max(delta, winFloor)
       end
       delta = math.floor(clamp(delta, -110, 150))
 
