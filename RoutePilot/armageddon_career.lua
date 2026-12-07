@@ -231,11 +231,31 @@ function Career.beginRound(gridCount)
   end
   state.gridIds = {}
   state.huntPlayer = {}
-  for slot = 1, math.max(0, gridCount or 0) do
-    state.gridIds[slot] = Career.driverForSlot(slot)
-  end
-
   local playerRank = state.drivers[PLAYER_ID].rank
+  local candidates = {}
+  local ranking = sortDrivers()
+  for i = 1, #ranking do
+    local id = ranking[i]
+    if id ~= PLAYER_ID then
+      local driver = getDriver(id)
+      candidates[#candidates + 1] = {
+        id = id, distance = math.abs(driver.rank - playerRank), rank = driver.rank
+      }
+    end
+  end
+  table.sort(candidates, function(a, b)
+    if a.distance ~= b.distance then return a.distance < b.distance end
+    return a.rank < b.rank
+  end)
+  local selected = {}
+  for i = 1, math.min(gridCount, #candidates) do
+    selected[#selected + 1] = candidates[i].id
+  end
+  table.sort(selected, function(a, b)
+    return state.drivers[a].rank < state.drivers[b].rank
+  end)
+  for slot = 1, #selected do state.gridIds[slot] = selected[slot] end
+
   local eligible = {}
   for slot = 1, #state.gridIds do
     local id = state.gridIds[slot]
