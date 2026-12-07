@@ -1257,7 +1257,8 @@ local function drawCareerScreen(screen)
       vec2(panelX + 94 * scale, y + rowHeight - 2 * scale),
       ui.Alignment.Start, ui.Alignment.Center, false,
       item.player and rgbm(0.58, 1.0, 0.65, 1) or rgbm(0.68, 0.75, 0.71, 1))
-    ui.dwriteDrawTextClipped(item.name, 12.5 * scale,
+    local driverLabel = item.player and item.name or (item.name .. "  •  " .. item.style)
+    ui.dwriteDrawTextClipped(driverLabel, 11.5 * scale,
       vec2(panelX + 98 * scale, y + 2 * scale),
       vec2(panelX + leftWidth - 112 * scale, y + rowHeight - 2 * scale),
       ui.Alignment.Start, ui.Alignment.Center, false,
