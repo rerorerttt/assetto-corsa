@@ -1452,14 +1452,11 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
--- New groups enter the display queue while the corner is still well ahead.
--- Once visible, they remain until the whole group plus a short safety tail
--- has been passed. All real groups in the horizon are kept; the route-group
--- builder already merges nearby pieces of the same corner.
-local OUTER_ARROW_SHARP_CURVATURE=0.0035
-local OUTER_ARROW_MIN_DISPLAY_DISTANCE=180.0
-local OUTER_ARROW_SHARP_LOOKAHEAD=900.0
-local OUTER_ARROW_MILD_LOOKAHEAD=1800.0
+-- Hide only a farther group whose arrows physically overlap a nearer group
+-- while pointing in the opposite direction. Nearby route groups are never
+-- discarded by a count or distance quota.
+local OUTER_ARROW_REVERSE_OVERLAP_DISTANCE=18.0
+local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
 local OUTER_ARROW_PASSED_TAIL=45.0
 
 local function getArrowRouteMetrics()
@@ -1649,6 +1646,33 @@ local function routeGapToCornerGroup(group,progressDistance,metrics)
   return gap,false,endGap
 end
 
+local function groupsOverlapInOppositeDirections(nearGroup,farGroup)
+  local nearMarkers=nearGroup.markers or {}
+  local farMarkers=farGroup.markers or {}
+  local maxDistanceSq=OUTER_ARROW_REVERSE_OVERLAP_DISTANCE
+    *OUTER_ARROW_REVERSE_OVERLAP_DISTANCE
+
+  -- Compare the actual world-space arrow paths, not route indices or lap
+  -- distances. This catches nearby parallel/returning sections even when
+  -- they are hundreds or thousands of route metres apart.
+  for nearIndex=1,#nearMarkers,2 do
+    local nearMarker=nearMarkers[nearIndex]
+    for farIndex=1,#farMarkers,2 do
+      local farMarker=farMarkers[farIndex]
+      local dx=nearMarker.point.x-farMarker.point.x
+      local dz=nearMarker.point.z-farMarker.point.z
+      if dx*dx+dz*dz<=maxDistanceSq then
+        local directionDot=nearMarker.tx*farMarker.tx
+          +nearMarker.tz*farMarker.tz
+        if directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT then
+          return true
+        end
+      end
+    end
+  end
+  return false
+end
+
 local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   local candidates={}
   local previous=state.arrowVisibleGroupKeys or {}
@@ -1663,55 +1687,48 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
       group,progressDistance,metrics)
     local wasVisible=previous[group.key]==true
 
-    -- Keep an entered group through its final segment and a 45 m exit tail.
-    -- The distance test is more reliable than an index-only test when the
-    -- car slides across the route and nearest-segment acquisition advances.
+    -- Every nearby/upcoming group is admitted. Once shown, a group remains
+    -- locked until its final segment and the small exit tail are passed.
     if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
       candidates[#candidates+1]={
         group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
         locked=true,
       }
     elseif isCurrent then
-      -- Also show the current corner if the app/route was acquired mid-turn.
       candidates[#candidates+1]={
         group=group,gap=0.0,locked=true,
       }
-    elseif gap>=OUTER_ARROW_MIN_DISPLAY_DISTANCE and gap<math.huge then
+    elseif gap<math.huge then
       candidates[#candidates+1]={
         group=group,gap=gap,locked=false,
       }
     end
   end
 
-  if #candidates==0 then
-    state.arrowVisibleGroupKeys={}
-    return {}
-  end
-
   table.sort(candidates,function(a,b)
     return a.gap<b.gap
   end)
 
-  -- The nearest upcoming bend determines the preview range. Every genuine
-  -- corner inside that range is retained; no "sharp = one group" cutoff.
-  local firstUpcoming=nil
-  for _,candidate in ipairs(candidates) do
-    if not candidate.locked then
-      firstUpcoming=candidate
-      break
-    end
-  end
-  local horizon=OUTER_ARROW_MILD_LOOKAHEAD
-  if firstUpcoming
-      and (firstUpcoming.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE then
-    horizon=math.max(OUTER_ARROW_MIN_DISPLAY_DISTANCE,
-      OUTER_ARROW_SHARP_LOOKAHEAD)
-  end
-
+  -- Keep every group unless a farther, not-yet-shown group occupies the
+  -- same physical area while its arrows point against the nearer group's
+  -- direction. Route distance is deliberately irrelevant to this test.
   local selected={}
+  local kept={}
   for _,candidate in ipairs(candidates) do
-    if candidate.locked or candidate.gap<=horizon then
+    local confusing=false
+    if not candidate.locked then
+      for _,nearer in ipairs(kept) do
+        if groupsOverlapInOppositeDirections(
+            nearer.group,candidate.group) then
+          confusing=true
+          break
+        end
+      end
+    end
+
+    if not confusing then
       selected[#selected+1]=candidate.group
+      kept[#kept+1]=candidate
       nextVisible[candidate.group.key]=true
     end
   end
