@@ -1457,7 +1457,10 @@ local OUTER_ARROW_GROUP_GAP=15.0
 -- discarded by a count or distance quota.
 -- Reject route sections whose forward arrow direction is opposite to the
 -- direction of the route segment currently acquired under the car.
-local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
+-- An arrow must face into the forward half-plane of the current route
+-- direction. Per-marker testing below avoids a group average masking reverse
+-- arrows on a curved section.
+local OUTER_ARROW_REVERSE_DIRECTION_DOT=0.0
 local OUTER_ARROW_PASSED_TAIL=45.0
 
 local function getArrowRouteMetrics()
@@ -1647,32 +1650,51 @@ local function routeGapToCornerGroup(group,progressDistance,metrics)
   return gap,false,endGap
 end
 
-local function buildArrowGroupDirections(groups)
-  -- A group can contain many markers along a curved section. Its mean tangent
-  -- describes the direction in which that complete section is travelled.
-  -- This is cached with the static arrow geometry, not recalculated per frame.
+local function buildArrowGroupPointingIndex(groups)
+  -- Cache exact forward-pointing relationships between arrow groups. A source
+  -- arrow points at a target group only when target markers lie in a narrow
+  -- cone in front of it. There is deliberately no route-distance limit.
+  local minimumDistanceSq=9.0
+  local minimumForwardDot=0.94
+  local maximumSideDot=0.34
   for _,group in ipairs(groups) do
-    local directionX,directionZ=0.0,0.0
-    for _,marker in ipairs(group.markers or {}) do
-      directionX=directionX+marker.tx
-      directionZ=directionZ+marker.tz
-    end
-    local magnitude=math.sqrt(directionX*directionX+directionZ*directionZ)
-    if magnitude<0.001 then
-      local index=group.peakIndex or group.firstIndex
-      local a=index and state.nodes[index] or nil
-      local b=index and segEnd(index) or nil
-      if a and b then
-        directionX,directionZ=normalize2(b.x-a.x,b.z-a.z)
-      else
-        directionX,directionZ=0.0,0.0
+    group.pointsToKeys={}
+  end
+
+  for sourceIndex=1,#groups do
+    local source=groups[sourceIndex]
+    local sourceMarkers=source.markers or {}
+    for targetIndex=1,#groups do
+      if targetIndex~=sourceIndex then
+        local target=groups[targetIndex]
+        local found=false
+        for sourceMarkerIndex=1,#sourceMarkers,2 do
+          local sourceMarker=sourceMarkers[sourceMarkerIndex]
+          for targetMarkerIndex=1,#(target.markers or {}),2 do
+            local targetMarker=target.markers[targetMarkerIndex]
+            local dx=targetMarker.point.x-sourceMarker.point.x
+            local dz=targetMarker.point.z-sourceMarker.point.z
+            local distanceSq=dx*dx+dz*dz
+            if distanceSq>minimumDistanceSq then
+              local inverseDistance=1.0/math.sqrt(distanceSq)
+              local directionX=dx*inverseDistance
+              local directionZ=dz*inverseDistance
+              local forwardDot=sourceMarker.tx*directionX
+                +sourceMarker.tz*directionZ
+              local sideDot=math.abs(
+                sourceMarker.tx*directionZ-sourceMarker.tz*directionX)
+              if forwardDot>=minimumForwardDot
+                  and sideDot<=maximumSideDot then
+                source.pointsToKeys[target.key]=true
+                found=true
+                break
+              end
+            end
+          end
+          if found then break end
+        end
       end
-    else
-      directionX=directionX/magnitude
-      directionZ=directionZ/magnitude
     end
-    group.routeDirectionX=directionX
-    group.routeDirectionZ=directionZ
   end
 end
 
@@ -1693,27 +1715,34 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     local gap,isCurrent,endGap=routeGapToCornerGroup(
       group,progressDistance,metrics)
     local wasVisible=previous[group.key]==true
-    local directionDot=(group.routeDirectionX or focusTX)*focusTX
-      +(group.routeDirectionZ or focusTZ)*focusTZ
-    local isOppositeDirection=
-      directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
+    local visibleMarkerIndices={}
+    for markerIndex,marker in ipairs(group.markers or {}) do
+      local directionDot=marker.tx*focusTX+marker.tz*focusTZ
+      if directionDot>OUTER_ARROW_REVERSE_DIRECTION_DOT then
+        visibleMarkerIndices[#visibleMarkerIndices+1]=markerIndex
+      end
+    end
+    group.visibleMarkerIndices=visibleMarkerIndices
+    local hasForwardArrows=#visibleMarkerIndices>0
 
-    -- The current/previously entered section is never dropped before its end.
-    -- New sections are admitted only when they travel in the same general
-    -- direction as the currently acquired route segment.
-    if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
-      candidates[#candidates+1]={
-        group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
-        locked=true,
-      }
-    elseif isCurrent then
-      candidates[#candidates+1]={
-        group=group,gap=0.0,locked=true,
-      }
-    elseif not isOppositeDirection and gap<math.huge then
-      candidates[#candidates+1]={
-        group=group,gap=gap,locked=false,
-      }
+    -- Reverse-facing arrows are rejected per marker, including inside an
+    -- already visible group. This cannot be bypassed by the keep-until-passed
+    -- state or hidden by averaging directions across a curved group.
+    if hasForwardArrows then
+      if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
+        candidates[#candidates+1]={
+          group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
+          locked=true,
+        }
+      elseif isCurrent then
+        candidates[#candidates+1]={
+          group=group,gap=0.0,locked=true,
+        }
+      elseif gap<math.huge then
+        candidates[#candidates+1]={
+          group=group,gap=gap,locked=false,
+        }
+      end
     end
   end
 
@@ -1721,12 +1750,26 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  -- No proximity or overlap test: the only rejected groups are those
-  -- facing against the currently travelled route direction.
+  -- When a nearer arrow points directly into a farther arrow group, keep the
+  -- farther corner as the useful destination and suppress the redundant lead-in.
   local selected={}
-  for _,candidate in ipairs(candidates) do
-    selected[#selected+1]=candidate.group
-    nextVisible[candidate.group.key]=true
+  for candidateIndex,candidate in ipairs(candidates) do
+    local pointsToFartherGroup=false
+    if not candidate.locked then
+      for fartherIndex=candidateIndex+1,#candidates do
+        local farther=candidates[fartherIndex]
+        if candidate.group.pointsToKeys
+            and candidate.group.pointsToKeys[farther.group.key] then
+          pointsToFartherGroup=true
+          break
+        end
+      end
+    end
+
+    if not pointsToFartherGroup then
+      selected[#selected+1]=candidate.group
+      nextVisible[candidate.group.key]=true
+    end
   end
 
   state.arrowVisibleGroupKeys=nextVisible
@@ -1871,7 +1914,7 @@ render.on('main.track.transparent', function()
         -- segment and the small distance queue are evaluated each frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
           local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
-          buildArrowGroupDirections(allGroups)
+          buildArrowGroupPointingIndex(allGroups)
           for _,group in ipairs(allGroups) do
             for _,marker in ipairs(group.markers) do
               marker.quads=makeChevronQuads(marker,0.36)
@@ -1896,7 +1939,7 @@ render.on('main.track.transparent', function()
         end
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
-          for arrowIndex=1,#group.markers do
+          for _,arrowIndex in ipairs(group.visibleMarkerIndices or {}) do
             drawVerticalChevron(group.markers[arrowIndex],color)
           end
         end
