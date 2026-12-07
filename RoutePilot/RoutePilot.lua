@@ -1442,7 +1442,6 @@ local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
 local OUTER_ARROW_DETECTION_BACK=14.0
-local OUTER_ARROW_EXIT_CLEARANCE=18.0
 local OUTER_ARROW_MIN_STRAIGHT_GAP=120.0
 local OUTER_ARROW_MAX_GROUPS=3
 local OUTER_ARROW_LOOKAHEAD_BASE=140.0
@@ -1779,7 +1778,7 @@ local function selectPathCornerGroups(
     -- Retain the active bend until the route progress has passed its end.
     -- This prevents the selector from hiding the current bend and every
     -- following bend on tracks where corners are close together.
-    if endGap>=-OUTER_ARROW_EXIT_CLEARANCE then
+    if endGap>=0.0 then
       candidates[#candidates+1]={
         group=group,startGap=startGap,endGap=endGap,
       }
