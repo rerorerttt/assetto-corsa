@@ -280,7 +280,8 @@ end
 
 function Career.shouldHuntPlayer(driverId)
   initialize()
-  return state.huntPlayer[driverId] == true
+  return state.huntPlayer[driverId] == true or
+    (driverId ~= nil and relation(driverId, PLAYER_ID) >= 35)
 end
 
 function Career.targetBias(attackerId, targetId)
