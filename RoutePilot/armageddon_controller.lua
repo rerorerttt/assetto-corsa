@@ -3,6 +3,7 @@
 -- CSP APIs used here are defined in the repository's bundled Lua SDK.
 
 local Armageddon = {}
+local Career = require("armageddon_career")
 
 local MAX_HEALTH = 5
 local HIT_COOLDOWN = 0.78
@@ -85,6 +86,9 @@ local runtime = {
   gifPlayers = {},
   dialogue = nil,
   achievementBanner = nil,
+  careerOpen = false,
+  careerPage = 1,
+  careerDriverByCarIndex = {},
   dialogueCooldownUntil = 0,
   driftTime = 0,
   driftCooldownUntil = 0,
@@ -378,6 +382,11 @@ local function awardRoundKill(killerIndex, victimIndex)
 
   entry.kills = entry.kills + 1
   if victimIndex == 0 then entry.playerKills = safe(entry.playerKills) + 1 end
+  local killerCareerId = killerIndex == 0 and 1 or runtime.careerDriverByCarIndex[killerIndex]
+  local victimCareerId = victimIndex == 0 and 1 or runtime.careerDriverByCarIndex[victimIndex]
+  if killerCareerId and victimCareerId then
+    pcall(Career.recordElimination, killerCareerId, victimCareerId)
+  end
 
   local round = runtime.round
   local aiVsAiKill = killerIndex > 0 and victimIndex > 0
@@ -1167,11 +1176,157 @@ local function drawRoundResults(screen)
     end
   end
 
-  local buttonWidth = math.min(280 * scale, panelWidth - 48)
-  ui.setCursor(vec2(panelX + (panelWidth - buttonWidth) * 0.5,
-    panelY + panelHeight - 62 * scale))
+  local buttonGap = 12 * scale
+  local buttonWidth = math.min(280 * scale, (panelWidth - 48 - buttonGap) * 0.5)
+  local buttonY = panelY + panelHeight - 62 * scale
+  ui.setCursor(vec2(panelX + (panelWidth - buttonWidth * 2 - buttonGap) * 0.5, buttonY))
+  if ui.button("КАРЬЕРА", vec2(buttonWidth, 44 * scale)) then
+    runtime.careerOpen = true
+    runtime.careerPage = 1
+  end
+  ui.sameLine(0, buttonGap)
   if ui.button("ПРОДОЛЖИТЬ", vec2(buttonWidth, 44 * scale)) and restartRound then
     restartRound()
+  end
+end
+
+local function drawCareerScreen(screen)
+  local view = Career.getView()
+  local scale = clamp(math.min(screen.x / 1440, screen.y / 900), 0.68, 1.0)
+  local panelWidth = math.min(screen.x - 28, 1360 * scale)
+  local panelHeight = math.min(screen.y - 28, 850 * scale)
+  local panelX = (screen.x - panelWidth) * 0.5
+  local panelY = (screen.y - panelHeight) * 0.5
+  local leftWidth = panelWidth * 0.49
+  local rightX = panelX + leftWidth + 18 * scale
+  local rightWidth = panelWidth - leftWidth - 30 * scale
+
+  ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.84))
+  ui.drawRectFilled(vec2(panelX - 5, panelY - 5),
+    vec2(panelX + panelWidth + 5, panelY + panelHeight + 5), rgbm(0.02, 0.08, 0.04, 0.34), 12)
+  ui.drawRectFilled(vec2(panelX, panelY),
+    vec2(panelX + panelWidth, panelY + panelHeight), rgbm(0.014, 0.021, 0.026, 0.99), 10)
+  ui.drawRect(vec2(panelX, panelY),
+    vec2(panelX + panelWidth, panelY + panelHeight), rgbm(0.18, 0.95, 0.34, 0.94), 10, nil, 2)
+
+  ui.dwriteDrawTextClipped("АРМАГЕДДОН  •  РЕЙТИНГ 100 СИЛЬНЕЙШИХ", 25 * scale,
+    vec2(panelX + 20 * scale, panelY + 13 * scale),
+    vec2(panelX + panelWidth - 20 * scale, panelY + 49 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.48, 1.0, 0.61, 1))
+  ui.dwriteDrawTextClipped(
+    string.format("ВАША ПОЗИЦИЯ: #%d из 100     РЕЙТИНГ: %d     РАУНДОВ: %d",
+      view.playerRank, view.playerRating, view.rounds), 15 * scale,
+    vec2(panelX + 18 * scale, panelY + 52 * scale),
+    vec2(panelX + panelWidth - 18 * scale, panelY + 80 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.48, 1))
+
+  local listTop = panelY + 100 * scale
+  ui.dwriteDrawTextClipped("ТАБЛИЦА ЛИДЕРОВ", 15 * scale,
+    vec2(panelX + 16 * scale, listTop),
+    vec2(panelX + leftWidth - 10 * scale, listTop + 25 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.56, 1.0, 0.66, 1))
+  local pageSize = 14
+  local pageCount = math.ceil(#view.ranking / pageSize)
+  runtime.careerPage = clamp(runtime.careerPage or 1, 1, math.max(1, pageCount))
+  local first = (runtime.careerPage - 1) * pageSize + 1
+  local rowTop = listTop + 30 * scale
+  local rowHeight = 38 * scale
+  for i = first, math.min(#view.ranking, first + pageSize - 1) do
+    local item = view.ranking[i]
+    local row = i - first
+    local y = rowTop + row * rowHeight
+    if item.player then
+      ui.drawRectFilled(vec2(panelX + 10 * scale, y),
+        vec2(panelX + leftWidth - 12 * scale, y + rowHeight - 2 * scale),
+        rgbm(0.12, 0.23, 0.15, 0.82), 4)
+    elseif row % 2 == 1 then
+      ui.drawRectFilled(vec2(panelX + 10 * scale, y),
+        vec2(panelX + leftWidth - 12 * scale, y + rowHeight - 2 * scale),
+        rgbm(0.09, 0.12, 0.13, 0.62), 4)
+    end
+    local portraitMin = vec2(panelX + 18 * scale, y + 4 * scale)
+    local portraitMax = vec2(portraitMin.x + 29 * scale, y + 33 * scale)
+    ui.drawRectFilled(portraitMin, portraitMax, rgbm(0.001, 0.002, 0.003, 1), 2)
+    ui.drawRect(portraitMin, portraitMax, rgbm(0.32, 0.38, 0.35, 1), 2, nil, 1)
+    local rankText = string.format("#%02d", item.rank)
+    ui.dwriteDrawTextClipped(rankText, 12 * scale,
+      vec2(panelX + 54 * scale, y + 2 * scale),
+      vec2(panelX + 94 * scale, y + rowHeight - 2 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false,
+      item.player and rgbm(0.58, 1.0, 0.65, 1) or rgbm(0.68, 0.75, 0.71, 1))
+    ui.dwriteDrawTextClipped(item.name, 12.5 * scale,
+      vec2(panelX + 98 * scale, y + 2 * scale),
+      vec2(panelX + leftWidth - 112 * scale, y + rowHeight - 2 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false,
+      item.player and rgbm(0.62, 1.0, 0.68, 1) or rgbm(0.94, 0.96, 0.94, 1))
+    ui.dwriteDrawTextClipped(tostring(item.rating), 11 * scale,
+      vec2(panelX + leftWidth - 104 * scale, y + 2 * scale),
+      vec2(panelX + leftWidth - 18 * scale, y + rowHeight - 2 * scale),
+      ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.78, 0.84, 0.8, 1))
+  end
+
+  local pageY = panelY + panelHeight - 62 * scale
+  ui.setCursor(vec2(panelX + 18 * scale, pageY))
+  if ui.button("◀", vec2(48 * scale, 32 * scale)) then
+    runtime.careerPage = math.max(1, runtime.careerPage - 1)
+  end
+  ui.sameLine(0, 8 * scale)
+  ui.dwriteDrawTextClipped(
+    string.format("СТРАНИЦА %d / %d  •  ВСЕГО 100 ГОНЩИКОВ", runtime.careerPage, pageCount),
+    11 * scale, vec2(panelX + 78 * scale, pageY + 2 * scale),
+    vec2(panelX + leftWidth - 78 * scale, pageY + 30 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.72, 0.8, 0.75, 1))
+  ui.setCursor(vec2(panelX + leftWidth - 68 * scale, pageY))
+  if ui.button("▶", vec2(48 * scale, 32 * scale)) then
+    runtime.careerPage = math.min(pageCount, runtime.careerPage + 1)
+  end
+
+  ui.dwriteDrawTextClipped("ПОСЛЕДНИЕ СОБЫТИЯ", 15 * scale,
+    vec2(rightX, listTop), vec2(rightX + rightWidth, listTop + 25 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.56, 1.0, 0.66, 1))
+  local newsY = listTop + 30 * scale
+  local newsCount = math.min(8, #view.news)
+  for i = 1, newsCount do
+    local y = newsY + (i - 1) * 42 * scale
+    ui.drawRectFilled(vec2(rightX, y + 2 * scale),
+      vec2(rightX + rightWidth, y + 38 * scale), rgbm(0.07, 0.10, 0.11, 0.75), 4)
+    ui.dwriteDrawTextClipped(view.news[i], 11.5 * scale,
+      vec2(rightX + 10 * scale, y + 3 * scale),
+      vec2(rightX + rightWidth - 10 * scale, y + 37 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.91, 0.94, 0.91, 1))
+  end
+
+  local sectionY = newsY + 8 * 42 * scale + 8 * scale
+  ui.dwriteDrawTextClipped("ЛИЧНЫЕ ВРАГИ", 14 * scale,
+    vec2(rightX, sectionY), vec2(rightX + rightWidth, sectionY + 23 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.58, 0.42, 1))
+  local rivalText = #view.rivalries > 0 and "" or "Пока нет соперников, затаивших личную обиду."
+  for i = 1, math.min(3, #view.rivalries) do
+    local rival = view.rivalries[i]
+    rivalText = rivalText .. (i > 1 and "   •   " or "") ..
+      rival.name .. " (" .. tostring(rival.value) .. ")"
+  end
+  ui.dwriteDrawTextClipped(rivalText, 11 * scale,
+    vec2(rightX, sectionY + 23 * scale),
+    vec2(rightX + rightWidth, sectionY + 54 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.94, 0.78, 0.69, 1))
+
+  local planY = sectionY + 62 * scale
+  ui.dwriteDrawTextClipped("ПЛАНЫ И НАМЕРЕНИЯ НА СЛЕДУЮЩИЙ РАУНД", 14 * scale,
+    vec2(rightX, planY), vec2(rightX + rightWidth, planY + 24 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.48, 1))
+  for i = 1, math.min(4, #view.plans) do
+    ui.dwriteDrawTextClipped("• " .. view.plans[i], 11.5 * scale,
+      vec2(rightX + 2 * scale, planY + (25 + (i - 1) * 34) * scale),
+      vec2(rightX + rightWidth - 2 * scale, planY + (55 + (i - 1) * 34) * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.91, 0.94, 0.91, 1))
+  end
+
+  local continueWidth = math.min(330 * scale, rightWidth)
+  ui.setCursor(vec2(rightX + (rightWidth - continueWidth) * 0.5,
+    panelY + panelHeight - 62 * scale))
+  if ui.button("ВЕРНУТЬСЯ К ИТОГАМ", vec2(continueWidth, 44 * scale)) then
+    runtime.careerOpen = false
   end
 end
 
@@ -1326,8 +1481,12 @@ local function drawArmageddonScreenOverlay()
       vec2(0, 0), screen, true, summary)
     ui.bringWindowToFront()
     if summary then
-      ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.76))
-      drawRoundResults(screen)
+      if runtime.careerOpen then
+        drawCareerScreen(screen)
+      else
+        ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.76))
+        drawRoundResults(screen)
+      end
     else
       if runtime.round and runtime.round.phase == "stopping" then
         ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.58))
@@ -1547,11 +1706,11 @@ local function chooseTarget(carIndex, carState, car, sim)
 
   local count = #runtime.aiOrder
   local ordinal = safe(carState.ordinal, 1)
-  local preferPlayer = playerAvailable
+  local preferPlayer = playerAvailable or Career.shouldHuntPlayer(carState.careerId)
   if count == 2 then
     preferPlayer = playerAvailable and ordinal == 1
   elseif count >= 3 then
-    preferPlayer = playerAvailable and (ordinal % 3) ~= 0
+    preferPlayer = preferPlayer and ((ordinal % 3) ~= 0 or Career.shouldHuntPlayer(carState.careerId))
   end
 
   if preferPlayer then
@@ -1569,7 +1728,9 @@ local function chooseTarget(carIndex, carState, car, sim)
       if candidate and candidate.isActive then
         local gap = distance2(car.position, candidate.position)
         local assigned = countAssignedAttackers(candidateIndex, carIndex)
-        local cost = gap + assigned * 22.0
+        local targetCareerId = candidateIndex == 0 and 1 or runtime.careerDriverByCarIndex[candidateIndex]
+        local relationBias = Career.targetBias(carState.careerId, targetCareerId)
+        local cost = gap + assigned * 22.0 - relationBias
         if cost < bestCost then
           bestCost = cost
           bestIndex = candidateIndex
@@ -2294,6 +2455,11 @@ local function updateRoundFreeze(sim, dt)
       round.results = buildRoundResults()
       round.commentary = chooseRoundBanter(round.results)
       addRoundAwards(round.results)
+      if not round.careerApplied then
+        pcall(Career.completeRound, round.results, runtime.careerDriverByCarIndex)
+        round.careerApplied = true
+      end
+      runtime.careerOpen = false
       round.phase = "summary"
       logEvent("ARMAGEDDON_ROUND_SUMMARY participants=%d elapsed=%.1f",
         #round.results, round.elapsed)
@@ -2372,6 +2538,19 @@ restartRound = function()
   end
   runtime.time = 0
   runtime.playerProtection = PLAYER_PROTECTION_TIME
+  runtime.careerOpen = false
+  runtime.careerDriverByCarIndex = {}
+  local careerGrid = Career.beginRound(#runtime.aiOrder)
+  for i = 1, #runtime.aiOrder do
+    local carIndex = runtime.aiOrder[i]
+    local driverId = careerGrid[i] or Career.driverForSlot(i)
+    runtime.careerDriverByCarIndex[carIndex] = driverId
+    local carState = runtime.cars[carIndex]
+    if carState then carState.careerId = driverId end
+    local score = runtime.round.scores[carIndex]
+    if score then score.name = Career.getDriverName(driverId) end
+  end
+  runtime.round.scores[0].name = Career.getDriverName(1)
   runtime.pairHitTimes = {}
   runtime.killBanner = nil
   runtime.round = newRoundState()
@@ -2970,6 +3149,18 @@ function Armageddon.start(sim, helpers)
     MEDKIT_FIRST_SPAWN_MIN, MEDKIT_FIRST_SPAWN_MAX)
   refreshBotRoster(sim, 0.016)
   ensureRoundParticipant(0, playerCar)
+  runtime.careerDriverByCarIndex = {}
+  local careerGrid = Career.beginRound(#runtime.aiOrder)
+  for i = 1, #runtime.aiOrder do
+    local carIndex = runtime.aiOrder[i]
+    local driverId = careerGrid[i] or Career.driverForSlot(i)
+    runtime.careerDriverByCarIndex[carIndex] = driverId
+    local carState = runtime.cars[carIndex]
+    if carState then carState.careerId = driverId end
+    local score = runtime.round.scores[carIndex]
+    if score then score.name = Career.getDriverName(driverId) end
+  end
+  runtime.round.scores[0].name = Career.getDriverName(1)
   if #runtime.aiOrder == 0 then
     runtime.active = false
     runtime.cars = {}
