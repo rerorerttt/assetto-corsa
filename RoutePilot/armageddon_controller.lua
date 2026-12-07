@@ -131,6 +131,11 @@ local function newBotState(carIndex, car)
     role = role,
     brakeHold = 0,
     retireTimer = 0,
+    stuckTime = 0,
+    offRouteTime = 0,
+    routeCheckTimer = 0,
+    lastX = car and car.position and car.position.x or nil,
+    lastZ = car and car.position and car.position.z or nil,
     ordinal = ordinal
   }
   runtime.aiOrder[#runtime.aiOrder + 1] = carIndex
@@ -372,7 +377,9 @@ local function chooseTarget(carIndex, carState, car, sim)
   if count == 2 then
     preferPlayer = ordinal == 1
   elseif count >= 3 then
-    preferPlayer = ((ordinal - 1) % 4) ~= 3
+    -- Four attackers get distinct tactics against the player; every fifth bot
+    -- is assigned to attack another AI so the pack also fights itself.
+    preferPlayer = ((ordinal - 1) % 5) ~= 4
   end
 
   if preferPlayer then
@@ -566,6 +573,62 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
   return true
 end
 
+local function recoverBotIfNeeded(carIndex, car, carState, dt)
+  local position = car.position
+  if not position then return false end
+
+  local previousX, previousZ = carState.lastX, carState.lastZ
+  local moved = math.huge
+  if previousX ~= nil and previousZ ~= nil then
+    local dx, dz = position.x - previousX, position.z - previousZ
+    moved = math.sqrt(dx * dx + dz * dz)
+  end
+  carState.lastX, carState.lastZ = position.x, position.z
+
+  local intentionallyBraking = carState.role == "brake_check" and
+    safe(carState.brakeHold) > 0
+  if not intentionallyBraking and safe(car.speedMs) < 2.0 and
+      safe(car.gas) > 0.35 and moved < 0.18 then
+    carState.stuckTime = safe(carState.stuckTime) + dt
+  else
+    carState.stuckTime = 0
+  end
+
+  local helpers = runtime.helpers
+  local metrics = runtime.routeMetrics
+  carState.routeCheckTimer = safe(carState.routeCheckTimer) - dt
+  if metrics and helpers and type(helpers.findRouteDistanceAtPosition) == "function" and
+      carState.routeCheckTimer <= 0 then
+    carState.routeCheckTimer = 0.55
+    local _, routeError = helpers.findRouteDistanceAtPosition(position, metrics, car.look)
+    if safe(routeError, 999) > 36 then
+      carState.offRouteTime = safe(carState.offRouteTime) + 0.55
+    else
+      carState.offRouteTime = 0
+    end
+  end
+
+  if carState.stuckTime >= 4.5 or carState.offRouteTime >= 7.0 then
+    if respawnCar(carIndex, car) then
+      carState.stuckTime = 0
+      carState.offRouteTime = 0
+      carState.routeCheckTimer = 0.55
+      carState.lastX = nil
+      carState.lastZ = nil
+      carState.targetIndex = nil
+      carState.targetRefresh = 0
+      carState.steer = 0
+      logEvent("ARMAGEDDON_RECOVERY car=%d reason=%s health=%d",
+        carIndex, carState.stuckTime >= 4.5 and "STUCK" or "OFF_ROUTE",
+        carState.health)
+      return true
+    end
+    carState.stuckTime = math.min(carState.stuckTime, 3.0)
+    carState.offRouteTime = math.min(carState.offRouteTime, 5.0)
+  end
+  return false
+end
+
 local function calculateAttackAim(car, target, carState)
   local speed = math.max(0, safe(car.speedMs))
   local separation = distance2(car.position, target.position)
@@ -643,8 +706,14 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
 
   local speed = math.max(0, safe(car.speedMs))
   local error = targetSpeed - speed
-  local gas = clamp(0.48 + error * 0.045, 0, 1)
-  local brake = clamp(-error * 0.085, 0, 1)
+  local gas, brake
+  if error >= 0 then
+    gas = clamp(0.48 + error * 0.045, 0, 1)
+    brake = 0
+  else
+    gas = 0
+    brake = clamp(-error * 0.085, 0, 1)
+  end
   if targetDistance < 4.5 and carState.role ~= "brake_check" then
     gas = math.max(gas, 0.72)
     brake = 0
@@ -661,6 +730,13 @@ function Armageddon.start(sim, helpers)
   end
   if type(physics) ~= "table" or type(physics.setCarPosition) ~= "function" then
     return false, "CSP не предоставляет перемещение автомобиля для респауна"
+  end
+  if type(ac.onCarCollision) ~= "function" then
+    return false, "CSP не предоставляет события столкновений"
+  end
+  if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" or
+      type(ui.onDriverNameTag) ~= "function" then
+    return false, "CSP не предоставляет HUD для шкал здоровья"
   end
 
   runtime.active = true
@@ -682,6 +758,15 @@ function Armageddon.start(sim, helpers)
   end
 
   refreshBotRoster(sim, 0.016)
+  if #runtime.aiOrder == 0 then
+    runtime.active = false
+    runtime.cars = {}
+    runtime.originalAggression = {}
+    runtime.aiOrder = {}
+    runtime.routeMetrics = nil
+    runtime.helpers = nil
+    return false, "Добавьте AI-соперников для режима Armageddon"
+  end
 
   if ac.onCarCollision then
     local ok, hook = pcall(ac.onCarCollision, -1, collisionCallback)
@@ -721,7 +806,10 @@ function Armageddon.update(sim, dt)
     if car and car.isActive and carState then
       local handled = updateDeathState(carIndex, car, carState, dt, false)
       if not handled and carState.health > 0 then
-        updateAttacker(carIndex, car, carState, sim, dt)
+        local recovered = recoverBotIfNeeded(carIndex, car, carState, dt)
+        if not recovered then
+          updateAttacker(carIndex, car, carState, sim, dt)
+        end
       end
     end
   end
