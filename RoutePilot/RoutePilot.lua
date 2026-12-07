@@ -46,6 +46,7 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
   showWorldLines=false, showBounds=true, steeringDiagnostics=false, widthPreset=2,
+  boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
 }
 local uiPreferences = uiPreferenceDefaults
 if ac.storage then
@@ -57,12 +58,24 @@ if uiPreferences.showBounds==nil then
   uiPreferences.showBounds=uiPreferences.showArrows~=false
 end
 uiPreferences.showBounds=uiPreferences.showBounds~=false
+local function preferenceNumber(key,fallback,minimum,maximum)
+  local value=tonumber(uiPreferences[key])
+  if not value or value~=value then value=fallback end
+  if value<minimum then value=minimum elseif value>maximum then value=maximum end
+  return value
+end
+local initialBoundsColor=rgb(
+  preferenceNumber("boundsColorR",1.0,0.0,1.0),
+  preferenceNumber("boundsColorG",0.015,0.0,1.0),
+  preferenceNumber("boundsColorB",0.015,0.0,1.0))
+local initialBoundsGlow=preferenceNumber("boundsGlow",6.0,0.0,12.0)
 local initialWidthPreset=math.floor(tonumber(uiPreferences.widthPreset) or 2)
 if not WIDTH_PRESETS[initialWidthPreset] then initialWidthPreset=2 end
 
 local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
+  boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -1333,10 +1346,12 @@ render.on('main.track.transparent', function()
   local ok=pcall(function()
     local player=ac.getCar(0)
     if not player then return end
-    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+    -- Route geometry is an overlay: never let the road depth buffer hide it.
+    render.setDepthMode(render.DepthMode.Off)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
-    -- HDR intensity is carried by rgbm.mult for the entire wide quad.
-    local GLOW_RED=rgbm(1.0,0.015,0.015,6.0)
+    -- Live color and HDR intensity are shared by every segment of both boundaries.
+    local GLOW_RED=rgbm(
+      state.boundsColor.r,state.boundsColor.g,state.boundsColor.b,state.boundsGlow)
     local seg=select(1,findNearestSeg(player.position,1))
     local fromI,toI=1,n
     if isRec then
@@ -1898,9 +1913,11 @@ function windowMain(dt)
           end
         end
 
-        -- Visual overlays; both settings survive application restarts.
+        -- Visual overlays; both visibility and boundary appearance survive restarts.
         local visualGap=4
-        local visualWidth=math.max(1,(ui.availableSpaceX()-visualGap)*0.5)
+        local settingsButtonWidth=26
+        local visualWidth=math.max(1,
+          (ui.availableSpaceX()-visualGap*2-settingsButtonWidth)*0.5)
         if stateButton(state.showWorldLines and "Скрыть линии" or "Показать линии",
             vec2(visualWidth,24),state.showWorldLines) then
           state.showWorldLines=not state.showWorldLines
@@ -1913,6 +1930,26 @@ function windowMain(dt)
           uiPreferences.showBounds=state.showBounds
           writeLog("WORLD_BOUNDARIES %s",state.showBounds and "ON" or "OFF")
           flushLog()
+        end
+        ui.sameLine(0,visualGap)
+        if ui.iconButton(ui.Icons.Settings,vec2(settingsButtonWidth,24)) then
+          ui.openPopup("RoutePilotBoundsSettings")
+        end
+        if ui.beginPopup("RoutePilotBoundsSettings",ui.WindowFlags.AlwaysAutoResize) then
+          ui.header("Настройки больших границ")
+          if ui.colorPicker("Цвет границ",state.boundsColor,
+              ui.ColorPickerFlags.PickerHueWheel) then
+            uiPreferences.boundsColorR=state.boundsColor.r
+            uiPreferences.boundsColorG=state.boundsColor.g
+            uiPreferences.boundsColorB=state.boundsColor.b
+          end
+          local glow,glowChanged=ui.slider(
+            "Яркость свечения",state.boundsGlow,0.0,12.0,"%.1f")
+          if glowChanged then
+            state.boundsGlow=clamp(glow,0.0,12.0)
+            uiPreferences.boundsGlow=state.boundsGlow
+          end
+          ui.endPopup()
         end
 
         local actionGap=4
