@@ -2768,7 +2768,7 @@ local function updateRoundFreeze(sim, dt)
         if not careerOK then
           logEvent("ARMAGEDDON_CAREER_UPDATE_FAILED error=%s", tostring(careerReport))
         elseif type(careerReport) == "table" and careerReport.message then
-          round.commentary = careerReport.message
+          addRoundHighlight(careerReport.message, 8)
         end
       end
       runtime.careerOpen = false
