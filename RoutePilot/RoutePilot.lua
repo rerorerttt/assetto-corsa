@@ -1720,7 +1720,14 @@ local function buildOuterCornerArrowGroups(metrics)
       finishGroup()
     end
 
-    previousNext=nextIndex
+    -- Keep loop seam groups separate so their route-distance intervals
+    -- remain monotonic and can be placed in the correct lap by the selector.
+    if metrics.loop and index==metrics.count then
+      finishGroup()
+      previousNext=nil
+    else
+      previousNext=nextIndex
+    end
   end
 
   finishGroup()
