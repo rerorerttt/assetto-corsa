@@ -226,7 +226,7 @@ function Career.beginRound(gridCount)
     for slot = 1, #state.gridIds do
       local id = state.gridIds[slot]
       local d = getDriver(id)
-      if d and d.rank <= 35 then eligible[#eligible + 1] = id end
+      if d and d.rank <= 35 and d.style ~= "Одиночка" then eligible[#eligible + 1] = id end
     end
   end
   if shouldHunt and #eligible > 0 then
