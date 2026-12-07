@@ -1306,7 +1306,7 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
-local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,count)
+local function drawSmoothBoundarySegment(index,nextIndex,side,bodyColor,glowColor,width)
   local p0=getBoundaryPoint(index-1,side)
   local p1=getBoundaryPoint(index,side)
   local p2=getBoundaryPoint(nextIndex,side)
@@ -1314,7 +1314,13 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,count)
   local previous=p1
   for step=1,6 do
     local point=catmullRomPoint(p0,p1,p2,p3,step/6)
-    drawThickBoundaryLine(previous,point,color,width)
+    -- Keep the wide, fully opaque body, then use CSP's regular debug-line
+    -- renderer for the emissive center so bloom matches the other route lines.
+    drawThickBoundaryLine(previous,point,bodyColor,width)
+    render.debugLine(
+      vec3(previous.x,previous.y+0.012,previous.z),
+      vec3(point.x,point.y+0.012,point.z),
+      glowColor)
     previous=point
   end
 end
@@ -1382,8 +1388,8 @@ render.on('main.track.transparent', function()
         end
         if state.showBounds then
           render.setBlendMode(render.BlendMode.OpaqueForced)
-          drawSmoothBoundarySegment(i2,nextIndex,"left",GLOW_RED,0.36,n)
-          drawSmoothBoundarySegment(i2,nextIndex,"right",GLOW_RED,0.36,n)
+          drawSmoothBoundarySegment(i2,nextIndex,"left",RED,GLOW_RED,0.36)
+          drawSmoothBoundarySegment(i2,nextIndex,"right",RED,GLOW_RED,0.36)
           render.setBlendMode(render.BlendMode.AlphaBlend)
         end
       end
