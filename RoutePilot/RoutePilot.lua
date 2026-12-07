@@ -1430,6 +1430,7 @@ render.on('main.track.transparent', function()
     end
     local count=0
     local maxSteps=segmentCount()
+    local visibleBoundaryIndices=state.showBounds and {} or nil
     local i2=fromI
     while count<maxSteps do
       local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
@@ -1437,7 +1438,11 @@ render.on('main.track.transparent', function()
       count=count+1
       local node=state.nodes[i2]
       local nx=state.nodes[nextIndex]
-      if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
+      local segmentVisible=isRec or flatDist(player.position,node)<CFG.DRAW_RANGE
+      if segmentVisible then
+        if visibleBoundaryIndices then
+          visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
+        end
         if isRec or state.showWorldLines then
           render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
         end
@@ -1455,24 +1460,18 @@ render.on('main.track.transparent', function()
     end
     if state.showBounds then
       local function drawBoundaryPass(color)
-        local boundaryCount=0
-        local boundaryIndex=fromI
-        while boundaryCount<maxSteps do
+        for visibleIndex=1,#visibleBoundaryIndices do
+          local boundaryIndex=visibleBoundaryIndices[visibleIndex]
           local boundaryNext=boundaryIndex<n and boundaryIndex+1
             or (state.loopRoute and 1 or nil)
-          if not boundaryNext then break end
-          boundaryCount=boundaryCount+1
-          local boundaryNode=state.nodes[boundaryIndex]
-          if isRec or flatDist(player.position,boundaryNode)<CFG.DRAW_RANGE then
+          if boundaryNext then
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36)
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36)
           end
-          if boundaryIndex==toI then break end
-          boundaryIndex=boundaryNext
         end
       end
 
-      -- One opaque pass followed by one additive pass for the entire route.
+      -- One opaque pass followed by one additive pass over visible segments only.
       render.setBlendMode(render.BlendMode.OpaqueForced)
       drawBoundaryPass(GLOW_RED)
       if state.boundsGlow>0 then
