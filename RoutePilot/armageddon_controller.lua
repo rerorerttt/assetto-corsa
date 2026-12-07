@@ -941,7 +941,6 @@ local function drawOpponentHealthBars(screen)
   if not sim then return end
 
   -- Project only the world anchor; every plate dimension stays in screen pixels.
-  -- Do not request the alternate projected-size mode: it makes plates vary with depth.
   local width, panelHeight, barHeight = 154, 30, 6
 
   for carIndex = 1, sim.carsCount - 1 do
@@ -1801,6 +1800,8 @@ local function drawCareerContract(screen)
   local round = runtime.round
   local contract = round and round.careerContract
   if not contract or not contract.description then return end
+  local liveContract = Career.getActiveContract()
+  if liveContract then contract.targetEliminated = liveContract.targetEliminated end
 
   local playerEntry = round.scores and round.scores[0]
   local completed = contract.id == "bounty" and contract.targetEliminated == true
