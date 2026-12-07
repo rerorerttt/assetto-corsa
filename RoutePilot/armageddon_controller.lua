@@ -78,7 +78,11 @@ local runtime = {
   round = {
     phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 35,
     nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
-    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}, commentary = nil
+    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {},
+    commentary = nil, eventType = nil, eventText = nil, eventUntil = 0,
+    eventTargetIndex = nil, eventReward = 150, nextEventAt = 26,
+    eventsStarted = 0, doublePointsUntil = 0, difficultyPressure = 1.0,
+    difficultyTimer = 1.0, commentary = nil
   }
 }
 
@@ -150,7 +154,11 @@ local function newRoundState()
   return {
     phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 35,
     nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
-    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}, commentary = nil
+    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {},
+    commentary = nil, eventType = nil, eventText = nil, eventUntil = 0,
+    eventTargetIndex = nil, eventReward = 150, nextEventAt = 26,
+    eventsStarted = 0, doublePointsUntil = 0, difficultyPressure = 1.0,
+    difficultyTimer = 1.0, commentary = nil
   }
 end
 
@@ -169,6 +177,7 @@ local function ensureRoundParticipant(carIndex, car)
   local entry = {
     index = carIndex, name = getDriverName(carIndex, car),
     points = 0, kills = 0, heals = 0, deaths = 0, bestSurvival = 0,
+    playerKills = 0, revengeKills = 0, bountyKills = 0,
     aliveSince = runtime.time, nextSurvivalReward = SURVIVAL_REWARD_INTERVAL,
     survival30Awarded = false, survival60Awarded = false,
     killStreak = 0, lastKillAt = -1000
@@ -214,23 +223,65 @@ local function awardRoundKill(killerIndex, victimIndex)
   local entry = ensureRoundParticipant(killerIndex, ac.getCar(killerIndex))
   local victim = ensureRoundParticipant(victimIndex, ac.getCar(victimIndex))
   if not entry or not victim then return end
+
   entry.kills = entry.kills + 1
-  entry.points = entry.points + KILL_POINTS
+  if victimIndex == 0 then entry.playerKills = safe(entry.playerKills) + 1 end
+
+  local round = runtime.round
+  local multiplier = round.doublePointsUntil > runtime.time and 2 or 1
+  local award = KILL_POINTS * multiplier
+  entry.points = entry.points + award
+
   if runtime.time - entry.lastKillAt <= DOUBLE_KILL_WINDOW then
     entry.killStreak = entry.killStreak + 1
   else
     entry.killStreak = 1
   end
   entry.lastKillAt = runtime.time
+
   addRoundHighlight(string.format("%s уничтожил %s  +%d",
-    entry.name, victim.name, KILL_POINTS), 2)
+    entry.name, victim.name, award), 2)
+  if multiplier > 1 then
+    addRoundHighlight("ДВОЙНЫЕ ОЧКИ: " .. entry.name, 5)
+  end
+
   if entry.killStreak == 2 then
     entry.points = entry.points + DOUBLE_KILL_BONUS
     addRoundHighlight("ДВОЙНОЕ УБИЙСТВО! " .. entry.name, 5)
   elseif entry.killStreak == 3 then
     entry.points = entry.points + TRIPLE_KILL_BONUS
     addRoundHighlight("ТРОЙНОЕ УБИЙСТВО! " .. entry.name, 6)
+  elseif entry.killStreak == 4 then
+    entry.points = entry.points + 150
+    addRoundHighlight("RAMPAGE! ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД: " .. entry.name, 7)
+  elseif entry.killStreak >= 5 then
+    entry.points = entry.points + 200
+    addRoundHighlight("НЕОСТАНОВИМЫЙ: " .. entry.name ..
+      " — " .. tostring(entry.killStreak) .. " УБИЙСТВ ПОДРЯД", 7)
   end
+
+  local killerState = killerIndex > 0 and runtime.cars[killerIndex] or nil
+  if killerState and killerState.revengeTargetIndex == victimIndex and
+      runtime.time <= safe(killerState.revengeUntil) then
+    entry.revengeKills = safe(entry.revengeKills) + 1
+    entry.points = entry.points + 90
+    addRoundHighlight("МЕСТЬ СОВЕРШЕНА: " .. entry.name .. "  +90", 6)
+    killerState.revengeTargetIndex = nil
+    killerState.revengeUntil = 0
+  end
+
+  if round.eventType == "bounty" and
+      round.eventTargetIndex == victimIndex and runtime.time <= safe(round.eventUntil) then
+    local bonus = safe(round.eventReward, 150)
+    entry.bountyKills = safe(entry.bountyKills) + 1
+    entry.points = entry.points + bonus
+    addRoundHighlight(string.format("КОНТРАКТ ВЫПОЛНЕН: %s  +%d", entry.name, bonus), 7)
+    round.eventType = nil
+    round.eventTargetIndex = nil
+    round.eventText = nil
+    round.eventUntil = runtime.time
+  end
+
   logEvent("ARMAGEDDON_SCORE_KILL killer=%d victim=%d points=%d streak=%d",
     killerIndex, victimIndex, entry.points, entry.killStreak)
 end
@@ -272,12 +323,13 @@ local function targetIsAvailable(index)
   return isAliveBot(index)
 end
 
+local BOT_TACTICAL_ROLES = {
+  "ram", "flank_left", "flank_right", "intercept", "rear_hunter"
+}
+
 local function newBotState(carIndex, car)
   local ordinal = #runtime.aiOrder + 1
-  local roleIndex = (ordinal - 1) % 4
-  local role = "ram"
-  if roleIndex == 1 then role = "flank_left"
-  elseif roleIndex == 2 then role = "flank_right" end
+  local role = BOT_TACTICAL_ROLES[((ordinal - 1) % #BOT_TACTICAL_ROLES) + 1]
 
   runtime.cars[carIndex] = {
     hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
@@ -289,11 +341,15 @@ local function newBotState(carIndex, car)
     wallEscapeStartX = nil, wallEscapeStartZ = nil,
     wallAvoidanceTimer = 0, wallAvoidanceSide = 0, flipTimer = 0,
     routeChaseUntil = 0, steer = 0, targetIndex = nil, targetRefresh = 0,
-    role = role, brakeHold = 0, retireTimer = 0,
+    role = role, baseRole = role, attackPlannedRole = nil,
+    brakeHold = 0, retireTimer = 0,
     stuckTime = 0, offRouteTime = 0, routeCheckTimer = 0,
     lastX = car and car.position and car.position.x or nil,
     lastZ = car and car.position and car.position.z or nil,
-    ordinal = ordinal
+    ordinal = ordinal, attackTargetIndex = nil,
+    attackBestDistance = math.huge, attackNoProgressTimer = 0,
+    attackReplans = 0, revengeTargetIndex = nil, revengeUntil = 0,
+    lastCombatAt = runtime.time
   }
   ensureRoundParticipant(carIndex, car)
   runtime.aiOrder[#runtime.aiOrder + 1] = carIndex
@@ -371,6 +427,11 @@ local function damageCar(carIndex, sourceIndex, amount)
     sourceIndex, amount, carState.hits, carState.health)
 
   if carState.health <= 0 then
+    if carIndex > 0 and type(sourceIndex) == "number" and sourceIndex >= 0 and
+        sourceIndex ~= carIndex then
+      carState.revengeTargetIndex = sourceIndex
+      carState.revengeUntil = runtime.time + 32.0
+    end
     carState.phase = "stopping"
     carState.wait = 0
     recordParticipantDeath(carIndex)
@@ -471,11 +532,15 @@ local function collisionCallback(carIndex)
   logEvent("ARMAGEDDON_IMPACT a=%d b=%d relative=%.2f approachA=%.2f approachB=%.2f damageA=%.2f damageB=%.2f depth=%.3f",
     carIndex, otherIndex, relativeImpact, approachA, approachB, damageA, damageB, depth)
   if damageA > 0.05 then
-    local sourceMultiplier = otherIndex > 0 and BOT_ATTACK_DAMAGE_MULTIPLIER or 1.0
+    local pressure = safe(runtime.round and runtime.round.difficultyPressure, 1.0)
+    local sourceMultiplier = otherIndex > 0
+      and BOT_ATTACK_DAMAGE_MULTIPLIER * pressure or 1.0
     damageCar(carIndex, otherIndex, damageA * sourceMultiplier)
   end
   if damageB > 0.05 then
-    local sourceMultiplier = carIndex > 0 and BOT_ATTACK_DAMAGE_MULTIPLIER or 1.0
+    local pressure = safe(runtime.round and runtime.round.difficultyPressure, 1.0)
+    local sourceMultiplier = carIndex > 0
+      and BOT_ATTACK_DAMAGE_MULTIPLIER * pressure or 1.0
     damageCar(otherIndex, carIndex, damageB * sourceMultiplier)
   end
 end
@@ -840,6 +905,12 @@ local function drawArmageddonScreenOverlay()
         ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
       end
       if runtime.round and runtime.round.phase == "playing" then
+        if runtime.round.eventText and runtime.time < safe(runtime.round.eventUntil) then
+          ui.dwriteDrawTextClipped(runtime.round.eventText, 18,
+            vec2(20, 24), vec2(screen.x - 20, 62),
+            ui.Alignment.Center, ui.Alignment.Center, false,
+            rgbm(1.0, 0.78, 0.28, 1))
+        end
         drawMedkits(screen)
         drawOpponentHealthBars(screen)
         drawDeathBanner(screen)
@@ -966,51 +1037,75 @@ local function refreshBotRoster(sim, dt)
   runtime.aiOrder = order
 end
 
+local function countAssignedAttackers(targetIndex, excludeCarIndex)
+  local count = 0
+  for index, state in pairs(runtime.cars) do
+    if index ~= excludeCarIndex and state.phase == "active" and
+        state.targetIndex == targetIndex then
+      count = count + 1
+    end
+  end
+  return count
+end
+
 local function chooseTarget(carIndex, carState, car, sim)
   local playerAvailable = targetIsAvailable(0)
   local player = playerAvailable and ac.getCar(0) or nil
   if player and player.isActive and
       distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE then
     carState.targetIndex = 0
-    carState.role = "ram"
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
     carState.targetRefresh = runtime.time + 0.65
     return 0
   end
-  local count = #runtime.aiOrder
-  local ordinal = 1
-  for i = 1, count do
-    if runtime.aiOrder[i] == carIndex then ordinal = i; break end
+
+  local round = runtime.round
+  if round.eventType == "bounty" and targetIsAvailable(round.eventTargetIndex) then
+    carState.targetIndex = round.eventTargetIndex
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
+    carState.targetRefresh = runtime.time + 1.1
+    return carState.targetIndex
   end
 
+  local revengeIndex = carState.revengeTargetIndex
+  if revengeIndex ~= nil and runtime.time <= safe(carState.revengeUntil) and
+      targetIsAvailable(revengeIndex) then
+    carState.targetIndex = revengeIndex
+    carState.role = "ram"
+    carState.targetRefresh = runtime.time + 1.0
+    return revengeIndex
+  elseif revengeIndex ~= nil and runtime.time > safe(carState.revengeUntil) then
+    carState.revengeTargetIndex = nil
+    carState.revengeUntil = 0
+  end
+
+  local count = #runtime.aiOrder
+  local ordinal = safe(carState.ordinal, 1)
   local preferPlayer = playerAvailable
   if count == 2 then
     preferPlayer = playerAvailable and ordinal == 1
   elseif count >= 3 then
-    -- Most bots pressure the player; every third bot hunts another living AI,
-    -- so the pack fights itself without abandoning the player as a target.
     preferPlayer = playerAvailable and (ordinal % 3) ~= 0
   end
 
   if preferPlayer then
     carState.targetIndex = 0
-    local roleIndex = (ordinal - 1) % 4
-    if roleIndex == 0 then carState.role = "ram"
-    elseif roleIndex == 1 then carState.role = "flank_left"
-    elseif roleIndex == 2 then carState.role = "flank_right"
-    else carState.role = "ram" end
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
     carState.targetRefresh = runtime.time + TARGET_REFRESH_TIME
     return 0
   end
 
-  local bestIndex, bestDistance = nil, math.huge
+  local bestIndex, bestCost = nil, math.huge
   for i = 1, count do
     local candidateIndex = runtime.aiOrder[i]
     if candidateIndex ~= carIndex and targetIsAvailable(candidateIndex) then
       local candidate = ac.getCar(candidateIndex)
-      if candidate then
+      if candidate and candidate.isActive then
         local gap = distance2(car.position, candidate.position)
-        if gap < bestDistance then
-          bestDistance = gap
+        local assigned = countAssignedAttackers(candidateIndex, carIndex)
+        local cost = gap + assigned * 22.0
+        if cost < bestCost then
+          bestCost = cost
           bestIndex = candidateIndex
         end
       end
@@ -1019,10 +1114,10 @@ local function chooseTarget(carIndex, carState, car, sim)
 
   if bestIndex then
     carState.targetIndex = bestIndex
-    carState.role = "ram"
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
   elseif playerAvailable then
     carState.targetIndex = 0
-    carState.role = "ram"
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
   else
     carState.targetIndex = nil
     carState.role = "roam"
@@ -1361,6 +1456,12 @@ local function resetBotAfterRespawn(carIndex, carState)
   carState.steer = 0
   carState.targetIndex = nil
   carState.targetRefresh = 0
+  carState.role = carState.baseRole or "ram"
+  carState.attackPlannedRole = nil
+  carState.attackTargetIndex = nil
+  carState.attackBestDistance = math.huge
+  carState.attackNoProgressTimer = 0
+  carState.attackReplans = 0
   carState.brakeHold = 0
   carState.retireTimer = 0
   carState.lastX = nil
@@ -1427,6 +1528,8 @@ local function buildRoundResults()
     results[#results + 1] = {
       index = entry.index, name = entry.name, points = entry.points,
       kills = entry.kills, heals = entry.heals, deaths = entry.deaths,
+      playerKills = safe(entry.playerKills), revengeKills = safe(entry.revengeKills),
+      bountyKills = safe(entry.bountyKills),
       bestSurvival = math.max(entry.bestSurvival, survived)
     }
   end
@@ -1544,24 +1647,50 @@ end
 
 local function addRoundAwards(results)
   local mostKills, longestSurvivor, mostDeaths, mostHeals = nil, nil, nil, nil
+  local mostPlayerKills, mostRevengeKills, mostBountyKills = nil, nil, nil
   for i = 1, #results do
     local item = results[i]
     if not mostKills or item.kills > mostKills.kills then mostKills = item end
-    if not longestSurvivor or item.bestSurvival > longestSurvivor.bestSurvival then longestSurvivor = item end
+    if not longestSurvivor or item.bestSurvival > longestSurvivor.bestSurvival then
+      longestSurvivor = item
+    end
     if not mostDeaths or item.deaths > mostDeaths.deaths then mostDeaths = item end
     if not mostHeals or item.heals > mostHeals.heals then mostHeals = item end
+    if not mostPlayerKills or item.playerKills > mostPlayerKills.playerKills then mostPlayerKills = item end
+    if not mostRevengeKills or item.revengeKills > mostRevengeKills.revengeKills then
+      mostRevengeKills = item
+    end
+    if not mostBountyKills or item.bountyKills > mostBountyKills.bountyKills then
+      mostBountyKills = item
+    end
   end
   if mostKills and mostKills.kills > 0 then
-    addRoundHighlight(string.format("ГЛАВНЫЙ УНИЧТОЖИТЕЛЬ: %s — %d фрагов", mostKills.name, mostKills.kills), 5)
+    addRoundHighlight(string.format("ГЛАВНЫЙ УНИЧТОЖИТЕЛЬ: %s — %d фрагов",
+      mostKills.name, mostKills.kills), 5)
   end
   if longestSurvivor and longestSurvivor.bestSurvival >= 45 then
-    addRoundHighlight(string.format("НЕУБИВАЕМЫЙ: %s — %.0f сек. без респауна", longestSurvivor.name, longestSurvivor.bestSurvival), 4)
+    addRoundHighlight(string.format("НЕУБИВАЕМЫЙ: %s — %.0f сек. без респауна",
+      longestSurvivor.name, longestSurvivor.bestSurvival), 4)
   end
   if mostDeaths and mostDeaths.deaths >= 3 then
-    addRoundHighlight(string.format("МАГНИТ ДЛЯ БАМПЕРОВ: %s — %d смертей", mostDeaths.name, mostDeaths.deaths), 3)
+    addRoundHighlight(string.format("МАГНИТ ДЛЯ БАМПЕРОВ: %s — %d смертей",
+      mostDeaths.name, mostDeaths.deaths), 3)
   end
   if mostHeals and mostHeals.heals > 0 then
-    addRoundHighlight(string.format("АПТЕЧНЫЙ РЕЙДЕР: %s — %d аптечек", mostHeals.name, mostHeals.heals), 3)
+    addRoundHighlight(string.format("АПТЕЧНЫЙ РЕЙДЕР: %s — %d аптечек",
+      mostHeals.name, mostHeals.heals), 3)
+  end
+  if mostPlayerKills and mostPlayerKills.playerKills > 0 then
+    addRoundHighlight(string.format("ОХОТНИК НА ИГРОКА: %s — %d раз",
+      mostPlayerKills.name, mostPlayerKills.playerKills), 6)
+  end
+  if mostRevengeKills and mostRevengeKills.revengeKills > 0 then
+    addRoundHighlight(string.format("МСТИТЕЛЬ: %s — %d реванша",
+      mostRevengeKills.name, mostRevengeKills.revengeKills), 5)
+  end
+  if mostBountyKills and mostBountyKills.bountyKills > 0 then
+    addRoundHighlight(string.format("КОНТРАКТНЫЙ ОХОТНИК: %s — %d контракта",
+      mostBountyKills.name, mostBountyKills.bountyKills), 6)
   end
 end
 
@@ -1964,19 +2093,30 @@ end
 local function calculateAttackAim(car, target, carState)
   local speed = math.max(0, safe(car.speedMs))
   local separation = distance2(car.position, target.position)
-  local predictionTime = clamp(separation / math.max(22, speed + 8), 0.18, 0.95)
+  local predictionTime = clamp(separation / math.max(20, speed + 10), 0.22, 1.05)
   local velocity = target.velocity
   local px = target.position.x + safe(velocity and velocity.x) * predictionTime
   local pz = target.position.z + safe(velocity and velocity.z) * predictionTime
+
   local targetFx, targetFz = normalize2(target.look.x, target.look.z)
   local targetRx, targetRz = targetFz, -targetFx
+  local targetSpeed = math.max(0, safe(target.speedMs))
 
-  if separation > 16.0 and carState.role == "flank_left" then
-    px = px - targetRx * 2.1 + targetFx * 1.0
-    pz = pz - targetRz * 2.1 + targetFz * 1.0
-  elseif separation > 16.0 and carState.role == "flank_right" then
-    px = px + targetRx * 2.1 + targetFx * 1.0
-    pz = pz + targetRz * 2.1 + targetFz * 1.0
+  if separation > 9.0 then
+    if carState.role == "flank_left" then
+      px = px - targetRx * 3.8 - targetFx * 1.2
+      pz = pz - targetRz * 3.8 - targetFz * 1.2
+    elseif carState.role == "flank_right" then
+      px = px + targetRx * 3.8 - targetFx * 1.2
+      pz = pz + targetRz * 3.8 - targetFz * 1.2
+    elseif carState.role == "intercept" then
+      local lead = clamp(targetSpeed * 0.48, 4.0, 10.0)
+      px = px + targetFx * lead
+      pz = pz + targetFz * lead
+    elseif carState.role == "rear_hunter" then
+      px = px - targetFx * 4.5
+      pz = pz - targetFz * 4.5
+    end
   end
   return px, pz, separation
 end
@@ -2052,10 +2192,22 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   local player = ac.getCar(0)
   local playerClose = targetIsAvailable(0) and player and player.isActive and
     distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE
+
   if playerClose then
     carState.targetIndex = 0
-    carState.role = "ram"
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
     carState.targetRefresh = runtime.time + 0.65
+  elseif runtime.round.eventType == "bounty" and
+      targetIsAvailable(runtime.round.eventTargetIndex) then
+    carState.targetIndex = runtime.round.eventTargetIndex
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
+    carState.targetRefresh = runtime.time + 1.0
+  elseif carState.revengeTargetIndex ~= nil and
+      runtime.time <= safe(carState.revengeUntil) and
+      targetIsAvailable(carState.revengeTargetIndex) then
+    carState.targetIndex = carState.revengeTargetIndex
+    carState.role = "ram"
+    carState.targetRefresh = runtime.time + 1.0
   elseif carState.targetIndex == nil or runtime.time >= safe(carState.targetRefresh) or
       not targetIsAvailable(carState.targetIndex) then
     chooseTarget(carIndex, carState, car, sim)
@@ -2073,9 +2225,39 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
     return
   end
 
+  local separation = distance2(car.position, target.position)
+  if carState.attackTargetIndex ~= targetIndex then
+    carState.attackTargetIndex = targetIndex
+    carState.attackBestDistance = separation
+    carState.attackNoProgressTimer = 0
+  elseif separation < safe(carState.attackBestDistance, math.huge) - 0.9 then
+    carState.attackBestDistance = separation
+    carState.attackNoProgressTimer = 0
+  else
+    carState.attackNoProgressTimer = safe(carState.attackNoProgressTimer) + dt
+  end
+
+  if carState.attackNoProgressTimer >= 3.8 then
+    carState.attackReplans = safe(carState.attackReplans) + 1
+    local roleIndex = ((safe(carState.ordinal, 1) + carState.attackReplans - 1) %
+      #BOT_TACTICAL_ROLES) + 1
+    local nextRole = BOT_TACTICAL_ROLES[roleIndex]
+    carState.attackPlannedRole = nextRole
+    carState.role = nextRole
+    carState.attackBestDistance = separation
+    carState.attackNoProgressTimer = 0
+    carState.targetRefresh = runtime.time + 0.8
+    if carState.attackReplans % 2 == 0 then
+      carState.targetIndex = nil
+      carState.attackTargetIndex = nil
+    end
+    logEvent("ARMAGEDDON_ATTACK_REPLAN car=%d target=%d role=%s cycle=%d",
+      carIndex, targetIndex, carState.role, carState.attackReplans)
+  end
+
   local aimX, aimZ = calculateAttackAim(car, target, carState)
   local routeAimX, routeAimZ = routeChaseAim(car, target, carState)
-  if routeAimX and routeAimZ then
+  if routeAimX and routeAimZ and separation > 18 then
     aimX, aimZ = routeAimX, routeAimZ
   end
   aimX, aimZ = applyWallAvoidanceAim(car, carState, aimX, aimZ, dt)
@@ -2084,21 +2266,26 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   local dz = aimZ - car.position.z
   local targetDistance = math.sqrt(dx * dx + dz * dz)
   if targetDistance < 0.5 then targetDistance = 0.5 end
+
   local fx, fz = normalize2(car.look.x, car.look.z)
   local alpha = signedAngle(fx, fz, dx / targetDistance, dz / targetDistance)
   local curvature = 2 * math.sin(alpha) / math.max(4.0, targetDistance)
-  local steerTarget = clamp(curvature * 5.8 + alpha * 0.09, -1, 1)
-  local steerMix = clamp(dt * 8.5, 0, 1)
+  local pressure = clamp(safe(runtime.round.difficultyPressure, 1.0), 0.94, 1.22)
+  local steerTarget = clamp(curvature * 5.8 * pressure + alpha * 0.09, -1, 1)
+  local steerMix = clamp(dt * (8.5 + pressure * 1.8), 0, 1)
   carState.steer = safe(carState.steer) +
     (steerTarget - safe(carState.steer)) * steerMix
 
-  local targetSpeed = clamp(safe(target.speedMs) + 18.0,
-    ATTACK_SPEED_MIN, ATTACK_SPEED_MAX)
-  if targetDistance > 38 then targetSpeed = math.min(ATTACK_SPEED_MAX, targetSpeed + 5) end
-  if math.abs(alpha) > 1.65 then targetSpeed = math.min(targetSpeed, 29.0) end
-  if math.abs(alpha) > 2.25 then targetSpeed = math.min(targetSpeed, 21.0) end
+  local targetSpeed = clamp((safe(target.speedMs) + 18.0) * pressure,
+    ATTACK_SPEED_MIN * pressure, ATTACK_SPEED_MAX * pressure)
+  if targetDistance > 38 then
+    targetSpeed = math.min(ATTACK_SPEED_MAX * pressure, targetSpeed + 5)
+  end
+  if math.abs(alpha) > 1.65 then targetSpeed = math.min(targetSpeed, 29.0 * pressure) end
+  if math.abs(alpha) > 2.25 then targetSpeed = math.min(targetSpeed, 21.0 * pressure) end
   if carState.health <= CRITICAL_HEALTH_THRESHOLD then
-    targetSpeed = math.min(targetSpeed, ATTACK_SPEED_MAX * CRITICAL_BOT_SPEED_RATIO)
+    targetSpeed = math.min(targetSpeed,
+      ATTACK_SPEED_MAX * CRITICAL_BOT_SPEED_RATIO * pressure)
   end
 
   local speed = math.max(0, safe(car.speedMs))
@@ -2111,9 +2298,14 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
     gas = 0
     brake = clamp(-error * 0.07, 0, 0.82)
   end
-  if targetDistance < 6.0 then
-    gas = math.max(gas, 0.78)
+  if separation < 7.0 then
+    gas = math.max(gas, 0.80)
     brake = 0
+  end
+
+  carState.lastCombatAt = safe(carState.lastCombatAt, runtime.time)
+  if runtime.time - carState.lastCombatAt > 18 then
+    carState.targetRefresh = math.min(carState.targetRefresh, runtime.time + 0.2)
   end
   setControls(carIndex, carState.steer, gas, brake, 0)
 end
@@ -2250,6 +2442,8 @@ function Armageddon.update(sim, dt)
   refreshBotRoster(sim, dt)
   clearPairCooldowns()
   updateMedkits(sim, dt)
+  updateRoundEvents(sim)
+  updateAdaptiveDifficulty(dt)
 
   local playerCar = ac.getCar(0)
   if playerCar and playerCar.isActive then
