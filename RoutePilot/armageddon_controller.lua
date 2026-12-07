@@ -242,30 +242,49 @@ local function startParticipantLife(carIndex)
   entry.lastKillAt = -1000
 end
 
+local function getCombatGifPlayer(key)
+  runtime.gifPlayers = runtime.gifPlayers or {}
+  local player = runtime.gifPlayers[key]
+  if player then return player end
+  local path = GIF_ASSET_PATHS[key]
+  if not path or type(ui) ~= "table" or type(ui.GIFPlayer) ~= "function" then
+    return nil
+  end
+
+  local ok, created = pcall(ui.GIFPlayer, path, true)
+  if not ok or not created then
+    logEvent("ARMAGEDDON_GIF_LOAD_FAILED key=%s path=%s", key, path)
+    return nil
+  end
+  created.keepRunning = false
+  if type(created.pause) == "function" then
+    pcall(created.pause, created)
+  end
+  runtime.gifPlayers[key] = created
+  logEvent("ARMAGEDDON_GIF_READY key=%s path=%s", key, path)
+  return created
+end
+
 local function loadCombatGifPlayers()
   runtime.gifPlayers = {}
   if type(ui) ~= "table" or type(ui.GIFPlayer) ~= "function" then
     logEvent("ARMAGEDDON_GIF_UNAVAILABLE")
     return
   end
-  for key, path in pairs(GIF_ASSET_PATHS) do
-    local ok, player = pcall(ui.GIFPlayer, path, true)
-    if ok and player then
-      runtime.gifPlayers[key] = player
-      player.keepRunning = false
-      if type(player.pause) == "function" then pcall(player.pause, player) end
-      logEvent("ARMAGEDDON_GIF_READY key=%s path=%s", key, path)
-    else
-      logEvent("ARMAGEDDON_GIF_LOAD_FAILED key=%s path=%s", key, path)
-    end
-  end
+  -- Keep the two speaker portraits ready; achievement animations load on demand.
+  getCombatGifPlayer("portrait2")
+  getCombatGifPlayer("portrait3")
 end
 
 local function startGifPlayer(key)
-  local player = runtime.gifPlayers and runtime.gifPlayers[key]
+  local player = getCombatGifPlayer(key)
   if not player then return end
-  if type(player.rewind) == "function" then pcall(player.rewind, player) end
-  if type(player.resume) == "function" then pcall(player.resume, player) end
+  if type(player.rewind) == "function" then
+    pcall(player.rewind, player)
+  end
+  if type(player.resume) == "function" then
+    pcall(player.resume, player)
+  end
 end
 
 local function chooseDialogue(lines)
