@@ -3553,7 +3553,6 @@ function Armageddon.autoRound()
   round.careerApplied = true
   runtime.round = round
   runtime.careerOpen = false
-  runtime.careerFocusRank = Career.getView().playerRank
   runtime.debugSummaryOpen = true
   runtime.debugClockStart = os and type(os.clock) == "function" and os.clock() or nil
   runtime.debugClockBase = runtime.time
@@ -3569,6 +3568,8 @@ function Armageddon.autoRound()
     return false, "Ошибка расчёта карьеры: " .. tostring(careerError)
   end
 
+  -- Focus the standings scrollbar on the player's new post-round position.
+  runtime.careerFocusRank = Career.getView().playerRank
   addRoundHighlight(string.format("АВТОРАУНД: игрок занял %d-е место из 100", playerPlace), 8)
   addRoundHighlight("ТЕСТОВЫЙ ЗАЕЗД: результаты сгенерированы для всей карьерной сетки", 5)
   addRoundAwards(results)
@@ -3716,6 +3717,9 @@ function Armageddon.stop()
   runtime.dialogue = nil
   runtime.achievementBanner = nil
   runtime.careerOpen = false
+  runtime.debugSummaryOpen = false
+  runtime.debugClockStart = nil
+  runtime.debugClockBase = 0
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
