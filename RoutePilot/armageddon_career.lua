@@ -2,45 +2,17 @@
 -- Persistent, track-independent 100-driver championship and relationship simulation.
 
 local Career = {}
-local DRIVER_COUNT = 100
+local DRIVER_COUNT = 20
 local PLAYER_ID = 1
 local STORAGE_PREFIX = "RoutePilot.ArmageddonCareer."
 
 local DRIVER_NAMES = {
-  "Игрок",
-  "Алекс «Вулкан» Морозов", "Джейк «Кувалда» Миллер", "Лука «Призрак» Риччи",
-  "Марк «Палач» Волков", "Диего «Бешеный» Крус", "Ник «Шторм» Картер",
-  "Итан «Хищник» Брукс", "Роман «Таран» Белов", "Акира «Самурай» Сато",
-  "Виктор «Чёрный лёд» Орлов", "Макс «Без тормозов» Келлер", "Томас «Ярость» Рид",
-  "Энцо «Кобра» Ферретти", "Оскар «Молот» Линд", "Матео «Дьявол» Варгас",
-  "Кайл «Пуля» Хант", "Артём «Ворон» Громов", "Леон «Тень» Фишер",
-  "Серхио «Резак» Наварро", "Бруно «Бульдог» Коста", "Дэн «Псих» Уокер",
-  "Кенджи «Катана» Морита", "Михаэль «Гром» Шнайдер", "Пабло «Торнадо» Рохас",
-  "Андрей «Мясник» Ковалёв", "Тайлер «Фантом» Грей", "Рик «Дробовик» Стоун",
-  "Феликс «Лис» Брандт", "Нико «Акула» Петров", "Жюль «Пожар» Моро",
-  "Сэм «Разряд» Блейк", "Дмитрий «Клык» Серов", "Рауль «Ураган» Мендес",
-  "Эрик «Стальной» Норд", "Мигель «Пепел» Сильва", "Адам «Вихрь» Коул",
-  "Габриэль «Каратель» Лопес", "Ян «Лом» Краузе", "Рэй «Ночной» Кинг",
-  "Франко «Гризли» Беллини", "Скотт «Рикошет» Прайс", "Илья «Шакал» Миронов",
-  "Луис «Мародёр» Торрес", "Хиро «Дракон» Накамура", "Бен «Крушитель» Фостер",
-  "Давид «Скорпион» Попов", "Патрик «Громила» О’Нил", "Саша «Немой» Лебедев",
-  "Карл «Ледоруб» Вебер", "Эстебан «Взрыв» Диас", "Джек «Ржавый» Морган",
-  "Фабио «Раптор» Галли", "Марк «Пес» Хадсон", "Алексей «Шрам» Зотов",
-  "Тони «Кровавый» Росс", "Свен «Викинг» Берг", "Марио «Смерч» Конти",
-  "Крис «Палач» Бёрнс", "Роберт «Кувалда» Кинг", "Юта «Они» Кобаяси",
-  "Джордж «Каскадёр» Блэк", "Сальваторе «Мафиози» Греко", "Мэтт «Гвоздь» Харпер",
-  "Вадим «Седой» Корнеев", "Энрике «Рубака» Моралес", "Тревор «Крюк» Дэвис",
-  "Коул «Медведь» Уилсон", "Натан «Пепельный» Фокс", "Стефан «Бритва» Мюллер",
-  "Рико «Бандит» Сантос", "Джош «Камикадзе» Рид", "Генри «Сабля» Уорд",
-  "Олег «Титан» Мельников", "Фернандо «Кайман» Руис", "Ли «Тайфун» Вэй",
-  "Джеймс «Слепой» Паркер", "Кирилл «Мороз» Антонов", "Антонио «Кровопускатель» Рива",
-  "Эдди «Дизель» Браун", "Масато «Волк» Ито", "Нильс «Камень» Хансен",
-  "Рубен «Пантера» Кастро", "Зак «Саботаж» Миллс", "Пётр «Громовержец» Яшин",
-  "Джонни «Костолом» Флинт", "Милан «Палач» Йованович", "Кевин «Шершень» Ли",
-  "Альваро «Бешеный бык» Санчес", "Борис «Кувалда» Драгунов", "Майк «Патрон» Ривз",
-  "Такеши «Ками» Ямамото", "Густав «Валькирия» Эк", "Фил «Стервятник» Доусон",
-  "Лоренцо «Саботёр» Романо", "Расти «Гремлин» Коул", "Мартин «Терминатор» Шульц",
-  "Джереми «Хаос» Нокс", "Эмиль «Палач» Дюпон", "Родриго «Кровь» Фернандес",
+  "Player",
+  "Alex Mercer", "Jake Miller", "Luke Carter", "Ethan Brooks",
+  "Ryan Cole", "Mason Reed", "Tyler Grant", "Noah Blake",
+  "Logan Hayes", "Dylan Cross", "Carter Wells", "Blake Hunter",
+  "Owen Parker", "Chase Morgan", "Jordan Hayes", "Riley Stone",
+  "Austin Ford", "Cole Bennett", "Evan Knight"
 }
 
 local styles = {
@@ -168,8 +140,8 @@ local function initialize()
     end
   end
   state.lastReport = {
-    rankBefore = storageValue("report_rank_before", 100),
-    rankAfter = storageValue("report_rank_after", 100),
+    rankBefore = storageValue("report_rank_before", 20),
+    rankAfter = storageValue("report_rank_after", 20),
     ratingBefore = storageValue("report_rating_before", 650),
     ratingAfter = storageValue("report_rating_after", 650),
     ratingDelta = storageValue("report_rating_delta", 0),
@@ -204,7 +176,7 @@ local function initialize()
     setStorage("rank_history_1", state.rankHistory[1])
   end
   if #state.news == 0 then
-    addNews("Открыт чемпионат: в рейтинге 100 сильнейших появился новый претендент — Игрок.")
+    addNews("Открыт чемпионат: в рейтинге 20 сильнейших появился новый претендент — Игрок.")
     addNews("Лидеры уже следят за новичком. Пока он занимает последнее место.")
   end
 end
@@ -317,7 +289,7 @@ local function createCareerContract()
       contract.id = "podium"
       contract.title = "МЕСТО НА ПЬЕДЕСТАЛЕ"
       contract.description = "Займите одно из первых трёх мест в раунде"
-      contract.reward = 32
+      contract.reward = 160
     else
       contract.targetDriverId = targetId
       contract.targetName = target.name
@@ -348,7 +320,8 @@ function Career.getActiveContract()
     description = contract.description,
     reward = contract.reward,
     targetDriverId = contract.targetDriverId,
-    targetName = contract.targetName
+    targetName = contract.targetName,
+    targetEliminated = contract.targetEliminated == true
   }
 end
 
@@ -524,10 +497,9 @@ function Career.recordElimination(killerId, victimId)
   setRelation(victimId, killerId, new)
   if killerId == PLAYER_ID then
     addNews("Игрок уничтожил " .. victim.name .. ". Их отношения резко ухудшились.")
-    if state.activeContract and state.activeContract.id == "bounty" and
-        state.activeContract.targetDriverId == victimId then
+    if state.activeContract and state.activeContract.targetDriverId == victimId then
       state.activeContract.targetEliminated = true
-      addNews("КОНТРАКТ ВЫПОЛНЕН: цель " .. victim.name .. " уничтожена лично Игроком.")
+      addNews("ЦЕЛЬ КОНТРАКТА УНИЧТОЖЕНА: " .. victim.name .. ". Условие выполнено лично Игроком.")
     end
   elseif victimId == PLAYER_ID then
     addNews(killer.name .. " уничтожил Игрока и теперь считается его личным врагом.")
