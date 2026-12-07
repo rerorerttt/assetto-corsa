@@ -3380,6 +3380,8 @@ function Armageddon.stop()
   runtime.gifPlayers = {}
   runtime.dialogue = nil
   runtime.achievementBanner = nil
+  runtime.careerOpen = false
+  runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
   runtime.driftCooldownUntil = 0
