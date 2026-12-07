@@ -1686,6 +1686,13 @@ local function chooseTarget(carIndex, carState, car, sim)
     return 0
   end
 
+  if playerAvailable and Career.shouldHuntPlayer(carState.careerId) then
+    carState.targetIndex = 0
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
+    carState.targetRefresh = runtime.time + 0.65
+    return 0
+  end
+
   local round = runtime.round
   if round.eventType == "bounty" and round.eventTargetIndex ~= carIndex and
       targetIsAvailable(round.eventTargetIndex) then
@@ -2935,6 +2942,10 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
     distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE
 
   if playerClose then
+    carState.targetIndex = 0
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
+    carState.targetRefresh = runtime.time + 0.65
+  elseif targetIsAvailable(0) and Career.shouldHuntPlayer(carState.careerId) then
     carState.targetIndex = 0
     carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
     carState.targetRefresh = runtime.time + 0.65
