@@ -3545,6 +3545,8 @@ function Armageddon.start(sim, helpers)
     return false, "Добавьте AI-соперников для режима Armageddon"
   end
 
+  runtime.round.careerContract = Career.getActiveContract()
+
   loadCombatGifPlayers()
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
