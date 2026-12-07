@@ -1,0 +1,428 @@
+-- RoutePilot/armageddon_career.lua
+-- Persistent, track-independent 100-driver championship and relationship simulation.
+
+local Career = {}
+local DRIVER_COUNT = 100
+local PLAYER_ID = 1
+local STORAGE_PREFIX = "RoutePilot.ArmageddonCareer."
+
+local DRIVER_NAMES = {
+  "Игрок",
+  "Алекс «Вулкан» Морозов", "Джейк «Кувалда» Миллер", "Лука «Призрак» Риччи",
+  "Марк «Палач» Волков", "Диего «Бешеный» Крус", "Ник «Шторм» Картер",
+  "Итан «Хищник» Брукс", "Роман «Таран» Белов", "Акира «Самурай» Сато",
+  "Виктор «Чёрный лёд» Орлов", "Макс «Без тормозов» Келлер", "Томас «Ярость» Рид",
+  "Энцо «Кобра» Ферретти", "Оскар «Молот» Линд", "Матео «Дьявол» Варгас",
+  "Кайл «Пуля» Хант", "Артём «Ворон» Громов", "Леон «Тень» Фишер",
+  "Серхио «Резак» Наварро", "Бруно «Бульдог» Коста", "Дэн «Псих» Уокер",
+  "Кенджи «Катана» Морита", "Михаэль «Гром» Шнайдер", "Пабло «Торнадо» Рохас",
+  "Андрей «Мясник» Ковалёв", "Тайлер «Фантом» Грей", "Рик «Дробовик» Стоун",
+  "Феликс «Лис» Брандт", "Нико «Акула» Петров", "Жюль «Пожар» Моро",
+  "Сэм «Разряд» Блейк", "Дмитрий «Клык» Серов", "Рауль «Ураган» Мендес",
+  "Эрик «Стальной» Норд", "Мигель «Пепел» Сильва", "Адам «Вихрь» Коул",
+  "Габриэль «Каратель» Лопес", "Ян «Лом» Краузе", "Рэй «Ночной» Кинг",
+  "Франко «Гризли» Беллини", "Скотт «Рикошет» Прайс", "Илья «Шакал» Миронов",
+  "Луис «Мародёр» Торрес", "Хиро «Дракон» Накамура", "Бен «Крушитель» Фостер",
+  "Давид «Скорпион» Попов", "Патрик «Громила» О’Нил", "Саша «Немой» Лебедев",
+  "Карл «Ледоруб» Вебер", "Эстебан «Взрыв» Диас", "Джек «Ржавый» Морган",
+  "Фабио «Раптор» Галли", "Марк «Пес» Хадсон", "Алексей «Шрам» Зотов",
+  "Тони «Кровавый» Росс", "Свен «Викинг» Берг", "Марио «Смерч» Конти",
+  "Крис «Палач» Бёрнс", "Роберт «Кувалда» Кинг", "Юта «Они» Кобаяси",
+  "Джордж «Каскадёр» Блэк", "Сальваторе «Мафиози» Греко", "Мэтт «Гвоздь» Харпер",
+  "Вадим «Седой» Корнеев", "Энрике «Рубака» Моралес", "Тревор «Крюк» Дэвис",
+  "Коул «Медведь» Уилсон", "Натан «Пепельный» Фокс", "Стефан «Бритва» Мюллер",
+  "Рико «Бандит» Сантос", "Джош «Камикадзе» Рид", "Генри «Сабля» Уорд",
+  "Олег «Титан» Мельников", "Фернандо «Кайман» Руис", "Ли «Тайфун» Вэй",
+  "Джеймс «Слепой» Паркер", "Кирилл «Мороз» Антонов", "Антонио «Кровопускатель» Рива",
+  "Эдди «Дизель» Браун", "Масато «Волк» Ито", "Нильс «Камень» Хансен",
+  "Рубен «Пантера» Кастро", "Зак «Саботаж» Миллс", "Пётр «Громовержец» Яшин",
+  "Джонни «Костолом» Флинт", "Милан «Палач» Йованович", "Кевин «Шершень» Ли",
+  "Альваро «Бешеный бык» Санчес", "Борис «Кувалда» Драгунов", "Майк «Патрон» Ривз",
+  "Такеши «Ками» Ямамото", "Густав «Валькирия» Эк", "Фил «Стервятник» Доусон",
+  "Лоренцо «Саботёр» Романо", "Расти «Гремлин» Коул", "Мартин «Терминатор» Шульц",
+  "Джереми «Хаос» Нокс", "Эмиль «Палач» Дюпон", "Родриго «Кровь» Фернандес",
+  "Стив «Последний» Мёрфи", "Альберт «Король» Крамер"
+}
+
+local styles = {
+  "Агрессор", "Охотник", "Тактик", "Мститель", "Одиночка",
+  "Провокатор", "Хищник", "Таран", "Выживальщик", "Безумец"
+}
+
+local storageCache = {}
+local state = {
+  initialized = false, rounds = 0, playerRating = 650,
+  drivers = {}, relations = {}, news = {}, plans = {},
+  gridIds = {}, huntPlayer = {}, roundSeed = 0
+}
+
+local function clamp(v, lo, hi)
+  return math.max(lo, math.min(hi, v))
+end
+
+local function storageValue(key, default)
+  if storageCache[key] ~= nil then return storageCache[key] end
+  local value = default
+  if type(ac) == "table" and type(ac.storage) == "function" then
+    local ok, stored = pcall(ac.storage, STORAGE_PREFIX .. key, default)
+    if ok and stored and type(stored.get) == "function" then
+      local readOK, readValue = pcall(stored.get, stored)
+      if readOK and readValue ~= nil then value = readValue end
+      storageCache[key] = { wrapper = stored, value = value }
+      return value
+    end
+  end
+  storageCache[key] = { value = value }
+  return value
+end
+
+local function setStorage(key, value)
+  local cached = storageCache[key]
+  if not cached then
+    storageValue(key, value)
+    cached = storageCache[key]
+  end
+  if cached then
+    cached.value = value
+    if cached.wrapper and type(cached.wrapper.set) == "function" then
+      pcall(cached.wrapper.set, cached.wrapper, value)
+    end
+  end
+end
+
+local function driverKey(id, field)
+  return "driver_" .. tostring(id) .. "_" .. field
+end
+
+local function addNews(message)
+  table.insert(state.news, 1, tostring(message))
+  while #state.news > 14 do table.remove(state.news) end
+  for i = 1, 8 do setStorage("news_" .. i, state.news[i] or "") end
+end
+
+local function getRelationKey(a, b)
+  if a > b then a, b = b, a end
+  return tostring(a) .. "_" .. tostring(b)
+end
+
+local function relation(a, b)
+  if not a or not b or a == b then return 0 end
+  local key = getRelationKey(a, b)
+  local value = state.relations[key]
+  if value == nil then
+    value = storageValue("relation_" .. key, 0)
+    state.relations[key] = value
+  end
+  return value
+end
+
+local function setRelation(a, b, value)
+  if not a or not b or a == b then return end
+  local key = getRelationKey(a, b)
+  value = math.floor(clamp(value, -100, 100))
+  state.relations[key] = value
+  setStorage("relation_" .. key, value)
+end
+
+local function getDriver(id)
+  return state.drivers[id]
+end
+
+local function sortDrivers()
+  local order = {}
+  for id = 1, DRIVER_COUNT do order[#order + 1] = id end
+  table.sort(order, function(a, b)
+    local da, db = state.drivers[a], state.drivers[b]
+    if da.rating ~= db.rating then return da.rating > db.rating end
+    return a < b
+  end)
+  for rank = 1, #order do state.drivers[order[rank]].rank = rank end
+  return order
+end
+
+local function initialize()
+  if state.initialized then return end
+  state.initialized = true
+  state.rounds = storageValue("rounds", 0)
+  for id = 1, DRIVER_COUNT do
+    local initialRating = id == PLAYER_ID and 650 or (1540 - id * 8 + ((id * 37) % 17) * 2)
+    local name = DRIVER_NAMES[id] or ("Гонщик " .. tostring(id))
+    state.drivers[id] = {
+      id = id, name = name, style = id == PLAYER_ID and "Игрок" or styles[((id * 7) % #styles) + 1],
+      rating = storageValue(driverKey(id, "rating"), initialRating),
+      wins = storageValue(driverKey(id, "wins"), 0),
+      losses = storageValue(driverKey(id, "losses"), 0),
+      kills = storageValue(driverKey(id, "kills"), 0),
+      deaths = storageValue(driverKey(id, "deaths"), 0),
+      streak = storageValue(driverKey(id, "streak"), 0),
+      rank = id
+    }
+  end
+  for i = 1, 8 do
+    local item = storageValue("news_" .. i, "")
+    if item ~= "" then state.news[#state.news + 1] = item end
+  end
+  sortDrivers()
+  if #state.news == 0 then
+    addNews("Открыт чемпионат: в рейтинге 100 сильнейших появился новый претендент — Игрок.")
+    addNews("Лидеры уже следят за новичком. Пока он занимает последнее место.")
+  end
+end
+
+local function persistDriver(driver)
+  setStorage(driverKey(driver.id, "rating"), driver.rating)
+  setStorage(driverKey(driver.id, "wins"), driver.wins)
+  setStorage(driverKey(driver.id, "losses"), driver.losses)
+  setStorage(driverKey(driver.id, "kills"), driver.kills)
+  setStorage(driverKey(driver.id, "deaths"), driver.deaths)
+  setStorage(driverKey(driver.id, "streak"), driver.streak)
+end
+
+function Career.getDriverName(id)
+  initialize()
+  local d = getDriver(id)
+  return d and d.name or "Неизвестный гонщик"
+end
+
+function Career.driverForSlot(slot)
+  initialize()
+  local order = sortDrivers()
+  local found, count = {}, 0
+  for i = 1, #order do
+    local id = order[i]
+    if id ~= PLAYER_ID then
+      count = count + 1
+      if count == slot then return id end
+    end
+  end
+  return ((slot - 1) % (DRIVER_COUNT - 1)) + 2
+end
+
+function Career.beginRound(gridCount)
+  initialize()
+  state.gridIds = {}
+  state.huntPlayer = {}
+  for slot = 1, math.max(0, gridCount or 0) do
+    state.gridIds[slot] = Career.driverForSlot(slot)
+  end
+
+  local playerRank = state.drivers[PLAYER_ID].rank
+  local eligible = {}
+  for slot = 1, #state.gridIds do
+    local id = state.gridIds[slot]
+    local d = getDriver(id)
+    if d and (relation(id, PLAYER_ID) < -20 or
+        (playerRank <= 45 and d.rank <= math.min(35, playerRank + 12))) then
+      eligible[#eligible + 1] = id
+    end
+  end
+
+  local shouldHunt = playerRank <= 65 and math.random() < (0.18 + (65 - playerRank) * 0.009)
+  if shouldHunt and #eligible == 0 then
+    for slot = 1, #state.gridIds do
+      local id = state.gridIds[slot]
+      local d = getDriver(id)
+      if d and d.rank <= 35 then eligible[#eligible + 1] = id end
+    end
+  end
+  if shouldHunt and #eligible > 0 then
+    local count = math.min(#eligible, math.random(2, 3))
+    for i = #eligible, 2, -1 do
+      local j = math.random(i)
+      eligible[i], eligible[j] = eligible[j], eligible[i]
+    end
+    for i = 1, count do state.huntPlayer[eligible[i]] = true end
+    addNews(string.format("%d гонщика объединились: они хотят выбить Игрока из рейтинговой гонки.", count))
+  end
+
+  local top = state.drivers[PLAYER_ID].rank
+  local rival = nil
+  for id = 2, DRIVER_COUNT do
+    if relation(PLAYER_ID, id) >= 35 then
+      rival = getDriver(id)
+      break
+    end
+  end
+  if rival then
+    addNews(rival.name .. " не забыл прошлые столкновения и намерен свести счёты.")
+  end
+
+  local plans = {}
+  if next(state.huntPlayer) then
+    plans[#plans + 1] = "КОАЛИЦИЯ: несколько соперников будут искать возможность атаковать Игрока."
+  end
+  if rival then plans[#plans + 1] = "ЛИЧНАЯ ВРАЖДА: " .. rival.name .. " будет преследовать Игрока." end
+  if top <= 20 then
+    plans[#plans + 1] = "ОХОТА ЗА РЕЙТИНГОМ: ближайшие конкуренты будут пытаться отобрать ваши позиции."
+  else
+    plans[#plans + 1] = "ПОДЪЁМ: победы над гонщиками выше в таблице ускорят продвижение."
+  end
+  plans[#plans + 1] = "ВНУТРЕННЯЯ БОРЬБА: соперники с личными конфликтами могут переключаться друг на друга."
+  state.plans = plans
+  return state.gridIds
+end
+
+function Career.shouldHuntPlayer(driverId)
+  initialize()
+  return state.huntPlayer[driverId] == true
+end
+
+function Career.targetBias(attackerId, targetId)
+  initialize()
+  if not attackerId or not targetId then return 0 end
+  local bias = relation(attackerId, targetId) * 0.55
+  if targetId == PLAYER_ID and state.huntPlayer[attackerId] then bias = bias + 95 end
+  if state.huntPlayer[targetId] and targetId ~= PLAYER_ID then bias = bias - 10 end
+  return clamp(bias, -65, 110)
+end
+
+function Career.recordElimination(killerId, victimId)
+  initialize()
+  if not killerId or not victimId or killerId == victimId then return end
+  local killer, victim = getDriver(killerId), getDriver(victimId)
+  if not killer or not victim then return end
+  killer.kills = killer.kills + 1
+  victim.deaths = victim.deaths + 1
+  local old = relation(victimId, killerId)
+  local new = math.min(100, old + (victimId == PLAYER_ID and 18 or 11))
+  setRelation(victimId, killerId, new)
+  if killerId == PLAYER_ID then
+    addNews("Игрок уничтожил " .. victim.name .. ". Их отношения резко ухудшились.")
+  elseif victimId == PLAYER_ID then
+    addNews(killer.name .. " уничтожил Игрока и теперь считается его личным врагом.")
+  elseif new >= 45 and old < 45 then
+    addNews(victim.name .. " объявил войну " .. killer.name .. " после очередного столкновения.")
+  end
+  persistDriver(killer)
+  persistDriver(victim)
+end
+
+local function virtualDuel(aId, bId)
+  local a, b = getDriver(aId), getDriver(bId)
+  if not a or not b then return end
+  local expectedA = 1 / (1 + 10 ^ ((b.rating - a.rating) / 400))
+  local scoreA = math.random() < expectedA and 1 or 0
+  local delta = math.floor(7 + math.abs(a.rating - b.rating) * 0.006)
+  a.rating = math.max(300, a.rating + (scoreA == 1 and delta or -delta))
+  b.rating = math.max(300, b.rating + (scoreA == 0 and delta or -delta))
+  if scoreA == 1 then
+    a.wins = a.wins + 1; b.losses = b.losses + 1
+  else
+    b.wins = b.wins + 1; a.losses = a.losses + 1
+  end
+  if math.random() < 0.12 then
+    local victim, aggressor = scoreA == 1 and b or a, scoreA == 1 and a or b
+    setRelation(victim.id, aggressor.id, relation(victim.id, aggressor.id) + math.random(3, 9))
+    if relation(victim.id, aggressor.id) >= 40 then
+      addNews(victim.name .. " и " .. aggressor.name .. " снова устроили разборку. Вражда продолжается.")
+    end
+  end
+  persistDriver(a); persistDriver(b)
+end
+
+function Career.completeRound(results, carToDriver)
+  initialize()
+  if type(results) ~= "table" then return end
+  state.rounds = state.rounds + 1
+  setStorage("rounds", state.rounds)
+  local active = {}
+  local playerPlace, playerDelta = nil, 0
+  local total = #results
+  for place = 1, total do
+    local result = results[place]
+    local id = result.index == 0 and PLAYER_ID or (carToDriver and carToDriver[result.index])
+    local driver = id and getDriver(id)
+    if driver then
+      active[id] = true
+      local performance = total > 1 and ((total - place) / (total - 1)) or 0.5
+      local delta = math.floor((performance - 0.5) * 34 + clamp((result.kills or 0) * 1.8, 0, 12))
+      if id == PLAYER_ID then
+        playerPlace, playerDelta = place, delta
+        if place == 1 then driver.wins = driver.wins + 1 else driver.losses = driver.losses + 1 end
+      else
+        if place == 1 then driver.wins = driver.wins + 1 else driver.losses = driver.losses + 1 end
+      end
+      driver.rating = math.max(300, driver.rating + delta)
+      driver.kills = driver.kills + (result.kills or 0)
+      driver.deaths = driver.deaths + (result.deaths or 0)
+      if delta > 0 then driver.streak = driver.streak + 1 else driver.streak = 0 end
+      persistDriver(driver)
+    end
+  end
+
+  local pool = {}
+  for id = 2, DRIVER_COUNT do
+    if not active[id] then pool[#pool + 1] = id end
+  end
+  for i = #pool, 2, -1 do
+    local j = math.random(i)
+    pool[i], pool[j] = pool[j], pool[i]
+  end
+  local virtualMatches = math.min(18, math.floor(#pool / 2))
+  for i = 1, virtualMatches do virtualDuel(pool[i * 2 - 1], pool[i * 2]) end
+
+  local before = state.drivers[PLAYER_ID].rank
+  local order = sortDrivers()
+  local after = state.drivers[PLAYER_ID].rank
+  if after < before then
+    addNews(string.format("Игрок поднялся с %d-го на %d-е место. Рейтинг +%d.", before, after, playerDelta))
+  elseif after > before then
+    addNews(string.format("Игрок опустился с %d-го на %d-е место. Соперники воспользовались осечкой.", before, after))
+  else
+    addNews(string.format("Игрок удержал %d-е место. Борьба в таблице продолжается.", after))
+  end
+
+  local leader = state.drivers[order[1]]
+  local challenger = state.drivers[order[2]]
+  if leader and challenger then
+    addNews(leader.name .. " удерживает первое место, но " .. challenger.name .. " сокращает отставание.")
+  end
+  if playerPlace == 1 then addNews("ПОБЕДА В РАУНДЕ: Игрок забрал первое место среди участников.") end
+  if after <= 10 then
+    addNews("ЭЛИТА: Игрок вошёл в первую десятку. Теперь каждый раунд будет под пристальным вниманием.")
+  elseif after <= 25 then
+    addNews("Игрок приблизился к элите. Верхушка рейтинга начинает воспринимать его всерьёз.")
+  elseif after > 75 then
+    addNews("Игроку предстоит тяжёлый подъём: до первой половины рейтинга ещё далеко.")
+  end
+
+  -- A living rivalry can cool down, but a serious grudge never disappears after one event.
+  for key, value in pairs(state.relations) do
+    if value > 0 and math.random() < 0.06 then setRelation(tonumber(key:match("^(%d+)_")), tonumber(key:match("_(%d+)$")), value - 1) end
+  end
+  sortDrivers()
+end
+
+function Career.getView()
+  initialize()
+  local order = sortDrivers()
+  local ranking = {}
+  for rank = 1, #order do
+    local d = state.drivers[order[rank]]
+    ranking[#ranking + 1] = {
+      id = d.id, rank = rank, name = d.name, style = d.style,
+      rating = d.rating, wins = d.wins, losses = d.losses,
+      kills = d.kills, deaths = d.deaths,
+      player = d.id == PLAYER_ID
+    }
+  end
+
+  local rivalries = {}
+  for id = 2, DRIVER_COUNT do
+    local value = relation(PLAYER_ID, id)
+    if value >= 20 then
+      rivalries[#rivalries + 1] = { name = state.drivers[id].name, value = value }
+    end
+  end
+  table.sort(rivalries, function(a, b) return a.value > b.value end)
+  while #rivalries > 5 do table.remove(rivalries) end
+
+  return {
+    rounds = state.rounds, playerRank = state.drivers[PLAYER_ID].rank,
+    playerRating = state.drivers[PLAYER_ID].rating, ranking = ranking,
+    news = state.news, plans = state.plans, rivalries = rivalries,
+    coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
+  }
+end
+
+return Career
