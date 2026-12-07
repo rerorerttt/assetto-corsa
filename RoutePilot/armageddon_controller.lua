@@ -1754,7 +1754,7 @@ local function drawCareerResultPopup(screen)
 
   local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
   local width = math.min(820 * scale, screen.x - 48 * scale)
-  local height = 218 * scale
+  local height = 250 * scale
   local left = (screen.x - width) * 0.5
   local top = math.max(18 * scale, screen.y * 0.115)
   local min = vec2(left, top)
