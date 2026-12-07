@@ -19,13 +19,15 @@ local CRITICAL_HEALTH_THRESHOLD = 1.5
 local CRITICAL_RESTRICTOR_INCREASE = 2.0
 local CRITICAL_BOT_SPEED_RATIO = 0.97
 local FIRE_HEALTH_THRESHOLD = 1.2
-local MEDKIT_SPAWN_MIN = 20.0
-local MEDKIT_SPAWN_MAX = 36.0
-local MEDKIT_LIFETIME = 42.0
+local MEDKIT_SPAWN_MIN = 70.0
+local MEDKIT_SPAWN_MAX = 105.0
+local MEDKIT_FIRST_SPAWN_MIN = 28.0
+local MEDKIT_FIRST_SPAWN_MAX = 42.0
+local MEDKIT_LIFETIME = 55.0
 local MEDKIT_PICKUP_RADIUS = 3.4
-local MEDKIT_SEEK_RADIUS = 82.0
-local MEDKIT_MAX_ACTIVE = 2
+local MEDKIT_MAX_ACTIVE = 1
 local MEDKIT_HEAL_POINTS = 25
+local ROUND_DURATION = 300.0
 local KILL_POINTS = 100
 local DOUBLE_KILL_WINDOW = 8.5
 local DOUBLE_KILL_BONUS = 50
@@ -35,9 +37,9 @@ local SURVIVAL_REWARD_POINTS = 5
 local SURVIVAL_30_BONUS = 25
 local SURVIVAL_60_BONUS = 60
 local ROUND_STOP_FORCE_TIME = 3.0
-local WALL_ESCAPE_DURATION = 1.05
-local WALL_ESCAPE_COOLDOWN = 3.5
-local WALL_DETECTION_DISTANCE = 3.0
+local WALL_ESCAPE_DURATION = 1.45
+local WALL_ESCAPE_COOLDOWN = 5.0
+local WALL_DETECTION_DISTANCE = 5.5
 
 local defaults = { x = -1, y = -1 }
 local hudStorage = defaults
@@ -67,9 +69,9 @@ local runtime = {
   hudX = nil,
   hudY = nil,
   round = {
-    phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 12,
+    phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 35,
     nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
-    stopTimer = 0, frozen = {}, results = {}, highlights = {}
+    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}
   }
 }
 
@@ -139,9 +141,9 @@ end
 
 local function newRoundState()
   return {
-    phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 12,
+    phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 35,
     nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
-    stopTimer = 0, frozen = {}, results = {}, highlights = {}
+    endReason = nil, stopTimer = 0, frozen = {}, results = {}, highlights = {}
   }
 end
 
@@ -382,8 +384,6 @@ local function damageCar(carIndex, sourceIndex, amount)
     awardRoundKill(sourceIndex, carIndex)
     if carIndex == 0 then
       runtime.playerProtection = 0
-      runtime.round.endRequested = true
-      runtime.round.endingKiller = sourceIndex
       logEvent("ARMAGEDDON_DEATH target=PLAYER")
     else
       carState.brakeHold = 0
@@ -493,37 +493,67 @@ end
 
 local function drawMedkits(screen)
   local round = runtime.round
-  if not round or round.phase ~= "playing" or type(ui.projectPoint) ~= "function" then return end
+  if not round or round.phase ~= "playing" or
+      type(ui.projectPoint) ~= "function" then return end
+  local cameraOK, cameraPosition = pcall(ac.getCameraPosition)
+  local forwardOK, cameraForward = pcall(ac.getCameraForward)
+  if not cameraOK or not cameraPosition or not forwardOK or not cameraForward then return end
+  local fx, fz = normalize2(cameraForward.x, cameraForward.z)
+
   for i = 1, #round.medkits do
     local medkit = round.medkits[i]
-    local phase = runtime.time * 2.7 + medkit.pulse
-    local pulse = (math.sin(phase) + 1) * 0.5
-    local radius = 15 + pulse * 3.5
-    local worldPoint = vec3(
-      medkit.x,
-      medkit.y + 1.45 + math.sin(runtime.time * 2.1 + medkit.pulse) * 0.24,
-      medkit.z)
-    local ok, projected = pcall(ui.projectPoint, worldPoint, true)
-    if ok and validScreenPoint(projected) and
-        projected.x > -48 and projected.x < screen.x + 48 and
-        projected.y > -48 and projected.y < screen.y + 48 then
-      local point = vec2(projected.x, projected.y)
-      ui.drawCircleFilled(point, radius + 12,
-        rgbm(0.08, 1.0, 0.24, 0.10 + pulse * 0.08), 32)
-      ui.drawCircleFilled(point, radius,
-        rgbm(0.006, 0.075, 0.025, 0.94), 32)
-      ui.drawCircle(point, radius, rgbm(0.18, 1.0, 0.38, 0.95), 32, 3)
-      ui.drawCircle(point, radius + 5 + pulse * 2,
-        rgbm(0.12, 1.0, 0.28, 0.42 + pulse * 0.35), 32, 2)
-      ui.drawRectFilled(vec2(point.x - 3.7, point.y - 10.5),
-        vec2(point.x + 3.7, point.y + 10.5), rgbm(0.42, 1.0, 0.54, 1), 1.5)
-      ui.drawRectFilled(vec2(point.x - 10.5, point.y - 3.7),
-        vec2(point.x + 10.5, point.y + 3.7), rgbm(0.42, 1.0, 0.54, 1), 1.5)
-      ui.dwriteDrawTextClipped("АПТЕЧКА", 10,
-        vec2(point.x - 44, point.y + radius + 5),
-        vec2(point.x + 44, point.y + radius + 19),
-        ui.Alignment.Center, ui.Alignment.Center, false,
-        rgbm(0.72, 1.0, 0.78, 0.95))
+    local worldPoint = vec3(medkit.x, medkit.y + 1.42, medkit.z)
+    local dx = worldPoint.x - cameraPosition.x
+    local dy = worldPoint.y - cameraPosition.y
+    local dz = worldPoint.z - cameraPosition.z
+    local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+    local horizontalForward = dx * fx + dz * fz
+
+    if distance > 0.1 and horizontalForward > -0.25 then
+      local visible = true
+      local raycastLength = distance - 0.45
+      if raycastLength > 0.25 and type(physics) == "table" and
+          type(physics.raycastTrack) == "function" then
+        local direction = vec3(dx / distance, dy / distance, dz / distance)
+        local rayOK, hitDistance = pcall(physics.raycastTrack,
+          cameraPosition, direction, raycastLength)
+        if rayOK and type(hitDistance) == "number" and
+            hitDistance >= 0 and hitDistance < raycastLength - 0.12 then
+          visible = false
+        end
+      end
+
+      if visible then
+        local ok, projected = pcall(ui.projectPoint, worldPoint, true)
+        if ok and validScreenPoint(projected) and
+            projected.x > -48 and projected.x < screen.x + 48 and
+            projected.y > -48 and projected.y < screen.y + 48 then
+          local pulse = (math.sin(runtime.time * 2.7 + medkit.pulse) + 1) * 0.5
+          local radius = clamp(8.0 + 140.0 / (distance + 10.0), 8.0, 20.0)
+            + pulse * 1.8
+          local point = vec2(projected.x, projected.y)
+          ui.drawCircleFilled(point, radius + 10,
+            rgbm(0.08, 1.0, 0.24, 0.10 + pulse * 0.08), 32)
+          ui.drawCircleFilled(point, radius,
+            rgbm(0.006, 0.075, 0.025, 0.96), 32)
+          ui.drawCircle(point, radius, rgbm(0.18, 1.0, 0.38, 0.98), 32, 3)
+          ui.drawCircle(point, radius + 4 + pulse * 2,
+            rgbm(0.12, 1.0, 0.28, 0.42 + pulse * 0.35), 32, 2)
+          local crossHalf = radius * 0.62
+          local crossWidth = math.max(2.8, radius * 0.23)
+          ui.drawRectFilled(vec2(point.x - crossWidth, point.y - crossHalf),
+            vec2(point.x + crossWidth, point.y + crossHalf),
+            rgbm(0.42, 1.0, 0.54, 1), 1.5)
+          ui.drawRectFilled(vec2(point.x - crossHalf, point.y - crossWidth),
+            vec2(point.x + crossHalf, point.y + crossWidth),
+            rgbm(0.42, 1.0, 0.54, 1), 1.5)
+          ui.dwriteDrawTextClipped("АПТЕЧКА", clamp(radius * 0.68, 8, 11),
+            vec2(point.x - 44, point.y + radius + 5),
+            vec2(point.x + 44, point.y + radius + 19),
+            ui.Alignment.Center, ui.Alignment.Center, false,
+            rgbm(0.72, 1.0, 0.78, 0.95))
+        end
+      end
     end
   end
 end
@@ -941,9 +971,9 @@ local function chooseTarget(carIndex, carState, car, sim)
   if count == 2 then
     preferPlayer = ordinal == 1
   elseif count >= 3 then
-    -- Four attackers get distinct tactics against the player; every fifth bot
-    -- is assigned to attack another AI so the pack also fights itself.
-    preferPlayer = ((ordinal - 1) % 5) ~= 4
+    -- Most bots pressure the player; every third bot hunts another living AI,
+    -- so the pack fights itself without abandoning the player as a target.
+    preferPlayer = (ordinal % 3) ~= 0
   end
 
   if preferPlayer then
@@ -1207,7 +1237,7 @@ local function updateMedkits(sim, dt)
   if round.medkitSpawnTimer <= 0 then
     if #round.medkits < MEDKIT_MAX_ACTIVE then
       round.medkitSpawnTimer = spawnMedkit()
-        and randomRange(MEDKIT_SPAWN_MIN, MEDKIT_SPAWN_MAX) or 8.0
+        and randomRange(MEDKIT_SPAWN_MIN, MEDKIT_SPAWN_MAX) or 18.0
     else
       round.medkitSpawnTimer = randomRange(MEDKIT_SPAWN_MIN, MEDKIT_SPAWN_MAX)
     end
@@ -1219,54 +1249,6 @@ local function updateMedkits(sim, dt)
     local car, state = ac.getCar(index), runtime.cars[index]
     if car and car.isActive and state then collectMedkit(index, car, state) end
   end
-end
-
-local function seekMedkit(carIndex, car, carState, dt)
-  if not car or not car.position or carState.health >= MAX_HEALTH then return false end
-  local best, bestDistance = nil, MEDKIT_SEEK_RADIUS
-  for i = 1, #runtime.round.medkits do
-    local item = runtime.round.medkits[i]
-    local distance = distance2(car.position, item)
-    if distance < bestDistance then best, bestDistance = item, distance end
-  end
-  if not best then return false end
-
-  local aimX, aimZ = best.x, best.z
-  local helpers, metrics = runtime.helpers, runtime.routeMetrics
-  if bestDistance > 28 and best.routeDistance ~= nil and metrics and helpers and
-      type(helpers.findRouteDistanceAtPosition) == "function" and
-      type(helpers.sampleSpawnRoute) == "function" then
-    local carRouteDistance, routeError =
-      helpers.findRouteDistanceAtPosition(car.position, metrics, car.look)
-    if carRouteDistance ~= nil and safe(routeError, 999) <= 30 then
-      local delta = best.routeDistance - carRouteDistance
-      if metrics.loop then
-        delta = (delta + metrics.length * 0.5) % metrics.length - metrics.length * 0.5
-      end
-      local direction = delta >= 0 and 1 or -1
-      local lookAhead = math.min(math.abs(delta), clamp(math.abs(delta) * 0.45, 8, 18))
-      local routeAim = helpers.sampleSpawnRoute(metrics,
-        carRouteDistance + direction * lookAhead)
-      if routeAim then aimX, aimZ = routeAim.x, routeAim.z end
-    end
-  end
-
-  local dx, dz = aimX - car.position.x, aimZ - car.position.z
-  local aimDistance = math.sqrt(dx * dx + dz * dz)
-  local fx, fz = normalize2(car.look.x, car.look.z)
-  local alpha = signedAngle(fx, fz, dx / math.max(0.5, aimDistance),
-    dz / math.max(0.5, aimDistance))
-  local curvature = 2 * math.sin(alpha) / math.max(4.5, aimDistance)
-  local steerTarget = clamp(curvature * 4.8 + alpha * 0.055, -1, 1)
-  carState.steer = safe(carState.steer) +
-    (steerTarget - safe(carState.steer)) * clamp(dt * 5.5, 0, 1)
-  local targetSpeed = clamp(27 + bestDistance * 0.18, 27, 43)
-  if math.abs(alpha) > 1.35 then targetSpeed = math.min(targetSpeed, 25) end
-  local speedError = targetSpeed - math.max(0, safe(car.speedMs))
-  local gas = speedError >= 0 and clamp(0.48 + speedError * 0.045, 0, 0.9) or 0
-  local brake = speedError < 0 and clamp(-speedError * 0.085, 0, 0.7) or 0
-  setControls(carIndex, carState.steer, gas, brake, 0)
-  return true
 end
 
 local function resetBotAfterRespawn(carIndex, carState)
@@ -1364,18 +1346,10 @@ local function beginRoundEnd(sim)
   round.endRequested = false
   round.stopTimer = 0
   round.frozen = {}
-  round.elapsed = runtime.time
+  round.elapsed = math.min(runtime.time, ROUND_DURATION)
+  round.endReason = "time"
   updateRoundSurvival()
-  local killer = round.endingKiller
-  if killer ~= nil and killer >= 0 then
-    local killerEntry = ensureRoundParticipant(killer, ac.getCar(killer))
-    if killerEntry then
-      addRoundHighlight(string.format("%s выбил игрока — раунд окончен",
-        killerEntry.name), 7)
-    end
-  else
-    addRoundHighlight("Игрок выбыл — раунд окончен", 5)
-  end
+  addRoundHighlight("Время раунда истекло — 5:00", 7)
   for index = 0, sim.carsCount - 1 do
     local car = ac.getCar(index)
     if car and car.isActive then setControls(index, 0, 0, 1, 1) end
@@ -1486,7 +1460,8 @@ restartRound = function()
   runtime.pairHitTimes = {}
   runtime.killBanner = nil
   runtime.round = newRoundState()
-  runtime.round.medkitSpawnTimer = randomRange(10, 17)
+  runtime.round.medkitSpawnTimer = randomRange(
+    MEDKIT_FIRST_SPAWN_MIN, MEDKIT_FIRST_SPAWN_MAX)
   ensureRoundParticipant(0, playerCar)
   for i = 1, #runtime.aiOrder do
     local index = runtime.aiOrder[i]
@@ -1525,12 +1500,16 @@ end
 
 local function beginWallEscape(carIndex, car, carState, front, left, right, rear)
   local openSide = left >= right and 1 or -1
-  carState.wallEscapeSteer = openSide * 0.28
-  carState.wallEscapeMode = rear > 2.0 and "reverse" or "turn"
+  local speed = math.max(0, safe(car.speedMs))
+  carState.wallEscapeMode = rear > 3.5 and speed < 4.5 and "reverse" or "turn"
+  carState.wallEscapeSteer = carState.wallEscapeMode == "reverse"
+    and -openSide * 0.48 or openSide * 0.58
   carState.wallEscapeTimer = carState.wallEscapeMode == "reverse"
-    and WALL_ESCAPE_DURATION or 0.72
+    and WALL_ESCAPE_DURATION or 0.95
   carState.wallEscapeCooldown = WALL_ESCAPE_COOLDOWN
-  carState.routeChaseUntil = runtime.time + 5.5
+  carState.wallEscapeStartX = car.position.x
+  carState.wallEscapeStartZ = car.position.z
+  carState.routeChaseUntil = runtime.time + 2.4
   carState.stuckTime = 0
 
   -- Once a wall escape begins, abandon role-based target preference and select
@@ -1555,19 +1534,37 @@ local function beginWallEscape(carIndex, car, carState, front, left, right, rear
     carState.targetRefresh = runtime.time + 5.5
   end
   if carState.wallEscapeMode == "reverse" and
-      type(physics) == "table" and type(physics.engageGear) == "function" then
-    pcall(physics.engageGear, carIndex, -1)
+      type(physics) == "table" then
+    if type(physics.setCarAutoShifter) == "function" then
+      pcall(physics.setCarAutoShifter, carIndex, false)
+    end
+    if type(physics.engageGear) == "function" then
+      local gearOK = pcall(physics.engageGear, carIndex, -1)
+      if not gearOK then
+        carState.wallEscapeMode = "turn"
+        carState.wallEscapeSteer = openSide * 0.58
+        carState.wallEscapeTimer = 0.95
+        pcall(physics.setCarAutoShifter, carIndex, true)
+      end
+    end
   end
   logEvent("ARMAGEDDON_WALL_ESCAPE car=%d mode=%s front=%.2f left=%.2f right=%.2f rear=%.2f",
     carIndex, carState.wallEscapeMode, front, left, right, rear)
 end
 
-local function runWallEscape(carIndex, carState, dt)
+local function runWallEscape(carIndex, car, carState, dt)
   carState.wallEscapeTimer = math.max(0, safe(carState.wallEscapeTimer) - dt)
+
   if carState.wallEscapeMode == "reverse" then
-    setControls(carIndex, carState.wallEscapeSteer, 0.52, 0, 0)
+    local dx = car.position.x - safe(carState.wallEscapeStartX, car.position.x)
+    local dz = car.position.z - safe(carState.wallEscapeStartZ, car.position.z)
+    local backedAway = math.sqrt(dx * dx + dz * dz) >= 2.8
+    if backedAway then carState.wallEscapeTimer = 0 end
+    if carState.wallEscapeTimer > 0 then
+      setControls(carIndex, carState.wallEscapeSteer, 0.48, 0, 0)
+    end
   else
-    setControls(carIndex, carState.wallEscapeSteer * 2.0, 0.38, 0, 0)
+    setControls(carIndex, carState.wallEscapeSteer, 0.30, 0.22, 0)
   end
 
   if carState.wallEscapeTimer > 0 then return true end
@@ -1576,7 +1573,12 @@ local function runWallEscape(carIndex, carState, dt)
   end
   carState.wallEscapeMode = nil
   carState.wallEscapeSteer = 0
+  carState.wallEscapeStartX = nil
+  carState.wallEscapeStartZ = nil
   carState.stuckTime = 0
+  carState.wallEscapeCooldown = math.max(
+    safe(carState.wallEscapeCooldown), WALL_ESCAPE_COOLDOWN)
+  carState.targetRefresh = 0
   logEvent("ARMAGEDDON_WALL_ESCAPE_END car=%d route_chase=%.1f",
     carIndex, math.max(0, carState.routeChaseUntil - runtime.time))
   return false
@@ -1585,7 +1587,7 @@ end
 local function recoverBotIfNeeded(carIndex, car, carState, dt)
   carState.wallEscapeCooldown = math.max(0, safe(carState.wallEscapeCooldown) - dt)
   if safe(carState.wallEscapeTimer) > 0 then
-    return runWallEscape(carIndex, carState, dt)
+    return runWallEscape(carIndex, car, carState, dt)
   end
 
   local position = car.position
@@ -1608,18 +1610,19 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
     carState.stuckTime = 0
   end
 
-  -- A track collision or very close forward ray starts a short reverse/turn escape
-  -- before the older stuck/off-route teleport fallback is considered.
+  -- Detect the wall ahead early; side rays are used only to choose the clear
+  -- escape direction, so a nearby side boundary cannot send the bot into a loop.
   if carState.wallEscapeCooldown <= 0 then
     local front, left, right, rear = senseNearbyWalls(car)
+    local speed = math.max(0, safe(car.speedMs))
     local trackContact = safe(car.collidedWith, -1) == 0 and
       safe(car.collisionDepth) > 0.015
-    local blockedAhead = math.min(front, left, right) < WALL_DETECTION_DISTANCE * 0.72
-    local wallStuck = safe(car.speedMs) < 7.0 or
-      (trackContact and safe(car.speedMs) < 12.0) or carState.stuckTime > 0.35
+    local blockedAhead = front < WALL_DETECTION_DISTANCE * 0.72
+    local wallStuck = speed < 7.0 or
+      (trackContact and speed < 12.0) or carState.stuckTime > 0.35 or front < 1.55
     if (trackContact or blockedAhead) and wallStuck then
       beginWallEscape(carIndex, car, carState, front, left, right, rear)
-      return runWallEscape(carIndex, carState, dt)
+      return runWallEscape(carIndex, car, carState, dt)
     end
   end
 
@@ -1852,7 +1855,8 @@ function Armageddon.start(sim, helpers)
   end
 
   runtime.round = newRoundState()
-  runtime.round.medkitSpawnTimer = randomRange(10, 17)
+  runtime.round.medkitSpawnTimer = randomRange(
+    MEDKIT_FIRST_SPAWN_MIN, MEDKIT_FIRST_SPAWN_MAX)
   refreshBotRoster(sim, 0.016)
   ensureRoundParticipant(0, playerCar)
   if #runtime.aiOrder == 0 then
@@ -1910,6 +1914,11 @@ function Armageddon.update(sim, dt)
   runtime.time = runtime.time + dt
   runtime.playerProtection = math.max(0, runtime.playerProtection - dt)
 
+  if runtime.round.phase == "playing" and runtime.time >= ROUND_DURATION then
+    runtime.time = ROUND_DURATION
+    runtime.round.endRequested = true
+    runtime.round.endReason = "time"
+  end
   if runtime.round.endRequested and runtime.round.phase == "playing" then
     beginRoundEnd(sim)
   end
@@ -1937,8 +1946,7 @@ function Armageddon.update(sim, dt)
       if not handled and carState.health > 0 then
         local recovered = recoverBotIfNeeded(carIndex, car, carState, dt)
         if not recovered then
-          local seekingMedkit = seekMedkit(carIndex, car, carState, dt)
-          if not seekingMedkit then updateAttacker(carIndex, car, carState, sim, dt) end
+          updateAttacker(carIndex, car, carState, sim, dt)
         end
       end
     end
