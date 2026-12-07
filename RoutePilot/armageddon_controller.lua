@@ -836,6 +836,7 @@ function Armageddon.stop()
   end
   if runtime.player.phase ~= "active" then releaseControls(0) end
 
+  logEvent("ARMAGEDDON_MODE_OFF")
   runtime.active = false
   runtime.cars = {}
   runtime.player = { hits = 0, health = MAX_HEALTH, phase = "active", wait = 0 }
@@ -847,7 +848,6 @@ function Armageddon.stop()
   runtime.collisionHook = nil
   runtime.nameTagHook = nil
   runtime.hudHook = nil
-  logEvent("ARMAGEDDON_MODE_OFF")
 end
 
 function Armageddon.isActive()
