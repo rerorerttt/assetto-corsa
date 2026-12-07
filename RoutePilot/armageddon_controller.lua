@@ -1128,7 +1128,7 @@ local function drawRoundResults(screen)
     ui.dwriteDrawTextClipped(label, 10.5 * scale,
       vec2(x, tableTop), vec2(x + width, tableTop + 24 * scale),
       i == 2 and ui.Alignment.Start or ui.Alignment.Center,
-      ui.Alignment.Center, false, rgbm(0.55, 0.88, 0.64, 1))
+      ui.Alignment.Center, false, rgbm(0.91, 0.73, 0.48, 1))
     x = x + width
   end
   ui.drawLine(vec2(panelX + 12, tableTop + 26 * scale),
@@ -1176,7 +1176,7 @@ local function drawRoundResults(screen)
     vec2(panelX + 16, highlightsTop),
     vec2(panelX + panelWidth - 16, highlightsTop + 23 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false,
-    rgbm(0.43, 1.0, 0.58, 1))
+    rgbm(0.94, 0.72, 0.40, 1))
   local moments = {}
   for i = 1, #(round.highlights or {}) do moments[#moments + 1] = round.highlights[i] end
   table.sort(moments, function(a, b)
@@ -1272,7 +1272,7 @@ local function drawCareerScreen(screen)
   ui.dwriteDrawTextClipped("АРМАГЕДДОН  /  КАРЬЕРА", 27 * scale,
     vec2(panelX + 24 * scale, panelY + 15 * scale),
     vec2(panelX + panelWidth - 24 * scale, panelY + 52 * scale),
-    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.55, 1.0, 0.65, 1))
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.50, 1))
   ui.dwriteDrawTextClipped(
     string.format("ПОЗИЦИЯ   #%02d / 100   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
       view.playerRank, view.playerRating, view.rounds,
@@ -1284,7 +1284,7 @@ local function drawCareerScreen(screen)
   local sectionY = panelY + 104 * scale
   ui.dwriteDrawTextClipped("РЕЙТИНГ 100 СИЛЬНЕЙШИХ", 16 * scale,
     vec2(leftX, sectionY), vec2(leftX + leftWidth - 34 * scale, sectionY + 28 * scale),
-    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.64, 1.0, 0.70, 1))
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.94, 0.73, 0.43, 1))
   ui.dwriteDrawTextClipped("№ 1 — ВЕРШИНА", 10.5 * scale,
     vec2(leftX + leftWidth - 190 * scale, sectionY + 2 * scale),
     vec2(leftX + leftWidth - 30 * scale, sectionY + 25 * scale),
@@ -1330,10 +1330,10 @@ local function drawCareerScreen(screen)
   local thumbTop = listTop + ((focusRank - 1) / 99) * thumbTravel
   ui.drawRectFilled(vec2(trackX + 1 * scale, thumbTop),
     vec2(trackX + trackWidth - 1 * scale, thumbTop + thumbHeight),
-    rgbm(0.18, 0.95, 0.38, 0.98), 6)
+    rgbm(0.82, 0.55, 0.22, 0.98), 6)
   ui.drawRect(vec2(trackX + 1 * scale, thumbTop),
     vec2(trackX + trackWidth - 1 * scale, thumbTop + thumbHeight),
-    rgbm(0.72, 1.0, 0.78, 1), 6, nil, 1)
+    rgbm(1.0, 0.84, 0.56, 1), 6, nil, 1)
   ui.dwriteDrawTextClipped("1", 10 * scale,
     vec2(trackX - 2 * scale, listTop - 18 * scale),
     vec2(trackX + trackWidth + 2 * scale, listTop - 2 * scale),
@@ -1355,8 +1355,8 @@ local function drawCareerScreen(screen)
         (view.lastReport.rankBefore - view.lastReport.rankAfter) or 0) or 0
       if isPlayer then
         local pulse = 0.5 + 0.5 * math.sin(runtime.time * 5.0)
-        ui.drawRectFilled(rowMin, rowMax, rgbm(0.10, 0.22, 0.14, 0.96), 7)
-        ui.drawRect(rowMin, rowMax, rgbm(0.22, 1.0, 0.42, 0.65 + pulse * 0.32), 7, nil, 2)
+        ui.drawRectFilled(rowMin, rowMax, rgbm(0.18, 0.12, 0.065, 0.96), 7)
+        ui.drawRect(rowMin, rowMax, rgbm(0.86, 0.57, 0.22, 0.70 + pulse * 0.28), 7, nil, 2)
       elseif rank <= 10 then
         ui.drawRectFilled(rowMin, rowMax, rgbm(0.12, 0.10, 0.055, 0.70), 7)
       elseif rank % 2 == 0 then
