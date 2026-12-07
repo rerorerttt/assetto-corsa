@@ -1392,7 +1392,7 @@ local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.40
-local OUTER_ARROW_GROUP_GAP=6.0
+local OUTER_ARROW_GROUP_GAP=15.0
 
 local function buildOuterCornerArrowGroups(visibleIndices)
   local groups={}
