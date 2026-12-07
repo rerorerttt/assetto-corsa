@@ -1,5 +1,5 @@
 -- RoutePilot/armageddon_career.lua
--- Persistent, track-independent 100-driver championship and relationship simulation.
+-- Persistent, track-independent 20-driver championship and relationship simulation.
 
 local Career = {}
 local DRIVER_COUNT = 20
