@@ -349,7 +349,7 @@ local function newBotState(carIndex, car)
     ordinal = ordinal, attackTargetIndex = nil,
     attackBestDistance = math.huge, attackNoProgressTimer = 0,
     attackReplans = 0, revengeTargetIndex = nil, revengeUntil = 0,
-    lastCombatAt = runtime.time
+    lastCombatAt = runtime.time, outOfCombatReplanAt = runtime.time + 18.0
   }
   ensureRoundParticipant(carIndex, car)
   runtime.aiOrder[#runtime.aiOrder + 1] = carIndex
@@ -415,6 +415,10 @@ local function damageCar(carIndex, sourceIndex, amount)
   if amount < 0.06 then return end
 
   carState.hits = safe(carState.hits) + 1
+  if carIndex > 0 then carState.lastCombatAt = runtime.time end
+  if sourceIndex > 0 and runtime.cars[sourceIndex] then
+    runtime.cars[sourceIndex].lastCombatAt = runtime.time
+  end
   carState.damage = clamp(safe(carState.damage) + amount, 0, MAX_HEALTH)
   carState.health = clamp(MAX_HEALTH - carState.damage, 0, MAX_HEALTH)
   if carState.health <= FIRE_HEALTH_THRESHOLD then
@@ -497,6 +501,12 @@ local function collisionCallback(carIndex)
   local lastHit = runtime.pairHitTimes[key]
   if lastHit and runtime.time - lastHit < HIT_COOLDOWN then return end
   runtime.pairHitTimes[key] = runtime.time
+  if runtime.cars[carIndex] then
+    runtime.cars[carIndex].lastCombatAt = runtime.time
+  end
+  if runtime.cars[otherIndex] then
+    runtime.cars[otherIndex].lastCombatAt = runtime.time
+  end
 
   -- Project each car's velocity onto the direction toward its opponent.
   -- A clear one-sided approach is a successful ram: only the struck car is damaged.
@@ -1060,7 +1070,8 @@ local function chooseTarget(carIndex, carState, car, sim)
   end
 
   local round = runtime.round
-  if round.eventType == "bounty" and targetIsAvailable(round.eventTargetIndex) then
+  if round.eventType == "bounty" and round.eventTargetIndex ~= carIndex and
+      targetIsAvailable(round.eventTargetIndex) then
     carState.targetIndex = round.eventTargetIndex
     carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
     carState.targetRefresh = runtime.time + 1.1
@@ -1462,6 +1473,8 @@ local function resetBotAfterRespawn(carIndex, carState)
   carState.attackBestDistance = math.huge
   carState.attackNoProgressTimer = 0
   carState.attackReplans = 0
+  carState.outOfCombatReplanAt = runtime.time + 18.0
+  carState.lastCombatAt = runtime.time
   carState.brakeHold = 0
   carState.retireTimer = 0
   carState.lastX = nil
@@ -2198,6 +2211,7 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
     carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
     carState.targetRefresh = runtime.time + 0.65
   elseif runtime.round.eventType == "bounty" and
+      runtime.round.eventTargetIndex ~= carIndex and
       targetIsAvailable(runtime.round.eventTargetIndex) then
     carState.targetIndex = runtime.round.eventTargetIndex
     carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
@@ -2304,8 +2318,12 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   end
 
   carState.lastCombatAt = safe(carState.lastCombatAt, runtime.time)
-  if runtime.time - carState.lastCombatAt > 18 then
-    carState.targetRefresh = math.min(carState.targetRefresh, runtime.time + 0.2)
+  if runtime.time - carState.lastCombatAt > 18 and
+      runtime.time >= safe(carState.outOfCombatReplanAt) then
+    carState.attackNoProgressTimer = math.max(
+      safe(carState.attackNoProgressTimer), 2.4)
+    carState.targetRefresh = runtime.time
+    carState.outOfCombatReplanAt = runtime.time + 6.0
   end
   setControls(carIndex, carState.steer, gas, brake, 0)
 end
