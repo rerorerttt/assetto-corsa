@@ -1514,22 +1514,6 @@ local function buildOuterCornerArrowGroups(visibleIndices)
 end
 
 
-  local cumulative={}
-  local total=0.0
-  for index=1,count do
-    cumulative[index]=total
-    local nextIndex=index<count and index+1
-      or (state.loopRoute and 1 or nil)
-    if nextIndex then
-      total=total+flatDist(state.nodes[index],state.nodes[nextIndex])
-    end
-  end
-
-  cached={count=count,loop=state.loopRoute,cumulative=cumulative,total=total}
-  state.arrowRouteMetrics=cached
-  return cached
-end
-
 local OUTER_ARROW_AHEAD_RANGE=450.0
 local OUTER_ARROW_BEHIND_RANGE=12.0
 local OUTER_ARROW_GRID_CELL=0.12
