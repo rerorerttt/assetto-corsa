@@ -85,7 +85,7 @@ local state = {
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
-  arrowFocusSegment=1, arrowVisibleGroupKeys={}, arrowRouteMetrics=nil, arrowRouteMetrics=nil,
+  arrowFocusSegment=1, arrowVisibleGroupKeys={}, arrowRouteMetrics=nil,
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
@@ -1514,10 +1514,12 @@ local function buildOuterCornerArrowGroups(visibleIndices)
 end
 
 
-local OUTER_ARROW_AHEAD_RANGE=300.0
 local OUTER_ARROW_BEHIND_RANGE=80.0
-local OUTER_ARROW_GRID_CELL=0.12
-local OUTER_ARROW_GRID_MAX_CELLS=96
+local OUTER_ARROW_MIN_LOOKAHEAD=250.0
+local OUTER_ARROW_MAX_LOOKAHEAD=800.0
+local OUTER_ARROW_LOOKAHEAD_SECONDS=9.0
+local OUTER_ARROW_STRAIGHT_GAP=100.0
+local OUTER_ARROW_MAX_GROUPS=3
 
 local function getArrowRouteMetrics()
   local count=#state.nodes
@@ -1551,16 +1553,11 @@ local function routeGapToCornerGroup(group,focusSegment,focusT,metrics)
     inside=focusSegment>=first and focusSegment<=last
   end
   if inside then return 0.0,true end
-
-  if not metrics.loop and last<focusSegment then
-    return math.huge,false
-  end
+  if not metrics.loop and last<focusSegment then return math.huge,false end
 
   local focusDistance=metrics.cumulative[focusSegment] or 0.0
-  local focusSegmentLength=flatDist(
-    state.nodes[focusSegment],segEnd(focusSegment))
+  local focusSegmentLength=flatDist(state.nodes[focusSegment],segEnd(focusSegment))
   focusDistance=focusDistance+focusSegmentLength*clamp(focusT or 0.0,0.0,1.0)
-
   local groupDistance=metrics.cumulative[first] or 0.0
   local forwardDistance=groupDistance-focusDistance
   if metrics.loop and metrics.total>0.001 then
@@ -1569,15 +1566,7 @@ local function routeGapToCornerGroup(group,focusSegment,focusT,metrics)
   return math.max(0.0,forwardDistance),false
 end
 
--- Keep only the route corridor around the car: a small rear allowance keeps
--- the current turn intact, while distant/opposite-side branches are excluded
--- before markers or projected polygons are built.
-local function buildArrowVisibleIndices(visibleIndices,focusSegment,focusT,metrics)
-  if not visibleIndices or #visibleIndices==0 then return {} end
-
-  local visibleSet={}
-  for _,index in ipairs(visibleIndices) do visibleSet[index]=true end
-
+local function buildArrowVisibleIndices(focusSegment,focusT,metrics,lookahead)
   local count=metrics.count
   local segmentTotal=metrics.loop and count or math.max(0,count-1)
   if segmentTotal<1 then return {} end
@@ -1587,7 +1576,6 @@ local function buildArrowVisibleIndices(visibleIndices,focusSegment,focusT,metri
   local distanceFromFocus=-focusLength*clamp(focusT or 0.0,0.0,1.0)
   local startIndex=focusSegment
   local backward=distanceFromFocus
-
   while backward> -OUTER_ARROW_BEHIND_RANGE do
     local previousIndex=startIndex>1 and startIndex-1
       or (metrics.loop and count or nil)
@@ -1603,16 +1591,69 @@ local function buildArrowVisibleIndices(visibleIndices,focusSegment,focusT,metri
     local nextIndex=index<count and index+1 or (metrics.loop and 1 or nil)
     if not nextIndex then break end
     local segmentLength=flatDist(state.nodes[index],state.nodes[nextIndex])
-    if routeDistance<=OUTER_ARROW_AHEAD_RANGE
-        and routeDistance+segmentLength>=-OUTER_ARROW_BEHIND_RANGE
-        and visibleSet[index] then
+    if routeDistance<=lookahead
+        and routeDistance+segmentLength>=-OUTER_ARROW_BEHIND_RANGE then
       filtered[#filtered+1]=index
     end
     routeDistance=routeDistance+segmentLength
-    if routeDistance>OUTER_ARROW_AHEAD_RANGE then break end
+    if routeDistance>lookahead then break end
     index=nextIndex
   end
   return filtered
+end
+
+local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
+  if #groups==0 then return {} end
+  local candidates={}
+  for _,group in ipairs(groups) do
+    local routeGap,isCurrent=routeGapToCornerGroup(
+      group,focusSegment,focusT,metrics)
+    if routeGap<math.huge then
+      candidates[#candidates+1]={
+        group=group,routeGap=routeGap,isCurrent=isCurrent,
+      }
+    end
+  end
+
+  table.sort(candidates,function(a,b)
+    if a.isCurrent~=b.isCurrent then return a.isCurrent end
+    if a.routeGap~=b.routeGap then return a.routeGap<b.routeGap end
+    return a.group.firstIndex<b.group.firstIndex
+  end)
+
+  local selected={}
+  local previousEndDistance=nil
+  for _,candidate in ipairs(candidates) do
+    local group=candidate.group
+    local first,last=group.firstIndex,group.lastIndex
+    local startDistance=candidate.routeGap
+    local endDistance
+    if candidate.isCurrent then
+      local focusDistance=(metrics.cumulative[focusSegment] or 0.0)
+        +flatDist(state.nodes[focusSegment],segEnd(focusSegment))
+          *clamp(focusT or 0.0,0.0,1.0)
+      endDistance=(metrics.cumulative[last] or 0.0)-focusDistance
+      if metrics.loop and metrics.total>0.001 then
+        endDistance=endDistance%metrics.total
+      end
+    else
+      local groupLength=(metrics.cumulative[last] or 0.0)
+        -(metrics.cumulative[first] or 0.0)
+      if metrics.loop and groupLength<0 then groupLength=groupLength+metrics.total end
+      endDistance=startDistance+math.max(0.0,groupLength)
+    end
+
+    local allowed=#selected==0
+    if not allowed and previousEndDistance then
+      allowed=startDistance-previousEndDistance>=OUTER_ARROW_STRAIGHT_GAP
+    end
+    if allowed then
+      selected[#selected+1]=group
+      previousEndDistance=endDistance
+      if #selected>=OUTER_ARROW_MAX_GROUPS then break end
+    end
+  end
+  return selected
 end
 
 local function makeChevronQuads(marker,width)
@@ -1658,236 +1699,6 @@ local function makeChevronQuads(marker,width)
   }
 end
 
-local function projectChevronQuad(quad,camera,cameraSide,cameraUp,cameraForward)
-  local points={}
-  local minX,minY=math.huge,math.huge
-  local maxX,maxY=-math.huge,-math.huge
-  local depthSum=0.0
-  for index=1,4 do
-    local p=quad[index]
-    local dx=p.x-camera.x
-    local dy=p.y-camera.y
-    local dz=p.z-camera.z
-    local depth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
-    if depth<=0.15 then return nil end
-    depthSum=depthSum+depth
-    local point={
-      x=(dx*cameraSide.x+dy*cameraSide.y+dz*cameraSide.z)/depth,
-      y=(dx*cameraUp.x+dy*cameraUp.y+dz*cameraUp.z)/depth,
-    }
-    points[index]=point
-    minX=math.min(minX,point.x)
-    maxX=math.max(maxX,point.x)
-    minY=math.min(minY,point.y)
-    maxY=math.max(maxY,point.y)
-  end
-
-  if maxX< -3.0 or minX>3.0 or maxY< -3.0 or minY>3.0 then
-    return nil
-  end
-  return {
-    points=points,minX=minX,maxX=maxX,minY=minY,maxY=maxY,
-    centerDepth=depthSum*0.25,
-  }
-end
-
--- Exact convex-quad SAT. The small signed margin provides a stable deadband:
--- already-visible groups need a little real intersection to hide; hidden
--- groups need a little clear separation to reappear.
-local function projectedQuadsOverlap(a,b,margin)
-  if a.maxX+margin<b.minX or b.maxX+margin<a.minX
-      or a.maxY+margin<b.minY or b.maxY+margin<a.minY then
-    return false
-  end
-
-  local function separatedOnAxes(source)
-    for edgeIndex=1,4 do
-      local p1=source.points[edgeIndex]
-      local p2=source.points[edgeIndex%4+1]
-      local axisX=-(p2.y-p1.y)
-      local axisY=p2.x-p1.x
-      local axisLength=math.sqrt(axisX*axisX+axisY*axisY)
-      if axisLength>1e-8 then
-        axisX,axisY=axisX/axisLength,axisY/axisLength
-        local minA,maxA=math.huge,-math.huge
-        local minB,maxB=math.huge,-math.huge
-        for i=1,4 do
-          local pa=a.points[i].x*axisX+a.points[i].y*axisY
-          local pb=b.points[i].x*axisX+b.points[i].y*axisY
-          minA=math.min(minA,pa); maxA=math.max(maxA,pa)
-          minB=math.min(minB,pb); maxB=math.max(maxB,pb)
-        end
-        if maxA<minB-margin or maxB<minA-margin then
-          return true
-        end
-      end
-    end
-    return false
-  end
-
-  return not separatedOnAxes(a) and not separatedOnAxes(b)
-end
-
-local function keepNearestNonOverlappingCornerGroups(
-    groups,focusSegment,focusT,metrics)
-  local previousVisible=state.arrowVisibleGroupKeys or {}
-  local function saveVisible(entries)
-    local keys={}
-    local visible={}
-    for i,entry in ipairs(entries) do
-      keys[entry.group.key]=true
-      visible[i]=entry.group
-    end
-    state.arrowVisibleGroupKeys=keys
-    return visible
-  end
-
-  if #groups==0 then
-    state.arrowVisibleGroupKeys={}
-    return {}
-  end
-
-  local camera=ac.getCameraPosition()
-  local cameraSide=ac.getCameraSide()
-  local cameraUp=ac.getCameraUp()
-  local cameraForward=ac.getCameraForward()
-  if not camera or not cameraSide or not cameraUp or not cameraForward then
-    local unchanged={}
-    for _,group in ipairs(groups) do
-      for _,marker in ipairs(group.markers) do
-        marker.quads=makeChevronQuads(marker,0.36)
-      end
-      unchanged[#unchanged+1]={group=group}
-    end
-    return saveVisible(unchanged)
-  end
-
-  metrics=metrics or getArrowRouteMetrics()
-  local candidates={}
-  for _,group in ipairs(groups) do
-    local routeGap,isCurrent=routeGapToCornerGroup(
-      group,focusSegment,focusT,metrics)
-    if routeGap<=OUTER_ARROW_AHEAD_RANGE then
-      local candidate={
-        group=group,routeGap=routeGap,isCurrent=isCurrent,
-        depth=math.huge,polygons={},key=group.key,
-        wasVisible=previousVisible[group.key]==true,
-      }
-
-      for _,marker in ipairs(group.markers) do
-        marker.quads=makeChevronQuads(marker,0.36)
-        if marker.quads then
-          for quadIndex=1,2 do
-            local projected=projectChevronQuad(marker.quads[quadIndex],
-              camera,cameraSide,cameraUp,cameraForward)
-            if projected then
-              candidate.depth=math.min(candidate.depth,projected.centerDepth)
-              candidate.polygons[#candidate.polygons+1]=projected
-            end
-          end
-        end
-      end
-
-      if #candidate.polygons>0 then
-        candidates[#candidates+1]=candidate
-      end
-    end
-  end
-
-  table.sort(candidates,function(a,b)
-    if a.isCurrent~=b.isCurrent then return a.isCurrent end
-    if a.routeGap~=b.routeGap then return a.routeGap<b.routeGap end
-    if math.abs(a.depth-b.depth)>0.001 then return a.depth<b.depth end
-    return a.key<b.key
-  end)
-
-  local bins={}
-  local largePolygons={}
-  local allKeptPolygons={}
-  local nextPolygonID=0
-
-  local function cellRange(poly)
-    local minX=math.floor(poly.minX/OUTER_ARROW_GRID_CELL)
-    local maxX=math.floor(poly.maxX/OUTER_ARROW_GRID_CELL)
-    local minY=math.floor(poly.minY/OUTER_ARROW_GRID_CELL)
-    local maxY=math.floor(poly.maxY/OUTER_ARROW_GRID_CELL)
-    local cells=(maxX-minX+1)*(maxY-minY+1)
-    return minX,maxX,minY,maxY,cells
-  end
-
-  local function registerPolygon(poly)
-    nextPolygonID=nextPolygonID+1
-    poly.id=nextPolygonID
-    allKeptPolygons[#allKeptPolygons+1]=poly
-    local minX,maxX,minY,maxY,cells=cellRange(poly)
-    if cells>OUTER_ARROW_GRID_MAX_CELLS then
-      largePolygons[#largePolygons+1]=poly
-      return
-    end
-    for gx=minX,maxX do
-      for gy=minY,maxY do
-        local key=gx..":"..gy
-        local bucket=bins[key]
-        if not bucket then bucket={}; bins[key]=bucket end
-        bucket[#bucket+1]=poly
-      end
-    end
-  end
-
-  local function polygonOverlapsKept(poly,margin)
-    for _,nearer in ipairs(largePolygons) do
-      if projectedQuadsOverlap(poly,nearer,margin) then return true end
-    end
-
-    local minX,maxX,minY,maxY,cells=cellRange(poly)
-    if cells>OUTER_ARROW_GRID_MAX_CELLS then
-      for _,nearer in ipairs(allKeptPolygons) do
-        if projectedQuadsOverlap(poly,nearer,margin) then return true end
-      end
-      return false
-    end
-
-    local checked={}
-    for gx=minX,maxX do
-      for gy=minY,maxY do
-        local bucket=bins[gx..":"..gy]
-        if bucket then
-          for _,nearer in ipairs(bucket) do
-            if not checked[nearer.id] then
-              checked[nearer.id]=true
-              if projectedQuadsOverlap(poly,nearer,margin) then return true end
-            end
-          end
-        end
-      end
-    end
-    return false
-  end
-
-  local kept={}
-  for _,candidate in ipairs(candidates) do
-    local overlap=false
-    local margin=candidate.wasVisible and -0.015 or 0.015
-    for _,polygon in ipairs(candidate.polygons) do
-      if polygonOverlapsKept(polygon,margin) then
-        overlap=true
-        break
-      end
-    end
-
-    if not overlap then
-      kept[#kept+1]=candidate
-      for _,polygon in ipairs(candidate.polygons) do
-        registerPolygon(polygon)
-      end
-    end
-  end
-
-  return saveVisible(kept)
-end
-
--- Draw the complete chevron in the vertical plane tangent to the boundary.
--- Both arms share one mitered joint; the full glyph is lifted above the border.
 local function drawVerticalChevron(marker,color)
   local quads=marker.quads
   if not quads then return end
@@ -1975,11 +1786,20 @@ render.on('main.track.transparent', function()
         player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
       state.arrowFocusSegment=arrowFocusSegment
       local arrowMetrics=getArrowRouteMetrics()
+      local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
+      local arrowLookahead=clamp(
+        arrowSpeed*OUTER_ARROW_LOOKAHEAD_SECONDS,
+        OUTER_ARROW_MIN_LOOKAHEAD,OUTER_ARROW_MAX_LOOKAHEAD)
       local arrowIndices=buildArrowVisibleIndices(
-        visibleBoundaryIndices,arrowFocusSegment,arrowFocusT,arrowMetrics)
-      local outerCornerGroups=keepNearestNonOverlappingCornerGroups(
-        buildOuterCornerArrowGroups(arrowIndices),
-        arrowFocusSegment,arrowFocusT,arrowMetrics)
+        arrowFocusSegment,arrowFocusT,arrowMetrics,arrowLookahead)
+      local pathCornerGroups=buildOuterCornerArrowGroups(arrowIndices)
+      local outerCornerGroups=selectPathCornerGroups(
+        pathCornerGroups,arrowFocusSegment,arrowFocusT,arrowMetrics)
+      for _,group in ipairs(outerCornerGroups) do
+        for _,marker in ipairs(group.markers) do
+          marker.quads=makeChevronQuads(marker,0.36)
+        end
+      end
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
