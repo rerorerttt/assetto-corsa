@@ -1690,8 +1690,10 @@ local function keepNearestNonOverlappingCornerGroups(groups,focusSegment,focusT)
     local conflicts={}
     local winsAll=true
     for keptIndex,incumbent in ipairs(kept) do
-      local margin=(candidate.wasVisible and incumbent.wasVisible) and 0.035
-        or 0.10
+      -- Keep the previous pair visible through small overlap changes;
+      -- a newly appearing pair needs a clear gap before it is admitted.
+      local bothWereVisible=candidate.wasVisible and incumbent.wasVisible
+      local margin=bothWereVisible and -0.08 or 0.12
       if arrowGroupsOverlap(candidate,incumbent,margin) then
         conflicts[#conflicts+1]=keptIndex
         if not candidateWins(candidate,incumbent) then
