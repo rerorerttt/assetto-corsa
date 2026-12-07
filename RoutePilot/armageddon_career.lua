@@ -373,7 +373,7 @@ function Career.completeRound(results, carToDriver)
     local j = math.random(i)
     pool[i], pool[j] = pool[j], pool[i]
   end
-  local virtualMatches = math.min(18, math.floor(#pool / 2))
+  local virtualMatches = math.floor(#pool / 2)
   for i = 1, virtualMatches do virtualDuel(pool[i * 2 - 1], pool[i * 2]) end
 
   local before = state.drivers[PLAYER_ID].rank
