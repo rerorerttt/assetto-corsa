@@ -33,10 +33,10 @@ local KILL_POINTS = 100
 local DOUBLE_KILL_WINDOW = 8.5
 local DOUBLE_KILL_BONUS = 50
 local TRIPLE_KILL_BONUS = 100
-local SURVIVAL_REWARD_INTERVAL = 10.0
-local SURVIVAL_REWARD_POINTS = 5
-local SURVIVAL_30_BONUS = 25
-local SURVIVAL_60_BONUS = 60
+local SURVIVAL_REWARD_INTERVAL = 20.0
+local SURVIVAL_REWARD_POINTS = 2
+local SURVIVAL_30_BONUS = 10
+local SURVIVAL_60_BONUS = 20
 local ROUND_STOP_FORCE_TIME = 3.0
 local WALL_ESCAPE_DURATION = 1.55
 local WALL_ESCAPE_COOLDOWN = 1.25
@@ -48,7 +48,7 @@ local FLIP_RECOVERY_TIME = 10.0
 local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
 local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
-local BOT_VS_BOT_SCORE_MULTIPLIER = 1.5
+local BOT_VS_BOT_SCORE_MULTIPLIER = 0.35
 local EXPLOSION_KICK_DURATION = 0.30
 local EXPLOSION_LAUNCH_SPEED = 5.0
 local EXPLOSION_TORQUE_PER_MASS = 18.0
@@ -82,11 +82,13 @@ local runtime = {
     lastX = nil, lastZ = nil },
   killBanner = nil,
   fireEmitter = nil,
+  playerFireEmitter = nil,
   explosionKicks = {},
   gifPlayers = {},
   dialogue = nil,
   achievementBanner = nil,
   careerOpen = false,
+  careerPopup = nil,
   careerFocusRank = nil,
   careerDriverByCarIndex = {},
   dialogueCooldownUntil = 0,
@@ -398,7 +400,9 @@ local function awardRoundKill(killerIndex, victimIndex)
   local aiVsAiKill = killerIndex > 0 and victimIndex > 0
   local duelMultiplier = aiVsAiKill and BOT_VS_BOT_SCORE_MULTIPLIER or 1.0
   local eventMultiplier = round.doublePointsUntil > runtime.time and 2 or 1
-  local award = math.floor(KILL_POINTS * eventMultiplier * duelMultiplier + 0.5)
+  -- AI-vs-AI eliminations are background simulation, not full-value player combat.
+  -- This prevents bots from farming each other into the top of the score table.
+  local award = math.floor(KILL_POINTS * duelMultiplier * eventMultiplier + 0.5)
   entry.points = entry.points + award
 
   if runtime.time - entry.lastKillAt <= DOUBLE_KILL_WINDOW then
@@ -411,7 +415,7 @@ local function awardRoundKill(killerIndex, victimIndex)
   addRoundHighlight(string.format("%s уничтожил %s  +%d",
     entry.name, victim.name, award), 2)
   if aiVsAiKill then
-    addRoundHighlight(string.format("БОНУС ЗА БОЙ БОТОВ: %s  ×%.1f",
+    addRoundHighlight(string.format("ФОНОВОЕ СТОЛКНОВЕНИЕ БОТОВ: %s  ×%.2f",
       entry.name, duelMultiplier), 3)
   end
   if eventMultiplier > 1 then
@@ -442,15 +446,16 @@ local function awardRoundKill(killerIndex, victimIndex)
   if killerState and killerState.revengeTargetIndex == victimIndex and
       runtime.time <= safe(killerState.revengeUntil) then
     entry.revengeKills = safe(entry.revengeKills) + 1
-    entry.points = entry.points + 90
-    addRoundHighlight("МЕСТЬ СОВЕРШЕНА: " .. entry.name .. "  +90", 6)
+    local revengeAward = aiVsAiKill and 32 or 90
+    entry.points = entry.points + revengeAward
+    addRoundHighlight("МЕСТЬ СОВЕРШЕНА: " .. entry.name .. "  +" .. tostring(revengeAward), 6)
     killerState.revengeTargetIndex = nil
     killerState.revengeUntil = 0
   end
 
   if round.eventType == "bounty" and
       round.eventTargetIndex == victimIndex and runtime.time <= safe(round.eventUntil) then
-    local bonus = safe(round.eventReward, 150)
+    local bonus = math.floor(safe(round.eventReward, 150) * duelMultiplier + 0.5)
     entry.bountyKills = safe(entry.bountyKills) + 1
     entry.points = entry.points + bonus
     addRoundHighlight(string.format("КОНТРАКТ ВЫПОЛНЕН: %s  +%d", entry.name, bonus), 7)
@@ -935,8 +940,9 @@ local function drawOpponentHealthBars(screen)
   local sim = ac.getSim()
   if not sim then return end
 
-  -- ui.projectPoint() returns IMGUI coordinates and applies uiScale itself.
-  local width, panelHeight, barHeight = 194, 34, 7
+  -- Project only the world anchor; every plate dimension stays in screen pixels.
+  -- Do not request the alternate projected-size mode: it makes plates vary with depth.
+  local width, panelHeight, barHeight = 154, 30, 6
 
   for carIndex = 1, sim.carsCount - 1 do
     local health = runtime.cars[carIndex]
@@ -960,7 +966,7 @@ local function drawOpponentHealthBars(screen)
             y >= -panelHeight and y <= screen.y + panelHeight then
           local healthRatio = clamp(health.health / MAX_HEALTH, 0, 1)
           local barLeft = left + 5
-          local barTop = top + 23
+          local barTop = top + 20
           local barWidth = width - 10
 
           -- Screen-space drawing keeps each bar flat and readable, while its
@@ -980,7 +986,7 @@ local function drawOpponentHealthBars(screen)
           end
           ui.dwriteDrawTextClipped(
             string.format("%s   %.1f/%d", getDriverName(carIndex, car), health.health, MAX_HEALTH),
-            10.5, vec2(left + 4, top + 1), vec2(left + width - 4, top + 19),
+            9.5, vec2(left + 4, top + 1), vec2(left + width - 4, top + 17),
             ui.Alignment.Center, ui.Alignment.Center, false,
             rgbm(1, 1, 1, 1))
         end
@@ -1229,7 +1235,9 @@ local function drawRoundResults(screen)
   ui.popStyleColor(3)
   if careerClicked then
     runtime.careerOpen = true
-    runtime.careerFocusRank = Career.getView().playerRank
+    local careerView = Career.getView()
+    runtime.careerFocusRank = careerView.playerRank
+    runtime.careerPopup = careerView.lastContractReport
   end
 
   local continueWidth = math.min(220 * scale, panelWidth - 64 * scale)
@@ -1274,7 +1282,7 @@ local function drawCareerScreen(screen)
     vec2(panelX + panelWidth - 24 * scale, panelY + 52 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.50, 1))
   ui.dwriteDrawTextClipped(
-    string.format("ПОЗИЦИЯ   #%02d / 100   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
+    string.format("ПОЗИЦИЯ   #%02d / 20   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
       view.playerRank, view.playerRating, view.rounds,
       view.contractWins or 0, view.contractStreak or 0), 13.5 * scale,
     vec2(panelX + 24 * scale, panelY + 55 * scale),
@@ -1740,14 +1748,72 @@ local function drawAchievementBanner(screen)
     rgbm(0.97, 0.98, 0.98, alpha))
 end
 
+
+local function drawCareerResultPopup(screen)
+  local report = runtime.careerPopup
+  if not report or not report.title then return end
+
+  local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
+  local width = math.min(820 * scale, screen.x - 48 * scale)
+  local height = 218 * scale
+  local left = (screen.x - width) * 0.5
+  local top = math.max(18 * scale, screen.y * 0.115)
+  local min = vec2(left, top)
+  local max = vec2(left + width, top + height)
+  local success = report.success == true
+  local pulse = 0.5 + 0.5 * math.sin(runtime.time * 5.2)
+
+  ui.drawRectFilled(vec2(left - 8 * scale, top + 7 * scale),
+    vec2(left + width + 8 * scale, top + height + 9 * scale),
+    rgbm(0, 0, 0, 0.78), 12)
+  ui.drawRectFilled(min, max,
+    success and rgbm(0.10, 0.075, 0.035, 0.98) or rgbm(0.13, 0.035, 0.028, 0.98), 10)
+  ui.drawRect(min, max,
+    success and rgbm(0.95, 0.63, 0.20, 0.85 + pulse * 0.14)
+      or rgbm(0.95, 0.28, 0.18, 0.95), 10, nil, 3 * scale)
+  ui.dwriteDrawTextClipped(
+    success and "КОНТРАКТ ВЫПОЛНЕН!" or "КОНТРАКТ ПРОВАЛЕН",
+    30 * scale, vec2(left + 24 * scale, top + 15 * scale),
+    vec2(left + width - 24 * scale, top + 58 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false,
+    success and rgbm(1.0, 0.83, 0.43, 1) or rgbm(1.0, 0.48, 0.36, 1))
+  ui.dwriteDrawTextClipped(tostring(report.title),
+    20 * scale, vec2(left + 24 * scale, top + 61 * scale),
+    vec2(left + width - 24 * scale, top + 91 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1, 1, 1, 1))
+  ui.dwriteDrawTextClipped(tostring(report.commentary or report.message or ""),
+    16 * scale, vec2(left + 30 * scale, top + 94 * scale),
+    vec2(left + width - 30 * scale, top + 151 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.96, 0.90, 0.80, 1))
+  ui.dwriteDrawTextClipped(
+    (success and "+" or "") .. tostring(report.bonus or 0) ..
+      " РЕЙТИНГА     •     СЕРИЯ " .. tostring(report.streak or 0),
+    15 * scale, vec2(left + 24 * scale, top + 154 * scale),
+    vec2(left + width - 24 * scale, top + 185 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.80, 0.40, 1))
+  ui.setCursor(vec2(left + width - 154 * scale, top + height - 34 * scale))
+  if ui.button("ПОНЯТНО", vec2(130 * scale, 25 * scale)) then
+    runtime.careerPopup = nil
+  end
+end
+
 local function drawCareerContract(screen)
   local round = runtime.round
   local contract = round and round.careerContract
   if not contract or not contract.description then return end
 
+  local playerEntry = round.scores and round.scores[0]
+  local completed = contract.targetEliminated == true
+  local failed = false
+  if contract.id == "predator" and playerEntry and safe(playerEntry.kills) >= 3 then
+    completed = true
+  elseif contract.id == "survivor" and playerEntry and safe(playerEntry.deaths) > 0 then
+    failed = true
+  end
+
   local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
   local width = math.min(430 * scale, screen.x - 32 * scale)
-  local height = 88 * scale
+  local height = 98 * scale
   local left = 16 * scale
   local top = screen.y * 0.225
   local min = vec2(left, top)
@@ -1759,7 +1825,9 @@ local function drawCareerContract(screen)
     rgbm(0, 0, 0, 0.58), 8)
   ui.drawRectFilled(min, max, rgbm(0.018, 0.032, 0.038, 0.94), 7)
   ui.drawRect(min, max,
-    rgbm(0.22, 0.88, 0.40, 0.62 + pulse * 0.26), 7, nil, 1.5 * scale)
+    completed and rgbm(0.82, 0.56, 0.22, 0.95) or
+      (failed and rgbm(0.90, 0.22, 0.16, 0.95) or rgbm(0.22, 0.88, 0.40, 0.62 + pulse * 0.26)),
+    7, nil, 1.5 * scale)
   ui.drawRectFilled(vec2(left + 1 * scale, top + 5 * scale),
     vec2(left + 4 * scale, top + height - 5 * scale),
     rgbm(0.24, 1.0, 0.43, 0.95), 2)
@@ -1770,15 +1838,24 @@ local function drawCareerContract(screen)
     ui.Alignment.Start, ui.Alignment.Center, false,
     rgbm(0.56, 1.0, 0.66, 1))
   ui.dwriteDrawTextClipped(tostring(contract.description),
-    14 * scale,
-    vec2(left + 13 * scale, top + 29 * scale),
-    vec2(left + width - 12 * scale, top + 54 * scale),
+    13 * scale,
+    vec2(left + 13 * scale, top + 28 * scale),
+    vec2(left + width - 12 * scale, top + 52 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false,
     rgbm(0.98, 0.99, 0.98, 1))
+  local statusText = completed and "✓ ЗАДАНИЕ ВЫПОЛНЕНО" or
+    (failed and "✕ УСЛОВИЕ НАРУШЕНО" or
+      (contract.targetEliminated and "ЦЕЛЬ УНИЧТОЖЕНА" or "ЗАДАНИЕ В ПРОЦЕССЕ"))
+  ui.dwriteDrawTextClipped(statusText, 11 * scale,
+    vec2(left + 13 * scale, top + 53 * scale),
+    vec2(left + width - 12 * scale, top + 73 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    completed and rgbm(1.0, 0.82, 0.43, 1) or
+      (failed and rgbm(1.0, 0.40, 0.32, 1) or rgbm(0.76, 0.84, 0.78, 1)))
   ui.dwriteDrawTextClipped("НАГРАДА  +" .. tostring(contract.reward or 0) .. " РЕЙТИНГА",
     11.5 * scale,
-    vec2(left + 13 * scale, top + 57 * scale),
-    vec2(left + width - 12 * scale, top + height - 6 * scale),
+    vec2(left + 13 * scale, top + 75 * scale),
+    vec2(left + width - 12 * scale, top + height - 4 * scale),
     ui.Alignment.End, ui.Alignment.Center, false,
     rgbm(1.0, 0.82, 0.43, 1))
 end
@@ -1795,6 +1872,7 @@ local function drawArmageddonScreenOverlay()
     if summary then
       if runtime.careerOpen then
         drawCareerScreen(screen)
+        drawCareerResultPopup(screen)
       else
         ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
         drawRoundResults(screen)
@@ -2840,6 +2918,7 @@ local function updateRoundFreeze(sim, dt)
           logEvent("ARMAGEDDON_CAREER_UPDATE_FAILED error=%s", tostring(careerReport))
         elseif type(careerReport) == "table" and careerReport.message then
           round.contractReport = careerReport
+          runtime.careerPopup = careerReport
           if careerReport.commentary and careerReport.commentary ~= "" then
             round.commentary = careerReport.commentary
           end
@@ -3526,6 +3605,7 @@ function Armageddon.start(sim, helpers)
   releaseControls(0)
   runtime.killBanner = nil
   runtime.fireEmitter = nil
+  runtime.playerFireEmitter = nil
   runtime.explosionFlameEmitter = nil
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
@@ -3533,6 +3613,7 @@ function Armageddon.start(sim, helpers)
   runtime.dialogue = nil
   runtime.achievementBanner = nil
   runtime.careerOpen = false
+  runtime.careerPopup = nil
   runtime.careerFocusRank = nil
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
@@ -3546,6 +3627,14 @@ function Armageddon.start(sim, helpers)
       flameIntensity = 2.15
     })
     if flameOK then runtime.fireEmitter = emitter end
+
+    local playerFlameOK, playerFlame = pcall(ac.Particles.Flame, {
+      color = rgbm(1.0, 0.40, 0.07, 0.58),
+      size = 0.42,
+      temperatureMultiplier = 0.82,
+      flameIntensity = 0.78
+    })
+    if playerFlameOK then runtime.playerFireEmitter = playerFlame end
 
     local burstFlameOK, burstFlame = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.62, 0.16, 1.0),
@@ -3646,7 +3735,8 @@ function Armageddon.start(sim, helpers)
 end
 
 local function emitFireForCar(carIndex, car, carState, dt)
-  if not runtime.fireEmitter or not carState or not carState.fireActive or
+  local emitter = carIndex == 0 and runtime.playerFireEmitter or runtime.fireEmitter
+  if not emitter or not carState or not carState.fireActive or
       not car or not car.isActive or not car.position then return end
   carState.fireAccum = safe(carState.fireAccum) + dt
   if carState.fireAccum < 0.085 then return end
@@ -3661,7 +3751,7 @@ local function emitFireForCar(carIndex, car, carState, dt)
   -- Blow the flame backward relative to the car's actual movement.
   -- Keep the upward lift while reversing only the horizontal velocity.
   local flameVelocity = vec3(-safe(velocity.x), safe(velocity.y) + 1.25, -safe(velocity.z))
-  pcall(runtime.fireEmitter.emit, runtime.fireEmitter, position, flameVelocity, 4)
+  pcall(emitter.emit, emitter, position, flameVelocity, 4)
 end
 
 function Armageddon.update(sim, dt)
@@ -3760,6 +3850,7 @@ function Armageddon.stop()
   runtime.round = newRoundState()
   runtime.killBanner = nil
   runtime.fireEmitter = nil
+  runtime.playerFireEmitter = nil
   runtime.explosionFlameEmitter = nil
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
@@ -3773,6 +3864,7 @@ function Armageddon.stop()
   runtime.dialogue = nil
   runtime.achievementBanner = nil
   runtime.careerOpen = false
+  runtime.careerPopup = nil
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
@@ -3791,4 +3883,4 @@ function Armageddon.isActive()
   return runtime.active
 end
 
-return Armageddon
+return Armageddon      local ok, projected = pcall(ui.projectPoint, worldPoint)
