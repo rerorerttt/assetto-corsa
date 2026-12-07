@@ -856,6 +856,28 @@ local function beginWallEscape(carIndex, car, carState, front, left, right, rear
   carState.wallEscapeCooldown = WALL_ESCAPE_COOLDOWN
   carState.routeChaseUntil = runtime.time + 5.5
   carState.stuckTime = 0
+
+  -- Once a wall escape begins, abandon role-based target preference and select
+  -- the nearest living opponent, regardless of which side of the route they occupy.
+  local sim = ac.getSim()
+  local bestTarget, bestDistance = nil, math.huge
+  if sim then
+    for candidateIndex = 0, sim.carsCount - 1 do
+      if candidateIndex ~= carIndex and targetIsAvailable(candidateIndex) then
+        local candidate = ac.getCar(candidateIndex)
+        if candidate and candidate.isActive then
+          local gap = distance2(car.position, candidate.position)
+          if gap < bestDistance then
+            bestDistance, bestTarget = gap, candidateIndex
+          end
+        end
+      end
+    end
+  end
+  if bestTarget ~= nil then
+    carState.targetIndex = bestTarget
+    carState.targetRefresh = runtime.time + 5.5
+  end
   if carState.wallEscapeMode == "reverse" and
       type(physics) == "table" and type(physics.engageGear) == "function" then
     pcall(physics.engageGear, carIndex, -1)
@@ -1077,6 +1099,9 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   if targetDistance > 38 then targetSpeed = math.min(ATTACK_SPEED_MAX, targetSpeed + 4) end
   if math.abs(alpha) > 1.65 then targetSpeed = math.min(targetSpeed, 23.0) end
   if math.abs(alpha) > 2.25 then targetSpeed = math.min(targetSpeed, 15.0) end
+  if carState.health < MAX_HEALTH then
+    targetSpeed = math.min(targetSpeed, 20.0 + carState.health * 4.2)
+  end
 
   local speed = math.max(0, safe(car.speedMs))
   local error = targetSpeed - speed
