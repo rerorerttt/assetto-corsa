@@ -53,7 +53,9 @@ local state = {
   initialized = false, rounds = 0,
   drivers = {}, relations = {}, news = {}, plans = {},
   gridIds = {}, huntPlayer = {}, lastReport = nil, rankHistory = {},
-  lastAnnouncedRival = 0
+  lastAnnouncedRival = 0,
+  activeContract = nil, lastContractReport = nil,
+  contractStreak = 0, contractWins = 0, lastContractType = ""
 }
 
 local function clamp(v, lo, hi)
@@ -145,6 +147,16 @@ local function initialize()
   state.initialized = true
   state.rounds = storageValue("rounds", 0)
   state.lastAnnouncedRival = storageValue("last_announced_rival", 0)
+  state.contractStreak = math.max(0, tonumber(storageValue("contract_streak", 0)) or 0)
+  state.contractWins = math.max(0, tonumber(storageValue("contract_wins", 0)) or 0)
+  state.lastContractType = tostring(storageValue("last_contract_type", "") or "")
+  state.lastContractReport = {
+    title = storageValue("contract_report_title", ""),
+    success = storageValue("contract_report_success", false) == true,
+    bonus = tonumber(storageValue("contract_report_bonus", 0)) or 0,
+    streak = tonumber(storageValue("contract_report_streak", 0)) or 0,
+    message = storageValue("contract_report_message", "")
+  }
   state.rankHistory = {}
   for i = 1, 10 do
     local rank = storageValue("rank_history_" .. i, 0)
@@ -222,6 +234,107 @@ function Career.driverForSlot(slot)
   return ((slot - 1) % (DRIVER_COUNT - 1)) + 2
 end
 
+local function chooseContractTarget(preferHostile)
+  local candidates = {}
+  local hostile = {}
+  local playerRank = state.drivers[PLAYER_ID].rank
+  for i = 1, #state.gridIds do
+    local id = state.gridIds[i]
+    local driver = getDriver(id)
+    if driver then
+      local item = {
+        id = id,
+        distance = math.abs(driver.rank - playerRank),
+        hostility = relation(PLAYER_ID, id),
+        rank = driver.rank
+      }
+      candidates[#candidates + 1] = item
+      if item.hostility >= 18 then hostile[#hostile + 1] = item end
+    end
+  end
+
+  if preferHostile and #hostile > 0 then
+    table.sort(hostile, function(a, b)
+      if a.hostility ~= b.hostility then return a.hostility > b.hostility end
+      return a.distance < b.distance
+    end)
+    local count = math.min(3, #hostile)
+    return hostile[math.random(count)].id
+  end
+
+  table.sort(candidates, function(a, b)
+    if a.distance ~= b.distance then return a.distance < b.distance end
+    if a.hostility ~= b.hostility then return a.hostility > b.hostility end
+    return a.rank < b.rank
+  end)
+  if #candidates == 0 then return nil end
+  return candidates[math.random(math.min(4, #candidates))].id
+end
+
+local function createCareerContract()
+  local choices = {
+    { id = "duel", title = "ЛИЧНАЯ ДУЭЛЬ", reward = 35 },
+    { id = "bounty", title = "КОНТРАКТ НА ЛИКВИДАЦИЮ", reward = 42 },
+    { id = "podium", title = "МЕСТО НА ПЬЕДЕСТАЛЕ", reward = 32 },
+    { id = "predator", title = "ТРИ ФРАГА", reward = 30 },
+    { id = "survivor", title = "БЕЗ ПОТЕРЬ", reward = 34 }
+  }
+  local available = {}
+  for i = 1, #choices do
+    if choices[i].id ~= state.lastContractType then
+      available[#available + 1] = choices[i]
+    end
+  end
+  if #available == 0 then available = choices end
+  local selected = available[math.random(#available)]
+  local contract = {
+    id = selected.id,
+    title = selected.title,
+    reward = selected.reward
+  }
+
+  if selected.id == "duel" or selected.id == "bounty" then
+    local targetId = chooseContractTarget(selected.id == "bounty")
+    local target = targetId and getDriver(targetId) or nil
+    if not target then
+      contract.id = "podium"
+      contract.title = "МЕСТО НА ПЬЕДЕСТАЛЕ"
+      contract.description = "Займите одно из первых трёх мест в раунде"
+      contract.reward = 32
+    else
+      contract.targetDriverId = targetId
+      contract.targetName = target.name
+      if selected.id == "duel" then
+        contract.description = "Финишируйте выше " .. target.name
+      else
+        contract.description = "Лично уничтожьте " .. target.name
+      end
+    end
+  elseif selected.id == "podium" then
+    contract.description = "Займите одно из первых трёх мест в раунде"
+  elseif selected.id == "predator" then
+    contract.description = "Уничтожьте не менее трёх соперников за раунд"
+  elseif selected.id == "survivor" then
+    contract.description = "Завершите раунд, не допустив ни одной смерти"
+  end
+  state.activeContract = contract
+  return contract
+end
+
+function Career.getActiveContract()
+  initialize()
+  local contract = state.activeContract
+  if not contract then return nil end
+  return {
+    id = contract.id,
+    title = contract.title,
+    description = contract.description,
+    reward = contract.reward,
+    targetDriverId = contract.targetDriverId,
+    targetName = contract.targetName
+  }
+end
+
 function Career.beginRound(gridCount)
   initialize()
   gridCount = math.max(0, gridCount or 0)
@@ -255,6 +368,8 @@ function Career.beginRound(gridCount)
     return state.drivers[a].rank < state.drivers[b].rank
   end)
   for slot = 1, #selected do state.gridIds[slot] = selected[slot] end
+
+  createCareerContract()
 
   local eligible = {}
   for slot = 1, #state.gridIds do
@@ -305,6 +420,10 @@ function Career.beginRound(gridCount)
   end
 
   local plans = {}
+  if state.activeContract then
+    plans[#plans + 1] = string.format("КОНТРАКТ: %s  /  НАГРАДА +%d РЕЙТИНГА",
+      state.activeContract.description, state.activeContract.reward)
+  end
   local hunterCount, loneHunter = 0, nil
   for id in pairs(state.huntPlayer) do
     hunterCount = hunterCount + 1
@@ -388,6 +507,11 @@ function Career.recordElimination(killerId, victimId)
   setRelation(victimId, killerId, new)
   if killerId == PLAYER_ID then
     addNews("Игрок уничтожил " .. victim.name .. ". Их отношения резко ухудшились.")
+    if state.activeContract and state.activeContract.id == "bounty" and
+        state.activeContract.targetDriverId == victimId then
+      state.activeContract.targetEliminated = true
+      addNews("КОНТРАКТ ВЫПОЛНЕН: цель " .. victim.name .. " уничтожена лично Игроком.")
+    end
   elseif victimId == PLAYER_ID then
     addNews(killer.name .. " уничтожил Игрока и теперь считается его личным врагом.")
   elseif new >= 45 and old < 45 then
@@ -441,22 +565,96 @@ function Career.completeRound(results, carToDriver)
 
   -- Rate this field relative to the strength of the drivers actually present.
   local fieldRating, fieldCount = 0, 0
-  local playerResult = nil
-  for i = 1, #results do
-    local result = results[i]
+  local playerResult, playerPlace, targetPlace = nil, nil, nil
+  local contract = state.activeContract
+  for place = 1, #results do
+    local result = results[place]
     local id = result.index == 0 and PLAYER_ID or (carToDriver and carToDriver[result.index])
     local driver = id and getDriver(id)
     if driver then
       fieldRating = fieldRating + driver.rating
       fieldCount = fieldCount + 1
-      if id == PLAYER_ID then playerResult = result end
+      if id == PLAYER_ID then
+        playerResult = result
+        playerPlace = place
+      elseif contract and id == contract.targetDriverId then
+        targetPlace = place
+      end
     end
   end
   local averageFieldRating = fieldCount > 0 and fieldRating / fieldCount or
     state.drivers[PLAYER_ID].rating
 
+  local contractBonus = 0
+  local contractReport = nil
+  if contract and playerResult and playerPlace then
+    local completed = false
+    if contract.id == "duel" then
+      completed = targetPlace ~= nil and playerPlace < targetPlace
+    elseif contract.id == "bounty" then
+      completed = contract.targetEliminated == true
+    elseif contract.id == "podium" then
+      completed = playerPlace <= math.min(3, #results)
+    elseif contract.id == "predator" then
+      completed = safe(playerResult.kills) >= 3
+    elseif contract.id == "survivor" then
+      completed = safe(playerResult.deaths) == 0
+    end
+
+    local streakBonus = 0
+    if completed then
+      state.contractStreak = state.contractStreak + 1
+      state.contractWins = state.contractWins + 1
+      contractBonus = contract.reward
+      if state.contractStreak % 3 == 0 then
+        streakBonus = 20
+        contractBonus = contractBonus + streakBonus
+      end
+    else
+      state.contractStreak = 0
+    end
+
+    local message
+    if completed then
+      message = string.format("КОНТРАКТ ВЫПОЛНЕН  +%d РЕЙТИНГА",
+        contractBonus)
+      if streakBonus > 0 then
+        message = message .. string.format("  •  БОНУС СЕРИИ +%d", streakBonus)
+      end
+    else
+      message = "КОНТРАКТ НЕ ВЫПОЛНЕН  •  СЕРИЯ ПРЕРВАНА"
+    end
+    contractReport = {
+      title = contract.title,
+      description = contract.description,
+      success = completed,
+      bonus = contractBonus,
+      streak = state.contractStreak,
+      message = message
+    }
+    state.lastContractReport = contractReport
+    state.lastContractType = contract.id
+    setStorage("contract_streak", state.contractStreak)
+    setStorage("contract_wins", state.contractWins)
+    setStorage("last_contract_type", state.lastContractType)
+    setStorage("contract_report_title", contractReport.title)
+    setStorage("contract_report_success", contractReport.success)
+    setStorage("contract_report_bonus", contractReport.bonus)
+    setStorage("contract_report_streak", contractReport.streak)
+    setStorage("contract_report_message", contractReport.message)
+    if completed then
+      addNews(string.format("КОНТРАКТ: %s. Награда +%d рейтинга. Серия: %d.",
+        contract.title, contractBonus, state.contractStreak))
+      if state.contractStreak % 3 == 0 then
+        addNews("СЕРИЯ КОНТРАКТОВ: три задания подряд выполнены! Бонус серии начислен.")
+      end
+    else
+      addNews("КОНТРАКТ ПРОВАЛЕН: " .. contract.title .. ". Следующая цель уже подготовлена.")
+    end
+  end
+
   local active = {}
-  local playerPlace, playerDelta = nil, 0
+  local playerDelta = 0
   local total = #results
   for place = 1, total do
     local result = results[place]
@@ -481,6 +679,7 @@ function Career.completeRound(results, carToDriver)
           (playerRankAtStart >= 25 and 80 or 65)))
         delta = math.max(delta, winFloor)
       end
+      if id == PLAYER_ID then delta = delta + contractBonus end
       delta = math.floor(clamp(delta, -110, 150))
 
       if id == PLAYER_ID then
@@ -530,6 +729,7 @@ function Career.completeRound(results, carToDriver)
     or "нет результата"
   local detail = string.format("%s   •   Рейтинг %d → %d (%+d)   •   Уничтожено: %d   •   Выбытий: %d",
     placeText, ratingBefore, player.rating, playerDelta, playerKills, playerDeaths)
+  if contractReport then detail = detail .. "   •   " .. contractReport.message end
   table.insert(state.rankHistory, 1, after)
   while #state.rankHistory > 10 do table.remove(state.rankHistory) end
   for i = 1, 10 do
@@ -540,7 +740,11 @@ function Career.completeRound(results, carToDriver)
     ratingBefore = ratingBefore, ratingAfter = player.rating,
     ratingDelta = playerDelta, place = playerPlace or 0,
     fieldSize = total, kills = playerKills, deaths = playerDeaths,
-    headline = headline, detail = detail
+    headline = headline, detail = detail,
+    contractTitle = contractReport and contractReport.title or "",
+    contractSuccess = contractReport and contractReport.success or false,
+    contractBonus = contractReport and contractReport.bonus or 0,
+    contractMessage = contractReport and contractReport.message or ""
   }
   setStorage("report_rank_before", before)
   setStorage("report_rank_after", after)
@@ -552,6 +756,10 @@ function Career.completeRound(results, carToDriver)
   setStorage("report_kills", playerKills)
   setStorage("report_headline", headline)
   setStorage("report_detail", detail)
+  setStorage("report_contract_title", state.lastReport.contractTitle)
+  setStorage("report_contract_success", state.lastReport.contractSuccess)
+  setStorage("report_contract_bonus", state.lastReport.contractBonus)
+  setStorage("report_contract_message", state.lastReport.contractMessage)
 
   local movers = {}
   for id = 2, DRIVER_COUNT do
@@ -621,6 +829,7 @@ function Career.completeRound(results, carToDriver)
   sortDrivers()
   state.prepared = false
   Career.beginRound(state.lastGridCount or #state.gridIds)
+  return state.lastContractReport
 end
 
 function Career.getView()
@@ -652,6 +861,10 @@ function Career.getView()
     playerRating = state.drivers[PLAYER_ID].rating, ranking = ranking,
     news = state.news, plans = state.plans, rivalries = rivalries,
     lastReport = state.lastReport, rankHistory = state.rankHistory,
+    activeContract = Career.getActiveContract(),
+    contractStreak = state.contractStreak,
+    contractWins = state.contractWins,
+    lastContractReport = state.lastContractReport,
     coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
   }
 end
