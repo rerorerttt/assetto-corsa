@@ -76,6 +76,7 @@ local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
+  surfacePointCache={},
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -347,7 +348,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1288,9 +1289,39 @@ local function drawThickBoundaryLine(a,b,color,width)
     color,nil,true)
 end
 
+-- Snap world-line vertices to the actual physical track surface. The SDK
+-- raycast is vertical and cached per route point/side, so it is not repeated
+-- every frame. A small lift prevents z-fighting with the asphalt mesh.
+local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
+  local key=cacheSide..":"..tostring(index)
+  local cached=state.surfacePointCache[key]
+  if cached and math.abs(cached.x-x)<0.02 and math.abs(cached.z-z)<0.02
+      and math.abs(cached.referenceY-referenceY)<0.02 then
+    return vec3(x,cached.y,z)
+  end
+
+  local surfaceY=referenceY+0.05
+  if physics and physics.raycastTrack then
+    local hitPoint=vec3()
+    local ok,distance=pcall(physics.raycastTrack,
+      vec3(x,referenceY+1.0,z),vec3(0,-1,0),4.0,hitPoint,false,false)
+    if ok and type(distance)=="number" and distance>=0 then
+      surfaceY=hitPoint.y+0.05
+    end
+  end
+  state.surfacePointCache[key]={
+    x=x,z=z,referenceY=referenceY,y=surfaceY}
+  return vec3(x,surfaceY,z)
+end
+
 local function boundaryNodeIndex(index,count)
   if state.loopRoute then return ((index-1)%count)+1 end
   return clamp(index,1,count)
+end
+
+local function getCenterLinePoint(index)
+  local node=state.nodes[index]
+  return trackSurfacePoint("center",index,node.x,node.y+0.05,node.z)
 end
 
 local function getBoundaryPoint(index,side)
@@ -1305,7 +1336,8 @@ local function getBoundaryPoint(index,side)
   end
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
-  return vec3(current.x-tz*offset,current.y+0.05,current.z+tx*offset)
+  local x,z=current.x-tz*offset,current.z+tx*offset
+  return trackSurfacePoint(side,i,x,current.y+0.05,z)
 end
 
 local function catmullRomPoint(p0,p1,p2,p3,t)
@@ -1385,7 +1417,7 @@ render.on('main.track.transparent', function()
       local nx=state.nodes[nextIndex]
       if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
         if isRec or state.showWorldLines then
-          render.debugLine(vec3(node.x,node.y+0.05,node.z),vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
+          render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
         end
         if not state.showBounds and (isRec or state.showWorldLines) then
           local leftA=getBoundaryPoint(i2,"left")
@@ -1886,7 +1918,7 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}
+            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
@@ -1963,7 +1995,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
