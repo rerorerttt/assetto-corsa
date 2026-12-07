@@ -52,7 +52,8 @@ local storageCache = {}
 local state = {
   initialized = false, rounds = 0,
   drivers = {}, relations = {}, news = {}, plans = {},
-  gridIds = {}, huntPlayer = {}, lastReport = nil, rankHistory = {}
+  gridIds = {}, huntPlayer = {}, lastReport = nil, rankHistory = {},
+  lastAnnouncedRival = 0
 }
 
 local function clamp(v, lo, hi)
@@ -143,6 +144,7 @@ local function initialize()
   if state.initialized then return end
   state.initialized = true
   state.rounds = storageValue("rounds", 0)
+  state.lastAnnouncedRival = storageValue("last_announced_rival", 0)
   state.rankHistory = {}
   for i = 1, 10 do
     local rank = storageValue("rank_history_" .. i, 0)
@@ -273,8 +275,13 @@ function Career.beginRound(gridCount)
       break
     end
   end
-  if rival then
+  if rival and rival.id ~= state.lastAnnouncedRival then
     addNews(rival.name .. " не забыл прошлые столкновения и намерен свести счёты.")
+    state.lastAnnouncedRival = rival.id
+    setStorage("last_announced_rival", rival.id)
+  elseif not rival and state.lastAnnouncedRival ~= 0 then
+    state.lastAnnouncedRival = 0
+    setStorage("last_announced_rival", 0)
   end
 
   local plans = {}
@@ -409,6 +416,8 @@ function Career.completeRound(results, carToDriver)
 
   local previousRanks = {}
   for id = 1, DRIVER_COUNT do previousRanks[id] = state.drivers[id].rank end
+  local previousOrder = sortDrivers()
+  local previousLeaderId = previousOrder[1]
 
   -- Rate this field relative to the strength of the drivers actually present.
   local fieldRating, fieldCount = 0, 0
@@ -551,9 +560,9 @@ function Career.completeRound(results, carToDriver)
   elseif movement < 0 then
     addNews(string.format("Игрок опустился с %d-го на %d-е место. Рейтинг %+d.",
       before, after, playerDelta))
-  else
-    addNews(string.format("Игрок удержал %d-е место. Рейтинг %+d.",
-      after, playerDelta))
+  elseif playerDelta < 0 then
+    addNews(string.format("Игрок удержал #%d, но потерял %d рейтинга.",
+      after, -playerDelta))
   end
   if playerPlace == 1 then
     addNews(string.format("ПОБЕДА: Игрок выиграл раунд и получил %+d рейтинга.", playerDelta))
@@ -564,16 +573,17 @@ function Career.completeRound(results, carToDriver)
   end
 
   local leader = state.drivers[order[1]]
-  local challenger = state.drivers[order[2]]
-  if leader and challenger then
-    addNews(leader.name .. " удерживает первое место, но " .. challenger.name .. " сокращает отставание.")
+  if leader and leader.id ~= previousLeaderId then
+    addNews("СМЕНА ЛИДЕРА: " .. leader.name .. " занял первую строчку рейтинга.")
   end
-  if after <= 10 then
-    addNews("ЭЛИТА: Игрок вошёл в первую десятку. Теперь каждый раунд будет под пристальным вниманием.")
-  elseif after <= 25 then
-    addNews("Игрок приблизился к элите. Верхушка рейтинга начинает воспринимать его всерьёз.")
-  elseif after > 75 then
-    addNews("Игроку предстоит тяжёлый подъём: до первой половины рейтинга ещё далеко.")
+  if after <= 10 and before > 10 then
+    addNews("ЭЛИТА: Игрок ворвался в первую десятку. Теперь каждый раунд будет под пристальным вниманием.")
+  elseif after <= 25 and before > 25 then
+    addNews("ПРОРЫВ: Игрок вошёл в первую двадцать пятёрку рейтинга.")
+  elseif after <= 50 and before > 50 then
+    addNews("ПОЛОВИНА ПОЗАДИ: Игрок вошёл в топ-50 чемпионата.")
+  elseif after > 75 and before <= 75 then
+    addNews("ПАДЕНИЕ: Игрок вылетел из первой половины рейтинга. Пора отыгрываться.")
   end
 
   -- A living rivalry can cool down, but a serious grudge never disappears after one event.
