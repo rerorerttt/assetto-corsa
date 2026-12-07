@@ -226,6 +226,9 @@ local function damageCar(carIndex, sourceIndex, amount)
   carState.hits = safe(carState.hits) + 1
   carState.damage = clamp(safe(carState.damage) + amount, 0, MAX_HEALTH)
   carState.health = clamp(MAX_HEALTH - carState.damage, 0, MAX_HEALTH)
+  if carState.health <= FIRE_HEALTH_THRESHOLD then
+    carState.fireActive = true
+  end
   applyCriticalRestrictor(carIndex, carState)
 
   logEvent("ARMAGEDDON_HIT target=%s source=%d damage=%.2f hits=%d health=%.1f",
@@ -1154,9 +1157,9 @@ function Armageddon.start(sim, helpers)
   if ac.Particles and type(ac.Particles.Flame) == "function" then
     local flameOK, emitter = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.48, 0.08, 0.92),
-      size = 0.34,
+      size = 0.68,
       temperatureMultiplier = 1.15,
-      flameIntensity = 1.25
+      flameIntensity = 1.4
     })
     if flameOK then runtime.fireEmitter = emitter end
   end
@@ -1195,7 +1198,7 @@ function Armageddon.start(sim, helpers)
     if mode == "game" then
       drawArmageddonScreenOverlay()
     end
-    return "apps-nonexclusive"
+    return false
   end)
   if hudOK then runtime.hudHook = hudHook end
   if not runtime.collisionHook or not runtime.hudHook then
@@ -1222,7 +1225,7 @@ local function emitFireForCar(carIndex, car, carState, dt)
     car.position.z + fz * 0.62)
   local velocity = car.velocity or vec3(0, 0, 0)
   local flameVelocity = vec3(safe(velocity.x), safe(velocity.y) + 1.25, safe(velocity.z))
-  pcall(runtime.fireEmitter.emit, runtime.fireEmitter, position, flameVelocity, 2)
+  pcall(runtime.fireEmitter.emit, runtime.fireEmitter, position, flameVelocity, 4)
 end
 
 function Armageddon.update(sim, dt)
