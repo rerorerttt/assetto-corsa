@@ -1740,14 +1740,6 @@ render.on('main.track.transparent', function()
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
     local seg=select(1,findNearestSeg(player.position,1))
-    local arrowHeading=player.look
-    local velocity=player.velocity
-    if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
-      arrowHeading=velocity
-    end
-    local arrowFocusSegment=select(1,findNearestSeg(
-      player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true))
-    state.arrowFocusSegment=arrowFocusSegment
     local fromI,toI=1,n
     if isRec then
       fromI=seg; toI=seg
@@ -1800,6 +1792,14 @@ render.on('main.track.transparent', function()
       i2=nextIndex
     end
     if state.showBounds then
+      local arrowHeading=player.look
+      local velocity=player.velocity
+      if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
+        arrowHeading=velocity
+      end
+      local arrowFocusSegment=select(1,findNearestSeg(
+        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true))
+      state.arrowFocusSegment=arrowFocusSegment
       local outerCornerGroups=keepNearestNonOverlappingCornerGroups(
         buildOuterCornerArrowGroups(visibleBoundaryIndices),arrowFocusSegment)
       local function drawBoundaryPass(color)
