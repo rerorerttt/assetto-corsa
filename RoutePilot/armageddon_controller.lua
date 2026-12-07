@@ -15,6 +15,9 @@ local TARGET_REFRESH_TIME = 3.2
 local ATTACK_SPEED_MIN = 30.0
 local ATTACK_SPEED_MAX = 56.0
 local KILL_BANNER_DURATION = 2.25
+local CRITICAL_HEALTH_THRESHOLD = 1.5
+local CRITICAL_ENGINE_LIFE_RATIO = 0.95
+local CRITICAL_BOT_SPEED_RATIO = 0.93
 local FIRE_HEALTH_THRESHOLD = 1.2
 local FIRE_ENGINE_THRESHOLD = 300
 local WALL_ESCAPE_DURATION = 1.05
@@ -192,12 +195,24 @@ local function applyEngineDamage(carIndex, amount)
   if car and type(car.engineLifeLeft) == "number" then
     current = math.min(current, car.engineLifeLeft)
   end
-  local reduction = clamp(amount, 0, MAX_HEALTH) * 82
-  local nextLife = clamp(current - reduction, 0, 1000)
-  carState.engineLife = nextLife
-  carState.engineDamageApplied = safe(carState.engineDamageApplied) + math.max(0, current - nextLife)
-  setEngineLife(carIndex, nextLife)
-  if carState.health <= FIRE_HEALTH_THRESHOLD or nextLife <= FIRE_ENGINE_THRESHOLD then
+  -- Minor and moderate hits affect only the Armageddon health counter.
+  -- Touch the native engine only after the car reaches critical health, and
+  -- apply one small, bounded reduction instead of stacking power loss per hit.
+  if carState.health <= CRITICAL_HEALTH_THRESHOLD and
+      safe(carState.engineDamageApplied) <= 0 then
+    local original = clamp(safe(carState.originalEngineLife, current), 0, 1000)
+    local criticalLife = math.min(current, original * CRITICAL_ENGINE_LIFE_RATIO)
+    carState.engineDamageApplied = math.max(0, current - criticalLife)
+    carState.engineLife = criticalLife
+    if carState.engineDamageApplied > 0 then
+      setEngineLife(carIndex, criticalLife)
+    end
+  else
+    carState.engineLife = current
+  end
+
+  if carState.health <= FIRE_HEALTH_THRESHOLD or
+      safe(carState.engineLife) <= FIRE_ENGINE_THRESHOLD then
     carState.fireActive = true
   end
 end
@@ -1093,14 +1108,13 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   end
 
   local targetSpeed = clamp(safe(target.speedMs) + 15.0, ATTACK_SPEED_MIN, ATTACK_SPEED_MAX)
-  if carState.health < MAX_HEALTH then
-    targetSpeed = math.min(targetSpeed, 20.0 + carState.health * 4.2)
-  end
   if targetDistance > 38 then targetSpeed = math.min(ATTACK_SPEED_MAX, targetSpeed + 4) end
   if math.abs(alpha) > 1.65 then targetSpeed = math.min(targetSpeed, 23.0) end
   if math.abs(alpha) > 2.25 then targetSpeed = math.min(targetSpeed, 15.0) end
-  if carState.health < MAX_HEALTH then
-    targetSpeed = math.min(targetSpeed, 20.0 + carState.health * 4.2)
+  -- Damaged bots keep their normal attack pace until health is critical.
+  -- At critical health, reduce the requested speed slightly; do not brake hard.
+  if carState.health <= CRITICAL_HEALTH_THRESHOLD then
+    targetSpeed = math.min(targetSpeed, ATTACK_SPEED_MAX * CRITICAL_BOT_SPEED_RATIO)
   end
 
   local speed = math.max(0, safe(car.speedMs))
@@ -1147,6 +1161,9 @@ function Armageddon.start(sim, helpers)
     engineLife = playerEngineLife, originalEngineLife = playerEngineLife,
     engineDamageApplied = 0, fireActive = false, fireAccum = 0
   }
+  -- Clear any throttle/brake override left by the previous Armageddon controller
+  -- version once, then leave the player's controls untouched during normal play.
+  releaseControls(0)
   runtime.killBanner = nil
   runtime.fireEmitter = nil
   if ac.Particles and type(ac.Particles.Flame) == "function" then
@@ -1206,39 +1223,6 @@ function Armageddon.start(sim, helpers)
   return true
 end
 
-local function applyPlayerDamageLimit(car)
-  local player = runtime.player
-  if not car or player.phase ~= "active" or player.health >= MAX_HEALTH then return end
-  if type(physics) ~= "table" or
-      type(physics.getCarInputControls) ~= "function" or
-      type(ac.overrideCarControls) ~= "function" then return end
-
-  local inputOK, input = pcall(physics.getCarInputControls)
-  if not inputOK or not input then return end
-  local controlsOK, controls = pcall(ac.overrideCarControls, 0)
-  if not controlsOK or not controls then return end
-
-  local damageRatio = clamp(1 - player.health / MAX_HEALTH, 0, 1)
-  local throttleLimit = 1 - damageRatio * 0.62
-  local speedLimitKmh = 220 - damageRatio * 125
-  local gas = math.min(clamp(safe(input.gas), 0, 1), throttleLimit)
-  local brake = clamp(safe(input.brake), 0, 1)
-  if safe(car.speedKmh) > speedLimitKmh then
-    brake = math.max(brake, clamp((safe(car.speedKmh) - speedLimitKmh) / 55, 0, 0.38))
-    gas = math.min(gas, 0.08)
-  end
-
-  -- Read the user's real inputs and only limit throttle/speed; steering and pedals
-  -- remain under the user's control. This effect exists only while Armageddon is active.
-  controls.combineAxis = false
-  controls.steer = math.huge
-  controls.gas = gas
-  controls.brake = brake
-  controls.handbrake = clamp(safe(input.handbrake), 0, 1)
-  controls.clutch = clamp(safe(input.clutch), 0, 1)
-  controls.requestedGearIndex = 0
-end
-
 local function emitFireForCar(carIndex, car, carState, dt)
   if not runtime.fireEmitter or not carState or not carState.fireActive or
       not car or not car.isActive or not car.position then return end
@@ -1268,9 +1252,6 @@ function Armageddon.update(sim, dt)
   local playerCar = ac.getCar(0)
   if playerCar and playerCar.isActive then
     updateDeathState(0, playerCar, runtime.player, dt, true)
-    if runtime.player.phase == "active" then
-      applyPlayerDamageLimit(playerCar)
-    end
     emitFireForCar(0, playerCar, runtime.player, dt)
   end
 
@@ -1316,7 +1297,7 @@ function Armageddon.stop()
       pcall(physics.setAIAggression, carIndex, aggression)
     end
   end
-  if runtime.player.phase ~= "active" or runtime.player.health < MAX_HEALTH then
+  if runtime.player.phase ~= "active" then
     releaseControls(0)
   end
   restoreEngineLife(0, runtime.player)
