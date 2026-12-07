@@ -1225,8 +1225,9 @@ function script.update(dt)
     -- Precompute the dedicated drift path once after the track route and
     -- saved boundaries are available. It is ready before the user presses
     -- the Drift Mode button; it is never rebuilt in the control hot loop.
-    if Drift and #state.nodes>=3 and not state.recLine and not state.recBounds and
-        not state.driftPathAttempted and not Drift.getRoute() then
+    if Drift and not state.armageddonMode and #state.nodes>=3 and
+        not state.recLine and not state.recBounds and not state.driftPathAttempted and
+        not Drift.getRoute() then
       state.driftPathAttempted=true
       local route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
         state.loopRoute,sim)
@@ -1247,7 +1248,8 @@ function script.update(dt)
     local playerAI = player and player.isActive and player.isAIControlled
     if playerAI then
       state.playerTelemetry=nil
-    elseif state.logsEnabled and #state.nodes>=2 and not state.recLine and not state.driftMode and Driver and ensureDriver() then
+    elseif state.logsEnabled and #state.nodes>=2 and not state.recLine and
+        not state.driftMode and not state.armageddonMode and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
         local steerInput=0
         if ac.getControllerSteerValue then
@@ -1265,7 +1267,7 @@ function script.update(dt)
     end
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
-      not state.driftMode and Driver and playerAI or false
+      not state.driftMode and not state.armageddonMode and Driver and playerAI or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
