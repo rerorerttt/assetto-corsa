@@ -400,7 +400,8 @@ local function approachSpeed(car, directionX, directionZ)
 end
 
 local function collisionCallback(carIndex)
-  if not runtime.active then return end
+  if not runtime.active or not runtime.round or
+      runtime.round.phase ~= "playing" or runtime.round.endRequested then return end
   local hitCar = ac.getCar(carIndex)
   if not hitCar or not hitCar.isActive then return end
 
