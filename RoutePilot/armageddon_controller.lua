@@ -14,6 +14,12 @@ local PLAYER_PROTECTION_TIME = 5.5
 local TARGET_REFRESH_TIME = 3.2
 local ATTACK_SPEED_MIN = 30.0
 local ATTACK_SPEED_MAX = 56.0
+local KILL_BANNER_DURATION = 2.25
+local FIRE_HEALTH_THRESHOLD = 1.2
+local FIRE_ENGINE_THRESHOLD = 300
+local WALL_ESCAPE_DURATION = 1.05
+local WALL_ESCAPE_COOLDOWN = 3.5
+local WALL_DETECTION_DISTANCE = 3.0
 
 local defaults = { x = -1, y = -1 }
 local hudStorage = defaults
@@ -25,7 +31,10 @@ end
 local runtime = {
   active = false,
   cars = {},
-  player = { hits = 0, health = MAX_HEALTH, phase = "active", wait = 0 },
+  player = { hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
+    engineLife = 1000, originalEngineLife = 1000, engineDamageApplied = 0, fireActive = false },
+  killBanner = nil,
+  fireEmitter = nil,
   time = 0,
   playerProtection = 0,
   pairHitTimes = {},
@@ -123,8 +132,19 @@ local function newBotState(carIndex, car)
   runtime.cars[carIndex] = {
     hits = 0,
     health = MAX_HEALTH,
+    damage = 0,
     phase = "active",
     wait = 0,
+    engineLife = safe(car and car.engineLifeLeft, 1000),
+    originalEngineLife = safe(car and car.engineLifeLeft, 1000),
+    engineDamageApplied = 0,
+    fireActive = false,
+    fireAccum = 0,
+    wallEscapeTimer = 0,
+    wallEscapeCooldown = 0,
+    wallEscapeMode = nil,
+    wallEscapeSteer = 0,
+    routeChaseUntil = 0,
     steer = 0,
     targetIndex = nil,
     targetRefresh = 0,
@@ -147,35 +167,89 @@ local function newBotState(carIndex, car)
   end
 end
 
-local function damageCar(carIndex, sourceIndex)
-  if carIndex == 0 then
-    local player = runtime.player
-    if player.phase ~= "active" or player.health <= 0 then return end
-    player.hits = math.min(MAX_HEALTH, player.hits + 1)
-    player.health = math.max(0, MAX_HEALTH - player.hits)
-    logEvent("ARMAGEDDON_HIT target=PLAYER source=%d hits=%d health=%d",
-      sourceIndex, player.hits, player.health)
-    if player.health <= 0 then
-      player.phase = "stopping"
-      player.wait = 0
-      runtime.playerProtection = 0
-      logEvent("ARMAGEDDON_DEATH target=PLAYER")
-    end
-    return
+local function canWritePhysicsDamage()
+  if type(physics) ~= "table" or type(physics.setCarEngineLife) ~= "function" then
+    return false
   end
+  if type(physics.allowed) == "function" then
+    local ok, allowed = pcall(physics.allowed)
+    return ok and allowed == true
+  end
+  return true
+end
 
-  local carState = runtime.cars[carIndex]
+local function setEngineLife(carIndex, engineLife)
+  if not canWritePhysicsDamage() then return false end
+  local ok, result = pcall(physics.setCarEngineLife, carIndex, clamp(engineLife, 0, 1000))
+  return ok and result ~= false
+end
+
+local function applyEngineDamage(carIndex, amount)
+  local carState = carIndex == 0 and runtime.player or runtime.cars[carIndex]
+  if not carState then return end
+  local car = ac.getCar(carIndex)
+  local current = safe(carState.engineLife, safe(car and car.engineLifeLeft, 1000))
+  if car and type(car.engineLifeLeft) == "number" then
+    current = math.min(current, car.engineLifeLeft)
+  end
+  local reduction = clamp(amount, 0, MAX_HEALTH) * 82
+  local nextLife = clamp(current - reduction, 0, 1000)
+  carState.engineLife = nextLife
+  carState.engineDamageApplied = safe(carState.engineDamageApplied) + math.max(0, current - nextLife)
+  setEngineLife(carIndex, nextLife)
+  if carState.health <= FIRE_HEALTH_THRESHOLD or nextLife <= FIRE_ENGINE_THRESHOLD then
+    carState.fireActive = true
+  end
+end
+
+local function restoreEngineLife(carIndex, carState)
+  if not carState or safe(carState.engineDamageApplied) <= 0 then return end
+  local original = clamp(safe(carState.originalEngineLife, 1000), 0, 1000)
+  setEngineLife(carIndex, original)
+  carState.engineLife = original
+  carState.engineDamageApplied = 0
+  carState.fireActive = false
+  carState.fireAccum = 0
+end
+
+local function triggerKillBanner(victimIndex)
+  runtime.killBanner = { startedAt = runtime.time, victimIndex = victimIndex }
+  logEvent("ARMAGEDDON_PLAYER_KILL victim=%d", victimIndex)
+end
+
+local function damageCar(carIndex, sourceIndex, amount)
+  local carState = carIndex == 0 and runtime.player or runtime.cars[carIndex]
   if not carState or carState.phase ~= "active" or carState.health <= 0 then return end
-  carState.hits = math.min(MAX_HEALTH, carState.hits + 1)
-  carState.health = math.max(0, MAX_HEALTH - carState.hits)
-  logEvent("ARMAGEDDON_HIT target=%d source=%d hits=%d health=%d",
-    carIndex, sourceIndex, carState.hits, carState.health)
+  amount = clamp(safe(amount), 0, MAX_HEALTH)
+  if amount < 0.06 then return end
+
+  carState.hits = safe(carState.hits) + 1
+  carState.damage = clamp(safe(carState.damage) + amount, 0, MAX_HEALTH)
+  carState.health = clamp(MAX_HEALTH - carState.damage, 0, MAX_HEALTH)
+  applyEngineDamage(carIndex, amount)
+
+  logEvent("ARMAGEDDON_HIT target=%s source=%d damage=%.2f hits=%d health=%.1f engine=%.0f",
+    carIndex == 0 and "PLAYER" or tostring(carIndex),
+    sourceIndex, amount, carState.hits, carState.health, safe(carState.engineLife))
+
   if carState.health <= 0 then
     carState.phase = "stopping"
     carState.wait = 0
-    carState.brakeHold = 0
-    logEvent("ARMAGEDDON_DEATH target=%d", carIndex)
+    if carIndex == 0 then
+      runtime.playerProtection = 0
+      logEvent("ARMAGEDDON_DEATH target=PLAYER")
+    else
+      carState.brakeHold = 0
+      if sourceIndex == 0 then triggerKillBanner(carIndex) end
+      logEvent("ARMAGEDDON_DEATH target=%d source=%d", carIndex, sourceIndex)
+    end
   end
+end
+
+local function approachSpeed(car, directionX, directionZ)
+  local velocity = car and car.velocity
+  local vx, vz = safe(velocity and velocity.x), safe(velocity and velocity.z)
+  return math.max(0, vx * directionX + vz * directionZ)
 end
 
 local function collisionCallback(carIndex)
@@ -185,6 +259,7 @@ local function collisionCallback(carIndex)
 
   local otherIndex = nil
   local collidedWith = safe(hitCar.collidedWith, -1)
+  -- SDK: 0 means track, non-zero means another car's ID plus one, -1 means no collision.
   if collidedWith >= 1 then otherIndex = math.floor(collidedWith - 1) end
 
   local sim = ac.getSim()
@@ -207,8 +282,7 @@ local function collisionCallback(carIndex)
   local otherCar = ac.getCar(otherIndex)
   if not otherCar or not otherCar.isActive then return end
 
-  local av = hitCar.velocity
-  local bv = otherCar.velocity
+  local av, bv = hitCar.velocity, otherCar.velocity
   local dvx = safe(av and av.x) - safe(bv and bv.x)
   local dvz = safe(av and av.z) - safe(bv and bv.z)
   local relativeImpact = math.sqrt(dvx * dvx + dvz * dvz)
@@ -222,10 +296,44 @@ local function collisionCallback(carIndex)
   if lastHit and runtime.time - lastHit < HIT_COOLDOWN then return end
   runtime.pairHitTimes[key] = runtime.time
 
-  -- A car-to-car impact damages both participants; track/wall impacts are ignored.
-  damageCar(carIndex, otherIndex)
-  damageCar(otherIndex, carIndex)
+  -- Project each car's velocity onto the direction toward its opponent.
+  -- A clear one-sided approach is a successful ram: only the struck car is damaged.
+  local dx = otherCar.position.x - hitCar.position.x
+  local dz = otherCar.position.z - hitCar.position.z
+  local distance = math.sqrt(dx * dx + dz * dz)
+  if distance < 0.01 then return end
+  local nx, nz = dx / distance, dz / distance
+  local approachA = approachSpeed(hitCar, nx, nz)
+  local approachB = approachSpeed(otherCar, -nx, -nz)
+
+  local stateA = carIndex == 0 and nil or runtime.cars[carIndex]
+  local stateB = otherIndex == 0 and nil or runtime.cars[otherIndex]
+  if stateA and stateA.targetIndex == otherIndex then approachA = approachA + 0.65 end
+  if stateB and stateB.targetIndex == carIndex then approachB = approachB + 0.65 end
+
+  local impactDamage = clamp((relativeImpact - MIN_IMPACT_SPEED) / 8.0, 0.12, 1.4)
+  local damageA, damageB
+  if approachA >= 2.4 and approachA > approachB * 1.5 then
+    damageA, damageB = 0, impactDamage
+  elseif approachB >= 2.4 and approachB > approachA * 1.5 then
+    damageA, damageB = impactDamage, 0
+  else
+    local totalApproach = approachA + approachB
+    if totalApproach > 0.8 then
+      damageA = impactDamage * approachB / totalApproach
+      damageB = impactDamage * approachA / totalApproach
+    else
+      damageA, damageB = impactDamage * 0.5, impactDamage * 0.5
+    end
+  end
+
+  logEvent("ARMAGEDDON_IMPACT a=%d b=%d relative=%.2f approachA=%.2f approachB=%.2f damageA=%.2f damageB=%.2f depth=%.3f",
+    carIndex, otherIndex, relativeImpact, approachA, approachB, damageA, damageB, depth)
+  if damageA > 0.05 then damageCar(carIndex, otherIndex, damageA) end
+  if damageB > 0.05 then damageCar(otherIndex, carIndex, damageB) end
 end
+
+local function validScreenPoint(point)
 
 local function validScreenPoint(point)
   if not point or type(point.x) ~= "number" or type(point.y) ~= "number" then
@@ -286,7 +394,7 @@ local function drawOpponentHealthBars(screen)
               rgbm(0.94, 0.035, 0.025, 1), 2)
           end
           ui.dwriteDrawTextClipped(
-            string.format("BOT %02d   %d/%d", carIndex, health.health, MAX_HEALTH),
+            string.format("BOT %02d   %.1f/%d", carIndex, health.health, MAX_HEALTH),
             11, vec2(left + 4, top + 1), vec2(left + width - 4, top + 13),
             ui.Alignment.Center, ui.Alignment.Center, false,
             rgbm(1, 1, 1, 1))
@@ -326,6 +434,34 @@ local function drawDeathBanner(screen)
     rgbm(1, 0.88, 0.88, 1))
 end
 
+local function drawKillBanner(screen)
+  local banner = runtime.killBanner
+  if not banner then return end
+  local age = runtime.time - banner.startedAt
+  if age < 0 or age >= KILL_BANNER_DURATION then
+    runtime.killBanner = nil
+    return
+  end
+
+  -- Two gentle pulses give the confirmation a celebratory feel without pausing gameplay.
+  local pulse = (math.sin(age * 6.4) + 1) * 0.5
+  local scale = 0.86 + pulse * 0.16
+  local fade = age > KILL_BANNER_DURATION - 0.38
+    and clamp((KILL_BANNER_DURATION - age) / 0.38, 0, 1) or 1
+  local width, height = 330 * scale, 94 * scale
+  local left = (screen.x - width) * 0.5
+  local top = screen.y * 0.19
+
+  ui.drawRectFilled(vec2(left, top), vec2(left + width, top + height),
+    rgbm(0.008, 0.035, 0.016, 0.78 * fade), 9)
+  ui.drawRect(vec2(left, top), vec2(left + width, top + height),
+    rgbm(0.12, 0.95, 0.28, 0.92 * fade), 9, nil, 2)
+  ui.dwriteDrawTextClipped("УБИЛ!", math.floor(76 * scale),
+    vec2(left + 12, top + 5), vec2(left + width - 12, top + height - 5),
+    ui.Alignment.Center, ui.Alignment.Center, false,
+    rgbm(0.18, 1.0, 0.34, fade))
+end
+
 local drawPlayerHUD
 
 local function drawArmageddonScreenOverlay()
@@ -344,6 +480,7 @@ local function drawArmageddonScreenOverlay()
 
     drawOpponentHealthBars(screen)
     drawDeathBanner(screen)
+    drawKillBanner(screen)
     ui.endTransparentWindow()
   end)
   if not ok then
@@ -401,8 +538,8 @@ drawPlayerHUD = function(screen)
         rgbm(0.91, 0.045, 0.035, 1), 2)
     end
     ui.dwriteDrawTextClipped(
-      string.format("HEALTH  %d/%d    HITS  %d/%d",
-        player.health, MAX_HEALTH, player.hits, MAX_HEALTH),
+      string.format("HEALTH %.1f/%d  HITS %d",
+        player.health, MAX_HEALTH, player.hits),
       12, vec2(8, 46), vec2(width - 8, 62),
       ui.Alignment.Start, ui.Alignment.Center, false,
       rgbm(1, 1, 1, 1))
@@ -624,6 +761,14 @@ end
 local function resetBotAfterRespawn(carIndex, carState)
   carState.hits = 0
   carState.health = MAX_HEALTH
+  carState.damage = 0
+  restoreEngineLife(carIndex, carState)
+  carState.fireActive = false
+  carState.fireAccum = 0
+  carState.wallEscapeTimer = 0
+  carState.wallEscapeCooldown = 0
+  carState.wallEscapeMode = nil
+  carState.routeChaseUntil = 0
   carState.phase = "active"
   carState.wait = 0
   carState.steer = 0
@@ -658,6 +803,10 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
         if isPlayer then
           carState.hits = 0
           carState.health = MAX_HEALTH
+          carState.damage = 0
+          restoreEngineLife(0, carState)
+          carState.fireActive = false
+          carState.fireAccum = 0
           carState.phase = "active"
           carState.wait = 0
           runtime.playerProtection = PLAYER_PROTECTION_TIME
@@ -676,7 +825,73 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
   return true
 end
 
+local function raycastWallDistance(position, directionX, directionZ, length)
+  if type(physics) ~= "table" or type(physics.raycastTrack) ~= "function" then
+    return length
+  end
+  local origin = vec3(position.x, position.y + 0.55, position.z)
+  local direction = vec3(directionX, 0, directionZ)
+  local ok, distance = pcall(physics.raycastTrack, origin, direction, length)
+  if not ok or type(distance) ~= "number" or distance < 0 then return length end
+  return clamp(distance, 0, length)
+end
+
+local function senseNearbyWalls(car)
+  local fx, fz = normalize2(car.look.x, car.look.z)
+  local leftX, leftZ = normalize2(fx * math.cos(-0.42) + fz * math.sin(-0.42),
+    -fx * math.sin(-0.42) + fz * math.cos(-0.42))
+  local rightX, rightZ = normalize2(fx * math.cos(0.42) + fz * math.sin(0.42),
+    -fx * math.sin(0.42) + fz * math.cos(0.42))
+  return
+    raycastWallDistance(car.position, fx, fz, WALL_DETECTION_DISTANCE),
+    raycastWallDistance(car.position, leftX, leftZ, WALL_DETECTION_DISTANCE),
+    raycastWallDistance(car.position, rightX, rightZ, WALL_DETECTION_DISTANCE),
+    raycastWallDistance(car.position, -fx, -fz, WALL_DETECTION_DISTANCE)
+end
+
+local function beginWallEscape(carIndex, car, carState, front, left, right, rear)
+  local openSide = left >= right and 1 or -1
+  carState.wallEscapeSteer = openSide * 0.28
+  carState.wallEscapeMode = rear > 2.0 and "reverse" or "turn"
+  carState.wallEscapeTimer = carState.wallEscapeMode == "reverse"
+    and WALL_ESCAPE_DURATION or 0.72
+  carState.wallEscapeCooldown = WALL_ESCAPE_COOLDOWN
+  carState.routeChaseUntil = runtime.time + 5.5
+  carState.stuckTime = 0
+  if carState.wallEscapeMode == "reverse" and
+      type(physics) == "table" and type(physics.engageGear) == "function" then
+    pcall(physics.engageGear, carIndex, -1)
+  end
+  logEvent("ARMAGEDDON_WALL_ESCAPE car=%d mode=%s front=%.2f left=%.2f right=%.2f rear=%.2f",
+    carIndex, carState.wallEscapeMode, front, left, right, rear)
+end
+
+local function runWallEscape(carIndex, carState, dt)
+  carState.wallEscapeTimer = math.max(0, safe(carState.wallEscapeTimer) - dt)
+  if carState.wallEscapeMode == "reverse" then
+    setControls(carIndex, carState.wallEscapeSteer, 0.52, 0, 0)
+  else
+    setControls(carIndex, carState.wallEscapeSteer * 2.0, 0.38, 0, 0)
+  end
+
+  if carState.wallEscapeTimer > 0 then return true end
+  if type(physics) == "table" and type(physics.setCarAutoShifter) == "function" then
+    pcall(physics.setCarAutoShifter, carIndex, true)
+  end
+  carState.wallEscapeMode = nil
+  carState.wallEscapeSteer = 0
+  carState.stuckTime = 0
+  logEvent("ARMAGEDDON_WALL_ESCAPE_END car=%d route_chase=%.1f",
+    carIndex, math.max(0, carState.routeChaseUntil - runtime.time))
+  return false
+end
+
 local function recoverBotIfNeeded(carIndex, car, carState, dt)
+  carState.wallEscapeCooldown = math.max(0, safe(carState.wallEscapeCooldown) - dt)
+  if safe(carState.wallEscapeTimer) > 0 then
+    return runWallEscape(carIndex, carState, dt)
+  end
+
   local position = car.position
   if not position then return false end
 
@@ -695,6 +910,20 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
     carState.stuckTime = safe(carState.stuckTime) + dt
   else
     carState.stuckTime = 0
+  end
+
+  -- A track collision or very close forward ray starts a short reverse/turn escape
+  -- before the older stuck/off-route teleport fallback is considered.
+  if carState.wallEscapeCooldown <= 0 then
+    local front, left, right, rear = senseNearbyWalls(car)
+    local trackContact = safe(car.collidedWith, -1) == 0 and
+      safe(car.collisionDepth) > 0.015
+    local blockedAhead = math.min(front, left, right) < WALL_DETECTION_DISTANCE * 0.72
+    if (trackContact or blockedAhead) and
+        (safe(car.speedMs) < 7.0 or trackContact or carState.stuckTime > 0.35) then
+      beginWallEscape(carIndex, car, carState, front, left, right, rear)
+      return runWallEscape(carIndex, carState, dt)
+    end
   end
 
   local helpers = runtime.helpers
@@ -722,7 +951,8 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
       carState.targetIndex = nil
       carState.targetRefresh = 0
       carState.steer = 0
-      logEvent("ARMAGEDDON_RECOVERY car=%d reason=%s health=%d",
+      carState.routeChaseUntil = 0
+      logEvent("ARMAGEDDON_RECOVERY car=%d reason=%s health=%.1f",
         carIndex, recoveryReason, carState.health)
       return true
     end
@@ -757,6 +987,41 @@ local function calculateAttackAim(car, target, carState)
   return px, pz, separation
 end
 
+local function routeChaseAim(car, target, carState)
+  if runtime.time >= safe(carState.routeChaseUntil) then return nil, nil end
+  local helpers, metrics = runtime.helpers, runtime.routeMetrics
+  if not metrics or not helpers or
+      type(helpers.findRouteDistanceAtPosition) ~= "function" or
+      type(helpers.sampleSpawnRoute) ~= "function" then
+    return nil, nil
+  end
+
+  local carDistance, carError =
+    helpers.findRouteDistanceAtPosition(car.position, metrics, car.look)
+  local targetDistance, targetError =
+    helpers.findRouteDistanceAtPosition(target.position, metrics, target.look)
+  if carDistance == nil or targetDistance == nil or
+      safe(carError, 999) > 32 or safe(targetError, 999) > 32 then
+    return nil, nil
+  end
+
+  local delta = targetDistance - carDistance
+  if metrics.loop then
+    delta = (delta + metrics.length * 0.5) % metrics.length - metrics.length * 0.5
+  end
+  local routeGap = math.abs(delta)
+  if routeGap < 17 or distance2(car.position, target.position) < 15 then
+    return nil, nil
+  end
+
+  local direction = delta >= 0 and 1 or -1
+  carState.routeChaseSign = direction
+  local lookAhead = clamp(routeGap * 0.28, 8, 21)
+  local point = helpers.sampleSpawnRoute(metrics, carDistance + direction * lookAhead)
+  if not point then return nil, nil end
+  return point.x, point.z
+end
+
 local function updateAttacker(carIndex, car, carState, sim, dt)
   if carState.targetIndex == nil or runtime.time >= safe(carState.targetRefresh) or
       not targetIsAvailable(carState.targetIndex) then
@@ -779,6 +1044,10 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   end
 
   local aimX, aimZ, targetSeparation = calculateAttackAim(car, target, carState)
+  local routeAimX, routeAimZ = routeChaseAim(car, target, carState)
+  if routeAimX and routeAimZ then
+    aimX, aimZ = routeAimX, routeAimZ
+  end
   local dx = aimX - car.position.x
   local dz = aimZ - car.position.z
   local targetDistance = math.sqrt(dx * dx + dz * dz)
@@ -803,6 +1072,9 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   end
 
   local targetSpeed = clamp(safe(target.speedMs) + 15.0, ATTACK_SPEED_MIN, ATTACK_SPEED_MAX)
+  if carState.health < MAX_HEALTH then
+    targetSpeed = math.min(targetSpeed, 20.0 + carState.health * 4.2)
+  end
   if targetDistance > 38 then targetSpeed = math.min(ATTACK_SPEED_MAX, targetSpeed + 4) end
   if math.abs(alpha) > 1.65 then targetSpeed = math.min(targetSpeed, 23.0) end
   if math.abs(alpha) > 2.25 then targetSpeed = math.min(targetSpeed, 15.0) end
@@ -844,7 +1116,24 @@ function Armageddon.start(sim, helpers)
 
   runtime.active = true
   runtime.cars = {}
-  runtime.player = { hits = 0, health = MAX_HEALTH, phase = "active", wait = 0 }
+  local playerCar = ac.getCar(0)
+  local playerEngineLife = safe(playerCar and playerCar.engineLifeLeft, 1000)
+  runtime.player = {
+    hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
+    engineLife = playerEngineLife, originalEngineLife = playerEngineLife,
+    engineDamageApplied = 0, fireActive = false, fireAccum = 0
+  }
+  runtime.killBanner = nil
+  runtime.fireEmitter = nil
+  if ac.Particles and type(ac.Particles.Flame) == "function" then
+    local flameOK, emitter = pcall(ac.Particles.Flame, {
+      color = rgbm(1.0, 0.48, 0.08, 0.92),
+      size = 0.34,
+      temperatureMultiplier = 1.15,
+      flameIntensity = 1.25
+    })
+    if flameOK then runtime.fireEmitter = emitter end
+  end
   runtime.time = 0
   runtime.playerProtection = 0
   runtime.pairHitTimes = {}
@@ -893,6 +1182,56 @@ function Armageddon.start(sim, helpers)
   return true
 end
 
+local function applyPlayerDamageLimit(car)
+  local player = runtime.player
+  if not car or player.phase ~= "active" or player.health >= MAX_HEALTH then return end
+  if type(physics) ~= "table" or
+      type(physics.getCarInputControls) ~= "function" or
+      type(ac.overrideCarControls) ~= "function" then return end
+
+  local inputOK, input = pcall(physics.getCarInputControls)
+  if not inputOK or not input then return end
+  local controlsOK, controls = pcall(ac.overrideCarControls, 0)
+  if not controlsOK or not controls then return end
+
+  local damageRatio = clamp(1 - player.health / MAX_HEALTH, 0, 1)
+  local throttleLimit = 1 - damageRatio * 0.62
+  local speedLimitKmh = 220 - damageRatio * 125
+  local gas = math.min(clamp(safe(input.gas), 0, 1), throttleLimit)
+  local brake = clamp(safe(input.brake), 0, 1)
+  if safe(car.speedKmh) > speedLimitKmh then
+    brake = math.max(brake, clamp((safe(car.speedKmh) - speedLimitKmh) / 55, 0, 0.38))
+    gas = math.min(gas, 0.08)
+  end
+
+  -- Read the user's real inputs and only limit throttle/speed; steering and pedals
+  -- remain under the user's control. This effect exists only while Armageddon is active.
+  controls.combineAxis = false
+  controls.steer = math.huge
+  controls.gas = gas
+  controls.brake = brake
+  controls.handbrake = clamp(safe(input.handbrake), 0, 1)
+  controls.clutch = clamp(safe(input.clutch), 0, 1)
+  controls.requestedGearIndex = 0
+end
+
+local function emitFireForCar(carIndex, car, carState, dt)
+  if not runtime.fireEmitter or not carState or not carState.fireActive or
+      not car or not car.isActive or not car.position then return end
+  carState.fireAccum = safe(carState.fireAccum) + dt
+  if carState.fireAccum < 0.085 then return end
+  carState.fireAccum = 0
+
+  local fx, fz = normalize2(car.look and car.look.x or 0, car.look and car.look.z or 1)
+  local position = vec3(
+    car.position.x + fx * 0.62,
+    car.position.y + math.max(0.55, safe(car.aabbCenter and car.aabbCenter.y) + 0.25),
+    car.position.z + fz * 0.62)
+  local velocity = car.velocity or vec3(0, 0, 0)
+  local flameVelocity = vec3(safe(velocity.x), safe(velocity.y) + 1.25, safe(velocity.z))
+  pcall(runtime.fireEmitter.emit, runtime.fireEmitter, position, flameVelocity, 2)
+end
+
 function Armageddon.update(sim, dt)
   if not runtime.active or not sim then return end
   dt = clamp(safe(dt, 0.016), 0.001, 0.05)
@@ -905,6 +1244,10 @@ function Armageddon.update(sim, dt)
   local playerCar = ac.getCar(0)
   if playerCar and playerCar.isActive then
     updateDeathState(0, playerCar, runtime.player, dt, true)
+    if runtime.player.phase == "active" then
+      applyPlayerDamageLimit(playerCar)
+      emitFireForCar(0, playerCar, runtime.player, dt)
+    end
   end
 
   for _, carIndex in ipairs(runtime.aiOrder) do
@@ -912,6 +1255,7 @@ function Armageddon.update(sim, dt)
     local carState = runtime.cars[carIndex]
     if car and car.isActive and carState then
       local handled = updateDeathState(carIndex, car, carState, dt, false)
+      emitFireForCar(carIndex, car, carState, dt)
       if not handled and carState.health > 0 then
         local recovered = recoverBotIfNeeded(carIndex, car, carState, dt)
         if not recovered then
@@ -935,20 +1279,31 @@ function Armageddon.stop()
     pcall(runtime.hudHook.dispose, runtime.hudHook)
   end
 
-  for carIndex, _ in pairs(runtime.cars) do
+  for carIndex, carState in pairs(runtime.cars) do
     releaseControls(carIndex)
+    restoreEngineLife(carIndex, carState)
+    if carState.wallEscapeMode and type(physics) == "table" and
+        type(physics.setCarAutoShifter) == "function" then
+      pcall(physics.setCarAutoShifter, carIndex, true)
+    end
     local aggression = runtime.originalAggression[carIndex]
     if type(aggression) == "number" and aggression >= 0 and
         physics and physics.setAIAggression then
       pcall(physics.setAIAggression, carIndex, aggression)
     end
   end
-  if runtime.player.phase ~= "active" then releaseControls(0) end
+  if runtime.player.phase ~= "active" or runtime.player.health < MAX_HEALTH then
+    releaseControls(0)
+  end
+  restoreEngineLife(0, runtime.player)
 
   logEvent("ARMAGEDDON_MODE_OFF")
   runtime.active = false
   runtime.cars = {}
-  runtime.player = { hits = 0, health = MAX_HEALTH, phase = "active", wait = 0 }
+  runtime.player = { hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
+    engineLife = 1000, originalEngineLife = 1000, engineDamageApplied = 0, fireActive = false }
+  runtime.killBanner = nil
+  runtime.fireEmitter = nil
   runtime.pairHitTimes = {}
   runtime.originalAggression = {}
   runtime.aiOrder = {}
