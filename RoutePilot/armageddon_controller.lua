@@ -87,7 +87,7 @@ local runtime = {
   dialogue = nil,
   achievementBanner = nil,
   careerOpen = false,
-  careerPage = 1,
+  careerFocusRank = nil,
   careerDriverByCarIndex = {},
   dialogueCooldownUntil = 0,
   driftTime = 0,
@@ -1185,7 +1185,7 @@ local function drawRoundResults(screen)
   ui.setCursor(vec2(panelX + (panelWidth - buttonWidth * 2 - buttonGap) * 0.5, buttonY))
   if ui.button("КАРЬЕРА", vec2(buttonWidth, 44 * scale)) then
     runtime.careerOpen = true
-    runtime.careerPage = 1
+    runtime.careerFocusRank = Career.getView().playerRank
   end
   ui.sameLine(0, buttonGap)
   if ui.button("ПРОДОЛЖИТЬ", vec2(buttonWidth, 44 * scale)) and restartRound then
@@ -1195,141 +1195,261 @@ end
 
 local function drawCareerScreen(screen)
   local view = Career.getView()
-  local scale = clamp(math.min(screen.x / 1440, screen.y / 900), 0.68, 1.0)
-  local panelWidth = math.min(screen.x - 28, 1360 * scale)
-  local panelHeight = math.min(screen.y - 28, 850 * scale)
+  local scale = clamp(math.min(screen.x / 1600, screen.y / 1000), 0.70, 1.0)
+  local panelWidth = math.min(screen.x - 24, 1530 * scale)
+  local panelHeight = math.min(screen.y - 24, 930 * scale)
   local panelX = (screen.x - panelWidth) * 0.5
   local panelY = (screen.y - panelHeight) * 0.5
-  local leftWidth = panelWidth * 0.49
-  local rightX = panelX + leftWidth + 18 * scale
-  local rightWidth = panelWidth - leftWidth - 30 * scale
+  local leftX = panelX + 22 * scale
+  local leftWidth = panelWidth * 0.535
+  local rightX = leftX + leftWidth + 26 * scale
+  local rightWidth = panelX + panelWidth - 22 * scale - rightX
 
-  ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.84))
-  ui.drawRectFilled(vec2(panelX - 5, panelY - 5),
-    vec2(panelX + panelWidth + 5, panelY + panelHeight + 5), rgbm(0.02, 0.08, 0.04, 0.34), 12)
+  ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.86))
+  ui.drawRectFilled(vec2(panelX - 7 * scale, panelY - 7 * scale),
+    vec2(panelX + panelWidth + 7 * scale, panelY + panelHeight + 7 * scale),
+    rgbm(0.02, 0.10, 0.05, 0.42), 16)
   ui.drawRectFilled(vec2(panelX, panelY),
-    vec2(panelX + panelWidth, panelY + panelHeight), rgbm(0.014, 0.021, 0.026, 0.99), 10)
+    vec2(panelX + panelWidth, panelY + panelHeight),
+    rgbm(0.012, 0.019, 0.025, 0.995), 12)
   ui.drawRect(vec2(panelX, panelY),
-    vec2(panelX + panelWidth, panelY + panelHeight), rgbm(0.18, 0.95, 0.34, 0.94), 10, nil, 2)
+    vec2(panelX + panelWidth, panelY + panelHeight),
+    rgbm(0.18, 0.95, 0.34, 0.96), 12, nil, 2)
 
-  ui.dwriteDrawTextClipped("АРМАГЕДДОН  •  РЕЙТИНГ 100 СИЛЬНЕЙШИХ", 25 * scale,
-    vec2(panelX + 20 * scale, panelY + 13 * scale),
-    vec2(panelX + panelWidth - 20 * scale, panelY + 49 * scale),
-    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.48, 1.0, 0.61, 1))
+  local glow = 0.5 + 0.5 * math.sin(runtime.time * 2.8)
+  ui.drawRectFilled(vec2(panelX + 1, panelY + 1),
+    vec2(panelX + panelWidth - 1, panelY + 7 * scale),
+    rgbm(0.18, 0.95, 0.34, 0.28 + glow * 0.30), 3)
+  ui.dwriteDrawTextClipped("АРМАГЕДДОН  /  КАРЬЕРА", 27 * scale,
+    vec2(panelX + 24 * scale, panelY + 15 * scale),
+    vec2(panelX + panelWidth - 24 * scale, panelY + 52 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.55, 1.0, 0.65, 1))
   ui.dwriteDrawTextClipped(
-    string.format("ВАША ПОЗИЦИЯ: #%d из 100     РЕЙТИНГ: %d     РАУНДОВ: %d",
+    string.format("ВАША ПОЗИЦИЯ   #%02d / 100       РЕЙТИНГ   %d       ЗАЕЗДОВ   %d",
       view.playerRank, view.playerRating, view.rounds), 15 * scale,
-    vec2(panelX + 18 * scale, panelY + 52 * scale),
-    vec2(panelX + panelWidth - 18 * scale, panelY + 80 * scale),
-    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.48, 1))
+    vec2(panelX + 24 * scale, panelY + 55 * scale),
+    vec2(panelX + panelWidth - 24 * scale, panelY + 84 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.83, 0.48, 1))
 
-  local listTop = panelY + 100 * scale
-  ui.dwriteDrawTextClipped("ТАБЛИЦА ЛИДЕРОВ", 15 * scale,
-    vec2(panelX + 16 * scale, listTop),
-    vec2(panelX + leftWidth - 10 * scale, listTop + 25 * scale),
-    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.56, 1.0, 0.66, 1))
-  local pageSize = 14
-  local pageCount = math.ceil(#view.ranking / pageSize)
-  runtime.careerPage = clamp(runtime.careerPage or 1, 1, math.max(1, pageCount))
-  local first = (runtime.careerPage - 1) * pageSize + 1
-  local rowTop = listTop + 30 * scale
-  local rowHeight = 38 * scale
-  for i = first, math.min(#view.ranking, first + pageSize - 1) do
-    local item = view.ranking[i]
-    local row = i - first
-    local y = rowTop + row * rowHeight
-    if item.player then
-      ui.drawRectFilled(vec2(panelX + 10 * scale, y),
-        vec2(panelX + leftWidth - 12 * scale, y + rowHeight - 2 * scale),
-        rgbm(0.12, 0.23, 0.15, 0.82), 4)
-    elseif row % 2 == 1 then
-      ui.drawRectFilled(vec2(panelX + 10 * scale, y),
-        vec2(panelX + leftWidth - 12 * scale, y + rowHeight - 2 * scale),
-        rgbm(0.09, 0.12, 0.13, 0.62), 4)
+  local sectionY = panelY + 104 * scale
+  ui.dwriteDrawTextClipped("РЕЙТИНГ 100 СИЛЬНЕЙШИХ", 16 * scale,
+    vec2(leftX, sectionY), vec2(leftX + leftWidth - 34 * scale, sectionY + 28 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.64, 1.0, 0.70, 1))
+  ui.dwriteDrawTextClipped("№ 1 — ВЕРШИНА", 10.5 * scale,
+    vec2(leftX + leftWidth - 190 * scale, sectionY + 2 * scale),
+    vec2(leftX + leftWidth - 30 * scale, sectionY + 25 * scale),
+    ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.65, 0.74, 0.69, 1))
+
+  local listTop = sectionY + 34 * scale
+  local listBottom = panelY + panelHeight - 66 * scale
+  local listHeight = math.max(80 * scale, listBottom - listTop)
+  local rowHeight = 76 * scale
+  local visibleRows = math.max(1, math.min(100, math.floor(listHeight / rowHeight)))
+  local maxFirst = math.max(1, 100 - visibleRows + 1)
+  local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 100)
+
+  -- The thumb represents an absolute championship position: #1 at the top, #100 at the bottom.
+  local trackX = leftX + leftWidth - 25 * scale
+  local trackWidth = 19 * scale
+  ui.drawRectFilled(vec2(trackX + 5 * scale, listTop),
+    vec2(trackX + 14 * scale, listTop + listHeight), rgbm(0.13, 0.18, 0.17, 0.96), 5)
+  ui.setCursor(vec2(trackX, listTop))
+  ui.invisibleButton("##career_vertical_rank_scroll", vec2(trackWidth, listHeight))
+  local trackMin = ui.itemRectMin()
+  local trackMax = ui.itemRectMax()
+  local trackHovered = ui.itemHovered()
+  local trackActive = ui.itemActive()
+  local mouse = ui.mouseLocalPos()
+  if trackActive then
+    local thumbHeight = math.max(48 * scale, listHeight * 0.105)
+    local travel = math.max(1, listHeight - thumbHeight)
+    local fraction = clamp((mouse.y - trackMin.y - thumbHeight * 0.5) / travel, 0, 1)
+    focusRank = math.floor(1 + fraction * 99 + 0.5)
+  end
+  local mouseInList = mouse.x >= leftX and mouse.x <= trackX and
+    mouse.y >= listTop and mouse.y <= listTop + listHeight
+  if trackHovered or mouseInList then
+    local wheel = ui.mouseWheel()
+    if wheel ~= 0 then focusRank = clamp(focusRank - math.floor(wheel * 4 + 0.5), 1, 100) end
+  end
+  runtime.careerFocusRank = focusRank
+
+  local firstRank = clamp(focusRank - math.floor(visibleRows * 0.5), 1, maxFirst)
+  local thumbHeight = math.max(48 * scale, listHeight * 0.105)
+  local thumbTravel = math.max(1, listHeight - thumbHeight)
+  local thumbTop = listTop + ((focusRank - 1) / 99) * thumbTravel
+  ui.drawRectFilled(vec2(trackX + 1 * scale, thumbTop),
+    vec2(trackX + trackWidth - 1 * scale, thumbTop + thumbHeight),
+    rgbm(0.18, 0.95, 0.38, 0.98), 6)
+  ui.drawRect(vec2(trackX + 1 * scale, thumbTop),
+    vec2(trackX + trackWidth - 1 * scale, thumbTop + thumbHeight),
+    rgbm(0.72, 1.0, 0.78, 1), 6, nil, 1)
+  ui.dwriteDrawTextClipped("1", 10 * scale,
+    vec2(trackX - 2 * scale, listTop - 18 * scale),
+    vec2(trackX + trackWidth + 2 * scale, listTop - 2 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.65, 1.0, 0.7, 1))
+  ui.dwriteDrawTextClipped("100", 10 * scale,
+    vec2(trackX - 8 * scale, listTop + listHeight + 2 * scale),
+    vec2(trackX + trackWidth + 8 * scale, listTop + listHeight + 18 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.65, 1.0, 0.7, 1))
+
+  local rowsRight = trackX - 12 * scale
+  for rank = firstRank, math.min(100, firstRank + visibleRows - 1) do
+    local item = view.ranking[rank]
+    if item then
+      local y = listTop + (rank - firstRank) * rowHeight
+      local rowMin = vec2(leftX, y)
+      local rowMax = vec2(rowsRight, y + rowHeight - 5 * scale)
+      local isPlayer = item.player
+      local movement = isPlayer and (view.lastReport and
+        (view.lastReport.rankBefore - view.lastReport.rankAfter) or 0) or 0
+      if isPlayer then
+        local pulse = 0.5 + 0.5 * math.sin(runtime.time * 5.0)
+        ui.drawRectFilled(rowMin, rowMax, rgbm(0.10, 0.22, 0.14, 0.96), 7)
+        ui.drawRect(rowMin, rowMax, rgbm(0.22, 1.0, 0.42, 0.65 + pulse * 0.32), 7, nil, 2)
+      elseif rank <= 10 then
+        ui.drawRectFilled(rowMin, rowMax, rgbm(0.12, 0.10, 0.055, 0.70), 7)
+      elseif rank % 2 == 0 then
+        ui.drawRectFilled(rowMin, rowMax, rgbm(0.055, 0.075, 0.085, 0.80), 7)
+      end
+
+      local portraitSize = 62 * scale
+      local portraitMin = vec2(leftX + 8 * scale, y + 5 * scale)
+      local portraitMax = vec2(portraitMin.x + portraitSize, portraitMin.y + portraitSize)
+      ui.drawRectFilled(portraitMin, portraitMax, rgbm(0.001, 0.002, 0.003, 1), 4)
+      ui.drawRect(portraitMin, portraitMax,
+        isPlayer and rgbm(0.35, 1.0, 0.48, 1) or
+          (rank <= 10 and rgbm(0.83, 0.64, 0.25, 0.9) or rgbm(0.27, 0.34, 0.32, 1)),
+        4, nil, isPlayer and 2 or 1)
+      ui.dwriteDrawTextClipped(string.format("#%02d", rank), 17 * scale,
+        vec2(leftX + 78 * scale, y + 7 * scale),
+        vec2(leftX + 130 * scale, y + 36 * scale),
+        ui.Alignment.Start, ui.Alignment.Center, false,
+        isPlayer and rgbm(0.55, 1.0, 0.64, 1) or rgbm(0.72, 0.79, 0.74, 1))
+      local nameColor = isPlayer and rgbm(0.72, 1.0, 0.76, 1) or
+        (rank <= 10 and rgbm(1.0, 0.86, 0.55, 1) or rgbm(0.95, 0.97, 0.95, 1))
+      ui.dwriteDrawTextClipped(item.name, 16 * scale,
+        vec2(leftX + 133 * scale, y + 5 * scale),
+        vec2(rowsRight - 10 * scale, y + 35 * scale),
+        ui.Alignment.Start, ui.Alignment.Center, false, nameColor)
+      local meta = isPlayer and "ВАШ АВТОМОБИЛЬ" or item.style
+      meta = meta .. string.format("    РЕЙТИНГ %d    ПОБЕД %d",
+        item.rating, item.wins)
+      ui.dwriteDrawTextClipped(meta, 11 * scale,
+        vec2(leftX + 133 * scale, y + 37 * scale),
+        vec2(rowsRight - 10 * scale, y + 63 * scale),
+        ui.Alignment.Start, ui.Alignment.Center, false,
+        isPlayer and rgbm(0.42, 0.94, 0.56, 1) or rgbm(0.64, 0.72, 0.68, 1))
+      if isPlayer and movement ~= 0 then
+        local changeText = movement > 0 and ("▲ +" .. tostring(movement)) or
+          ("▼ " .. tostring(movement))
+        ui.dwriteDrawTextClipped(changeText, 12 * scale,
+          vec2(rowsRight - 105 * scale, y + 7 * scale),
+          vec2(rowsRight - 12 * scale, y + 34 * scale),
+          ui.Alignment.End, ui.Alignment.Center, false,
+          movement > 0 and rgbm(0.30, 1.0, 0.44, 1) or rgbm(1.0, 0.38, 0.30, 1))
+      end
     end
-    local portraitMin = vec2(panelX + 18 * scale, y + 4 * scale)
-    local portraitMax = vec2(portraitMin.x + 29 * scale, y + 33 * scale)
-    ui.drawRectFilled(portraitMin, portraitMax, rgbm(0.001, 0.002, 0.003, 1), 2)
-    ui.drawRect(portraitMin, portraitMax, rgbm(0.32, 0.38, 0.35, 1), 2, nil, 1)
-    local rankText = string.format("#%02d", item.rank)
-    ui.dwriteDrawTextClipped(rankText, 12 * scale,
-      vec2(panelX + 54 * scale, y + 2 * scale),
-      vec2(panelX + 94 * scale, y + rowHeight - 2 * scale),
-      ui.Alignment.Start, ui.Alignment.Center, false,
-      item.player and rgbm(0.58, 1.0, 0.65, 1) or rgbm(0.68, 0.75, 0.71, 1))
-    local driverLabel = item.player and item.name or (item.name .. "  •  " .. item.style)
-    ui.dwriteDrawTextClipped(driverLabel, 11.5 * scale,
-      vec2(panelX + 98 * scale, y + 2 * scale),
-      vec2(panelX + leftWidth - 112 * scale, y + rowHeight - 2 * scale),
-      ui.Alignment.Start, ui.Alignment.Center, false,
-      item.player and rgbm(0.62, 1.0, 0.68, 1) or rgbm(0.94, 0.96, 0.94, 1))
-    ui.dwriteDrawTextClipped(tostring(item.rating), 11 * scale,
-      vec2(panelX + leftWidth - 104 * scale, y + 2 * scale),
-      vec2(panelX + leftWidth - 18 * scale, y + rowHeight - 2 * scale),
-      ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.78, 0.84, 0.8, 1))
   end
 
-  local pageY = panelY + panelHeight - 62 * scale
-  ui.setCursor(vec2(panelX + 18 * scale, pageY))
-  if ui.button("◀", vec2(48 * scale, 32 * scale)) then
-    runtime.careerPage = math.max(1, runtime.careerPage - 1)
-  end
-  ui.sameLine(0, 8 * scale)
+  -- A large animated race report makes career progression the focal point.
+  local report = view.lastReport or {}
+  local reportTop = sectionY
+  local reportHeight = 164 * scale
+  local reportMin = vec2(rightX, reportTop)
+  local reportMax = vec2(rightX + rightWidth, reportTop + reportHeight)
+  local reportPulse = 0.5 + 0.5 * math.sin(runtime.time * 4.1)
+  local rankChange = safe(report.rankBefore, view.playerRank) - safe(report.rankAfter, view.playerRank)
+  local reportColor = rankChange > 0 and rgbm(0.12, 0.45, 0.20, 0.95) or
+    (rankChange < 0 and rgbm(0.48, 0.12, 0.09, 0.95) or rgbm(0.12, 0.18, 0.23, 0.95))
+  ui.drawRectFilled(reportMin, reportMax, reportColor, 10)
+  ui.drawRect(reportMin, reportMax,
+    rankChange > 0 and rgbm(0.33, 1.0, 0.50, 0.58 + reportPulse * 0.35) or
+      (rankChange < 0 and rgbm(1.0, 0.42, 0.30, 0.75) or rgbm(0.47, 0.68, 0.80, 0.8)),
+    10, nil, 2)
+  ui.dwriteDrawTextClipped("ПОСЛЕДНИЙ РАУНД", 12 * scale,
+    vec2(rightX + 14 * scale, reportTop + 9 * scale),
+    vec2(rightX + rightWidth - 14 * scale, reportTop + 31 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.85, 0.54, 1))
+  ui.dwriteDrawTextClipped(tostring(report.headline or "ЧЕМПИОНАТ НАЧИНАЕТСЯ"),
+    22 * scale, vec2(rightX + 14 * scale, reportTop + 36 * scale),
+    vec2(rightX + rightWidth - 14 * scale, reportTop + 79 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    rankChange > 0 and rgbm(0.62, 1.0, 0.68, 1) or
+      (rankChange < 0 and rgbm(1.0, 0.64, 0.55, 1) or rgbm(1.0, 1.0, 1.0, 1)))
   ui.dwriteDrawTextClipped(
-    string.format("СТРАНИЦА %d / %d  •  ВСЕГО 100 ГОНЩИКОВ", runtime.careerPage, pageCount),
-    11 * scale, vec2(panelX + 78 * scale, pageY + 2 * scale),
-    vec2(panelX + leftWidth - 78 * scale, pageY + 30 * scale),
-    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.72, 0.8, 0.75, 1))
-  ui.setCursor(vec2(panelX + leftWidth - 68 * scale, pageY))
-  if ui.button("▶", vec2(48 * scale, 32 * scale)) then
-    runtime.careerPage = math.min(pageCount, runtime.careerPage + 1)
-  end
+    string.format("#%d   →   #%d", safe(report.rankBefore, view.playerRank),
+      safe(report.rankAfter, view.playerRank)), 27 * scale,
+    vec2(rightX + 14 * scale, reportTop + 80 * scale),
+    vec2(rightX + rightWidth * 0.53, reportTop + 122 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 1.0, 1.0, 1))
+  ui.dwriteDrawTextClipped(
+    string.format("%+d РЕЙТИНГА", safe(report.ratingDelta)), 17 * scale,
+    vec2(rightX + rightWidth * 0.53, reportTop + 83 * scale),
+    vec2(rightX + rightWidth - 14 * scale, reportTop + 116 * scale),
+    ui.Alignment.End, ui.Alignment.Center, false,
+    safe(report.ratingDelta) >= 0 and rgbm(0.60, 1.0, 0.66, 1) or rgbm(1.0, 0.50, 0.40, 1))
+  ui.dwriteDrawTextClipped(tostring(report.detail or ""), 11 * scale,
+    vec2(rightX + 14 * scale, reportTop + 126 * scale),
+    vec2(rightX + rightWidth - 14 * scale, reportTop + reportHeight - 8 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.91, 0.95, 0.92, 1))
 
-  ui.dwriteDrawTextClipped("ПОСЛЕДНИЕ СОБЫТИЯ", 15 * scale,
-    vec2(rightX, listTop), vec2(rightX + rightWidth, listTop + 25 * scale),
-    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.56, 1.0, 0.66, 1))
-  local newsY = listTop + 30 * scale
-  local newsCount = math.min(6, #view.news)
+  local newsTop = reportTop + reportHeight + 15 * scale
+  ui.dwriteDrawTextClipped("ЧТО ПРОИСХОДИТ В ЧЕМПИОНАТЕ", 15 * scale,
+    vec2(rightX, newsTop), vec2(rightX + rightWidth, newsTop + 25 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.62, 1.0, 0.69, 1))
+  local newsY = newsTop + 29 * scale
+  local newsCount = math.min(4, #view.news)
   for i = 1, newsCount do
-    local y = newsY + (i - 1) * 42 * scale
-    ui.drawRectFilled(vec2(rightX, y + 2 * scale),
-      vec2(rightX + rightWidth, y + 38 * scale), rgbm(0.07, 0.10, 0.11, 0.75), 4)
-    ui.dwriteDrawTextClipped(view.news[i], 11.5 * scale,
-      vec2(rightX + 10 * scale, y + 3 * scale),
-      vec2(rightX + rightWidth - 10 * scale, y + 37 * scale),
-      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.91, 0.94, 0.91, 1))
+    local y = newsY + (i - 1) * 43 * scale
+    local item = view.news[i]
+    ui.drawRectFilled(vec2(rightX, y),
+      vec2(rightX + rightWidth, y + 38 * scale),
+      i == 1 and rgbm(0.10, 0.17, 0.12, 0.90) or rgbm(0.055, 0.075, 0.085, 0.88), 5)
+    ui.drawRectFilled(vec2(rightX + 1 * scale, y + 5 * scale),
+      vec2(rightX + 4 * scale, y + 33 * scale),
+      i == 1 and rgbm(0.28, 1.0, 0.44, 0.95) or rgbm(0.72, 0.52, 0.24, 0.9), 2)
+    ui.dwriteDrawTextClipped(item, 12.5 * scale,
+      vec2(rightX + 12 * scale, y + 2 * scale),
+      vec2(rightX + rightWidth - 10 * scale, y + 36 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.94, 0.96, 0.94, 1))
   end
 
-  local sectionY = newsY + 6 * 42 * scale + 8 * scale
-  ui.dwriteDrawTextClipped("ЛИЧНЫЕ ВРАГИ", 14 * scale,
-    vec2(rightX, sectionY), vec2(rightX + rightWidth, sectionY + 23 * scale),
-    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.58, 0.42, 1))
-  local rivalText = #view.rivalries > 0 and "" or "Пока нет соперников, затаивших личную обиду."
-  for i = 1, math.min(3, #view.rivalries) do
-    local rival = view.rivalries[i]
-    rivalText = rivalText .. (i > 1 and "   •   " or "") ..
-      rival.name .. " (" .. tostring(rival.value) .. ")"
+  local bottomTop = newsY + newsCount * 43 * scale + 9 * scale
+  local rivalryTitle = #view.rivalries > 0 and "ЛИЧНАЯ ВРАЖДА" or "ПЛАНЫ НА СЛЕДУЮЩИЙ РАУНД"
+  ui.dwriteDrawTextClipped(rivalryTitle, 14 * scale,
+    vec2(rightX, bottomTop), vec2(rightX + rightWidth, bottomTop + 23 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.66, 0.48, 1))
+  if #view.rivalries > 0 then
+    local rivalText = ""
+    for i = 1, math.min(2, #view.rivalries) do
+      local rival = view.rivalries[i]
+      rivalText = rivalText .. (i > 1 and "   •   " or "") ..
+        rival.name .. "  /  " .. tostring(rival.value)
+    end
+    ui.dwriteDrawTextClipped(rivalText, 11.5 * scale,
+      vec2(rightX, bottomTop + 24 * scale),
+      vec2(rightX + rightWidth, bottomTop + 49 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.96, 0.78, 0.68, 1))
   end
-  ui.dwriteDrawTextClipped(rivalText, 11 * scale,
-    vec2(rightX, sectionY + 23 * scale),
-    vec2(rightX + rightWidth, sectionY + 54 * scale),
-    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.94, 0.78, 0.69, 1))
-
-  local planY = sectionY + 62 * scale
-  ui.dwriteDrawTextClipped("ПЛАНЫ И НАМЕРЕНИЯ НА СЛЕДУЮЩИЙ РАУНД", 14 * scale,
-    vec2(rightX, planY), vec2(rightX + rightWidth, planY + 24 * scale),
-    ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.48, 1))
-  for i = 1, math.min(5, #view.plans) do
-    ui.dwriteDrawTextClipped("• " .. view.plans[i], 11.5 * scale,
-      vec2(rightX + 2 * scale, planY + (25 + (i - 1) * 34) * scale),
-      vec2(rightX + rightWidth - 2 * scale, planY + (55 + (i - 1) * 34) * scale),
-      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.91, 0.94, 0.91, 1))
+  local plansTop = bottomTop + (#view.rivalries > 0 and 54 or 25) * scale
+  if #view.rivalries > 0 then
+    ui.dwriteDrawTextClipped("ПЛАНЫ НА СЛЕДУЮЩИЙ РАУНД", 13 * scale,
+      vec2(rightX, plansTop), vec2(rightX + rightWidth, plansTop + 22 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.84, 0.54, 1))
+    plansTop = plansTop + 22 * scale
+  end
+  for i = 1, math.min(3, #view.plans) do
+    ui.dwriteDrawTextClipped("› " .. view.plans[i], 11 * scale,
+      vec2(rightX + 2 * scale, plansTop + (i - 1) * 27 * scale),
+      vec2(rightX + rightWidth - 2 * scale, plansTop + (i * 27 - 2) * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.88, 0.92, 0.89, 1))
   end
 
-  local continueWidth = math.min(330 * scale, rightWidth)
-  ui.setCursor(vec2(rightX + (rightWidth - continueWidth) * 0.5,
-    panelY + panelHeight - 62 * scale))
-  if ui.button("ПРОДОЛЖИТЬ", vec2(continueWidth, 44 * scale)) and restartRound then
+  local buttonWidth = math.min(340 * scale, rightWidth)
+  ui.setCursor(vec2(rightX + (rightWidth - buttonWidth) * 0.5,
+    panelY + panelHeight - 54 * scale))
+  if ui.button("ПРОДОЛЖИТЬ", vec2(buttonWidth, 42 * scale)) and restartRound then
     restartRound()
   end
 end
@@ -3146,7 +3266,7 @@ function Armageddon.start(sim, helpers)
   runtime.dialogue = nil
   runtime.achievementBanner = nil
   runtime.careerOpen = false
-  runtime.careerPage = 1
+  runtime.careerFocusRank = nil
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
