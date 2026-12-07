@@ -317,15 +317,23 @@ end
 local function virtualDuel(aId, bId)
   local a, b = getDriver(aId), getDriver(bId)
   if not a or not b then return end
-  local expectedA = 1 / (1 + 10 ^ ((b.rating - a.rating) / 400))
+  local ratingA, ratingB = a.rating, b.rating
+  local expectedA = 1 / (1 + 10 ^ ((ratingB - ratingA) / 400))
   local scoreA = math.random() < expectedA and 1 or 0
-  local delta = math.floor(7 + math.abs(a.rating - b.rating) * 0.006)
+  local winner, loser = scoreA == 1 and a or b, scoreA == 1 and b or a
+  local winnerRating, loserRating = scoreA == 1 and ratingA or ratingB,
+    scoreA == 1 and ratingB or ratingA
+  local delta = math.floor(7 + math.abs(ratingA - ratingB) * 0.006)
   a.rating = math.max(300, a.rating + (scoreA == 1 and delta or -delta))
   b.rating = math.max(300, b.rating + (scoreA == 0 and delta or -delta))
   if scoreA == 1 then
     a.wins = a.wins + 1; b.losses = b.losses + 1
   else
     b.wins = b.wins + 1; a.losses = a.losses + 1
+  end
+  if winnerRating < loserRating then
+    addNews("СЕНСАЦИЯ: " .. winner.name .. " победил более сильного " ..
+      loser.name .. " в виртуальном поединке.")
   end
   if math.random() < 0.12 then
     local victim, aggressor = scoreA == 1 and b or a, scoreA == 1 and a or b
