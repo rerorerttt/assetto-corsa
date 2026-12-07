@@ -215,7 +215,7 @@ function Career.beginRound(gridCount)
   for slot = 1, #state.gridIds do
     local id = state.gridIds[slot]
     local d = getDriver(id)
-    if d and (relation(id, PLAYER_ID) < -20 or
+    if d and d.style ~= "Одиночка" and (relation(id, PLAYER_ID) < -20 or
         (playerRank <= 45 and d.rank <= math.min(35, playerRank + 12))) then
       eligible[#eligible + 1] = id
     end
@@ -287,7 +287,21 @@ end
 function Career.targetBias(attackerId, targetId)
   initialize()
   if not attackerId or not targetId then return 0 end
-  local bias = relation(attackerId, targetId) * 0.55
+  local attacker, target = getDriver(attackerId), getDriver(targetId)
+  local hostility = relation(attackerId, targetId)
+  local bias = hostility * 0.55
+  if attacker then
+    if attacker.style == "Мститель" then
+      bias = bias + hostility * 0.30
+    elseif attacker.style == "Охотник" and target and target.rank < attacker.rank then
+      bias = bias + 12
+    elseif attacker.style == "Агрессор" or attacker.style == "Таран" or
+        attacker.style == "Безумец" then
+      bias = bias + 6
+    elseif attacker.style == "Выживальщик" then
+      bias = bias - 6
+    end
+  end
   if targetId == PLAYER_ID and state.huntPlayer[attackerId] then bias = bias + 95 end
   if state.huntPlayer[targetId] and targetId ~= PLAYER_ID then bias = bias - 10 end
   return clamp(bias, -65, 110)
