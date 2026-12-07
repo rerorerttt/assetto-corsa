@@ -1433,8 +1433,8 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   end
 end
 
--- Build turn groups from a smoothed route heading, not point-to-point noise.
--- A 10 m direction window makes corner detection stable on unevenly sampled lines.
+-- Turn groups retain the original RoutePilot corner classifier and marker geometry.
+-- Progress metadata below is used only to select which groups are allowed to render.
 local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
@@ -1451,8 +1451,6 @@ local OUTER_ARROW_MAX_GROUPS=3
 local OUTER_ARROW_LOOKAHEAD_BASE=140.0
 local OUTER_ARROW_LOOKAHEAD_SECONDS=10.0
 local OUTER_ARROW_MAX_LOOKAHEAD=950.0
-local OUTER_ARROW_MIN_CURVE_ANGLE=0.022
-local OUTER_ARROW_MIN_CURVATURE=0.0018
 
 local function getArrowRouteMetrics()
   local count=#state.nodes
