@@ -89,14 +89,12 @@ local state = {
   activeTrackTag=nil, endTeleportCooldown={},
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
-  arrowVisibleGroupKeys={},
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
   state.arrowCornerGroupsMetrics=nil
-  state.arrowVisibleGroupKeys={}
 end
 local function createLogger()
   if not state.logsEnabled or logger or not Logger or type(Logger.new)~="function" then
@@ -1452,14 +1450,20 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
-local OUTER_ARROW_MIN_AHEAD_BASE=75.0
-local OUTER_ARROW_MIN_AHEAD_SPEED=1.25
-local OUTER_ARROW_MAX_MIN_AHEAD=170.0
-local OUTER_ARROW_MIN_STRAIGHT_GAP=120.0
-local OUTER_ARROW_MAX_GROUPS=3
-local OUTER_ARROW_LOOKAHEAD_BASE=140.0
-local OUTER_ARROW_LOOKAHEAD_SECONDS=10.0
-local OUTER_ARROW_MAX_LOOKAHEAD=950.0
+-- Visibility uses a small ordered queue of route bends. Sharp corners receive
+-- a short preview range; mild curves remain visible much farther ahead.
+local OUTER_ARROW_MIN_AHEAD_BASE=45.0
+local OUTER_ARROW_MIN_AHEAD_SPEED=0.55
+local OUTER_ARROW_MAX_MIN_AHEAD=85.0
+local OUTER_ARROW_SHARP_CURVATURE=0.0035
+local OUTER_ARROW_SHARP_LOOKAHEAD_BASE=260.0
+local OUTER_ARROW_SHARP_LOOKAHEAD_SPEED=4.0
+local OUTER_ARROW_SHARP_MAX_LOOKAHEAD=480.0
+local OUTER_ARROW_MILD_LOOKAHEAD_BASE=850.0
+local OUTER_ARROW_MILD_LOOKAHEAD_SPEED=12.0
+local OUTER_ARROW_MILD_MAX_LOOKAHEAD=1500.0
+local OUTER_ARROW_MAX_SHARP_GROUPS=2
+local OUTER_ARROW_MAX_MILD_GROUPS=4
 
 local function getArrowRouteMetrics()
   local count=#state.nodes
@@ -1734,20 +1738,16 @@ local function buildOuterCornerArrowGroups(metrics)
   return groups
 end
 
-local function selectPathCornerGroups(
-    groups,progressDistance,metrics,playerPosition,minimumLead,lookahead)
-  if #groups==0 then
-    state.arrowVisibleGroupKeys={}
-    return {}
-  end
+local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
+  if #groups==0 then return {} end
 
-  local previousVisible=state.arrowVisibleGroupKeys or {}
+  -- Convert static groups into the current lap, then sort by forward route
+  -- distance. Selection intentionally uses no spatial/chord heuristics.
   local candidates={}
   for _,group in ipairs(groups) do
     local groupStart=group.startDistance
     local groupEnd=group.endDistance
 
-    -- Express each static group in the player's current route lap.
     if metrics.loop and metrics.total>0.001 then
       local lap=math.floor((progressDistance-groupStart)/metrics.total)
       groupStart=groupStart+lap*metrics.total
@@ -1760,72 +1760,66 @@ local function selectPathCornerGroups(
 
     local startGap=groupStart-progressDistance
     local endGap=groupEnd-progressDistance
-    local wasVisible=previousVisible[group.key]==true
-    local enterDistance=minimumLead-(wasVisible and 18.0 or 0.0)
-    local leaveDistance=lookahead+(wasVisible and 30.0 or 0.0)
-    if endGap>=0.0 and startGap>=enterDistance
-        and startGap<=leaveDistance then
+    if endGap>=0.0 then
       candidates[#candidates+1]={
         group=group,startGap=startGap,endGap=endGap,
       }
     end
   end
-  if #candidates==0 then
-    state.arrowVisibleGroupKeys={}
-    return {}
-  end
+  if #candidates==0 then return {} end
 
   table.sort(candidates,function(a,b)
     if a.startGap~=b.startGap then return a.startGap<b.startGap end
     return a.group.firstIndex<b.group.firstIndex
   end)
 
-  local function spatiallyOnApproach(candidate)
-    local marker=candidate.group.markers[1]
-    if not marker then return false end
-    local straightDistance=flatDist(playerPosition,marker.point)
-    local routeDistance=math.max(0.0,candidate.startGap)
-    local detour=routeDistance-straightDistance
-    local allowedDetour=math.max(80.0,math.min(220.0,routeDistance*0.65))
-    return detour<=allowedDetour
-  end
+  local arrowSpeed=math.max(0.0,speed or 0.0)
+  local minimumLead=clamp(
+    OUTER_ARROW_MIN_AHEAD_BASE+arrowSpeed*OUTER_ARROW_MIN_AHEAD_SPEED,
+    OUTER_ARROW_MIN_AHEAD_BASE,OUTER_ARROW_MAX_MIN_AHEAD)
 
-  -- Require both route distance and a real world-space gap from the car.
-  -- On hairpins, two route positions can be close in world space; hiding that
-  -- first group prevents arrows appearing beside the vehicle on another leg.
-  local minimumSpatialLead=clamp(minimumLead*0.65,50.0,110.0)
-  local primaryIndex=nil
-  for index,candidate in ipairs(candidates) do
-    local marker=candidate.group.markers[1]
-    if marker and flatDist(playerPosition,marker.point)>=minimumSpatialLead then
-      primaryIndex=index
-      break
+  -- Never skip an imminent corner to show an unrelated distant group.
+  local first=candidates[1]
+  if first.startGap<minimumLead then return {} end
+
+  local firstIsSharp=
+    (first.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
+  local selected={}
+
+  if firstIsSharp then
+    local horizon=clamp(
+      OUTER_ARROW_SHARP_LOOKAHEAD_BASE
+        +arrowSpeed*OUTER_ARROW_SHARP_LOOKAHEAD_SPEED,
+      OUTER_ARROW_SHARP_LOOKAHEAD_BASE,OUTER_ARROW_SHARP_MAX_LOOKAHEAD)
+
+    -- A sharp-turn chain shows only its two nearest bends. Remaining groups
+    -- enter the queue as route progress passes these ones.
+    for _,candidate in ipairs(candidates) do
+      if candidate.startGap>horizon then break end
+      if candidate.startGap>=minimumLead then
+        selected[#selected+1]=candidate.group
+        if #selected>=OUTER_ARROW_MAX_SHARP_GROUPS then break end
+      end
     end
-  end
-  if not primaryIndex then
-    state.arrowVisibleGroupKeys={}
-    return {}
+    return selected
   end
 
-  local primary=candidates[primaryIndex]
-  local selected={primary.group}
-  local previousEndDistance=primary.endGap
-  local newVisible={[primary.group.key]=true}
+  local horizon=clamp(
+    OUTER_ARROW_MILD_LOOKAHEAD_BASE
+      +arrowSpeed*OUTER_ARROW_MILD_LOOKAHEAD_SPEED,
+    OUTER_ARROW_MILD_LOOKAHEAD_BASE,OUTER_ARROW_MILD_MAX_LOOKAHEAD)
 
-  -- Extra distant bends are shown only after a genuinely long straight.
-  for index=primaryIndex+1,#candidates do
-    local candidate=candidates[index]
-    local straightGap=candidate.startGap-previousEndDistance
-    if straightGap>=OUTER_ARROW_MIN_STRAIGHT_GAP
-        and spatiallyOnApproach(candidate) then
-      selected[#selected+1]=candidate.group
-      newVisible[candidate.group.key]=true
-      if #selected>=OUTER_ARROW_MAX_GROUPS then break end
-    end
-    previousEndDistance=candidate.endGap
+  -- Preview several mild curves far ahead, but stop at the first sharp bend.
+  for _,candidate in ipairs(candidates) do
+    if candidate.startGap>horizon then break end
+    if candidate.startGap<minimumLead then break end
+
+    selected[#selected+1]=candidate.group
+    local isSharp=
+      (candidate.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
+    if isSharp or #selected>=OUTER_ARROW_MAX_MILD_GROUPS then break end
   end
 
-  state.arrowVisibleGroupKeys=newVisible
   return selected
 end
 
@@ -1965,21 +1959,12 @@ render.on('main.track.transparent', function()
           end
           state.arrowCornerGroups=allGroups
           state.arrowCornerGroupsMetrics=arrowMetrics
-          state.arrowVisibleGroupKeys={}
-        end
+                end
 
         local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
-        local arrowLookahead=clamp(
-          OUTER_ARROW_LOOKAHEAD_BASE
-            +arrowSpeed*OUTER_ARROW_LOOKAHEAD_SECONDS,
-          OUTER_ARROW_LOOKAHEAD_BASE,OUTER_ARROW_MAX_LOOKAHEAD)
-        local arrowMinimumLead=clamp(
-          OUTER_ARROW_MIN_AHEAD_BASE
-            +arrowSpeed*OUTER_ARROW_MIN_AHEAD_SPEED,
-          OUTER_ARROW_MIN_AHEAD_BASE,OUTER_ARROW_MAX_MIN_AHEAD)
         outerCornerGroups=selectPathCornerGroups(
-          state.arrowCornerGroups or {},arrowProgress.distance,arrowMetrics,
-          player.position,arrowMinimumLead,arrowLookahead)
+          state.arrowCornerGroups or {},arrowProgress.distance,
+          arrowMetrics,arrowSpeed)
       end
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
