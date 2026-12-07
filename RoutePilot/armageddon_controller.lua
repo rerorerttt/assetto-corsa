@@ -153,7 +153,7 @@ local function damageCar(carIndex, sourceIndex)
     if player.health <= 0 then
       player.phase = "stopping"
       player.wait = 0
-      playerProtection = 0
+      runtime.playerProtection = 0
       logEvent("ARMAGEDDON_DEATH target=PLAYER")
     end
     return
@@ -329,7 +329,7 @@ local function clearPairCooldowns()
   end
 end
 
-local function refreshBotRoster(sim)
+local function refreshBotRoster(sim, dt)
   local seen = {}
   local order = {}
   for i = 1, sim.carsCount - 1 do
@@ -340,7 +340,7 @@ local function refreshBotRoster(sim)
       order[#order + 1] = i
       if physics and physics.preventAIFromRetiring then
         local carState = runtime.cars[i]
-        carState.retireTimer = safe(carState.retireTimer) + 0.05
+        carState.retireTimer = safe(carState.retireTimer) + safe(dt, 0.016)
         if carState.retireTimer >= 1.5 then
           carState.retireTimer = 0
           pcall(physics.preventAIFromRetiring, i)
@@ -681,7 +681,7 @@ function Armageddon.start(sim, helpers)
     if ok then runtime.routeMetrics = metrics end
   end
 
-  refreshBotRoster(sim)
+  refreshBotRoster(sim, 0.016)
 
   if ac.onCarCollision then
     local ok, hook = pcall(ac.onCarCollision, -1, collisionCallback)
@@ -707,7 +707,7 @@ function Armageddon.update(sim, dt)
   runtime.time = runtime.time + dt
   runtime.playerProtection = math.max(0, runtime.playerProtection - dt)
 
-  refreshBotRoster(sim)
+  refreshBotRoster(sim, dt)
   clearPairCooldowns()
 
   local playerCar = ac.getCar(0)
