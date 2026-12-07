@@ -199,6 +199,11 @@ end
 
 function Career.beginRound(gridCount)
   initialize()
+  gridCount = math.max(0, gridCount or 0)
+  if state.prepared and state.preparedCount == gridCount then
+    state.prepared = false
+    return state.gridIds
+  end
   state.gridIds = {}
   state.huntPlayer = {}
   for slot = 1, math.max(0, gridCount or 0) do
@@ -257,7 +262,19 @@ function Career.beginRound(gridCount)
     plans[#plans + 1] = "ПОДЪЁМ: победы над гонщиками выше в таблице ускорят продвижение."
   end
   plans[#plans + 1] = "ВНУТРЕННЯЯ БОРЬБА: соперники с личными конфликтами могут переключаться друг на друга."
+  local ranking = sortDrivers()
+  local playerPosition = state.drivers[PLAYER_ID].rank
+  if playerPosition > 1 then
+    local nextTarget = state.drivers[ranking[playerPosition - 1]]
+    plans[#plans + 1] = string.format("ЦЕЛЬ В РЕЙТИНГЕ: обойти %s (позиция #%d).",
+      nextTarget.name, nextTarget.rank)
+  else
+    plans[#plans + 1] = "ЗАЩИТА ТИТУЛА: теперь каждый претендент будет пытаться свергнуть вас."
+  end
   state.plans = plans
+  state.lastGridCount = gridCount
+  state.preparedCount = gridCount
+  state.prepared = true
   return state.gridIds
 end
 
@@ -388,6 +405,8 @@ function Career.completeRound(results, carToDriver)
     if value > 0 and math.random() < 0.06 then setRelation(tonumber(key:match("^(%d+)_")), tonumber(key:match("_(%d+)$")), value - 1) end
   end
   sortDrivers()
+  state.prepared = false
+  Career.beginRound(state.lastGridCount or #state.gridIds)
 end
 
 function Career.getView()
