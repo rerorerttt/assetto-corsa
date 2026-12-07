@@ -1288,7 +1288,7 @@ local function drawCareerScreen(screen)
     vec2(rightX, listTop), vec2(rightX + rightWidth, listTop + 25 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.56, 1.0, 0.66, 1))
   local newsY = listTop + 30 * scale
-  local newsCount = math.min(8, #view.news)
+  local newsCount = math.min(6, #view.news)
   for i = 1, newsCount do
     local y = newsY + (i - 1) * 42 * scale
     ui.drawRectFilled(vec2(rightX, y + 2 * scale),
@@ -1299,7 +1299,7 @@ local function drawCareerScreen(screen)
       ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.91, 0.94, 0.91, 1))
   end
 
-  local sectionY = newsY + 8 * 42 * scale + 8 * scale
+  local sectionY = newsY + 6 * 42 * scale + 8 * scale
   ui.dwriteDrawTextClipped("ЛИЧНЫЕ ВРАГИ", 14 * scale,
     vec2(rightX, sectionY), vec2(rightX + rightWidth, sectionY + 23 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.58, 0.42, 1))
@@ -1318,7 +1318,7 @@ local function drawCareerScreen(screen)
   ui.dwriteDrawTextClipped("ПЛАНЫ И НАМЕРЕНИЯ НА СЛЕДУЮЩИЙ РАУНД", 14 * scale,
     vec2(rightX, planY), vec2(rightX + rightWidth, planY + 24 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.48, 1))
-  for i = 1, math.min(4, #view.plans) do
+  for i = 1, math.min(5, #view.plans) do
     ui.dwriteDrawTextClipped("• " .. view.plans[i], 11.5 * scale,
       vec2(rightX + 2 * scale, planY + (25 + (i - 1) * 34) * scale),
       vec2(rightX + rightWidth - 2 * scale, planY + (55 + (i - 1) * 34) * scale),
