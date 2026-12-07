@@ -1,5 +1,5 @@
 -- RoutePilot/armageddon_career.lua
--- Persistent, track-independent 100-driver championship and relationship simulation.
+-- Persistent, track-independent 20-driver championship and relationship simulation.
 
 local Career = {}
 local DRIVER_COUNT = 20
@@ -137,8 +137,8 @@ local function initialize()
     end
   end
   state.lastReport = {
-    rankBefore = storageValue("report_rank_before", 20),
-    rankAfter = storageValue("report_rank_after", 20),
+    rankBefore = clamp(tonumber(storageValue("report_rank_before", 20)) or 20, 1, DRIVER_COUNT),
+    rankAfter = clamp(tonumber(storageValue("report_rank_after", 20)) or 20, 1, DRIVER_COUNT),
     ratingBefore = storageValue("report_rating_before", 650),
     ratingAfter = storageValue("report_rating_after", 650),
     ratingDelta = storageValue("report_rating_delta", 0),
