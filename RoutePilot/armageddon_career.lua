@@ -183,7 +183,8 @@ local function initialize()
     local initialRating = id == PLAYER_ID and 650 or (1540 - id * 8 + ((id * 37) % 17) * 2)
     local name = DRIVER_NAMES[id] or ("Гонщик " .. tostring(id))
     state.drivers[id] = {
-      id = id, name = name, style = id == PLAYER_ID and "Игрок" or styles[((id * 7) % #styles) + 1],
+      id = id, name = id == PLAYER_ID and storageValue("player_name", name) or name,
+      style = id == PLAYER_ID and "Игрок" or styles[((id * 7) % #styles) + 1],
       rating = storageValue(driverKey(id, "rating"), initialRating),
       wins = storageValue(driverKey(id, "wins"), 0),
       losses = storageValue(driverKey(id, "losses"), 0),
@@ -209,6 +210,7 @@ local function initialize()
 end
 
 local function persistDriver(driver)
+  setStorage(driverKey(driver.id, "name"), driver.name)
   setStorage(driverKey(driver.id, "rating"), driver.rating)
   setStorage(driverKey(driver.id, "wins"), driver.wins)
   setStorage(driverKey(driver.id, "losses"), driver.losses)
