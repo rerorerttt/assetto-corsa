@@ -2112,8 +2112,6 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   setControls(carIndex, carState.steer, gas, brake, 0)
 end
 
-function Armageddon.start
-
 function Armageddon.start(sim, helpers)
   if runtime.active then return true end
   if not sim then return false, "Нет активной игровой сессии" end
