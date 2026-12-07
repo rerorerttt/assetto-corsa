@@ -649,7 +649,6 @@ function Career.completeRound(results, carToDriver)
       message = message
     }
     state.lastContractReport = contractReport
-    state.lastContractReport.commentary = personalCommentary
     state.lastContractType = contract.id
     setStorage("contract_streak", state.contractStreak)
     setStorage("contract_wins", state.contractWins)
@@ -659,7 +658,6 @@ function Career.completeRound(results, carToDriver)
     setStorage("contract_report_bonus", contractReport.bonus)
     setStorage("contract_report_streak", contractReport.streak)
     setStorage("contract_report_message", contractReport.message)
-    setStorage("contract_report_commentary", personalCommentary)
     setStorage("contract_report_description", contractReport.description)
     setStorage("contract_report_target", contractReport.targetName)
     if completed then
@@ -766,6 +764,10 @@ function Career.completeRound(results, carToDriver)
     personalCommentary = "Слишком много ошибок и подаренных жизней. Соберись: чемпионат не будет ждать, пока ты проснёшься."
   else
     personalCommentary = "Не лучший день, но это ещё не конец. Разбери ошибки и вернись злее."
+  end
+  if state.lastContractReport then
+    state.lastContractReport.commentary = personalCommentary
+    setStorage("contract_report_commentary", personalCommentary)
   end
   local detail = string.format("%s   •   Рейтинг %d → %d (%+d)   •   Уничтожено: %d   •   Выбытий: %d",
     placeText, ratingBefore, player.rating, playerDelta, playerKills, playerDeaths)
