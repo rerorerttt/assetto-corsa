@@ -34,7 +34,8 @@ local runtime = {
   active = false,
   cars = {},
   player = { hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
-    engineLife = 1000, originalEngineLife = 1000, engineDamageApplied = 0, fireActive = false },
+    originalRestrictor = 0, restrictorApplied = false, appliedRestrictor = nil,
+    fireActive = false, fireAccum = 0 },
   killBanner = nil,
   fireEmitter = nil,
   time = 0,
@@ -227,9 +228,9 @@ local function damageCar(carIndex, sourceIndex, amount)
   carState.health = clamp(MAX_HEALTH - carState.damage, 0, MAX_HEALTH)
   applyCriticalRestrictor(carIndex, carState)
 
-  logEvent("ARMAGEDDON_HIT target=%s source=%d damage=%.2f hits=%d health=%.1f engine=%.0f",
+  logEvent("ARMAGEDDON_HIT target=%s source=%d damage=%.2f hits=%d health=%.1f",
     carIndex == 0 and "PLAYER" or tostring(carIndex),
-    sourceIndex, amount, carState.hits, carState.health, safe(carState.engineLife))
+    sourceIndex, amount, carState.hits, carState.health)
 
   if carState.health <= 0 then
     carState.phase = "stopping"
