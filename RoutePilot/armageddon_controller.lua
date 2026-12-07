@@ -1328,8 +1328,8 @@ local function drawCareerScreen(screen)
   local continueWidth = math.min(330 * scale, rightWidth)
   ui.setCursor(vec2(rightX + (rightWidth - continueWidth) * 0.5,
     panelY + panelHeight - 62 * scale))
-  if ui.button("ВЕРНУТЬСЯ К ИТОГАМ", vec2(continueWidth, 44 * scale)) then
-    runtime.careerOpen = false
+  if ui.button("ПРОДОЛЖИТЬ", vec2(continueWidth, 44 * scale)) and restartRound then
+    restartRound()
   end
 end
 
