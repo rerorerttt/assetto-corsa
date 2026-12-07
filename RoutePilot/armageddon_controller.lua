@@ -317,7 +317,8 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   }
   runtime.dialogueCooldownUntil = runtime.time + (priority >= 5 and 1.25 or COMBAT_DIALOGUE_COOLDOWN)
   startGifPlayer(portraitKey)
-  if achievementKey then
+  -- Achievement GIFs are reserved for actions performed by the human player.
+  if achievementKey and speakerIndex == 0 then
     local captions = {
       drift = "ЭФФЕКТНЫЙ ДРИФТ",
       killer = "УНИЧТОЖЕНИЕ СОПЕРНИКА",
@@ -1219,8 +1220,8 @@ local function drawCombatDialogue(screen)
     and clamp((dialogue.duration - age) / 0.55, 0, 1) or 1
   local alpha = math.min(fadeIn, fadeOut)
   local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
-  local top = math.min(screen.y - 180 * scale,
-    math.max(24 * scale, screen.y * 0.62))
+  local top = math.min(screen.y - 164 * scale,
+    math.max(24 * scale, screen.y * 0.72))
   local portraitSize = 148 * scale
   local gap = 13 * scale
   local panelWidth = math.min(650 * scale,
