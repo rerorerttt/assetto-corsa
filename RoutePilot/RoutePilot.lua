@@ -1769,7 +1769,7 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
 end
 
 local function selectPathCornerGroups(
-    groups,progressDistance,metrics,playerPosition)
+    groups,progressDistance,playerPosition)
   if #groups==0 then return {} end
 
   local candidates={}
@@ -1956,8 +1956,7 @@ render.on('main.track.transparent', function()
         local pathCornerGroups=buildOuterCornerArrowGroups(
           arrowIndices,arrowProgress.distance,arrowMetrics)
         outerCornerGroups=selectPathCornerGroups(
-          pathCornerGroups,arrowProgress.distance,arrowMetrics,player.position,
-          player.position)
+          pathCornerGroups,arrowProgress.distance,player.position)
       end
       for _,group in ipairs(outerCornerGroups) do
         for _,marker in ipairs(group.markers) do
