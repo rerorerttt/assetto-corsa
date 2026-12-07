@@ -1443,10 +1443,6 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    -- Hue comes from the full palette; brightness is applied in the full-width
-    -- additive pass after an opaque base stroke.
-    local GLOW_RED=rgbm(
-      state.boundsColor.r,state.boundsColor.g,state.boundsColor.b,1)
     local seg=select(1,findNearestSeg(player.position,1))
     local fromI,toI=1,n
     if isRec then
