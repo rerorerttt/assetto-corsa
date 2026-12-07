@@ -1291,6 +1291,47 @@ local function drawThickBoundaryLine(a,b,color,width)
     color,nil,true)
 end
 
+-- Estimate direct daylight from CSP's current sun elevation and WeatherFX state.
+-- CSP exposes no physical irradiance/lux value: pitch gives sun height, while
+-- sky occlusion and lightColor account for weather and the current light source.
+local function getSunlightGlowFactor()
+  local pitch=35.0
+  if type(ac.getSunPitchAngle)=="function" then
+    local ok,value=pcall(ac.getSunPitchAngle)
+    if ok and type(value)=="number" and value==value
+        and value~=math.huge and value~=-math.huge then
+      pitch=value
+    end
+  end
+
+  local sim=nil
+  if type(ac.getSim)=="function" then
+    local ok,value=pcall(ac.getSim)
+    if ok then sim=value end
+  end
+
+  local sunElevation=clamp(math.sin(math.rad(pitch)),0.0,1.0)
+  local skyOcclusion=0.0
+  local lightLevel=1.0
+  if sim then
+    if type(sim.weatherSkyOcclusion)=="number" then
+      skyOcclusion=clamp(sim.weatherSkyOcclusion,0.0,1.0)
+    end
+    local light=sim.lightColor
+    if light then
+      local r=safeNumber(light.r,1.0)
+      local g=safeNumber(light.g,1.0)
+      local b=safeNumber(light.b,1.0)
+      local luminance=0.2126*r+0.7152*g+0.0722*b
+      lightLevel=clamp(luminance,0.2,1.0)
+    end
+  end
+
+  local weatherTransmission=1.0-0.8*skyOcclusion
+  local daylight=sunElevation*weatherTransmission*lightLevel
+  return clamp(0.18+0.82*daylight,0.18,1.0)
+end
+
 local function boundaryNodeIndex(index,count)
   if state.loopRoute then return ((index-1)%count)+1 end
   return clamp(index,1,count)
@@ -1471,13 +1512,20 @@ render.on('main.track.transparent', function()
         end
       end
 
-      -- One opaque pass followed by one additive pass over visible segments only.
+      -- Keep the solid boundary visible, but deliberately dark and non-emissive.
+      -- The glow slider controls only the additive pass: at exactly zero there
+      -- is no emissive draw call, regardless of the selected boundary color.
       render.setBlendMode(render.BlendMode.OpaqueForced)
-      drawBoundaryPass(GLOW_RED)
+      drawBoundaryPass(rgbm(state.boundsColor.r*0.18,
+        state.boundsColor.g*0.18,state.boundsColor.b*0.18,1.0))
       if state.boundsGlow>0 then
-        render.setBlendMode(render.BlendMode.BlendAdd)
-        drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
-          state.boundsColor.b,state.boundsGlow))
+        local sunlightFactor=getSunlightGlowFactor()
+        local effectiveGlow=state.boundsGlow*sunlightFactor
+        if effectiveGlow>0 then
+          render.setBlendMode(render.BlendMode.BlendAdd)
+          drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
+            state.boundsColor.b,effectiveGlow))
+        end
       end
       render.setBlendMode(render.BlendMode.AlphaBlend)
     end
