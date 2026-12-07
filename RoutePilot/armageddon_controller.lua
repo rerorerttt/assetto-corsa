@@ -1709,11 +1709,12 @@ local function chooseTarget(carIndex, carState, car, sim)
 
   local count = #runtime.aiOrder
   local ordinal = safe(carState.ordinal, 1)
-  local preferPlayer = playerAvailable or Career.shouldHuntPlayer(carState.careerId)
+  local coalitionHunt = playerAvailable and Career.shouldHuntPlayer(carState.careerId)
+  local preferPlayer = playerAvailable
   if count == 2 then
-    preferPlayer = (playerAvailable and ordinal == 1) or Career.shouldHuntPlayer(carState.careerId)
+    preferPlayer = (playerAvailable and ordinal == 1) or coalitionHunt
   elseif count >= 3 then
-    preferPlayer = preferPlayer and ((ordinal % 3) ~= 0 or Career.shouldHuntPlayer(carState.careerId))
+    preferPlayer = playerAvailable and ((ordinal % 3) ~= 0 or coalitionHunt)
   end
 
   if preferPlayer then
