@@ -25,8 +25,13 @@ if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = ni
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
 local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
-if not okArmageddon or type(Armageddon) ~= "table" or
+local armageddonLoadError = nil
+if not okArmageddon then
+  armageddonLoadError = tostring(Armageddon)
+  Armageddon = nil
+elseif type(Armageddon) ~= "table" or
     type(Armageddon.start) ~= "function" or type(Armageddon.update) ~= "function" then
+  armageddonLoadError = "armageddon_controller returned an invalid module"
   Armageddon = nil
 end
 
@@ -2156,12 +2161,13 @@ local function selectMode(modeID)
     for idx in pairs(state.p) do releaseCar(idx) end
     state.p={}
     if not Armageddon then
-      state.status="Armageddon: модуль контроллера недоступен"
-      writeLog("ARMAGEDDON_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
+      local loadReason = armageddonLoadError or "unknown module load failure"
+      state.status="Armageddon: ошибка загрузки контроллера: "..loadReason
+      writeLog("ARMAGEDDON_ENABLE_FAIL reason=MODULE_UNAVAILABLE detail=%s",loadReason)
       flushLog()
       return false
     end
-    local started,reason=Armageddon.start(ac.getSim(),{
+    local startCallOK,started,reason=pcall(Armageddon.start,ac.getSim(),{
       buildSpawnRouteMetrics=buildSpawnRouteMetrics,
       sampleSpawnRoute=sampleSpawnRoute,
       findRouteDistanceAtPosition=findRouteDistanceAtPosition,
@@ -2169,6 +2175,12 @@ local function selectMode(modeID)
       boundsAt=boundsAt,
       log=writeLog,
     })
+    if not startCallOK then
+      reason=started
+      started=false
+      if Armageddon.stop then pcall(Armageddon.stop) end
+      writeLog("ARMAGEDDON_ENABLE_EXCEPTION error=%s",tostring(reason))
+    end
     if started then
       state.driftMode=false
       state.armageddonMode=true
