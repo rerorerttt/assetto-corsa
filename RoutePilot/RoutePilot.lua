@@ -1652,9 +1652,7 @@ local function groupsOverlapInOppositeDirections(nearGroup,farGroup)
   local maxDistanceSq=OUTER_ARROW_REVERSE_OVERLAP_DISTANCE
     *OUTER_ARROW_REVERSE_OVERLAP_DISTANCE
 
-  -- Compare the actual world-space arrow paths, not route indices or lap
-  -- distances. This catches nearby parallel/returning sections even when
-  -- they are hundreds or thousands of route metres apart.
+  -- Compare actual world-space arrow paths and their forward tangents.
   for nearIndex=1,#nearMarkers,2 do
     local nearMarker=nearMarkers[nearIndex]
     for farIndex=1,#farMarkers,2 do
@@ -1671,6 +1669,22 @@ local function groupsOverlapInOppositeDirections(nearGroup,farGroup)
     end
   end
   return false
+end
+
+local function buildArrowReverseOverlapIndex(groups)
+  -- Geometry is static for a route revision, so calculate conflicting
+  -- group pairs once instead of comparing every marker every render frame.
+  for _,group in ipairs(groups) do
+    group.reverseOverlapKeys={}
+  end
+  for i=1,#groups do
+    for j=i+1,#groups do
+      if groupsOverlapInOppositeDirections(groups[i],groups[j]) then
+        groups[i].reverseOverlapKeys[groups[j].key]=true
+        groups[j].reverseOverlapKeys[groups[i].key]=true
+      end
+    end
+  end
 end
 
 local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
@@ -1718,8 +1732,8 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     local confusing=false
     if not candidate.locked then
       for _,nearer in ipairs(kept) do
-        if groupsOverlapInOppositeDirections(
-            nearer.group,candidate.group) then
+        if nearer.group.reverseOverlapKeys
+            and nearer.group.reverseOverlapKeys[candidate.group.key] then
           confusing=true
           break
         end
@@ -1875,6 +1889,7 @@ render.on('main.track.transparent', function()
         -- segment and the small distance queue are evaluated each frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
           local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
+          buildArrowReverseOverlapIndex(allGroups)
           for _,group in ipairs(allGroups) do
             for _,marker in ipairs(group.markers) do
               marker.quads=makeChevronQuads(marker,0.36)
