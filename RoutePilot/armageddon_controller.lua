@@ -1777,18 +1777,28 @@ local function drawCareerResultPopup(screen)
     ui.Alignment.Center, ui.Alignment.Center, false,
     success and rgbm(1.0, 0.83, 0.43, 1) or rgbm(1.0, 0.48, 0.36, 1))
   ui.dwriteDrawTextClipped(tostring(report.title),
-    20 * scale, vec2(left + 24 * scale, top + 61 * scale),
-    vec2(left + width - 24 * scale, top + 91 * scale),
+    20 * scale, vec2(left + 24 * scale, top + 60 * scale),
+    vec2(left + width - 24 * scale, top + 88 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1, 1, 1, 1))
-  ui.dwriteDrawTextClipped(tostring(report.commentary or report.message or ""),
-    16 * scale, vec2(left + 30 * scale, top + 94 * scale),
-    vec2(left + width - 30 * scale, top + 151 * scale),
+  local contractDetail = tostring(report.description or "")
+  if report.targetName and report.targetName ~= "" then
+    contractDetail = contractDetail .. "  •  ЦЕЛЬ: " .. tostring(report.targetName)
+  end
+  ui.dwriteDrawTextClipped(contractDetail,
+    13.5 * scale, vec2(left + 30 * scale, top + 89 * scale),
+    vec2(left + width - 30 * scale, top + 119 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.92, 0.84, 0.70, 1))
+  local commentary = report.commentary
+  if not commentary or commentary == "" then commentary = report.message or "" end
+  ui.dwriteDrawTextClipped(tostring(commentary),
+    15 * scale, vec2(left + 30 * scale, top + 120 * scale),
+    vec2(left + width - 30 * scale, top + 165 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.96, 0.90, 0.80, 1))
   ui.dwriteDrawTextClipped(
     (success and "+" or "") .. tostring(report.bonus or 0) ..
       " РЕЙТИНГА     •     СЕРИЯ " .. tostring(report.streak or 0),
-    15 * scale, vec2(left + 24 * scale, top + 154 * scale),
-    vec2(left + width - 24 * scale, top + 185 * scale),
+    15 * scale, vec2(left + 24 * scale, top + 166 * scale),
+    vec2(left + width - 24 * scale, top + 194 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.80, 0.40, 1))
   ui.setCursor(vec2(left + width - 154 * scale, top + height - 34 * scale))
   if ui.button("ПОНЯТНО", vec2(130 * scale, 25 * scale)) then
@@ -1847,7 +1857,8 @@ local function drawCareerContract(screen)
     rgbm(0.98, 0.99, 0.98, 1))
   local statusText = completed and "✓ ЗАДАНИЕ ВЫПОЛНЕНО" or
     (failed and "✕ УСЛОВИЕ НАРУШЕНО" or
-      (contract.targetEliminated and "ЦЕЛЬ УНИЧТОЖЕНА" or "ЗАДАНИЕ В ПРОЦЕССЕ"))
+      (contract.targetEliminated and "ЦЕЛЬ УНИЧТОЖЕНА" or
+        (contract.id == "survivor" and "УСЛОВИЕ СОБЛЮДАЕТСЯ" or "ЗАДАНИЕ В ПРОЦЕССЕ")))
   ui.dwriteDrawTextClipped(statusText, 11 * scale,
     vec2(left + 13 * scale, top + 53 * scale),
     vec2(left + width - 12 * scale, top + 73 * scale),
