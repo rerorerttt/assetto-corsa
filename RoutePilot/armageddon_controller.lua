@@ -1141,6 +1141,119 @@ local function drawRoundResults(screen)
   end
 end
 
+local function drawSquareGif(player, topLeft, bottomRight, alpha)
+  if not player or type(player.ready) ~= "function" then return false end
+  local readyOK, ready = pcall(player.ready, player)
+  if not readyOK or not ready then return false end
+
+  local width, height = 0, 0
+  if type(player.resolution) == "function" then
+    local resolutionOK, resolution = pcall(player.resolution, player)
+    if resolutionOK and resolution then
+      width, height = safe(resolution.x), safe(resolution.y)
+    end
+  end
+
+  local uv1, uv2 = vec2(0, 0), vec2(1, 1)
+  if width > 0 and height > 0 then
+    if width > height then
+      local crop = (width - height) / (2 * width)
+      uv1, uv2 = vec2(crop, 0), vec2(1 - crop, 1)
+    elseif height > width then
+      local crop = (height - width) / (2 * height)
+      uv1, uv2 = vec2(0, crop), vec2(1, 1 - crop)
+    end
+  end
+
+  local drawOK = pcall(ui.drawImage, player, topLeft, bottomRight,
+    rgbm(1, 1, 1, clamp(safe(alpha, 1), 0, 1)),
+    uv1, uv2, ui.ImageFit.Stretch)
+  return drawOK
+end
+
+local function drawCombatDialogue(screen)
+  local dialogue = runtime.dialogue
+  if not dialogue then return end
+
+  local age = runtime.time - dialogue.startedAt
+  if age < 0 or age >= dialogue.duration then
+    runtime.dialogue = nil
+    return
+  end
+
+  local fadeIn = clamp(age / 0.22, 0, 1)
+  local fadeOut = age > dialogue.duration - 0.55
+    and clamp((dialogue.duration - age) / 0.55, 0, 1) or 1
+  local alpha = math.min(fadeIn, fadeOut)
+  local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
+  local left = 30 * scale
+  local top = math.min(screen.y - 180 * scale,
+    math.max(24 * scale, screen.y * 0.62))
+  local portraitSize = 148 * scale
+  local panelLeft = left + portraitSize + 13 * scale
+  local panelWidth = math.min(650 * scale,
+    math.max(250 * scale, screen.x - panelLeft - 30 * scale))
+  local panelHeight = portraitSize
+
+  local portraitMin = vec2(left, top)
+  local portraitMax = vec2(left + portraitSize, top + portraitSize)
+  ui.drawRectFilled(portraitMin, portraitMax,
+    rgbm(0.008, 0.012, 0.016, 0.96 * alpha), 8)
+  local portrait = runtime.gifPlayers[dialogue.portraitKey]
+  if not drawSquareGif(portrait, portraitMin, portraitMax, alpha) then
+    ui.dwriteDrawTextClipped(dialogue.speakerName, 12 * scale,
+      vec2(left + 8 * scale, top + 8 * scale),
+      vec2(left + portraitSize - 8 * scale, top + portraitSize - 8 * scale),
+      ui.Alignment.Center, ui.Alignment.Center, false,
+      rgbm(0.92, 0.9, 0.82, alpha))
+  end
+  ui.drawRect(portraitMin, portraitMax,
+    rgbm(0.62, 0.37, 0.10, 0.98 * alpha), 8, nil, 2)
+
+  local panelMin = vec2(panelLeft, top)
+  local panelMax = vec2(panelLeft + panelWidth, top + panelHeight)
+  ui.drawRectFilled(vec2(panelLeft - 4 * scale, top + 4 * scale),
+    vec2(panelLeft + panelWidth + 4 * scale, top + panelHeight + 4 * scale),
+    rgbm(0, 0, 0, 0.65 * alpha), 9)
+  ui.drawRectFilled(panelMin, panelMax,
+    rgbm(0.018, 0.024, 0.03, 0.94 * alpha), 8)
+  ui.drawRect(panelMin, panelMax,
+    rgbm(0, 0, 0, 0.98 * alpha), 8, nil, 3)
+  ui.drawRect(vec2(panelLeft + 2 * scale, top + 2 * scale),
+    vec2(panelLeft + panelWidth - 2 * scale, top + panelHeight - 2 * scale),
+    rgbm(0.58, 0.34, 0.08, 0.96 * alpha), 7, nil, 1)
+
+  local achievement = dialogue.achievementKey and
+    runtime.gifPlayers[dialogue.achievementKey] or nil
+  local badgeSize = achievement and 104 * scale or 0
+  if achievement then
+    local badgeLeft = panelLeft + panelWidth - badgeSize - 15 * scale
+    local badgeTop = top + (panelHeight - badgeSize) * 0.5
+    local badgeMin = vec2(badgeLeft, badgeTop)
+    local badgeMax = vec2(badgeLeft + badgeSize, badgeTop + badgeSize)
+    ui.drawRectFilled(badgeMin, badgeMax,
+      rgbm(0.006, 0.008, 0.012, 0.9 * alpha), 5)
+    drawSquareGif(achievement, badgeMin, badgeMax, alpha)
+    ui.drawRect(badgeMin, badgeMax,
+      rgbm(0.62, 0.37, 0.10, 0.96 * alpha), 5, nil, 1.5)
+  end
+
+  local textRight = panelLeft + panelWidth -
+    (achievement and badgeSize + 24 * scale or 14 * scale)
+  ui.dwriteDrawTextClipped(
+    dialogue.title .. "  •  " .. dialogue.speakerName,
+    16 * scale, vec2(panelLeft + 16 * scale, top + 10 * scale),
+    vec2(textRight, top + 39 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    rgbm(1.0, 0.82, 0.48, alpha))
+  ui.dwriteDrawTextClipped(
+    dialogue.message, 18 * scale,
+    vec2(panelLeft + 16 * scale, top + 43 * scale),
+    vec2(textRight, top + panelHeight - 10 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    rgbm(0.97, 0.98, 0.98, alpha))
+end
+
 local function drawArmageddonScreenOverlay()
   if not runtime.active then return end
   local uiState = ac.getUI()
@@ -1168,7 +1281,7 @@ local function drawArmageddonScreenOverlay()
           local eventWidth = math.min(screen.x - 48, 1120)
           local eventHeight = 58
           local eventLeft = (screen.x - eventWidth) * 0.5
-          local eventTop = screen.y * 0.45 - eventHeight * 0.5
+          local eventTop = math.max(24, screen.y * 0.025)
           local eventMin = vec2(eventLeft, eventTop)
           local eventMax = vec2(eventLeft + eventWidth, eventTop + eventHeight)
           ui.drawRectFilled(
@@ -1203,6 +1316,7 @@ local function drawArmageddonScreenOverlay()
         drawOpponentHealthBars(screen)
         drawDeathBanner(screen)
         drawKillBanner(screen)
+        drawCombatDialogue(screen)
       end
     end
     ui.endTransparentWindow()
@@ -2726,6 +2840,10 @@ function Armageddon.start(sim, helpers)
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
   runtime.explosionKicks = {}
+  runtime.dialogue = nil
+  runtime.dialogueCooldownUntil = 0
+  runtime.driftTime = 0
+  runtime.driftCooldownUntil = 0
   if ac.Particles and type(ac.Particles.Flame) == "function" then
     local flameOK, emitter = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.48, 0.08, 0.92),
@@ -2796,6 +2914,7 @@ function Armageddon.start(sim, helpers)
     return false, "Добавьте AI-соперников для режима Armageddon"
   end
 
+  loadCombatGifPlayers()
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
   -- This game-level HUD callback stays alive when the RoutePilot app window
@@ -2862,6 +2981,7 @@ function Armageddon.update(sim, dt)
 
   local playerCar = ac.getCar(0)
   if playerCar and playerCar.isActive then
+    if runtime.player.phase == "active" then updateDriftAchievement(playerCar, dt) end
     updateExplosionKick(0, playerCar, dt)
     local playerHandled = updateDeathState(0, playerCar, runtime.player, dt, true)
     emitFireForCar(0, playerCar, runtime.player, dt)
@@ -2934,6 +3054,16 @@ function Armageddon.stop()
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
   runtime.explosionKicks = {}
+  for _, player in pairs(runtime.gifPlayers or {}) do
+    if player and type(player.pause) == "function" then
+      pcall(player.pause, player)
+    end
+  end
+  runtime.gifPlayers = {}
+  runtime.dialogue = nil
+  runtime.dialogueCooldownUntil = 0
+  runtime.driftTime = 0
+  runtime.driftCooldownUntil = 0
   runtime.pairHitTimes = {}
   runtime.originalAggression = {}
   runtime.aiOrder = {}
