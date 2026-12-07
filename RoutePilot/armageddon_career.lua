@@ -52,7 +52,7 @@ local storageCache = {}
 local state = {
   initialized = false, rounds = 0,
   drivers = {}, relations = {}, news = {}, plans = {},
-  gridIds = {}, huntPlayer = {}
+  gridIds = {}, huntPlayer = {}, lastReport = nil
 }
 
 local function clamp(v, lo, hi)
@@ -143,6 +143,18 @@ local function initialize()
   if state.initialized then return end
   state.initialized = true
   state.rounds = storageValue("rounds", 0)
+  state.lastReport = {
+    rankBefore = storageValue("report_rank_before", 100),
+    rankAfter = storageValue("report_rank_after", 100),
+    ratingBefore = storageValue("report_rating_before", 650),
+    ratingAfter = storageValue("report_rating_after", 650),
+    ratingDelta = storageValue("report_rating_delta", 0),
+    place = storageValue("report_place", 0),
+    fieldSize = storageValue("report_field_size", 0),
+    kills = storageValue("report_kills", 0),
+    headline = storageValue("report_headline", "ЧЕМПИОНАТ НАЧИНАЕТСЯ"),
+    detail = storageValue("report_detail", "Первый заезд определит вашу стартовую позицию")
+  }
   for id = 1, DRIVER_COUNT do
     local initialRating = id == PLAYER_ID and 650 or (1540 - id * 8 + ((id * 37) % 17) * 2)
     local name = DRIVER_NAMES[id] or ("Гонщик " .. tostring(id))
@@ -383,8 +395,26 @@ function Career.completeRound(results, carToDriver)
   if type(results) ~= "table" then return end
   state.rounds = state.rounds + 1
   setStorage("rounds", state.rounds)
+
   local previousRanks = {}
   for id = 1, DRIVER_COUNT do previousRanks[id] = state.drivers[id].rank end
+
+  -- Rate this field relative to the strength of the drivers actually present.
+  local fieldRating, fieldCount = 0, 0
+  local playerResult = nil
+  for i = 1, #results do
+    local result = results[i]
+    local id = result.index == 0 and PLAYER_ID or (carToDriver and carToDriver[result.index])
+    local driver = id and getDriver(id)
+    if driver then
+      fieldRating = fieldRating + driver.rating
+      fieldCount = fieldCount + 1
+      if id == PLAYER_ID then playerResult = result end
+    end
+  end
+  local averageFieldRating = fieldCount > 0 and fieldRating / fieldCount or
+    state.drivers[PLAYER_ID].rating
+
   local active = {}
   local playerPlace, playerDelta = nil, 0
   local total = #results
@@ -395,7 +425,19 @@ function Career.completeRound(results, carToDriver)
     if driver then
       active[id] = true
       local performance = total > 1 and ((total - place) / (total - 1)) or 0.5
-      local delta = math.floor((performance - 0.5) * 34 + clamp((result.kills or 0) * 1.8, 0, 12))
+      local placementDelta = (performance - 0.5) * 150
+      local strengthDelta = clamp((averageFieldRating - driver.rating) * 0.045, -32, 32)
+      local killBonus = clamp((result.kills or 0) * 3.0, 0, 30)
+      local survivalBonus = clamp((result.bestSurvival or 0) / 180 * 12, 0, 12)
+      local delta = math.floor(placementDelta + strengthDelta + killBonus + survivalBonus + 0.5)
+
+      -- A win against a field of established drivers must visibly move a newcomer
+      -- through the standings, rather than awarding a token number of rating points.
+      if id == PLAYER_ID and place == 1 then
+        delta = math.max(delta, 125)
+      end
+      delta = math.floor(clamp(delta, -110, 150))
+
       if id == PLAYER_ID then
         playerPlace, playerDelta = place, delta
         if place == 1 then driver.wins = driver.wins + 1 else driver.losses = driver.losses + 1 end
@@ -422,15 +464,54 @@ function Career.completeRound(results, carToDriver)
   local before = previousRanks[PLAYER_ID]
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
+  local movement = before - after
+  local player = state.drivers[PLAYER_ID]
+  local ratingBefore = player.rating - playerDelta
+  local playerKills = playerResult and (playerResult.kills or 0) or 0
+  local playerDeaths = playerResult and (playerResult.deaths or 0) or 0
+  local headline
+  if movement > 0 then
+    headline = string.format("ПРЫЖОК ВВЕРХ  +%d ПОЗИЦИЙ", movement)
+  elseif movement < 0 then
+    headline = string.format("ПОТЕРЯ ПОЗИЦИЙ  −%d", -movement)
+  elseif playerDelta > 0 then
+    headline = string.format("РЕЙТИНГ РАСТЁТ  +%d", playerDelta)
+  elseif playerDelta < 0 then
+    headline = string.format("РЕЙТИНГ СНИЗИЛСЯ  %d", playerDelta)
+  else
+    headline = "ПОЗИЦИЯ СОХРАНЕНА"
+  end
+  local placeText = playerPlace and string.format("%d-е место из %d", playerPlace, total)
+    or "нет результата"
+  local detail = string.format("%s   •   Рейтинг %d → %d (%+d)   •   Уничтожено: %d   •   Выбытий: %d",
+    placeText, ratingBefore, player.rating, playerDelta, playerKills, playerDeaths)
+  state.lastReport = {
+    rankBefore = before, rankAfter = after,
+    ratingBefore = ratingBefore, ratingAfter = player.rating,
+    ratingDelta = playerDelta, place = playerPlace or 0,
+    fieldSize = total, kills = playerKills, deaths = playerDeaths,
+    headline = headline, detail = detail
+  }
+  setStorage("report_rank_before", before)
+  setStorage("report_rank_after", after)
+  setStorage("report_rating_before", ratingBefore)
+  setStorage("report_rating_after", player.rating)
+  setStorage("report_rating_delta", playerDelta)
+  setStorage("report_place", playerPlace or 0)
+  setStorage("report_field_size", total)
+  setStorage("report_kills", playerKills)
+  setStorage("report_headline", headline)
+  setStorage("report_detail", detail)
+
   local movers = {}
   for id = 2, DRIVER_COUNT do
     local oldRank = previousRanks[id]
     local newRank = state.drivers[id].rank
-    local movement = oldRank - newRank
-    if math.abs(movement) >= 4 then
+    local change = oldRank - newRank
+    if math.abs(change) >= 4 then
       movers[#movers + 1] = {
         name = state.drivers[id].name, oldRank = oldRank,
-        newRank = newRank, movement = movement
+        newRank = newRank, movement = change
       }
     end
   end
@@ -447,12 +528,23 @@ function Career.completeRound(results, carToDriver)
         mover.name, mover.oldRank, mover.newRank))
     end
   end
-  if after < before then
-    addNews(string.format("Игрок поднялся с %d-го на %d-е место. Рейтинг +%d.", before, after, playerDelta))
-  elseif after > before then
-    addNews(string.format("Игрок опустился с %d-го на %d-е место. Соперники воспользовались осечкой.", before, after))
+
+  if movement > 0 then
+    addNews(string.format("Игрок поднялся с %d-го на %d-е место. Рейтинг %+d.",
+      before, after, playerDelta))
+  elseif movement < 0 then
+    addNews(string.format("Игрок опустился с %d-го на %d-е место. Рейтинг %+d.",
+      before, after, playerDelta))
   else
-    addNews(string.format("Игрок удержал %d-е место. Борьба в таблице продолжается.", after))
+    addNews(string.format("Игрок удержал %d-е место. Рейтинг %+d.",
+      after, playerDelta))
+  end
+  if playerPlace == 1 then
+    addNews(string.format("ПОБЕДА: Игрок выиграл раунд и получил %+d рейтинга.", playerDelta))
+  elseif playerPlace and playerPlace <= 3 then
+    addNews(string.format("ПОДИУМ: Игрок занял %d-е место среди %d участников.", playerPlace, total))
+  elseif playerPlace and playerPlace >= math.ceil(total * 0.75) then
+    addNews("ТЯЖЁЛЫЙ РАУНД: игроку нужно отыгрываться в следующем заезде.")
   end
 
   local leader = state.drivers[order[1]]
@@ -460,7 +552,6 @@ function Career.completeRound(results, carToDriver)
   if leader and challenger then
     addNews(leader.name .. " удерживает первое место, но " .. challenger.name .. " сокращает отставание.")
   end
-  if playerPlace == 1 then addNews("ПОБЕДА В РАУНДЕ: Игрок забрал первое место среди участников.") end
   if after <= 10 then
     addNews("ЭЛИТА: Игрок вошёл в первую десятку. Теперь каждый раунд будет под пристальным вниманием.")
   elseif after <= 25 then
@@ -471,7 +562,10 @@ function Career.completeRound(results, carToDriver)
 
   -- A living rivalry can cool down, but a serious grudge never disappears after one event.
   for key, value in pairs(state.relations) do
-    if value > 0 and math.random() < 0.06 then setRelation(tonumber(key:match("^(%d+)_")), tonumber(key:match("_(%d+)$")), value - 1) end
+    if value > 0 and math.random() < 0.06 then
+      setRelation(tonumber(key:match("^(%d+)_")),
+        tonumber(key:match("_(%d+)$")), value - 1)
+    end
   end
   sortDrivers()
   state.prepared = false
@@ -506,6 +600,7 @@ function Career.getView()
     rounds = state.rounds, playerRank = state.drivers[PLAYER_ID].rank,
     playerRating = state.drivers[PLAYER_ID].rating, ranking = ranking,
     news = state.news, plans = state.plans, rivalries = rivalries,
+    lastReport = state.lastReport,
     coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
   }
 end
