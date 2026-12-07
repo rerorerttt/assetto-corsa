@@ -85,7 +85,7 @@ local state = {
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
-  arrowFocusSegment=1, arrowRouteMetrics=nil,
+  arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
@@ -293,7 +293,7 @@ local function closeLoopGap()
   state.routeGeometry=nil
   state.routeMetricCount=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
@@ -309,7 +309,7 @@ local function restoreLoopSource()
   state.routeGeometry=nil
   state.routeMetricCount=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
@@ -351,7 +351,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1046,7 +1046,7 @@ local function addPoint(pos)
     state.recordDistance=state.recordDistance+distance
   end
   state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
-  state.arrowRouteMetrics=nil
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=-width*0.5,width*0.5
 end
@@ -1393,15 +1393,242 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   end
 end
 
--- Build dense chevrons as indivisible corner groups. A short straight
--- gap is tolerated so one real corner does not fragment into many groups.
+-- Build turn groups from a smoothed route heading, not point-to-point noise.
+-- A 10 m direction window makes corner detection stable on unevenly sampled lines.
 local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
-local function buildOuterCornerArrowGroups(visibleIndices)
+local OUTER_ARROW_DETECTION_BACK=14.0
+local OUTER_ARROW_ENTRY_HIDE_DISTANCE=22.0
+local OUTER_ARROW_MIN_STRAIGHT_GAP=120.0
+local OUTER_ARROW_MAX_GROUPS=3
+local OUTER_ARROW_LOOKAHEAD_BASE=140.0
+local OUTER_ARROW_LOOKAHEAD_SECONDS=10.0
+local OUTER_ARROW_MAX_LOOKAHEAD=950.0
+local OUTER_ARROW_MIN_CURVE_ANGLE=0.022
+local OUTER_ARROW_MIN_CURVATURE=0.0018
+
+local function getArrowRouteMetrics()
+  local count=#state.nodes
+  local middle=math.max(1,math.floor(count*0.5))
+  local first=count>0 and state.nodes[1] or nil
+  local mid=count>0 and state.nodes[middle] or nil
+  local last=count>0 and state.nodes[count] or nil
+  local cached=state.arrowRouteMetrics
+  if cached and cached.count==count and cached.loop==state.loopRoute
+      and first and mid and last
+      and cached.firstX==first.x and cached.firstZ==first.z
+      and cached.middleX==mid.x and cached.middleZ==mid.z
+      and cached.lastX==last.x and cached.lastZ==last.z then
+    return cached
+  end
+
+  local segmentTotal=state.loopRoute and count or math.max(0,count-1)
+  local cumulative,lengths={},{}
+  local total=0.0
+  for index=1,segmentTotal do
+    cumulative[index]=total
+    local nextIndex=index<count and index+1 or 1
+    local length=flatDist(state.nodes[index],state.nodes[nextIndex])
+    lengths[index]=length
+    total=total+length
+  end
+  cumulative[count]=total
+
+  cached={
+    count=count,segmentTotal=segmentTotal,loop=state.loopRoute,
+    cumulative=cumulative,lengths=lengths,total=total,
+    firstX=first and first.x or 0,firstZ=first and first.z or 0,
+    middleX=mid and mid.x or 0,middleZ=mid and mid.z or 0,
+    lastX=last and last.x or 0,lastZ=last and last.z or 0,
+  }
+  state.arrowRouteMetrics=cached
+  return cached
+end
+
+local function arrowSegmentAtDistance(distance,metrics)
+  if not metrics or metrics.segmentTotal<1 or metrics.total<0.001 then return nil end
+  local target=distance
+  if metrics.loop then
+    target=target%metrics.total
+  else
+    target=clamp(target,0.0,math.max(0.0,metrics.total-0.0001))
+  end
+
+  local low,high=1,metrics.segmentTotal
+  while low<high do
+    local middle=math.floor((low+high+1)*0.5)
+    if metrics.cumulative[middle]<=target then
+      low=middle
+    else
+      high=middle-1
+    end
+  end
+  return low,clamp((target-metrics.cumulative[low])
+    /math.max(0.0001,metrics.lengths[low]),0.0,1.0)
+end
+
+local function arrowSegmentDistance(index,progressDistance,metrics)
+  local distance=metrics.cumulative[index] or 0.0
+  if metrics.loop and metrics.total>0.001 then
+    distance=distance+math.floor(
+      (progressDistance-distance)/metrics.total+0.5)*metrics.total
+  end
+  return distance
+end
+
+-- Keep route progress continuous between frames. The local search is bounded
+-- in metres, not node indices, so dense and sparse recordings behave equally.
+local function updateArrowRouteProgress(player,metrics)
+  if not player or not metrics or metrics.segmentTotal<1 or metrics.total<1.0 then
+    return nil
+  end
+
+  local progress=state.arrowProgress
+  local expected=nil
+  if progress then
+    local tangentA=state.nodes[progress.segment]
+    local tangentB=segEnd(progress.segment)
+    local tx,tz=normalize2(tangentB.x-tangentA.x,tangentB.z-tangentA.z)
+    local dx=player.position.x-progress.lastX
+    local dz=player.position.z-progress.lastZ
+    local projected=dx*tx+dz*tz
+    local maximumStep=math.max(25.0,safeNumber(player.speedMs,0.0)*0.4)
+    projected=clamp(projected,-12.0,maximumStep)
+    expected=progress.distance+projected
+    if not metrics.loop then expected=clamp(expected,0.0,metrics.total) end
+  end
+
+  local bestSegment,bestT,bestDistance,bestScore=nil,nil,math.huge,math.huge
+  if expected then
+    local seen={}
+    for offset=-90.0,90.0,4.0 do
+      local candidateSegment=arrowSegmentAtDistance(expected+offset,metrics)
+      if candidateSegment and not seen[candidateSegment] then
+        seen[candidateSegment]=true
+        local a=state.nodes[candidateSegment]
+        local b=segEnd(candidateSegment)
+        local vx,vz=b.x-a.x,b.z-a.z
+        local lengthSq=vx*vx+vz*vz
+        if lengthSq>0.0001 then
+          local t=clamp(((player.position.x-a.x)*vx
+            +(player.position.z-a.z)*vz)/lengthSq,0.0,1.0)
+          local px,pz=a.x+vx*t,a.z+vz*t
+          local dx,dz=player.position.x-px,player.position.z-pz
+          local distanceSq=dx*dx+dz*dz
+          local candidateDistance=(metrics.cumulative[candidateSegment] or 0.0)
+            +metrics.lengths[candidateSegment]*t
+          if metrics.loop and metrics.total>0.001 then
+            candidateDistance=candidateDistance+math.floor(
+              (expected-candidateDistance)/metrics.total+0.5)*metrics.total
+          end
+          local pathGap=candidateDistance-expected
+          if math.abs(pathGap)<=96.0 then
+            local tx,tz=normalize2(vx,vz)
+            local hx,hz=normalize2(player.look.x,player.look.z)
+            local alignment=clamp(tx*hx+tz*hz,-1.0,1.0)
+            local score=distanceSq+pathGap*pathGap*0.035
+              +(1.0-alignment)*2.5
+            if score<bestScore then
+              bestScore=score
+              bestDistance=math.sqrt(distanceSq)
+              bestSegment,bestT=candidateSegment,t
+              bestRouteDistance=candidateDistance
+            end
+          end
+        end
+      end
+    end
+  end
+
+  -- A respawn, teleport or large off-route excursion requires one global
+  -- acquisition. Subsequent frames return to the bounded continuity search.
+  if not bestSegment or bestDistance>45.0 then
+    local hint=progress and progress.segment or state.arrowFocusSegment or 1
+    local segment,t,distance=findNearestSeg(
+      player.position,hint,true,player.look,true)
+    bestSegment,bestT=segment,t
+    bestDistance=distance
+    bestRouteDistance=(metrics.cumulative[segment] or 0.0)
+      +metrics.lengths[segment]*t
+    if metrics.loop and expected and metrics.total>0.001 then
+      bestRouteDistance=bestRouteDistance+math.floor(
+        (expected-bestRouteDistance)/metrics.total+0.5)*metrics.total
+    end
+  end
+
+  if not bestSegment then return nil end
+  if not metrics.loop then
+    bestRouteDistance=clamp(bestRouteDistance,0.0,metrics.total)
+  end
+  state.arrowProgress={
+    distance=bestRouteDistance,segment=bestSegment,t=bestT,
+    lastX=player.position.x,lastZ=player.position.z,
+  }
+  state.arrowFocusSegment=bestSegment
+  return state.arrowProgress
+end
+
+local function buildArrowVisibleIndices(progressDistance,metrics,lookahead)
+  if not metrics or metrics.segmentTotal<1 then return {} end
+  local startDistance=progressDistance-OUTER_ARROW_DETECTION_BACK
+  local endDistance=progressDistance+lookahead
+  if not metrics.loop then
+    startDistance=math.max(0.0,startDistance)
+    endDistance=math.min(metrics.total,endDistance)
+  end
+  if endDistance<=startDistance then return {} end
+
+  local index=arrowSegmentAtDistance(startDistance,metrics)
+  if not index then return {} end
+  local visible={}
+  local travelled=0.0
+  local guard=0
+  while travelled<endDistance-startDistance and guard<metrics.segmentTotal do
+    visible[#visible+1]=index
+    local length=metrics.lengths[index] or 0.0
+    if length<0.0001 then length=0.0001 end
+    travelled=travelled+length
+    index=index<metrics.segmentTotal and index+1 or 1
+    guard=guard+1
+    if not metrics.loop and index==1 then break end
+  end
+  return visible
+end
+
+local function getSmoothedArrowTurn(index)
+  local p0=walkLineSigned(index,0.5,8.0,-1)
+  local p1=walkLineSigned(index,0.5,2.0,-1)
+  local p2=walkLineSigned(index,0.5,2.0,1)
+  local p3=walkLineSigned(index,0.5,8.0,1)
+  local ax,az,bx,bz
+
+  if p0 and p1 and p2 and p3 then
+    ax,az=normalize2(p1.x-p0.x,p1.z-p0.z)
+    bx,bz=normalize2(p3.x-p2.x,p3.z-p2.z)
+  else
+    local previousIndex=index>1 and index-1
+      or (state.loopRoute and #state.nodes or nil)
+    local nextIndex=index<#state.nodes and index+1
+      or (state.loopRoute and 1 or nil)
+    if not previousIndex or not nextIndex then return 0.0,0.0,1,0,1 end
+    local previous,current,following=
+      state.nodes[previousIndex],state.nodes[index],state.nodes[nextIndex]
+    ax,az=normalize2(current.x-previous.x,current.z-previous.z)
+    bx,bz=normalize2(following.x-current.x,following.z-current.z)
+  end
+
+  local dot=clamp(ax*bx+az*bz,-1.0,1.0)
+  local cross=ax*bz-az*bx
+  local turn=math.acos(dot)
+  local curvature=turn/10.0
+  return turn,curvature,cross>=0 and 1 or -1,bx,bz
+end
+
+local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metrics)
   local groups={}
   local active=nil
   local previousNext=nil
@@ -1414,31 +1641,23 @@ local function buildOuterCornerArrowGroups(visibleIndices)
   end
 
   for _,index in ipairs(visibleIndices) do
-    local nextIndex=index<#state.nodes and index+1
-      or (state.loopRoute and 1 or nil)
+    local nextIndex=index<metrics.count and index+1
+      or (metrics.loop and 1 or nil)
     local previousIndex=index>1 and index-1
-      or (state.loopRoute and #state.nodes or nil)
+      or (metrics.loop and metrics.count or nil)
 
     if previousNext and index~=previousNext then
       finishGroup()
     end
 
     if previousIndex and nextIndex then
-      local previous=state.nodes[previousIndex]
-      local current=state.nodes[index]
-      local following=state.nodes[nextIndex]
-      local ax,az=normalize2(current.x-previous.x,current.z-previous.z)
-      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
-      local cross=ax*bz-az*bx
-      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
-      local turn=math.acos(dot)
-      local segmentLength=flatDist(current,following)
-      local averageLength=math.max(0.1,
-        (flatDist(previous,current)+segmentLength)*0.5)
-      local curvature=turn/averageLength
-      local sign=cross>=0 and 1 or -1
-      local isCorner=turn>=0.0025 and curvature>=0.0008
+      local turn,curvature,sign,bx,bz=getSmoothedArrowTurn(index)
+      local segmentLength=metrics.lengths[index] or 0.0
+      local isCorner=turn>=OUTER_ARROW_MIN_CURVE_ANGLE
+        and curvature>=OUTER_ARROW_MIN_CURVATURE
         and segmentLength>0.05
+      local segmentStartDistance=arrowSegmentDistance(
+        index,progressDistance,metrics)
 
       if isCorner then
         if active and (active.sign~=sign
@@ -1447,32 +1666,28 @@ local function buildOuterCornerArrowGroups(visibleIndices)
         end
         if not active then
           active={
-            sign=sign,
-            markers={},
+            sign=sign,markers={},
             distanceUntilMarker=OUTER_ARROW_SPACING,
             gapDistance=0.0,
-            firstIndex=index,
-            lastIndex=nextIndex,
+            firstIndex=index,lastIndex=nextIndex,
+            startDistance=segmentStartDistance,
+            endDistance=segmentStartDistance,
             peakCurvature=curvature,
-            peakIndex=index,
             key=string.format("%d:%d",index,sign),
           }
         end
         active.lastIndex=nextIndex
         active.gapDistance=0.0
+        active.endDistance=segmentStartDistance+segmentLength
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
-          active.peakIndex=index
           active.key=string.format("%d:%d",index,active.sign)
         end
 
-        -- Arrows sit exactly on the centre of the thick boundary, not
-        -- inset toward the road or offset beyond the outer edge.
         local side=sign>0 and "left" or "right"
         local edgeA=getBoundaryPoint(index,side)
         local edgeB=getBoundaryPoint(nextIndex,side)
-        local edgeTX,edgeTZ=normalize2(
-          edgeB.x-edgeA.x,edgeB.z-edgeA.z)
+        local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
         if edgeTX*bx+edgeTZ*bz<0 then
           edgeTX,edgeTZ=-edgeTX,-edgeTZ
         end
@@ -1482,11 +1697,13 @@ local function buildOuterCornerArrowGroups(visibleIndices)
           while active.distanceUntilMarker<edgeLength do
             local markerDistance=math.max(0.0,active.distanceUntilMarker)
             local t=clamp(markerDistance/edgeLength,0.0,0.999)
-            local x=lerp(edgeA.x,edgeB.x,t)
-            local z=lerp(edgeA.z,edgeB.z,t)
-            local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
+              point=vec3(
+                lerp(edgeA.x,edgeB.x,t),
+                lerp(edgeA.y,edgeB.y,t),
+                lerp(edgeA.z,edgeB.z,t)),
+              tx=edgeTX,tz=edgeTZ,
+            }
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1511,145 +1728,48 @@ local function buildOuterCornerArrowGroups(visibleIndices)
   return groups
 end
 
-
-local OUTER_ARROW_BEHIND_RANGE=80.0
-local OUTER_ARROW_MIN_LOOKAHEAD=250.0
-local OUTER_ARROW_MAX_LOOKAHEAD=800.0
-local OUTER_ARROW_LOOKAHEAD_SECONDS=9.0
-local OUTER_ARROW_STRAIGHT_GAP=100.0
-local OUTER_ARROW_MAX_GROUPS=3
-
-local function getArrowRouteMetrics()
-  local count=#state.nodes
-  local cached=state.arrowRouteMetrics
-  if cached and cached.count==count and cached.loop==state.loopRoute then
-    return cached
-  end
-
-  local cumulative={}
-  local total=0.0
-  for index=1,count do
-    cumulative[index]=total
-    local nextIndex=index<count and index+1
-      or (state.loopRoute and 1 or nil)
-    if nextIndex then
-      total=total+flatDist(state.nodes[index],state.nodes[nextIndex])
-    end
-  end
-
-  cached={count=count,loop=state.loopRoute,cumulative=cumulative,total=total}
-  state.arrowRouteMetrics=cached
-  return cached
-end
-
-local function routeGapToCornerGroup(group,focusSegment,focusT,metrics)
-  local first,last=group.firstIndex,group.lastIndex
-  local inside=false
-  -- A group covers its start segment through the segment before lastIndex.
-  -- Excluding lastIndex prevents the following corner from being marked current.
-  if metrics.loop and first>last then
-    inside=focusSegment>=first or focusSegment<last
-  else
-    inside=focusSegment>=first and focusSegment<last
-  end
-  if inside then return 0.0,true end
-  if not metrics.loop and last<focusSegment then return math.huge,false end
-
-  local focusDistance=metrics.cumulative[focusSegment] or 0.0
-  local focusSegmentLength=flatDist(state.nodes[focusSegment],segEnd(focusSegment))
-  focusDistance=focusDistance+focusSegmentLength*clamp(focusT or 0.0,0.0,1.0)
-  local groupDistance=metrics.cumulative[first] or 0.0
-  local forwardDistance=groupDistance-focusDistance
-  if metrics.loop and metrics.total>0.001 then
-    forwardDistance=forwardDistance%metrics.total
-  end
-  return math.max(0.0,forwardDistance),false
-end
-
-local function buildArrowVisibleIndices(focusSegment,focusT,metrics,lookahead)
-  local count=metrics.count
-  local segmentTotal=metrics.loop and count or math.max(0,count-1)
-  if segmentTotal<1 then return {} end
-  focusSegment=clamp(focusSegment or 1,1,segmentTotal)
-
-  local focusLength=flatDist(state.nodes[focusSegment],segEnd(focusSegment))
-  local distanceFromFocus=-focusLength*clamp(focusT or 0.0,0.0,1.0)
-  local startIndex=focusSegment
-  local backward=distanceFromFocus
-  while backward> -OUTER_ARROW_BEHIND_RANGE do
-    local previousIndex=startIndex>1 and startIndex-1
-      or (metrics.loop and count or nil)
-    if not previousIndex then break end
-    backward=backward-flatDist(state.nodes[previousIndex],state.nodes[startIndex])
-    startIndex=previousIndex
-  end
-
-  local filtered={}
-  local index=startIndex
-  local routeDistance=backward
-  for _=1,segmentTotal do
-    local nextIndex=index<count and index+1 or (metrics.loop and 1 or nil)
-    if not nextIndex then break end
-    local segmentLength=flatDist(state.nodes[index],state.nodes[nextIndex])
-    if routeDistance<=lookahead
-        and routeDistance+segmentLength>=-OUTER_ARROW_BEHIND_RANGE then
-      filtered[#filtered+1]=index
-    end
-    routeDistance=routeDistance+segmentLength
-    if routeDistance>lookahead then break end
-    index=nextIndex
-  end
-  return filtered
-end
-
-local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
+local function selectPathCornerGroups(
+    groups,progressDistance,metrics,playerPosition)
   if #groups==0 then return {} end
   local candidates={}
   for _,group in ipairs(groups) do
-    local routeGap,isCurrent=routeGapToCornerGroup(
-      group,focusSegment,focusT,metrics)
-    if routeGap<math.huge then
+    local startGap=group.startDistance-progressDistance
+    local endGap=group.endDistance-progressDistance
+    -- A group completely behind the car is discarded; a group intersecting
+    -- the current position remains a blocker for later groups.
+    if endGap>=-4.0 then
       candidates[#candidates+1]={
-        group=group,routeGap=routeGap,isCurrent=isCurrent,
+        group=group,startGap=startGap,endGap=endGap,
       }
     end
   end
+  if #candidates==0 then return {} end
 
-  table.sort(candidates,function(a,b)
-    if a.isCurrent~=b.isCurrent then return a.isCurrent end
-    if a.routeGap~=b.routeGap then return a.routeGap<b.routeGap end
-    return a.group.firstIndex<b.group.firstIndex
-  end)
+  local function spatiallyOnApproach(candidate)
+    local marker=candidate.group.markers[1]
+    if not marker then return false end
+    local straightDistance=flatDist(playerPosition,marker.point)
+    local routeDistance=math.max(0.0,candidate.startGap)
+    local detour=routeDistance-straightDistance
+    return detour<=math.max(65.0,routeDistance*0.45)
+  end
 
-  local selected={}
-  local previousEndDistance=nil
-  for _,candidate in ipairs(candidates) do
-    local group=candidate.group
-    local first,last=group.firstIndex,group.lastIndex
-    local startDistance=candidate.routeGap
-    local endDistance
-    if candidate.isCurrent then
-      local focusDistance=(metrics.cumulative[focusSegment] or 0.0)
-        +flatDist(state.nodes[focusSegment],segEnd(focusSegment))
-          *clamp(focusT or 0.0,0.0,1.0)
-      endDistance=(metrics.cumulative[last] or 0.0)-focusDistance
-      if metrics.loop and metrics.total>0.001 then
-        endDistance=endDistance%metrics.total
-      end
-    else
-      local groupLength=(metrics.cumulative[last] or 0.0)
-        -(metrics.cumulative[first] or 0.0)
-      if metrics.loop and groupLength<0 then groupLength=groupLength+metrics.total end
-      endDistance=startDistance+math.max(0.0,groupLength)
-    end
+  local first=candidates[1]
+  -- Never skip an imminent or already-entered turn to display arrows beyond it.
+  if first.startGap<=OUTER_ARROW_ENTRY_HIDE_DISTANCE
+      or not spatiallyOnApproach(first) then
+    return {}
+  end
 
-    local allowed=#selected==0
-    if not allowed and previousEndDistance then
-      allowed=startDistance-previousEndDistance>=OUTER_ARROW_STRAIGHT_GAP
-    end
-    if allowed then
-      selected[#selected+1]=group
-      previousEndDistance=endDistance
+  local selected={first.group}
+  local previousEndDistance=first.endGap
+  for index=2,#candidates do
+    local candidate=candidates[index]
+    local gap=candidate.startGap-previousEndDistance
+    if gap>=OUTER_ARROW_MIN_STRAIGHT_GAP then
+      if not spatiallyOnApproach(candidate) then break end
+      selected[#selected+1]=candidate.group
+      previousEndDistance=candidate.endGap
       if #selected>=OUTER_ARROW_MAX_GROUPS then break end
     end
   end
@@ -1777,24 +1897,22 @@ render.on('main.track.transparent', function()
       i2=nextIndex
     end
     if state.showBounds then
-      local arrowHeading=player.look
-      local velocity=player.velocity
-      if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
-        arrowHeading=velocity
-      end
-      local arrowFocusSegment,arrowFocusT=findNearestSeg(
-        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
-      state.arrowFocusSegment=arrowFocusSegment
       local arrowMetrics=getArrowRouteMetrics()
-      local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
-      local arrowLookahead=clamp(
-        arrowSpeed*OUTER_ARROW_LOOKAHEAD_SECONDS,
-        OUTER_ARROW_MIN_LOOKAHEAD,OUTER_ARROW_MAX_LOOKAHEAD)
-      local arrowIndices=buildArrowVisibleIndices(
-        arrowFocusSegment,arrowFocusT,arrowMetrics,arrowLookahead)
-      local pathCornerGroups=buildOuterCornerArrowGroups(arrowIndices)
-      local outerCornerGroups=selectPathCornerGroups(
-        pathCornerGroups,arrowFocusSegment,arrowFocusT,arrowMetrics)
+      local arrowProgress=updateArrowRouteProgress(player,arrowMetrics)
+      local outerCornerGroups={}
+      if arrowProgress then
+        local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
+        local arrowLookahead=clamp(
+          OUTER_ARROW_LOOKAHEAD_BASE
+            +arrowSpeed*OUTER_ARROW_LOOKAHEAD_SECONDS,
+          OUTER_ARROW_LOOKAHEAD_BASE,OUTER_ARROW_MAX_LOOKAHEAD)
+        local arrowIndices=buildArrowVisibleIndices(
+          arrowProgress.distance,arrowMetrics,arrowLookahead)
+        local pathCornerGroups=buildOuterCornerArrowGroups(
+          arrowIndices,arrowProgress.distance,arrowMetrics)
+        outerCornerGroups=selectPathCornerGroups(
+          pathCornerGroups,arrowProgress.distance,arrowMetrics,player.position)
+      end
       for _,group in ipairs(outerCornerGroups) do
         for _,marker in ipairs(group.markers) do
           marker.quads=makeChevronQuads(marker,0.36)
@@ -2296,7 +2414,7 @@ function windowMain(dt)
             closeLoopGap()
           end
           state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil
-          state.arrowRouteMetrics=nil
+          state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.endRouteMetrics=nil; state.endRouteMetricCount=nil
           state.endTeleportCooldown={}
           saveLoopPreference()
@@ -2389,7 +2507,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
