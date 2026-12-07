@@ -85,6 +85,7 @@ local state = {
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
+  arrowFocusSegment=1, arrowVisibleGroupKeys={},
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
@@ -348,7 +349,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowVisibleGroupKeys={}
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -414,7 +415,7 @@ local function getVertexCurvature(index)
   if angle<0.02 then return 0 end
   return angle/math.max(0.1,(l1+l2)*0.5)
 end
-local function findNearestSeg(pos,hintSeg,allowGlobal,heading)
+local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware)
   local nodes=state.nodes; local segs=segmentCount()
   if segs<1 then return 1,0,0 end
   local px,pz=pos.x,pos.z
@@ -437,15 +438,18 @@ local function findNearestSeg(pos,hintSeg,allowGlobal,heading)
     local score=dSq
     if hx then
       local tx,tz=normalize2(vx,vz)
-      local alignment=math.abs(hx*tx+hz*tz)
+      local alignment=hx*tx+hz*tz
+      if directionAware then alignment=math.max(0.0,alignment)
+      else alignment=math.abs(alignment) end
       score=score+12*(1-alignment)
     end
     if score<bestScore then
       bestScore=score; bestDist=dSq; bestSeg=index; bestT=t
     end
   end
-  local back=math.min(5,segs-1)
-  local ahead=math.min(segs-1,math.max(20,math.floor(segs*0.25)))
+  local back=directionAware and math.min(12,segs-1) or math.min(5,segs-1)
+  local ahead=directionAware and math.min(48,segs-1)
+    or math.min(segs-1,math.max(20,math.floor(segs*0.25)))
   for offset=-back,ahead do
     local idx
     if state.loopRoute then
@@ -1391,8 +1395,9 @@ end
 local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
-local OUTER_ARROW_GROUND_LIFT=1.40
+local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
+local OUTER_ARROW_ROUTE_HYSTERESIS=8.0
 
 local function buildOuterCornerArrowGroups(visibleIndices)
   local groups={}
@@ -1444,18 +1449,26 @@ local function buildOuterCornerArrowGroups(visibleIndices)
             markers={},
             distanceUntilMarker=OUTER_ARROW_SPACING,
             gapDistance=0.0,
+            firstIndex=index,
+            lastIndex=nextIndex,
+            peakCurvature=curvature,
+            peakIndex=index,
+            key=string.format("%d:%d",index,sign),
           }
         end
+        active.lastIndex=nextIndex
         active.gapDistance=0.0
+        if curvature>active.peakCurvature then
+          active.peakCurvature=curvature
+          active.peakIndex=index
+          active.key=string.format("%d:%d",index,active.sign)
+        end
 
-        -- Positive curvature uses the outer boundary for that turn. Derive
-        -- its tangent from the boundary itself, then enforce forward travel
-        -- direction so changing road width cannot mirror the chevron.
+        -- Arrows sit exactly on the centre of the thick boundary, not
+        -- inset toward the road or offset beyond the outer edge.
         local side=sign>0 and "left" or "right"
         local edgeA=getBoundaryPoint(index,side)
         local edgeB=getBoundaryPoint(nextIndex,side)
-        local centerA=getCenterLinePoint(index)
-        local centerB=getCenterLinePoint(nextIndex)
         local edgeTX,edgeTZ=normalize2(
           edgeB.x-edgeA.x,edgeB.z-edgeA.z)
         if edgeTX*bx+edgeTZ*bz<0 then
@@ -1467,12 +1480,8 @@ local function buildOuterCornerArrowGroups(visibleIndices)
           while active.distanceUntilMarker<edgeLength do
             local markerDistance=math.max(0.0,active.distanceUntilMarker)
             local t=clamp(markerDistance/edgeLength,0.0,0.999)
-            local x=lerp(lerp(edgeA.x,edgeB.x,t),
-              lerp(centerA.x,centerB.x,t),0.10)
-            local z=lerp(lerp(edgeA.z,edgeB.z,t),
-              lerp(centerA.z,centerB.z,t),0.10)
-            -- Boundary endpoint heights are already cached/raycasted by the
-            -- boundary renderer; do not raycast every individual arrow.
+            local x=lerp(edgeA.x,edgeB.x,t)
+            local z=lerp(edgeA.z,edgeB.z,t)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
               point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
@@ -1483,6 +1492,7 @@ local function buildOuterCornerArrowGroups(visibleIndices)
             active.distanceUntilMarker-edgeLength
         end
       elseif active then
+        active.lastIndex=nextIndex
         active.gapDistance=active.gapDistance+segmentLength
         if active.gapDistance>OUTER_ARROW_GROUP_GAP then
           finishGroup()
@@ -1499,26 +1509,84 @@ local function buildOuterCornerArrowGroups(visibleIndices)
   return groups
 end
 
--- Cull complete distant turns, never individual chevrons. Each corner is
--- reduced to one projected screen rectangle; only the number of corners is
--- sorted/compared, not the full row of arrows.
-local function keepNearestNonOverlappingCornerGroups(groups)
-  if #groups<2 then return groups end
+local function routeGapToCornerGroup(group,focusSegment,routeCount,isLoop)
+  local first,last=group.firstIndex,group.lastIndex
+  local inside=false
+  if isLoop and first>last then
+    inside=focusSegment>=first or focusSegment<=last
+  else
+    inside=focusSegment>=first and focusSegment<=last
+  end
+  if inside then return 0.0,true end
+
+  if isLoop then
+    local forward=(first-focusSegment)%routeCount
+    local backward=(focusSegment-last)%routeCount
+    return math.min(forward,backward),false
+  end
+  if focusSegment<first then return first-focusSegment,false end
+  return focusSegment-last,false
+end
+
+local function arrowGroupsOverlap(a,b,margin)
+  if a.maxX+margin<b.minX or b.maxX+margin<a.minX
+      or a.maxY+margin<b.minY or b.maxY+margin<a.minY then
+    return false
+  end
+
+  -- A group envelope is only a broad-phase test. Confirm collision between
+  -- actual chevron rectangles so empty gaps between arrows do not hide turns.
+  for _,ra in ipairs(a.rects) do
+    for _,rb in ipairs(b.rects) do
+      if ra.minX<=rb.maxX+margin and ra.maxX+margin>=rb.minX
+          and ra.minY<=rb.maxY+margin and ra.maxY+margin>=rb.minY then
+        return true
+      end
+    end
+  end
+  return false
+end
+
+local function keepNearestNonOverlappingCornerGroups(groups,focusSegment)
+  local previousVisible=state.arrowVisibleGroupKeys or {}
+  local function saveVisible(list)
+    local keys={}
+    for _,entry in ipairs(list) do
+      keys[entry.group.key]=true
+    end
+    state.arrowVisibleGroupKeys=keys
+    local result={}
+    for i,entry in ipairs(list) do result[i]=entry.group end
+    return result
+  end
+
+  if #groups==0 then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
+
   local camera=ac.getCameraPosition()
   local cameraSide=ac.getCameraSide()
   local cameraUp=ac.getCameraUp()
   local cameraForward=ac.getCameraForward()
   if not camera or not cameraSide or not cameraUp or not cameraForward then
-    return groups
+    local unchanged={}
+    for _,group in ipairs(groups) do unchanged[#unchanged+1]={group=group} end
+    return saveVisible(unchanged)
   end
 
+  local routeCount=#state.nodes
   local candidates={}
   for _,group in ipairs(groups) do
-    local minX,minY=math.huge,math.huge
-    local maxX,maxY=-math.huge,-math.huge
-    local nearestDepth=math.huge
-    local hasVisibleMarker=false
+    local candidate={
+      group=group,key=group.key,rects={},
+      minX=math.huge,minY=math.huge,
+      maxX=-math.huge,maxY=-math.huge,
+    }
+    candidate.routeGap,candidate.isCurrent=routeGapToCornerGroup(
+      group,focusSegment,routeCount,state.loopRoute)
 
+    local nearestDepth=math.huge
     for _,marker in ipairs(group.markers) do
       local p=marker.point
       local dx=p.x-camera.x
@@ -1526,9 +1594,7 @@ local function keepNearestNonOverlappingCornerGroups(groups)
       local dz=p.z-camera.z
       local depth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
       if depth>0.1 then
-        hasVisibleMarker=true
-        if depth<nearestDepth then nearestDepth=depth end
-
+        nearestDepth=math.min(nearestDepth,depth)
         local screenX=(dx*cameraSide.x+dy*cameraSide.y+
           dz*cameraSide.z)/depth
         local screenY=(dx*cameraUp.x+dy*cameraUp.y+
@@ -1539,43 +1605,80 @@ local function keepNearestNonOverlappingCornerGroups(groups)
           math.abs(cameraSide.y)*OUTER_ARROW_HALF_HEIGHT+0.18)/depth
         local halfY=(math.abs(tangentUp)*OUTER_ARROW_HALF_LENGTH+
           math.abs(cameraUp.y)*OUTER_ARROW_HALF_HEIGHT+0.18)/depth
-
-        minX=math.min(minX,screenX-halfX)
-        maxX=math.max(maxX,screenX+halfX)
-        minY=math.min(minY,screenY-halfY)
-        maxY=math.max(maxY,screenY+halfY)
+        local rect={
+          minX=screenX-halfX,maxX=screenX+halfX,
+          minY=screenY-halfY,maxY=screenY+halfY,
+        }
+        candidate.rects[#candidate.rects+1]=rect
+        candidate.minX=math.min(candidate.minX,rect.minX)
+        candidate.maxX=math.max(candidate.maxX,rect.maxX)
+        candidate.minY=math.min(candidate.minY,rect.minY)
+        candidate.maxY=math.max(candidate.maxY,rect.maxY)
       end
     end
 
-    if hasVisibleMarker then
-      candidates[#candidates+1]={
-        group=group,depth=nearestDepth,
-        minX=minX,maxX=maxX,minY=minY,maxY=maxY}
+    if #candidate.rects>0 then
+      candidate.depth=nearestDepth
+      candidate.wasVisible=previousVisible[candidate.key]==true
+      candidates[#candidates+1]=candidate
     end
   end
 
-  table.sort(candidates,function(a,b) return a.depth<b.depth end)
+  table.sort(candidates,function(a,b)
+    if a.isCurrent~=b.isCurrent then return a.isCurrent end
+    if math.abs(a.routeGap-b.routeGap)>0.001 then
+      return a.routeGap<b.routeGap
+    end
+    if math.abs(a.depth-b.depth)>0.001 then return a.depth<b.depth end
+    return a.key<b.key
+  end)
+
+  local function candidateWins(candidate,incumbent)
+    if candidate.isCurrent~=incumbent.isCurrent then
+      return candidate.isCurrent
+    end
+
+    if candidate.wasVisible~=incumbent.wasVisible then
+      if candidate.wasVisible then
+        return candidate.routeGap<=incumbent.routeGap+
+          OUTER_ARROW_ROUTE_HYSTERESIS
+      end
+      return incumbent.routeGap>candidate.routeGap+
+        OUTER_ARROW_ROUTE_HYSTERESIS
+    end
+
+    if math.abs(candidate.routeGap-incumbent.routeGap)>0.001 then
+      return candidate.routeGap<incumbent.routeGap
+    end
+    return candidate.depth<incumbent.depth
+  end
 
   local kept={}
   for _,candidate in ipairs(candidates) do
-    local overlaps=false
-    for _,nearer in ipairs(kept) do
-      if candidate.minX<nearer.maxX and candidate.maxX>nearer.minX
-          and candidate.minY<nearer.maxY and candidate.maxY>nearer.minY then
-        overlaps=true
-        break
+    local conflicts={}
+    local winsAll=true
+    for keptIndex,incumbent in ipairs(kept) do
+      local margin=(candidate.wasVisible and incumbent.wasVisible) and 0.035
+        or 0.10
+      if arrowGroupsOverlap(candidate,incumbent,margin) then
+        conflicts[#conflicts+1]=keptIndex
+        if not candidateWins(candidate,incumbent) then
+          winsAll=false
+        end
       end
     end
-    if not overlaps then
+
+    if #conflicts==0 then
+      kept[#kept+1]=candidate
+    elseif winsAll then
+      for i=#conflicts,1,-1 do
+        table.remove(kept,conflicts[i])
+      end
       kept[#kept+1]=candidate
     end
   end
 
-  local visibleGroups={}
-  for i=1,#kept do
-    visibleGroups[i]=kept[i].group
-  end
-  return visibleGroups
+  return saveVisible(kept)
 end
 
 -- Draw the complete chevron in the vertical plane tangent to the boundary.
@@ -1636,7 +1739,9 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    local seg=select(1,findNearestSeg(player.position,1))
+    local seg=select(1,findNearestSeg(
+      player.position,state.arrowFocusSegment or 1,nil,player.look,true))
+    state.arrowFocusSegment=seg
     local fromI,toI=1,n
     if isRec then
       fromI=seg; toI=seg
@@ -1690,7 +1795,7 @@ render.on('main.track.transparent', function()
     end
     if state.showBounds then
       local outerCornerGroups=keepNearestNonOverlappingCornerGroups(
-        buildOuterCornerArrowGroups(visibleBoundaryIndices))
+        buildOuterCornerArrowGroups(visibleBoundaryIndices),seg)
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
@@ -2202,7 +2307,7 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}
+            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1; state.arrowVisibleGroupKeys={}
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
