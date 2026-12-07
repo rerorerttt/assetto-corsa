@@ -155,7 +155,9 @@ local function initialize()
     success = storageValue("contract_report_success", false) == true,
     bonus = tonumber(storageValue("contract_report_bonus", 0)) or 0,
     streak = tonumber(storageValue("contract_report_streak", 0)) or 0,
-    message = storageValue("contract_report_message", "")
+    message = storageValue("contract_report_message", ""),
+    description = storageValue("contract_report_description", ""),
+    targetName = storageValue("contract_report_target", "")
   }
   state.rankHistory = {}
   for i = 1, 10 do
@@ -220,6 +222,18 @@ function Career.getDriverName(id)
   return d and d.name or "Неизвестный гонщик"
 end
 
+function Career.setPlayerName(name)
+  initialize()
+  name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if name == "" or name == "Игрок" then return false end
+  local player = getDriver(PLAYER_ID)
+  if not player or player.name == name then return false end
+  player.name = name
+  persistDriver(player)
+  setStorage("player_name", name)
+  return true
+end
+
 function Career.driverForSlot(slot)
   initialize()
   local order = sortDrivers()
@@ -273,11 +287,11 @@ end
 
 local function createCareerContract()
   local choices = {
-    { id = "duel", title = "ЛИЧНАЯ ДУЭЛЬ", reward = 35 },
-    { id = "bounty", title = "КОНТРАКТ НА ЛИКВИДАЦИЮ", reward = 42 },
-    { id = "podium", title = "МЕСТО НА ПЬЕДЕСТАЛЕ", reward = 32 },
-    { id = "predator", title = "ТРИ ФРАГА", reward = 30 },
-    { id = "survivor", title = "БЕЗ ПОТЕРЬ", reward = 34 }
+    { id = "duel", title = "ЛИЧНАЯ ДУЭЛЬ", reward = 180 },
+    { id = "bounty", title = "КОНТРАКТ НА ЛИКВИДАЦИЮ", reward = 220 },
+    { id = "podium", title = "МЕСТО НА ПЬЕДЕСТАЛЕ", reward = 160 },
+    { id = "predator", title = "ТРИ ФРАГА", reward = 170 },
+    { id = "survivor", title = "БЕЗ ПОТЕРЬ", reward = 190 }
   }
   local available = {}
   for i = 1, #choices do
@@ -607,7 +621,7 @@ function Career.completeRound(results, carToDriver)
       state.contractWins = state.contractWins + 1
       contractBonus = contract.reward
       if state.contractStreak % 3 == 0 then
-        streakBonus = 20
+        streakBonus = 100
         contractBonus = contractBonus + streakBonus
       end
     else
@@ -627,6 +641,7 @@ function Career.completeRound(results, carToDriver)
     contractReport = {
       title = contract.title,
       description = contract.description,
+      targetName = contract.targetName or "",
       success = completed,
       bonus = contractBonus,
       streak = state.contractStreak,
@@ -642,6 +657,8 @@ function Career.completeRound(results, carToDriver)
     setStorage("contract_report_bonus", contractReport.bonus)
     setStorage("contract_report_streak", contractReport.streak)
     setStorage("contract_report_message", contractReport.message)
+    setStorage("contract_report_description", contractReport.description)
+    setStorage("contract_report_target", contractReport.targetName)
     if completed then
       addNews(string.format("КОНТРАКТ: %s. Награда +%d рейтинга. Серия: %d.",
         contract.title, contractBonus, state.contractStreak))
@@ -748,7 +765,9 @@ function Career.completeRound(results, carToDriver)
     contractTitle = contractReport and contractReport.title or "",
     contractSuccess = contractReport and contractReport.success or false,
     contractBonus = contractReport and contractReport.bonus or 0,
-    contractMessage = contractReport and contractReport.message or ""
+    contractMessage = contractReport and contractReport.message or "",
+    contractDescription = contractReport and contractReport.description or "",
+    contractTarget = contractReport and contractReport.targetName or ""
   }
   setStorage("report_rank_before", before)
   setStorage("report_rank_after", after)
@@ -869,6 +888,7 @@ function Career.getView()
     contractStreak = state.contractStreak,
     contractWins = state.contractWins,
     lastContractReport = state.lastContractReport,
+    playerName = state.drivers[PLAYER_ID].name,
     coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
   }
 end
