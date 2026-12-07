@@ -1386,6 +1386,103 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   end
 end
 
+-- Build sparse direction markers only where the route keeps turning in one
+-- direction. Positive signed curvature is a left turn (outside = right);
+-- negative curvature is a right turn (outside = left).
+local function buildOuterCornerArrowMarkers(visibleIndices)
+  local markers={}
+  local previousNext=nil
+  local curveSign=0
+  local curveDistance=0.0
+  local curveAngle=0.0
+
+  for _,index in ipairs(visibleIndices) do
+    local n=#state.nodes
+    local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
+    local previousIndex=index>1 and index-1 or (state.loopRoute and n or nil)
+
+    if previousNext and index~=previousNext then
+      curveSign=0
+      curveDistance=0.0
+      curveAngle=0.0
+    end
+
+    if previousIndex and nextIndex then
+      local previous=state.nodes[previousIndex]
+      local current=state.nodes[index]
+      local following=state.nodes[nextIndex]
+      local ax,az=normalize2(current.x-previous.x,current.z-previous.z)
+      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
+      local cross=ax*bz-az*bx
+      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
+      local turn=math.acos(dot)
+      local segmentLength=flatDist(current,following)
+      local sign=cross>=0 and 1 or -1
+
+      if turn>0.00012 and segmentLength>0.05 then
+        if curveSign~=sign then
+          curveSign=sign
+          curveDistance=0.0
+          curveAngle=0.0
+        end
+        curveDistance=curveDistance+segmentLength
+        curveAngle=curveAngle+turn
+
+        -- Require a sustained bend, not a single noisy route point. Markers
+        -- repeat about every 12 m and remain sparse on tight as well as wide turns.
+        if curveDistance>=12.0 and curveAngle/math.max(curveDistance,0.001)>=0.00035 then
+          markers[#markers+1]={index=index,side=sign>0 and "left" or "right"}
+          curveDistance=0.0
+          curveAngle=0.0
+        end
+      else
+        curveSign=0
+        curveDistance=0.0
+        curveAngle=0.0
+      end
+    else
+      curveSign=0
+      curveDistance=0.0
+      curveAngle=0.0
+    end
+
+    previousNext=nextIndex
+  end
+  return markers
+end
+
+-- Underground-style road arrow: one forward shaft and two chevron wings.
+-- Every stroke uses the exact same solid-quad renderer as the large borders.
+local function drawOuterCornerArrow(index,side,color,width)
+  local n=#state.nodes
+  local previousIndex=index>1 and index-1 or (state.loopRoute and n or nil)
+  local nextIndex=index<n and index+1 or (state.loopRoute and 1 or nil)
+  if not previousIndex or not nextIndex then return end
+
+  local previous=state.nodes[previousIndex]
+  local following=state.nodes[nextIndex]
+  local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+  local nx,nz=-tz,tx
+
+  local outside=getBoundaryPoint(index,side)
+  local center=getCenterLinePoint(index)
+  -- Keep the arrow just inside the outer edge so the whole glyph stays on asphalt.
+  local x=lerp(outside.x,center.x,0.22)
+  local y=lerp(outside.y,center.y,0.22)+0.02
+  local z=lerp(outside.z,center.z,0.22)
+
+  local tail=vec3(x-tx*0.88,y,z-tz*0.88)
+  local join=vec3(x+tx*0.18,y,z+tz*0.18)
+  local tip=vec3(x+tx*0.98,y,z+tz*0.98)
+  local wing=0.52
+  local leftWing=vec3(x+tx*0.12+nx*wing,y,z+tz*0.12+nz*wing)
+  local rightWing=vec3(x+tx*0.12-nx*wing,y,z+tz*0.12-nz*wing)
+
+  drawThickBoundaryLine(tail,join,color,width)
+  drawThickBoundaryLine(leftWing,tip,color,width)
+  drawThickBoundaryLine(tip,rightWing,color,width)
+end
+
 -- 3D WORLD LINES.
 -- Recording: only existing nodes within 8 m back .. 30 m ahead of the player
 -- (data is written only under the car; the loop segment is never shown far).
@@ -1455,6 +1552,7 @@ render.on('main.track.transparent', function()
       i2=nextIndex
     end
     if state.showBounds then
+      local outerCornerArrows=buildOuterCornerArrowMarkers(visibleBoundaryIndices)
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
@@ -1464,6 +1562,10 @@ render.on('main.track.transparent', function()
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36)
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36)
           end
+        end
+        for arrowIndex=1,#outerCornerArrows do
+          local arrow=outerCornerArrows[arrowIndex]
+          drawOuterCornerArrow(arrow.index,arrow.side,color,0.36)
         end
       end
 
