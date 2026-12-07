@@ -1061,7 +1061,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     p.stuckTimer = 8.0
   end
 
-  p.logTimer = p.logTimer + dt
+  if log then
+    p.logTimer = p.logTimer + dt
+  end
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
     log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
