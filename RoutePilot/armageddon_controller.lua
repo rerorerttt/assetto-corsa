@@ -19,6 +19,22 @@ local CRITICAL_HEALTH_THRESHOLD = 1.5
 local CRITICAL_RESTRICTOR_INCREASE = 2.0
 local CRITICAL_BOT_SPEED_RATIO = 0.97
 local FIRE_HEALTH_THRESHOLD = 1.2
+local MEDKIT_SPAWN_MIN = 20.0
+local MEDKIT_SPAWN_MAX = 36.0
+local MEDKIT_LIFETIME = 42.0
+local MEDKIT_PICKUP_RADIUS = 3.4
+local MEDKIT_SEEK_RADIUS = 82.0
+local MEDKIT_MAX_ACTIVE = 2
+local MEDKIT_HEAL_POINTS = 25
+local KILL_POINTS = 100
+local DOUBLE_KILL_WINDOW = 8.5
+local DOUBLE_KILL_BONUS = 50
+local TRIPLE_KILL_BONUS = 100
+local SURVIVAL_REWARD_INTERVAL = 10.0
+local SURVIVAL_REWARD_POINTS = 5
+local SURVIVAL_30_BONUS = 25
+local SURVIVAL_60_BONUS = 60
+local ROUND_STOP_FORCE_TIME = 3.0
 local WALL_ESCAPE_DURATION = 1.05
 local WALL_ESCAPE_COOLDOWN = 3.5
 local WALL_DETECTION_DISTANCE = 3.0
@@ -49,7 +65,12 @@ local runtime = {
   nameTagHook = nil,
   hudHook = nil,
   hudX = nil,
-  hudY = nil
+  hudY = nil,
+  round = {
+    phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 12,
+    nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
+    stopTimer = 0, frozen = {}, results = {}, highlights = {}
+  }
 }
 
 local function clamp(v, lo, hi)
@@ -116,6 +137,124 @@ local function isAliveBot(carIndex)
   return carState ~= nil and carState.health > 0 and carState.phase == "active"
 end
 
+local function newRoundState()
+  return {
+    phase = "playing", scores = {}, medkits = {}, medkitSpawnTimer = 12,
+    nextMedkitId = 1, elapsed = 0, endRequested = false, endingKiller = nil,
+    stopTimer = 0, frozen = {}, results = {}, highlights = {}
+  }
+end
+
+local function getDriverName(carIndex, car)
+  if car then
+    local ok, name = pcall(function() return car:driverName() end)
+    if ok and type(name) == "string" and name ~= "" then return name end
+  end
+  return carIndex == 0 and "Игрок" or string.format("Бот %02d", carIndex)
+end
+
+local function ensureRoundParticipant(carIndex, car)
+  local scores = runtime.round and runtime.round.scores
+  if not scores then return nil end
+  if scores[carIndex] then return scores[carIndex] end
+  local entry = {
+    index = carIndex, name = getDriverName(carIndex, car),
+    points = 0, kills = 0, heals = 0, deaths = 0, bestSurvival = 0,
+    aliveSince = runtime.time, nextSurvivalReward = SURVIVAL_REWARD_INTERVAL,
+    survival30Awarded = false, survival60Awarded = false,
+    killStreak = 0, lastKillAt = -1000
+  }
+  scores[carIndex] = entry
+  return entry
+end
+
+local function addRoundHighlight(message, priority)
+  local round = runtime.round
+  if not round then return end
+  round.highlights = round.highlights or {}
+  round.highlights[#round.highlights + 1] = {
+    text = tostring(message), priority = safe(priority, 1), time = runtime.time
+  }
+  while #round.highlights > 10 do table.remove(round.highlights, 1) end
+end
+
+local function recordParticipantDeath(carIndex)
+  local entry = ensureRoundParticipant(carIndex, ac.getCar(carIndex))
+  if not entry then return end
+  if entry.aliveSince ~= nil then
+    entry.bestSurvival = math.max(entry.bestSurvival, runtime.time - entry.aliveSince)
+  end
+  entry.aliveSince = nil
+  entry.deaths = entry.deaths + 1
+  entry.killStreak = 0
+end
+
+local function startParticipantLife(carIndex)
+  local entry = ensureRoundParticipant(carIndex, ac.getCar(carIndex))
+  if not entry then return end
+  entry.aliveSince = runtime.time
+  entry.nextSurvivalReward = SURVIVAL_REWARD_INTERVAL
+  entry.survival30Awarded = false
+  entry.survival60Awarded = false
+  entry.killStreak = 0
+  entry.lastKillAt = -1000
+end
+
+local function awardRoundKill(killerIndex, victimIndex)
+  if type(killerIndex) ~= "number" or killerIndex < 0 or killerIndex == victimIndex then return end
+  local entry = ensureRoundParticipant(killerIndex, ac.getCar(killerIndex))
+  local victim = ensureRoundParticipant(victimIndex, ac.getCar(victimIndex))
+  if not entry or not victim then return end
+  entry.kills = entry.kills + 1
+  entry.points = entry.points + KILL_POINTS
+  if runtime.time - entry.lastKillAt <= DOUBLE_KILL_WINDOW then
+    entry.killStreak = entry.killStreak + 1
+  else
+    entry.killStreak = 1
+  end
+  entry.lastKillAt = runtime.time
+  addRoundHighlight(string.format("%s уничтожил %s  +%d",
+    entry.name, victim.name, KILL_POINTS), 2)
+  if entry.killStreak == 2 then
+    entry.points = entry.points + DOUBLE_KILL_BONUS
+    addRoundHighlight("ДВОЙНОЕ УБИЙСТВО! " .. entry.name, 5)
+  elseif entry.killStreak == 3 then
+    entry.points = entry.points + TRIPLE_KILL_BONUS
+    addRoundHighlight("ТРОЙНОЕ УБИЙСТВО! " .. entry.name, 6)
+  end
+  logEvent("ARMAGEDDON_SCORE_KILL killer=%d victim=%d points=%d streak=%d",
+    killerIndex, victimIndex, entry.points, entry.killStreak)
+end
+
+local function updateRoundSurvival()
+  local scores = runtime.round and runtime.round.scores
+  if not scores then return end
+  for carIndex, entry in pairs(scores) do
+    local alive = (carIndex == 0 and runtime.player.health > 0 and
+      runtime.player.phase == "active") or (carIndex ~= 0 and isAliveBot(carIndex))
+    if alive and entry.aliveSince ~= nil then
+      local survived = math.max(0, runtime.time - entry.aliveSince)
+      entry.bestSurvival = math.max(entry.bestSurvival, survived)
+      while survived >= entry.nextSurvivalReward do
+        entry.points = entry.points + SURVIVAL_REWARD_POINTS
+        entry.nextSurvivalReward = entry.nextSurvivalReward + SURVIVAL_REWARD_INTERVAL
+      end
+      if survived >= 30 and not entry.survival30Awarded then
+        entry.survival30Awarded = true
+        entry.points = entry.points + SURVIVAL_30_BONUS
+        addRoundHighlight(string.format("%s продержался 30 секунд  +%d",
+          entry.name, SURVIVAL_30_BONUS), 3)
+      end
+      if survived >= 60 and not entry.survival60Awarded then
+        entry.survival60Awarded = true
+        entry.points = entry.points + SURVIVAL_60_BONUS
+        addRoundHighlight(string.format("%s долго выживал — 60 секунд!  +%d",
+          entry.name, SURVIVAL_60_BONUS), 4)
+      end
+    end
+  end
+end
+
 local function targetIsAvailable(index)
   if index == 0 then
     return runtime.player.health > 0 and runtime.player.phase == "active"
@@ -161,6 +300,7 @@ local function newBotState(carIndex, car)
     lastZ = car and car.position and car.position.z or nil,
     ordinal = ordinal
   }
+  ensureRoundParticipant(carIndex, car)
   runtime.aiOrder[#runtime.aiOrder + 1] = carIndex
   if car and type(car.aiAggression) == "number" then
     runtime.originalAggression[carIndex] = car.aiAggression
@@ -238,8 +378,12 @@ local function damageCar(carIndex, sourceIndex, amount)
   if carState.health <= 0 then
     carState.phase = "stopping"
     carState.wait = 0
+    recordParticipantDeath(carIndex)
+    awardRoundKill(sourceIndex, carIndex)
     if carIndex == 0 then
       runtime.playerProtection = 0
+      runtime.round.endRequested = true
+      runtime.round.endingKiller = sourceIndex
       logEvent("ARMAGEDDON_DEATH target=PLAYER")
     else
       carState.brakeHold = 0
@@ -344,6 +488,43 @@ local function validScreenPoint(point)
     point.x ~= math.huge and point.x ~= -math.huge and
     point.y ~= math.huge and point.y ~= -math.huge and
     math.abs(point.x) < 100000 and math.abs(point.y) < 100000
+end
+
+local function drawMedkits(screen)
+  local round = runtime.round
+  if not round or round.phase ~= "playing" or type(ui.projectPoint) ~= "function" then return end
+  for i = 1, #round.medkits do
+    local medkit = round.medkits[i]
+    local phase = runtime.time * 2.7 + medkit.pulse
+    local pulse = (math.sin(phase) + 1) * 0.5
+    local radius = 15 + pulse * 3.5
+    local worldPoint = vec3(
+      medkit.x,
+      medkit.y + 1.45 + math.sin(runtime.time * 2.1 + medkit.pulse) * 0.24,
+      medkit.z)
+    local ok, projected = pcall(ui.projectPoint, worldPoint, true)
+    if ok and validScreenPoint(projected) and
+        projected.x > -48 and projected.x < screen.x + 48 and
+        projected.y > -48 and projected.y < screen.y + 48 then
+      local point = vec2(projected.x, projected.y)
+      ui.drawCircleFilled(point, radius + 12,
+        rgbm(0.08, 1.0, 0.24, 0.10 + pulse * 0.08), 32)
+      ui.drawCircleFilled(point, radius,
+        rgbm(0.006, 0.075, 0.025, 0.94), 32)
+      ui.drawCircle(point, radius, rgbm(0.18, 1.0, 0.38, 0.95), 32, 3)
+      ui.drawCircle(point, radius + 5 + pulse * 2,
+        rgbm(0.12, 1.0, 0.28, 0.42 + pulse * 0.35), 32, 2)
+      ui.drawRectFilled(vec2(point.x - 3.7, point.y - 10.5),
+        vec2(point.x + 3.7, point.y + 10.5), rgbm(0.42, 1.0, 0.54, 1), 1.5)
+      ui.drawRectFilled(vec2(point.x - 10.5, point.y - 3.7),
+        vec2(point.x + 10.5, point.y + 3.7), rgbm(0.42, 1.0, 0.54, 1), 1.5)
+      ui.dwriteDrawTextClipped("АПТЕЧКА", 10,
+        vec2(point.x - 44, point.y + radius + 5),
+        vec2(point.x + 44, point.y + radius + 19),
+        ui.Alignment.Center, ui.Alignment.Center, false,
+        rgbm(0.72, 1.0, 0.78, 0.95))
+    end
+  end
 end
 
 local function drawOpponentHealthBars(screen)
@@ -464,33 +645,173 @@ local function drawKillBanner(screen)
 end
 
 local drawPlayerHUD
+local restartRound
+
+local function drawRoundResults(screen)
+  local round = runtime.round
+  local results = round and round.results or {}
+  local scale = clamp(math.min(screen.x / 1280, screen.y / 720), 0.72, 1.0)
+  local panelWidth = math.min(screen.x - 28, 960 * scale)
+  local panelHeight = math.min(screen.y - 28, 700 * scale)
+  local panelX = (screen.x - panelWidth) * 0.5
+  local panelY = (screen.y - panelHeight) * 0.5
+
+  ui.drawRectFilled(vec2(panelX - 6, panelY - 6),
+    vec2(panelX + panelWidth + 6, panelY + panelHeight + 6),
+    rgbm(0.02, 0.08, 0.04, 0.26), 12)
+  ui.drawRectFilled(vec2(panelX, panelY),
+    vec2(panelX + panelWidth, panelY + panelHeight),
+    rgbm(0.018, 0.026, 0.03, 0.98), 10)
+  ui.drawRect(vec2(panelX, panelY),
+    vec2(panelX + panelWidth, panelY + panelHeight),
+    rgbm(0.18, 0.95, 0.34, 0.92), 10, nil, 2)
+
+  ui.dwriteDrawTextClipped("РАУНД ЗАВЕРШЁН", 34 * scale,
+    vec2(panelX + 20, panelY + 18),
+    vec2(panelX + panelWidth - 20, panelY + 62),
+    ui.Alignment.Center, ui.Alignment.Center, false,
+    rgbm(0.42, 1.0, 0.56, 1))
+  local winner = results[1]
+  local header = winner and string.format("ЛУЧШИЙ РЕЗУЛЬТАТ: %s  —  %d ОЧКОВ",
+    winner.name, winner.points) or "ИТОГИ РАУНДА"
+  ui.dwriteDrawTextClipped(header, 15 * scale,
+    vec2(panelX + 18, panelY + 68),
+    vec2(panelX + panelWidth - 18, panelY + 94),
+    ui.Alignment.Center, ui.Alignment.Center, false,
+    rgbm(1, 1, 1, 0.92))
+
+  local tableTop = panelY + 112
+  local rankWidth = 42 * scale
+  local nameWidth = panelWidth * 0.46
+  local killsWidth = 88 * scale
+  local healsWidth = 88 * scale
+  local deathsWidth = 88 * scale
+  local pointsWidth = panelWidth - rankWidth - nameWidth -
+    killsWidth - healsWidth - deathsWidth - 24 * scale
+  local headers = {
+    {"#", rankWidth}, {"УЧАСТНИК", nameWidth}, {"УБИЙСТВА", killsWidth},
+    {"АПТЕЧКИ", healsWidth}, {"СМЕРТИ", deathsWidth}, {"ОЧКИ", pointsWidth}
+  }
+  local x = panelX + 12 * scale
+  for i = 1, #headers do
+    local label, width = headers[i][1], headers[i][2]
+    ui.dwriteDrawTextClipped(label, 10.5 * scale,
+      vec2(x, tableTop), vec2(x + width, tableTop + 24 * scale),
+      i == 2 and ui.Alignment.Start or ui.Alignment.Center,
+      ui.Alignment.Center, false, rgbm(0.55, 0.88, 0.64, 1))
+    x = x + width
+  end
+  ui.drawLine(vec2(panelX + 12, tableTop + 26 * scale),
+    vec2(panelX + panelWidth - 12, tableTop + 26 * scale),
+    rgbm(0.24, 0.55, 0.34, 0.75), 1)
+
+  local maxRows = math.min(#results, 8,
+    math.max(3, math.floor((panelHeight - 390 * scale) / (31 * scale))))
+  local rowHeight = 31 * scale
+  for row = 1, maxRows do
+    local item = results[row]
+    local y = tableTop + 31 * scale + (row - 1) * rowHeight
+    if row % 2 == 0 then
+      ui.drawRectFilled(vec2(panelX + 10, y),
+        vec2(panelX + panelWidth - 10, y + rowHeight),
+        rgbm(0.10, 0.16, 0.12, 0.36), 3)
+    end
+    local cells = {
+      tostring(row), item.name,
+      tostring(item.kills), tostring(item.heals),
+      tostring(item.deaths), tostring(item.points)
+    }
+    x = panelX + 12 * scale
+    for col = 1, #headers do
+      local width = headers[col][2]
+      local color = row == 1 and rgbm(0.55, 1.0, 0.64, 1)
+        or rgbm(0.92, 0.95, 0.93, 1)
+      ui.dwriteDrawTextClipped(cells[col], 12 * scale,
+        vec2(x, y), vec2(x + width, y + rowHeight),
+        col == 2 and ui.Alignment.Start or ui.Alignment.Center,
+        ui.Alignment.Center, false, color)
+      x = x + width
+    end
+  end
+  if #results > maxRows then
+    ui.dwriteDrawTextClipped(
+      string.format("Показаны первые %d из %d участников", maxRows, #results),
+      10 * scale, vec2(panelX + 14, tableTop + 31 * scale + maxRows * rowHeight),
+      vec2(panelX + panelWidth - 14, tableTop + 52 * scale + maxRows * rowHeight),
+      ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.7, 0.78, 0.72, 1))
+  end
+
+  local highlightsTop = tableTop + 48 * scale + maxRows * rowHeight
+  ui.dwriteDrawTextClipped("САМЫЕ ЯРКИЕ МОМЕНТЫ", 13 * scale,
+    vec2(panelX + 16, highlightsTop),
+    vec2(panelX + panelWidth - 16, highlightsTop + 23 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    rgbm(0.43, 1.0, 0.58, 1))
+  local moments = {}
+  for i = 1, #(round.highlights or {}) do moments[#moments + 1] = round.highlights[i] end
+  table.sort(moments, function(a, b)
+    if a.priority == b.priority then return a.time > b.time end
+    return a.priority > b.priority
+  end)
+  local shownMoments = math.min(4, #moments)
+  if shownMoments == 0 then
+    ui.dwriteDrawTextClipped("Особых событий не зафиксировано",
+      11 * scale, vec2(panelX + 18, highlightsTop + 24 * scale),
+      vec2(panelX + panelWidth - 18, highlightsTop + 48 * scale),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.82, 0.86, 0.83, 1))
+  else
+    for i = 1, shownMoments do
+      local moment = moments[i]
+      ui.dwriteDrawTextClipped("• " .. moment.text, 11.5 * scale,
+        vec2(panelX + 18, highlightsTop + (22 + (i - 1) * 23) * scale),
+        vec2(panelX + panelWidth - 18, highlightsTop + (44 + (i - 1) * 23) * scale),
+        ui.Alignment.Start, ui.Alignment.Center, false,
+        moment.priority >= 5 and rgbm(0.5, 1.0, 0.58, 1)
+          or rgbm(0.88, 0.93, 0.89, 1))
+    end
+  end
+
+  local buttonWidth = math.min(280 * scale, panelWidth - 48)
+  ui.setCursor(vec2(panelX + (panelWidth - buttonWidth) * 0.5,
+    panelY + panelHeight - 62 * scale))
+  if ui.button("ПРОДОЛЖИТЬ", vec2(buttonWidth, 44 * scale)) and restartRound then
+    restartRound()
+  end
+end
 
 local function drawArmageddonScreenOverlay()
   if not runtime.active then return end
   local uiState = ac.getUI()
   local screen = uiState and uiState.windowSize or vec2(1920, 1080)
+  local summary = runtime.round and runtime.round.phase == "summary"
   local ok = pcall(function()
     ui.beginTransparentWindow("RoutePilotArmageddonScreenOverlay",
-      vec2(0, 0), screen, true, false)
+      vec2(0, 0), screen, true, summary)
     ui.bringWindowToFront()
-
-    -- Darken the entire game view while the player is in the death sequence.
-    if runtime.player.phase ~= "active" then
-      ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
+    if summary then
+      ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.76))
+      drawRoundResults(screen)
+    else
+      if runtime.round and runtime.round.phase == "stopping" then
+        ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.58))
+        ui.dwriteDrawTextClipped("РАУНД ЗАВЕРШАЕТСЯ", 34,
+          vec2(0, screen.y * 0.42), vec2(screen.x, screen.y * 0.50),
+          ui.Alignment.Center, ui.Alignment.Center, false,
+          rgbm(0.55, 1.0, 0.62, 1))
+      elseif runtime.player.phase ~= "active" then
+        ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
+      end
+      if runtime.round and runtime.round.phase == "playing" then
+        drawMedkits(screen)
+        drawOpponentHealthBars(screen)
+        drawDeathBanner(screen)
+        drawKillBanner(screen)
+      end
     end
-
-    drawOpponentHealthBars(screen)
-    drawDeathBanner(screen)
-    drawKillBanner(screen)
     ui.endTransparentWindow()
   end)
-  if not ok then
-    -- Overlay failures must never interrupt the combat/control update.
-    pcall(ui.endTransparentWindow)
-  end
-
-  -- Draw our compact health widget only after AC and app UI has finished.
-  if drawPlayerHUD then drawPlayerHUD(screen) end
+  if not ok then pcall(ui.endTransparentWindow) end
+  if not summary and drawPlayerHUD then drawPlayerHUD(screen) end
 end
 
 drawPlayerHUD = function(screen)
@@ -583,6 +904,7 @@ local function refreshBotRoster(sim, dt)
     if car and car.isActive and car.isAIControlled then
       seen[i] = true
       if not runtime.cars[i] then newBotState(i, car) end
+      ensureRoundParticipant(i, car)
       order[#order + 1] = i
       if physics and physics.preventAIFromRetiring then
         local carState = runtime.cars[i]
@@ -759,6 +1081,167 @@ local function respawnCar(carIndex, car)
   return false
 end
 
+local function randomRange(minimum, maximum)
+  return minimum + math.random() * (maximum - minimum)
+end
+
+local function spawnMedkit()
+  local helpers, metrics = runtime.helpers, runtime.routeMetrics
+  if not metrics or not helpers or
+      type(helpers.sampleSpawnRoute) ~= "function" or
+      type(helpers.findRouteDistanceAtPosition) ~= "function" or
+      type(helpers.boundsAt) ~= "function" then
+    return false
+  end
+
+  local candidates = {}
+  local player = ac.getCar(0)
+  if player and player.isActive and runtime.player.health < MAX_HEALTH and
+      runtime.player.phase == "active" then
+    candidates[#candidates + 1] = {index = 0, car = player}
+  end
+  for i = 1, #runtime.aiOrder do
+    local index = runtime.aiOrder[i]
+    local car, state = ac.getCar(index), runtime.cars[index]
+    if car and car.isActive and state and state.health < MAX_HEALTH and
+        state.phase == "active" then
+      candidates[#candidates + 1] = {index = index, car = car}
+    end
+  end
+  if #candidates == 0 then return false end
+
+  for attempt = 1, 16 do
+    local anchor = candidates[math.random(1, #candidates)]
+    local routeDistance, routeError =
+      helpers.findRouteDistanceAtPosition(anchor.car.position, metrics, anchor.car.look)
+    if routeDistance ~= nil and safe(routeError, 999) <= 42 then
+      local sign = math.random() < 0.5 and -1 or 1
+      local offset = randomRange(16, 42) * sign
+      local position, direction, segmentIndex, t =
+        helpers.sampleSpawnRoute(metrics, routeDistance + offset)
+      if position and direction and segmentIndex and t then
+        local leftA, rightA = helpers.boundsAt(segmentIndex)
+        local leftB, rightB = helpers.boundsAt(segmentIndex + 1)
+        leftA, rightA = safe(leftA, -1.5), safe(rightA, 1.5)
+        leftB, rightB = safe(leftB, leftA), safe(rightB, rightA)
+        local left = leftA + (leftB - leftA) * t
+        local right = rightA + (rightB - rightA) * t
+        local width = right - left
+        if width >= 1.2 then
+          local margin = math.min(0.65, width * 0.22)
+          local lateral = randomRange(left + margin, right - margin)
+          local fx, fz = normalize2(direction.x, direction.z)
+          local candidate = vec3(
+            position.x - fz * lateral, position.y + 0.2,
+            position.z + fx * lateral)
+          local clear = true
+          if type(helpers.spotIsClear) == "function" then
+            local ok, result = pcall(helpers.spotIsClear, candidate, -1)
+            clear = ok and result == true
+          end
+          if clear then
+            local round = runtime.round
+            local medkit = {
+              id = round.nextMedkitId,
+              x = candidate.x, y = candidate.y, z = candidate.z,
+              createdAt = runtime.time, expiresAt = runtime.time + MEDKIT_LIFETIME,
+              pulse = randomRange(0, 6.28)
+            }
+            round.nextMedkitId = round.nextMedkitId + 1
+            round.medkits[#round.medkits + 1] = medkit
+            logEvent("ARMAGEDDON_MEDKIT_SPAWN id=%d near_car=%d route=%.1f lateral=%.2f",
+              medkit.id, anchor.index, routeDistance + offset, lateral)
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function collectMedkit(carIndex, car, carState)
+  if not car or not car.position or not carState or
+      carState.phase ~= "active" or carState.health >= MAX_HEALTH then return false end
+  for i = #runtime.round.medkits, 1, -1 do
+    local medkit = runtime.round.medkits[i]
+    local dx, dz = car.position.x - medkit.x, car.position.z - medkit.z
+    if dx * dx + dz * dz <= MEDKIT_PICKUP_RADIUS * MEDKIT_PICKUP_RADIUS then
+      local restored = MAX_HEALTH - carState.health
+      carState.health = MAX_HEALTH
+      carState.damage = 0
+      restoreRestrictor(carIndex, carState)
+      carState.fireActive = false
+      carState.fireAccum = 0
+      local entry = ensureRoundParticipant(carIndex, car)
+      if entry then
+        entry.heals = entry.heals + 1
+        entry.points = entry.points + MEDKIT_HEAL_POINTS
+        addRoundHighlight(string.format("%s нашёл аптечку и восстановил здоровье  +%d",
+          entry.name, MEDKIT_HEAL_POINTS), 3)
+      end
+      logEvent("ARMAGEDDON_MEDKIT_PICKUP id=%d car=%d restored=%.1f",
+        medkit.id, carIndex, restored)
+      table.remove(runtime.round.medkits, i)
+      return true
+    end
+  end
+  return false
+end
+
+local function updateMedkits(sim, dt)
+  local round = runtime.round
+  for i = #round.medkits, 1, -1 do
+    if runtime.time >= round.medkits[i].expiresAt then
+      logEvent("ARMAGEDDON_MEDKIT_EXPIRED id=%d", round.medkits[i].id)
+      table.remove(round.medkits, i)
+    end
+  end
+  round.medkitSpawnTimer = math.max(0, round.medkitSpawnTimer - dt)
+  if round.medkitSpawnTimer <= 0 then
+    if #round.medkits < MEDKIT_MAX_ACTIVE then
+      round.medkitSpawnTimer = spawnMedkit()
+        and randomRange(MEDKIT_SPAWN_MIN, MEDKIT_SPAWN_MAX) or 8.0
+    else
+      round.medkitSpawnTimer = randomRange(MEDKIT_SPAWN_MIN, MEDKIT_SPAWN_MAX)
+    end
+  end
+  local player = ac.getCar(0)
+  if player and player.isActive then collectMedkit(0, player, runtime.player) end
+  for i = 1, #runtime.aiOrder do
+    local index = runtime.aiOrder[i]
+    local car, state = ac.getCar(index), runtime.cars[index]
+    if car and car.isActive and state then collectMedkit(index, car, state) end
+  end
+end
+
+local function seekMedkit(carIndex, car, carState, dt)
+  if not car or not car.position or carState.health >= MAX_HEALTH then return false end
+  local best, bestDistance = nil, MEDKIT_SEEK_RADIUS
+  for i = 1, #runtime.round.medkits do
+    local item = runtime.round.medkits[i]
+    local distance = distance2(car.position, item)
+    if distance < bestDistance then best, bestDistance = item, distance end
+  end
+  if not best then return false end
+
+  local dx, dz = best.x - car.position.x, best.z - car.position.z
+  local fx, fz = normalize2(car.look.x, car.look.z)
+  local alpha = signedAngle(fx, fz, dx / math.max(0.5, bestDistance),
+    dz / math.max(0.5, bestDistance))
+  local curvature = 2 * math.sin(alpha) / math.max(4.5, bestDistance)
+  local steerTarget = clamp(curvature * 4.8 + alpha * 0.055, -1, 1)
+  carState.steer = safe(carState.steer) +
+    (steerTarget - safe(carState.steer)) * clamp(dt * 5.5, 0, 1)
+  local targetSpeed = clamp(27 + bestDistance * 0.18, 27, 43)
+  if math.abs(alpha) > 1.35 then targetSpeed = math.min(targetSpeed, 25) end
+  local speedError = targetSpeed - math.max(0, safe(car.speedMs))
+  local gas = speedError >= 0 and clamp(0.48 + speedError * 0.045, 0, 0.9) or 0
+  local brake = speedError < 0 and clamp(-speedError * 0.085, 0, 0.7) or 0
+  setControls(carIndex, carState.steer, gas, brake, 0)
+  return true
+end
+
 local function resetBotAfterRespawn(carIndex, carState)
   carState.hits = 0
   carState.health = MAX_HEALTH
@@ -777,6 +1260,7 @@ local function resetBotAfterRespawn(carIndex, carState)
   carState.targetRefresh = 0
   carState.brakeHold = 0
   carState.retireTimer = 0
+  startParticipantLife(carIndex)
   if physics and physics.setAIAggression then
     pcall(physics.setAIAggression, carIndex, 0.95)
   end
@@ -823,6 +1307,165 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
     return true
   end
 
+  return true
+end
+
+local function buildRoundResults()
+  local results = {}
+  for _, entry in pairs(runtime.round.scores) do
+    local survived = entry.aliveSince ~= nil
+      and math.max(0, runtime.time - entry.aliveSince) or entry.bestSurvival
+    results[#results + 1] = {
+      index = entry.index, name = entry.name, points = entry.points,
+      kills = entry.kills, heals = entry.heals, deaths = entry.deaths,
+      bestSurvival = math.max(entry.bestSurvival, survived)
+    }
+  end
+  table.sort(results, function(a, b)
+    if a.points ~= b.points then return a.points > b.points end
+    if a.kills ~= b.kills then return a.kills > b.kills end
+    if a.bestSurvival ~= b.bestSurvival then return a.bestSurvival > b.bestSurvival end
+    return a.index < b.index
+  end)
+  return results
+end
+
+local function beginRoundEnd(sim)
+  local round = runtime.round
+  if round.phase ~= "playing" then return end
+  round.phase = "stopping"
+  round.endRequested = false
+  round.stopTimer = 0
+  round.frozen = {}
+  round.elapsed = runtime.time
+  updateRoundSurvival()
+  local killer = round.endingKiller
+  if killer ~= nil and killer >= 0 then
+    local killerEntry = ensureRoundParticipant(killer, ac.getCar(killer))
+    if killerEntry then
+      addRoundHighlight(string.format("%s выбил игрока — раунд окончен",
+        killerEntry.name), 7)
+    end
+  else
+    addRoundHighlight("Игрок выбыл — раунд окончен", 5)
+  end
+  for index = 0, sim.carsCount - 1 do
+    local car = ac.getCar(index)
+    if car and car.isActive then setControls(index, 0, 0, 1, 1) end
+  end
+  logEvent("ARMAGEDDON_ROUND_END elapsed=%.1f killer=%s",
+    round.elapsed, tostring(killer))
+end
+
+local function updateRoundFreeze(sim, dt)
+  local round = runtime.round
+  if round.phase == "stopping" then
+    round.stopTimer = round.stopTimer + dt
+    local allStopped = true
+    for index = 0, sim.carsCount - 1 do
+      local car = ac.getCar(index)
+      if car and car.isActive then
+        setControls(index, 0, 0, 1, 1)
+        if safe(car.speedMs) > 0.72 and round.stopTimer < ROUND_STOP_FORCE_TIME then
+          allStopped = false
+        else
+          if physics and type(physics.setCarVelocity) == "function" then
+            pcall(physics.setCarVelocity, index, vec3(0, 0, 0))
+          end
+          round.frozen[index] = true
+        end
+      end
+    end
+    if (allStopped and round.stopTimer >= 0.35) or round.stopTimer >= ROUND_STOP_FORCE_TIME then
+      for index = 0, sim.carsCount - 1 do
+        local car = ac.getCar(index)
+        if car and car.isActive and physics and type(physics.setCarVelocity) == "function" then
+          pcall(physics.setCarVelocity, index, vec3(0, 0, 0))
+        end
+      end
+      round.results = buildRoundResults()
+      round.phase = "summary"
+      logEvent("ARMAGEDDON_ROUND_SUMMARY participants=%d elapsed=%.1f",
+        #round.results, round.elapsed)
+    end
+    return
+  end
+  if round.phase == "summary" then
+    for index = 0, sim.carsCount - 1 do
+      local car = ac.getCar(index)
+      if car and car.isActive then
+        setControls(index, 0, 0, 1, 1)
+        if physics and type(physics.setCarVelocity) == "function" then
+          pcall(physics.setCarVelocity, index, vec3(0, 0, 0))
+        end
+      end
+    end
+  end
+end
+
+restartRound = function()
+  if not runtime.active then return false end
+  local sim = ac.getSim()
+  if not sim then return false end
+  local playerCar = ac.getCar(0)
+  if playerCar and playerCar.isActive and
+      (runtime.player.health <= 0 or runtime.player.phase ~= "active") then
+    respawnCar(0, playerCar)
+  end
+  local originalPlayerRestrictor = runtime.player.originalRestrictor
+  restoreRestrictor(0, runtime.player)
+  runtime.player = {
+    hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
+    originalRestrictor = originalPlayerRestrictor,
+    restrictorApplied = false, appliedRestrictor = nil,
+    fireActive = false, fireAccum = 0
+  }
+  for i = 1, #runtime.aiOrder do
+    local carIndex = runtime.aiOrder[i]
+    local car, carState = ac.getCar(carIndex), runtime.cars[carIndex]
+    if car and car.isActive and carState then
+      restoreRestrictor(carIndex, carState)
+      if carState.phase ~= "active" or carState.health <= 0 then respawnCar(carIndex, car) end
+      carState.hits = 0
+      carState.health = MAX_HEALTH
+      carState.damage = 0
+      carState.phase = "active"
+      carState.wait = 0
+      carState.fireActive = false
+      carState.fireAccum = 0
+      carState.wallEscapeTimer = 0
+      carState.wallEscapeCooldown = 0
+      carState.wallEscapeMode = nil
+      carState.wallEscapeSteer = 0
+      carState.routeChaseUntil = 0
+      carState.steer = 0
+      carState.targetIndex = nil
+      carState.targetRefresh = 0
+      carState.brakeHold = 0
+      carState.stuckTime = 0
+      carState.offRouteTime = 0
+      carState.routeCheckTimer = 0.55
+      carState.lastX, carState.lastZ = car.position.x, car.position.z
+      if physics and type(physics.setAIAggression) == "function" then
+        pcall(physics.setAIAggression, carIndex, 0.95)
+      end
+    end
+  end
+  runtime.time = 0
+  runtime.playerProtection = PLAYER_PROTECTION_TIME
+  runtime.pairHitTimes = {}
+  runtime.killBanner = nil
+  runtime.round = newRoundState()
+  runtime.round.medkitSpawnTimer = randomRange(10, 17)
+  ensureRoundParticipant(0, playerCar)
+  for i = 1, #runtime.aiOrder do
+    local index = runtime.aiOrder[i]
+    local car = ac.getCar(index)
+    if car and car.isActive then ensureRoundParticipant(index, car) end
+  end
+  releaseControls(0)
+  logEvent("ARMAGEDDON_ROUND_RESTART bots=%d protection=%.1f",
+    #runtime.aiOrder, PLAYER_PROTECTION_TIME)
   return true
 end
 
@@ -1178,7 +1821,10 @@ function Armageddon.start(sim, helpers)
     if ok then runtime.routeMetrics = metrics end
   end
 
+  runtime.round = newRoundState()
+  runtime.round.medkitSpawnTimer = randomRange(10, 17)
   refreshBotRoster(sim, 0.016)
+  ensureRoundParticipant(0, playerCar)
   if #runtime.aiOrder == 0 then
     runtime.active = false
     runtime.cars = {}
@@ -1234,8 +1880,17 @@ function Armageddon.update(sim, dt)
   runtime.time = runtime.time + dt
   runtime.playerProtection = math.max(0, runtime.playerProtection - dt)
 
+  if runtime.round.endRequested and runtime.round.phase == "playing" then
+    beginRoundEnd(sim)
+  end
+  if runtime.round.phase == "stopping" or runtime.round.phase == "summary" then
+    updateRoundFreeze(sim, dt)
+    return
+  end
+
   refreshBotRoster(sim, dt)
   clearPairCooldowns()
+  updateMedkits(sim, dt)
 
   local playerCar = ac.getCar(0)
   if playerCar and playerCar.isActive then
@@ -1252,11 +1907,14 @@ function Armageddon.update(sim, dt)
       if not handled and carState.health > 0 then
         local recovered = recoverBotIfNeeded(carIndex, car, carState, dt)
         if not recovered then
-          updateAttacker(carIndex, car, carState, sim, dt)
+          local seekingMedkit = seekMedkit(carIndex, car, carState, dt)
+          if not seekingMedkit then updateAttacker(carIndex, car, carState, sim, dt) end
         end
       end
     end
   end
+
+  updateRoundSurvival()
 end
 
 function Armageddon.stop()
@@ -1295,6 +1953,7 @@ function Armageddon.stop()
   runtime.cars = {}
   runtime.player = { hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
     originalRestrictor = 0, restrictorApplied = false, appliedRestrictor = nil, fireActive = false }
+  runtime.round = newRoundState()
   runtime.killBanner = nil
   runtime.fireEmitter = nil
   runtime.pairHitTimes = {}
