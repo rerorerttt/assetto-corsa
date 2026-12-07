@@ -609,6 +609,7 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
   end
 
   if carState.stuckTime >= 4.5 or carState.offRouteTime >= 7.0 then
+    local recoveryReason = carState.stuckTime >= 4.5 and "STUCK" or "OFF_ROUTE"
     if respawnCar(carIndex, car) then
       carState.stuckTime = 0
       carState.offRouteTime = 0
@@ -619,8 +620,7 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
       carState.targetRefresh = 0
       carState.steer = 0
       logEvent("ARMAGEDDON_RECOVERY car=%d reason=%s health=%d",
-        carIndex, carState.stuckTime >= 4.5 and "STUCK" or "OFF_ROUTE",
-        carState.health)
+        carIndex, recoveryReason, carState.health)
       return true
     end
     carState.stuckTime = math.min(carState.stuckTime, 3.0)
@@ -768,17 +768,15 @@ function Armageddon.start(sim, helpers)
     return false, "Добавьте AI-соперников для режима Armageddon"
   end
 
-  if ac.onCarCollision then
-    local ok, hook = pcall(ac.onCarCollision, -1, collisionCallback)
-    if ok then runtime.collisionHook = hook end
-  end
-  if ui and ui.onDriverNameTag then
-    local ok, hook = pcall(ui.onDriverNameTag, false, nil, drawBotHealthTag)
-    if ok then runtime.nameTagHook = hook end
-  end
-  if ui and ui.onExclusiveHUD then
-    local ok, hook = pcall(ui.onExclusiveHUD, drawPlayerHUD, true)
-    if ok then runtime.hudHook = hook end
+  local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
+  if collisionOK then runtime.collisionHook = collisionHook end
+  local nameTagOK, nameTagHook = pcall(ui.onDriverNameTag, false, nil, drawBotHealthTag)
+  if nameTagOK then runtime.nameTagHook = nameTagHook end
+  local hudOK, hudHook = pcall(ui.onExclusiveHUD, drawPlayerHUD, true)
+  if hudOK then runtime.hudHook = hudHook end
+  if not runtime.collisionHook or not runtime.nameTagHook or not runtime.hudHook then
+    Armageddon.stop()
+    return false, "Не удалось включить регистрацию столкновений или HUD"
   end
 
   logEvent("ARMAGEDDON_MODE_ON bots=%d route=%s",
