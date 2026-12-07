@@ -48,7 +48,7 @@ local FLIP_RECOVERY_TIME = 10.0
 local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
 local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
-local BOT_VS_BOT_SCORE_MULTIPLIER = 1.5
+local BOT_VS_BOT_SCORE_MULTIPLIER = 0.35
 local EXPLOSION_KICK_DURATION = 0.30
 local EXPLOSION_LAUNCH_SPEED = 5.0
 local EXPLOSION_TORQUE_PER_MASS = 18.0
@@ -82,12 +82,15 @@ local runtime = {
     lastX = nil, lastZ = nil },
   killBanner = nil,
   fireEmitter = nil,
+  playerFireEmitter = nil,
   explosionKicks = {},
   gifPlayers = {},
   dialogue = nil,
   achievementBanner = nil,
   careerOpen = false,
   careerFocusRank = nil,
+  careerPopup = nil,
+  careerLastNews = nil,
   careerDriverByCarIndex = {},
   dialogueCooldownUntil = 0,
   driftTime = 0,
@@ -415,7 +418,8 @@ local function awardRoundKill(killerIndex, victimIndex)
     addRoundHighlight("ДВОЙНЫЕ ОЧКИ: " .. entry.name, 5)
   end
 
-  local streakScale = duelMultiplier
+  -- Bot-on-bot eliminations remain meaningful but cannot snowball through streak bonuses.
+  local streakScale = aiVsAiKill and 0.25 or 1.0
   if entry.killStreak == 2 then
     local bonus = math.floor(DOUBLE_KILL_BONUS * streakScale + 0.5)
     entry.points = entry.points + bonus
@@ -933,7 +937,10 @@ local function drawOpponentHealthBars(screen)
   if not sim then return end
 
   -- ui.projectPoint() returns IMGUI coordinates and applies uiScale itself.
+  -- Fixed screen-space dimensions: projected world position is only an anchor;
+  -- camera distance never participates in marker width, height or font size.
   local width, panelHeight, barHeight = 112, 22, 7
+  local labelFontSize = 11
 
   for carIndex = 1, sim.carsCount - 1 do
     local health = runtime.cars[carIndex]
@@ -977,7 +984,7 @@ local function drawOpponentHealthBars(screen)
           end
           ui.dwriteDrawTextClipped(
             string.format("BOT %02d   %.1f/%d", carIndex, health.health, MAX_HEALTH),
-            11, vec2(left + 4, top + 1), vec2(left + width - 4, top + 13),
+            labelFontSize, vec2(left + 4, top + 1), vec2(left + width - 4, top + 13),
             ui.Alignment.Center, ui.Alignment.Center, false,
             rgbm(1, 1, 1, 1))
         end
@@ -1674,9 +1681,14 @@ local function drawCareerContract(screen)
   local contract = round and round.careerContract
   if not contract or not contract.description then return end
 
+  if contract.id == "predator" then
+    local playerScore = round.scores and round.scores[0]
+    contract.completed = playerScore ~= nil and safe(playerScore.kills) >= 3
+  end
+  local completed = contract.completed == true
   local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
   local width = math.min(430 * scale, screen.x - 32 * scale)
-  local height = 88 * scale
+  local height = 96 * scale
   local left = 16 * scale
   local top = screen.y * 0.225
   local min = vec2(left, top)
@@ -1688,10 +1700,11 @@ local function drawCareerContract(screen)
     rgbm(0, 0, 0, 0.58), 8)
   ui.drawRectFilled(min, max, rgbm(0.018, 0.032, 0.038, 0.94), 7)
   ui.drawRect(min, max,
-    rgbm(0.22, 0.88, 0.40, 0.62 + pulse * 0.26), 7, nil, 1.5 * scale)
+    completed and rgbm(0.34, 1.0, 0.48, 0.98) or
+      rgbm(0.22, 0.88, 0.40, 0.62 + pulse * 0.26), 7, nil, completed and 2.5 * scale or 1.5 * scale)
   ui.drawRectFilled(vec2(left + 1 * scale, top + 5 * scale),
     vec2(left + 4 * scale, top + height - 5 * scale),
-    rgbm(0.24, 1.0, 0.43, 0.95), 2)
+    completed and rgbm(0.62, 1.0, 0.18, 1) or rgbm(0.24, 1.0, 0.43, 0.95), 2)
   ui.dwriteDrawTextClipped("КАРЬЕРНЫЙ КОНТРАКТ  •  " .. tostring(contract.title),
     12.5 * scale,
     vec2(left + 13 * scale, top + 7 * scale),
@@ -1704,12 +1717,77 @@ local function drawCareerContract(screen)
     vec2(left + width - 12 * scale, top + 54 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false,
     rgbm(0.98, 0.99, 0.98, 1))
-  ui.dwriteDrawTextClipped("НАГРАДА  +" .. tostring(contract.reward or 0) .. " РЕЙТИНГА",
-    11.5 * scale,
-    vec2(left + 13 * scale, top + 57 * scale),
-    vec2(left + width - 12 * scale, top + height - 6 * scale),
-    ui.Alignment.End, ui.Alignment.Center, false,
-    rgbm(1.0, 0.82, 0.43, 1))
+  if completed then
+    ui.dwriteDrawTextClipped("✓  ЗАДАНИЕ ВЫПОЛНЕНО",
+      15 * scale,
+      vec2(left + 13 * scale, top + 57 * scale),
+      vec2(left + width - 12 * scale, top + height - 6 * scale),
+      ui.Alignment.End, ui.Alignment.Center, false,
+      rgbm(0.62, 1.0, 0.40, 1))
+  else
+    ui.dwriteDrawTextClipped("НАГРАДА  +" .. tostring(contract.reward or 0) .. " РЕЙТИНГА",
+      11.5 * scale,
+      vec2(left + 13 * scale, top + 57 * scale),
+      vec2(left + width - 12 * scale, top + height - 6 * scale),
+      ui.Alignment.End, ui.Alignment.Center, false,
+      rgbm(1.0, 0.82, 0.43, 1))
+  end
+end
+
+local function drawCareerNewsPopup(screen)
+  local popup = runtime.careerPopup
+  if not popup then return end
+  local age = runtime.time - safe(popup.startedAt)
+  if age < 0 or age >= safe(popup.duration, 7.0) then
+    runtime.careerPopup = nil
+    return
+  end
+
+  local fadeIn = clamp(age / 0.20, 0, 1)
+  local fadeOut = age > popup.duration - 0.65
+    and clamp((popup.duration - age) / 0.65, 0, 1) or 1
+  local alpha = math.min(fadeIn, fadeOut)
+  local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
+  local width = math.min(980 * scale, screen.x - 48 * scale)
+  local height = 112 * scale
+  local left = (screen.x - width) * 0.5
+  local top = screen.y * 0.355
+  local min, max = vec2(left, top), vec2(left + width, top + height)
+
+  ui.drawRectFilled(vec2(left - 7 * scale, top + 7 * scale),
+    vec2(left + width + 7 * scale, top + height + 7 * scale),
+    rgbm(0, 0, 0, 0.78 * alpha), 12)
+  ui.drawRectFilled(min, max, rgbm(0.012, 0.025, 0.032, 0.97 * alpha), 10)
+  ui.drawRect(min, max, rgbm(0.98, 0.64, 0.18, 0.98 * alpha), 10, nil, 2.5 * scale)
+  ui.drawRectFilled(vec2(left + 2 * scale, top + 2 * scale),
+    vec2(left + 7 * scale, top + height - 2 * scale),
+    rgbm(1.0, 0.58, 0.12, alpha), 3)
+  ui.dwriteDrawTextClipped("НОВОСТЬ КАРЬЕРЫ",
+    14 * scale,
+    vec2(left + 20 * scale, top + 10 * scale),
+    vec2(left + width - 20 * scale, top + 37 * scale),
+    ui.Alignment.Start, ui.Alignment.Center, false,
+    rgbm(1.0, 0.76, 0.34, alpha))
+  ui.dwriteDrawTextClipped(tostring(popup.text or ""),
+    22 * scale,
+    vec2(left + 20 * scale, top + 39 * scale),
+    vec2(left + width - 20 * scale, top + height - 10 * scale),
+    ui.Alignment.Center, ui.Alignment.Center, true,
+    rgbm(1.0, 1.0, 1.0, alpha))
+end
+
+local function updateCareerNewsPopup()
+  if not runtime.active then return end
+  local ok, view = pcall(Career.getView)
+  if not ok or type(view) ~= "table" or type(view.news) ~= "table" then return end
+  local latest = view.news[1]
+  if latest and latest ~= runtime.careerLastNews then
+    runtime.careerLastNews = latest
+    runtime.careerPopup = {
+      text = latest, startedAt = runtime.time, duration = 7.0
+    }
+    logEvent("ARMAGEDDON_CAREER_POPUP text=%s", tostring(latest))
+  end
 end
 
 local function drawArmageddonScreenOverlay()
@@ -1783,6 +1861,7 @@ local function drawArmageddonScreenOverlay()
         drawCombatDialogue(screen)
       end
     end
+    drawCareerNewsPopup(screen)
     ui.endTransparentWindow()
   end)
   if not ok then pcall(ui.endTransparentWindow) end
@@ -2771,6 +2850,7 @@ local function updateRoundFreeze(sim, dt)
           addRoundHighlight(careerReport.message, 8)
         end
       end
+      updateCareerNewsPopup()
       runtime.careerOpen = false
       round.phase = "summary"
       logEvent("ARMAGEDDON_ROUND_SUMMARY participants=%d elapsed=%.1f",
@@ -2898,6 +2978,7 @@ restartRound = function()
     end
   end
   runtime.time = 0
+  if runtime.careerPopup then runtime.careerPopup.startedAt = 0 end
   runtime.playerProtection = PLAYER_PROTECTION_TIME
   runtime.careerOpen = false
   runtime.pairHitTimes = {}
@@ -2926,6 +3007,8 @@ restartRound = function()
   end
   runtime.round.scores[0].name = Career.getDriverName(1)
   runtime.round.careerContract = Career.getActiveContract()
+  local currentCareerView = Career.getView()
+  runtime.careerLastNews = currentCareerView.news and currentCareerView.news[1] or runtime.careerLastNews
   releaseControls(0)
   logEvent("ARMAGEDDON_ROUND_RESTART bots=%d protection=%.1f",
     #runtime.aiOrder, PLAYER_PROTECTION_TIME)
@@ -3451,6 +3534,7 @@ function Armageddon.start(sim, helpers)
   releaseControls(0)
   runtime.killBanner = nil
   runtime.fireEmitter = nil
+  runtime.playerFireEmitter = nil
   runtime.explosionFlameEmitter = nil
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
@@ -3471,6 +3555,15 @@ function Armageddon.start(sim, helpers)
       flameIntensity = 2.15
     })
     if flameOK then runtime.fireEmitter = emitter end
+
+    -- Player fire is separate and substantially smaller; bot flames keep their original appearance.
+    local playerFlameOK, playerEmitter = pcall(ac.Particles.Flame, {
+      color = rgbm(1.0, 0.42, 0.08, 0.68),
+      size = 0.62,
+      temperatureMultiplier = 0.82,
+      flameIntensity = 0.72
+    })
+    if playerFlameOK then runtime.playerFireEmitter = playerEmitter end
 
     local burstFlameOK, burstFlame = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.62, 0.16, 1.0),
@@ -3546,6 +3639,9 @@ function Armageddon.start(sim, helpers)
   end
 
   runtime.round.careerContract = Career.getActiveContract()
+  local initialCareerView = Career.getView()
+  runtime.careerLastNews = initialCareerView.news and initialCareerView.news[1] or nil
+  runtime.careerPopup = nil
 
   loadCombatGifPlayers()
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
@@ -3571,10 +3667,12 @@ function Armageddon.start(sim, helpers)
 end
 
 local function emitFireForCar(carIndex, car, carState, dt)
-  if not runtime.fireEmitter or not carState or not carState.fireActive or
+  local emitter = carIndex == 0 and runtime.playerFireEmitter or runtime.fireEmitter
+  if not emitter or not carState or not carState.fireActive or
       not car or not car.isActive or not car.position then return end
   carState.fireAccum = safe(carState.fireAccum) + dt
-  if carState.fireAccum < 0.085 then return end
+  local emissionInterval = carIndex == 0 and 0.24 or 0.085
+  if carState.fireAccum < emissionInterval then return end
   carState.fireAccum = 0
 
   local fx, fz = normalize2(car.look and car.look.x or 0, car.look and car.look.z or 1)
@@ -3586,7 +3684,8 @@ local function emitFireForCar(carIndex, car, carState, dt)
   -- Blow the flame backward relative to the car's actual movement.
   -- Keep the upward lift while reversing only the horizontal velocity.
   local flameVelocity = vec3(-safe(velocity.x), safe(velocity.y) + 1.25, -safe(velocity.z))
-  pcall(runtime.fireEmitter.emit, runtime.fireEmitter, position, flameVelocity, 4)
+  local particleCount = carIndex == 0 and 1 or 4
+  pcall(emitter.emit, emitter, position, flameVelocity, particleCount)
 end
 
 function Armageddon.update(sim, dt)
@@ -3642,6 +3741,7 @@ function Armageddon.update(sim, dt)
   end
 
   updateRoundSurvival()
+  updateCareerNewsPopup()
 end
 
 function Armageddon.stop()
@@ -3685,6 +3785,7 @@ function Armageddon.stop()
   runtime.round = newRoundState()
   runtime.killBanner = nil
   runtime.fireEmitter = nil
+  runtime.playerFireEmitter = nil
   runtime.explosionFlameEmitter = nil
   runtime.explosionSparksEmitter = nil
   runtime.explosionSmokeEmitter = nil
@@ -3698,6 +3799,8 @@ function Armageddon.stop()
   runtime.dialogue = nil
   runtime.achievementBanner = nil
   runtime.careerOpen = false
+  runtime.careerPopup = nil
+  runtime.careerLastNews = nil
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
