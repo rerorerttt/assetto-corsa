@@ -596,9 +596,9 @@ function Career.completeRound(results, carToDriver)
     elseif contract.id == "podium" then
       completed = playerPlace <= math.min(3, #results)
     elseif contract.id == "predator" then
-      completed = safe(playerResult.kills) >= 3
+      completed = (tonumber(playerResult.kills) or 0) >= 3
     elseif contract.id == "survivor" then
-      completed = safe(playerResult.deaths) == 0
+      completed = (tonumber(playerResult.deaths) or 0) == 0
     end
 
     local streakBonus = 0
