@@ -1675,8 +1675,42 @@ local function countAssignedAttackers(targetIndex, excludeCarIndex)
   return count
 end
 
+local function chooseCareerRivalTarget(carIndex, carState, car)
+  if not carState.careerId then return nil end
+  if targetIsAvailable(0) and Career.shouldHuntPlayer(carState.careerId) then return nil end
+  local bestIndex, bestCost = nil, math.huge
+  for i = 1, #runtime.aiOrder do
+    local candidateIndex = runtime.aiOrder[i]
+    if candidateIndex ~= carIndex and targetIsAvailable(candidateIndex) then
+      local candidateId = runtime.careerDriverByCarIndex[candidateIndex]
+      local bias = Career.targetBias(carState.careerId, candidateId)
+      if bias >= 18 then
+        local candidate = ac.getCar(candidateIndex)
+        if candidate and candidate.isActive then
+          local gap = distance2(car.position, candidate.position)
+          if gap <= 90 then
+            local cost = gap - bias + countAssignedAttackers(candidateIndex, carIndex) * 22.0
+            if cost < bestCost then
+              bestCost = cost
+              bestIndex = candidateIndex
+            end
+          end
+        end
+      end
+    end
+  end
+  return bestIndex
+end
+
 local function chooseTarget(carIndex, carState, car, sim)
   local playerAvailable = targetIsAvailable(0)
+  local grudgeTarget = chooseCareerRivalTarget(carIndex, carState, car)
+  if grudgeTarget ~= nil then
+    carState.targetIndex = grudgeTarget
+    carState.role = "ram"
+    carState.targetRefresh = runtime.time + 0.9
+    return grudgeTarget
+  end
   local player = playerAvailable and ac.getCar(0) or nil
   if player and player.isActive and
       distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE then
@@ -2940,8 +2974,13 @@ local function updateAttacker(carIndex, car, carState, sim, dt)
   local player = ac.getCar(0)
   local playerClose = targetIsAvailable(0) and player and player.isActive and
     distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE
+  local grudgeTarget = chooseCareerRivalTarget(carIndex, carState, car)
 
-  if playerClose then
+  if grudgeTarget ~= nil then
+    carState.targetIndex = grudgeTarget
+    carState.role = "ram"
+    carState.targetRefresh = runtime.time + 0.9
+  elseif playerClose then
     carState.targetIndex = 0
     carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
     carState.targetRefresh = runtime.time + 0.65
