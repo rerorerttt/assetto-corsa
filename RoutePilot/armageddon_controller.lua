@@ -1241,6 +1241,8 @@ local function drawRoundResults(screen)
 end
 
 local function drawCareerScreen(screen)
+  local actualPlayer = ac.getCar(0)
+  if actualPlayer then getDriverName(0, actualPlayer) end
   local view = Career.getView()
   local scale = clamp(math.min(screen.x / 1600, screen.y / 1000), 0.70, 1.0)
   local panelWidth = math.min(screen.x - 24, 1530 * scale)
@@ -1401,8 +1403,6 @@ local function drawCareerScreen(screen)
   end
 
   -- A large animated race report makes career progression the focal point.
-  local actualPlayer = ac.getCar(0)
-  if actualPlayer then getDriverName(0, actualPlayer) end
   local report = view.lastReport or {}
   local reportTop = sectionY
   local reportHeight = 218 * scale
@@ -1470,15 +1470,15 @@ local function drawCareerScreen(screen)
     if contractReport.targetName and contractReport.targetName ~= "" then
       detail = detail .. "  •  ЦЕЛЬ: " .. tostring(contractReport.targetName)
     end
-    ui.dwriteDrawTextClipped(detail, 10.5 * scale,
-      vec2(cardMin.x + 9 * scale, cardTop + 22 * scale),
-      vec2(cardMax.x - 9 * scale, cardBottom - 3 * scale),
+    ui.dwriteDrawTextClipped(detail, 9.5 * scale,
+      vec2(cardMin.x + 9 * scale, cardTop + 19 * scale),
+      vec2(cardMax.x - 9 * scale, cardBottom - 19 * scale),
       ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.96, 0.91, 0.82, 1))
     ui.dwriteDrawTextClipped(
       (success and "+" or "") .. tostring(contractReport.bonus or 0) ..
         " РЕЙТИНГА   •   СЕРИЯ " .. tostring(contractReport.streak or 0),
-      10.5 * scale, vec2(cardMin.x + 9 * scale, cardBottom - 21 * scale),
-      vec2(cardMax.x - 9 * scale, cardBottom - 3 * scale),
+      10.5 * scale, vec2(cardMin.x + 9 * scale, cardBottom - 18 * scale),
+      vec2(cardMax.x - 9 * scale, cardBottom - 2 * scale),
       ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.82, 0.46, 1))
   else
     ui.dwriteDrawTextClipped("КОНТРАКТЫ БУДУТ ПОЯВЛЯТЬСЯ В КАЖДОМ РАУНДЕ",
@@ -2836,6 +2836,9 @@ local function updateRoundFreeze(sim, dt)
           logEvent("ARMAGEDDON_CAREER_UPDATE_FAILED error=%s", tostring(careerReport))
         elseif type(careerReport) == "table" and careerReport.message then
           round.contractReport = careerReport
+          if careerReport.commentary and careerReport.commentary ~= "" then
+            round.commentary = careerReport.commentary
+          end
           addRoundHighlight(careerReport.message, 8)
         end
       end
