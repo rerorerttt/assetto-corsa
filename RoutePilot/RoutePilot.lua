@@ -76,7 +76,6 @@ local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
-  surfacePointCache={},
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -348,7 +347,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
+    state.nodes=loaded; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1281,47 +1280,26 @@ local function drawThickBoundaryLine(a,b,color,width)
   local length=math.sqrt(dx*dx+dz*dz)
   if length<0.015 then return end
   local px,pz=-dz/length*width*0.5,dx/length*width*0.5
-  render.quad(
-    vec3(a.x+px,a.y,a.z+pz),
-    vec3(b.x+px,b.y,b.z+pz),
-    vec3(b.x-px,b.y,b.z-pz),
-    vec3(a.x-px,a.y,a.z-pz),
-    color,nil,true)
-end
+  local p1=vec3(a.x+px,a.y,a.z+pz)
+  local p2=vec3(b.x+px,b.y,b.z+pz)
+  local p3=vec3(b.x-px,b.y,b.z-pz)
+  local p4=vec3(a.x-px,a.y,a.z-pz)
 
--- Snap world-line vertices to the actual physical track surface. The SDK
--- raycast is vertical and cached per route point/side, so it is not repeated
--- every frame. A small lift prevents z-fighting with the asphalt mesh.
-local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
-  local key=cacheSide..":"..tostring(index)
-  local cached=state.surfacePointCache[key]
-  if cached and math.abs(cached.x-x)<0.02 and math.abs(cached.z-z)<0.02
-      and math.abs(cached.referenceY-referenceY)<0.02 then
-    return vec3(x,cached.y,z)
+  -- First pass is fully opaque: sunlight and road transparency cannot wash
+  -- out the selected boundary color. The second pass adds glow over the same
+  -- complete 0.36 m surface, never a separate thin center line.
+  render.setBlendMode(render.BlendMode.OpaqueForced)
+  render.quad(p1,p2,p3,p4,rgbm(color.r,color.g,color.b,1))
+  if state.boundsGlow>0 then
+    render.setBlendMode(render.BlendMode.BlendAdd)
+    render.quad(p1,p2,p3,p4,rgbm(color.r,color.g,color.b,state.boundsGlow))
   end
-
-  local surfaceY=referenceY+0.05
-  if physics and physics.raycastTrack then
-    local hitPoint=vec3()
-    local ok,distance=pcall(physics.raycastTrack,
-      vec3(x,referenceY+1.0,z),vec3(0,-1,0),4.0,hitPoint,false,false)
-    if ok and type(distance)=="number" and distance>=0 then
-      surfaceY=hitPoint.y+0.05
-    end
-  end
-  state.surfacePointCache[key]={
-    x=x,z=z,referenceY=referenceY,y=surfaceY}
-  return vec3(x,surfaceY,z)
+  render.setBlendMode(render.BlendMode.AlphaBlend)
 end
 
 local function boundaryNodeIndex(index,count)
   if state.loopRoute then return ((index-1)%count)+1 end
   return clamp(index,1,count)
-end
-
-local function getCenterLinePoint(index)
-  local node=state.nodes[index]
-  return trackSurfacePoint("center",index,node.x,node.y+0.05,node.z)
 end
 
 local function getBoundaryPoint(index,side)
@@ -1336,8 +1314,7 @@ local function getBoundaryPoint(index,side)
   end
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
-  local x,z=current.x-tz*offset,current.z+tx*offset
-  return trackSurfacePoint(side,i,x,current.y+0.05,z)
+  return vec3(current.x-tz*offset,current.y+0.05,current.z+tx*offset)
 end
 
 local function catmullRomPoint(p0,p1,p2,p3,t)
@@ -1378,12 +1355,14 @@ render.on('main.track.transparent', function()
   local ok=pcall(function()
     local player=ac.getCar(0)
     if not player then return end
-    -- Route geometry is an overlay: never let the road depth buffer hide it.
-    render.setDepthMode(render.DepthMode.Off)
+    -- Match v0.38 world-line depth and visibility behavior.
+    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
-    -- Live color and HDR intensity are shared by every segment of both boundaries.
+    local RED=rgbm(0.6,0.05,0.05,1)
+    -- Hue comes from the full palette; brightness is applied in the full-width
+    -- additive pass after an opaque base stroke.
     local GLOW_RED=rgbm(
-      state.boundsColor.r,state.boundsColor.g,state.boundsColor.b,state.boundsGlow)
+      state.boundsColor.r,state.boundsColor.g,state.boundsColor.b,1)
     local seg=select(1,findNearestSeg(player.position,1))
     local fromI,toI=1,n
     if isRec then
@@ -1417,7 +1396,8 @@ render.on('main.track.transparent', function()
       local nx=state.nodes[nextIndex]
       if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
         if isRec or state.showWorldLines then
-          render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
+          render.debugLine(vec3(node.x,node.y+0.05,node.z),
+            vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
         end
         if not state.showBounds and (isRec or state.showWorldLines) then
           local leftA=getBoundaryPoint(i2,"left")
@@ -1428,10 +1408,8 @@ render.on('main.track.transparent', function()
           render.debugLine(rightA,rightB,RED)
         end
         if state.showBounds then
-          render.setBlendMode(render.BlendMode.BlendAdd)
           drawSmoothBoundarySegment(i2,nextIndex,"left",GLOW_RED,0.36)
           drawSmoothBoundarySegment(i2,nextIndex,"right",GLOW_RED,0.36)
-          render.setBlendMode(render.BlendMode.AlphaBlend)
         end
       end
       if i2==toI then break end
@@ -1491,9 +1469,8 @@ local function drawMapInRect(q0,q1)
   end
   local n=#state.nodes
   local minOff=CFG.MAP_MIN_OFFSET
-  -- The thin 2D map boundaries are only the fallback when large 3D
-  -- boundaries are disabled; do not draw them over the large-boundary mode.
-  if not state.showBounds then
+  -- Keep the original v0.38 map boundaries visible regardless of the
+  -- 3D "Большие границы" toggle.
   for pass=1,2 do
     local prev
     for i=1,n do
@@ -1540,7 +1517,6 @@ local function drawMapInRect(q0,q1)
         ui.drawLine(vec2(px,py),vec2(ex,ey),rgbm(0.55,0.05,0.05,1),3)
       end
     end
-  end
   end
   -- AI line: yellow, thick
   do
@@ -1918,7 +1894,7 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}
+            state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
@@ -1995,7 +1971,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}
+          state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
