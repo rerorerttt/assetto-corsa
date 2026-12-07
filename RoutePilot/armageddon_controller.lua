@@ -969,11 +969,11 @@ local function chooseTarget(carIndex, carState, car, sim)
 
   local preferPlayer = playerAvailable
   if count == 2 then
-    preferPlayer = ordinal == 1
+    preferPlayer = playerAvailable and ordinal == 1
   elseif count >= 3 then
     -- Most bots pressure the player; every third bot hunts another living AI,
     -- so the pack fights itself without abandoning the player as a target.
-    preferPlayer = (ordinal % 3) ~= 0
+    preferPlayer = playerAvailable and (ordinal % 3) ~= 0
   end
 
   if preferPlayer then
@@ -1354,8 +1354,8 @@ local function beginRoundEnd(sim)
     local car = ac.getCar(index)
     if car and car.isActive then setControls(index, 0, 0, 1, 1) end
   end
-  logEvent("ARMAGEDDON_ROUND_END elapsed=%.1f killer=%s",
-    round.elapsed, tostring(killer))
+  logEvent("ARMAGEDDON_ROUND_END elapsed=%.1f reason=%s",
+    round.elapsed, tostring(round.endReason))
 end
 
 local function updateRoundFreeze(sim, dt)
@@ -1487,10 +1487,10 @@ end
 
 local function senseNearbyWalls(car)
   local fx, fz = normalize2(car.look.x, car.look.z)
-  local leftX, leftZ = normalize2(fx * math.cos(-0.42) + fz * math.sin(-0.42),
-    -fx * math.sin(-0.42) + fz * math.cos(-0.42))
-  local rightX, rightZ = normalize2(fx * math.cos(0.42) + fz * math.sin(0.42),
-    -fx * math.sin(0.42) + fz * math.cos(0.42))
+  local leftX, leftZ = normalize2(fx * math.cos(-0.62) + fz * math.sin(-0.62),
+    -fx * math.sin(-0.62) + fz * math.cos(-0.62))
+  local rightX, rightZ = normalize2(fx * math.cos(0.62) + fz * math.sin(0.62),
+    -fx * math.sin(0.62) + fz * math.cos(0.62))
   return
     raycastWallDistance(car.position, fx, fz, WALL_DETECTION_DISTANCE),
     raycastWallDistance(car.position, leftX, leftZ, WALL_DETECTION_DISTANCE),
@@ -1564,7 +1564,12 @@ local function runWallEscape(carIndex, car, carState, dt)
       setControls(carIndex, carState.wallEscapeSteer, 0.48, 0, 0)
     end
   else
-    setControls(carIndex, carState.wallEscapeSteer, 0.30, 0.22, 0)
+    local speed = math.max(0, safe(car.speedMs))
+    if speed > 5.0 then
+      setControls(carIndex, carState.wallEscapeSteer, 0, 0.42, 0)
+    else
+      setControls(carIndex, carState.wallEscapeSteer, 0.30, 0, 0)
+    end
   end
 
   if carState.wallEscapeTimer > 0 then return true end
@@ -1619,7 +1624,7 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
       safe(car.collisionDepth) > 0.015
     local blockedAhead = front < WALL_DETECTION_DISTANCE * 0.72
     local wallStuck = speed < 7.0 or
-      (trackContact and speed < 12.0) or carState.stuckTime > 0.35 or front < 1.55
+      (trackContact and speed < 12.0) or carState.stuckTime > 0.35 or front < 2.8
     if (trackContact or blockedAhead) and wallStuck then
       beginWallEscape(carIndex, car, carState, front, left, right, rear)
       return runWallEscape(carIndex, car, carState, dt)
