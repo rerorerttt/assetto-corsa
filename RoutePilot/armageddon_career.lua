@@ -194,6 +194,9 @@ end
 
 function Career.driverForSlot(slot)
   initialize()
+  if type(slot) ~= "number" or slot < 1 or slot > DRIVER_COUNT - 1 then
+    return nil
+  end
   local order = sortDrivers()
   local count = 0
   for i = 1, #order do
@@ -203,7 +206,7 @@ function Career.driverForSlot(slot)
       if count == slot then return id end
     end
   end
-  return ((slot - 1) % (DRIVER_COUNT - 1)) + 2
+  return nil
 end
 
 local function chooseContractTarget(preferHostile)
