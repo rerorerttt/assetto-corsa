@@ -1112,7 +1112,7 @@ local function spawnMedkit()
     local anchor = candidates[math.random(1, #candidates)]
     local routeDistance, routeError =
       helpers.findRouteDistanceAtPosition(anchor.car.position, metrics, anchor.car.look)
-    if routeDistance ~= nil and safe(routeError, 999) <= 30 then
+    if routeDistance ~= nil and safe(routeError, 999) <= 20 then
       local sign = math.random() < 0.5 and -1 or 1
       local offset = randomRange(13, 28) * sign
       local itemRouteDistance = routeDistance + offset
@@ -1340,7 +1340,7 @@ local function buildRoundResults()
   local results = {}
   for _, entry in pairs(runtime.round.scores) do
     local survived = entry.aliveSince ~= nil
-      and math.max(0, runtime.time - entry.aliveSince) or entry.bestSurvival
+      and math.max(0, runtime.round.elapsed - entry.aliveSince) or entry.bestSurvival
     results[#results + 1] = {
       index = entry.index, name = entry.name, points = entry.points,
       kills = entry.kills, heals = entry.heals, deaths = entry.deaths,
