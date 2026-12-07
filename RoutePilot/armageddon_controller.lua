@@ -192,14 +192,17 @@ local function newRoundState()
 end
 
 local function getDriverName(carIndex, car)
+  if car then
+    local ok, name = pcall(function() return car:driverName() end)
+    if ok and type(name) == "string" and name ~= "" then
+      if carIndex == 0 then Career.setPlayerName(name) end
+      if carIndex == 0 then return name end
+    end
+  end
   if carIndex == 0 then return Career.getDriverName(1) end
   local careerId = runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex]
   if careerId then return Career.getDriverName(careerId) end
-  if car then
-    local ok, name = pcall(function() return car:driverName() end)
-    if ok and type(name) == "string" and name ~= "" then return name end
-  end
-  return carIndex == 0 and "Игрок" or string.format("Бот %02d", carIndex)
+  return string.format("Гонщик %02d", carIndex)
 end
 
 local function ensureRoundParticipant(carIndex, car)
@@ -933,7 +936,7 @@ local function drawOpponentHealthBars(screen)
   if not sim then return end
 
   -- ui.projectPoint() returns IMGUI coordinates and applies uiScale itself.
-  local width, panelHeight, barHeight = 112, 22, 7
+  local width, panelHeight, barHeight = 194, 34, 7
 
   for carIndex = 1, sim.carsCount - 1 do
     local health = runtime.cars[carIndex]
@@ -957,7 +960,7 @@ local function drawOpponentHealthBars(screen)
             y >= -panelHeight and y <= screen.y + panelHeight then
           local healthRatio = clamp(health.health / MAX_HEALTH, 0, 1)
           local barLeft = left + 5
-          local barTop = top + 13
+          local barTop = top + 23
           local barWidth = width - 10
 
           -- Screen-space drawing keeps each bar flat and readable, while its
@@ -976,8 +979,8 @@ local function drawOpponentHealthBars(screen)
               rgbm(0.94, 0.035, 0.025, 1), 2)
           end
           ui.dwriteDrawTextClipped(
-            string.format("BOT %02d   %.1f/%d", carIndex, health.health, MAX_HEALTH),
-            11, vec2(left + 4, top + 1), vec2(left + width - 4, top + 13),
+            string.format("%s   %.1f/%d", getDriverName(carIndex, car), health.health, MAX_HEALTH),
+            10.5, vec2(left + 4, top + 1), vec2(left + width - 4, top + 19),
             ui.Alignment.Center, ui.Alignment.Center, false,
             rgbm(1, 1, 1, 1))
         end
@@ -1058,19 +1061,19 @@ local function drawRoundResults(screen)
 
   ui.drawRectFilled(vec2(panelX - 6, panelY - 6),
     vec2(panelX + panelWidth + 6, panelY + panelHeight + 6),
-    rgbm(0.02, 0.08, 0.04, 0.26), 12)
+    rgbm(0.12, 0.075, 0.035, 0.32), 12)
   ui.drawRectFilled(vec2(panelX, panelY),
     vec2(panelX + panelWidth, panelY + panelHeight),
-    rgbm(0.018, 0.026, 0.03, 0.98), 10)
+    rgbm(0.035, 0.029, 0.026, 0.97), 10)
   ui.drawRect(vec2(panelX, panelY),
     vec2(panelX + panelWidth, panelY + panelHeight),
-    rgbm(0.18, 0.95, 0.34, 0.92), 10, nil, 2)
+    rgbm(0.68, 0.43, 0.16, 0.96), 10, nil, 2)
 
   ui.dwriteDrawTextClipped("РАУНД ЗАВЕРШЁН", 34 * scale,
     vec2(panelX + 20, panelY + 18),
     vec2(panelX + panelWidth - 20, panelY + 62),
     ui.Alignment.Center, ui.Alignment.Center, false,
-    rgbm(0.42, 1.0, 0.56, 1))
+    rgbm(1.0, 0.80, 0.48, 1))
   local winner = results[1]
   local header = winner and string.format("ЛУЧШИЙ РЕЗУЛЬТАТ: %s  —  %d ОЧКОВ",
     winner.name, winner.points) or "ИТОГИ РАУНДА"
@@ -1230,21 +1233,21 @@ local function drawCareerScreen(screen)
   local rightX = leftX + leftWidth + 26 * scale
   local rightWidth = panelX + panelWidth - 22 * scale - rightX
 
-  ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.86))
+  ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
   ui.drawRectFilled(vec2(panelX - 7 * scale, panelY - 7 * scale),
     vec2(panelX + panelWidth + 7 * scale, panelY + panelHeight + 7 * scale),
-    rgbm(0.02, 0.10, 0.05, 0.42), 16)
+    rgbm(0.16, 0.095, 0.045, 0.42), 16)
   ui.drawRectFilled(vec2(panelX, panelY),
     vec2(panelX + panelWidth, panelY + panelHeight),
-    rgbm(0.012, 0.019, 0.025, 0.995), 12)
+    rgbm(0.035, 0.029, 0.026, 0.97), 12)
   ui.drawRect(vec2(panelX, panelY),
     vec2(panelX + panelWidth, panelY + panelHeight),
-    rgbm(0.18, 0.95, 0.34, 0.96), 12, nil, 2)
+    rgbm(0.68, 0.43, 0.16, 0.96), 12, nil, 2)
 
   local glow = 0.5 + 0.5 * math.sin(runtime.time * 2.8)
   ui.drawRectFilled(vec2(panelX + 1, panelY + 1),
     vec2(panelX + panelWidth - 1, panelY + 7 * scale),
-    rgbm(0.18, 0.95, 0.34, 0.28 + glow * 0.30), 3)
+    rgbm(0.78, 0.49, 0.18, 0.28 + glow * 0.30), 3)
   ui.dwriteDrawTextClipped("АРМАГЕДДОН  /  КАРЬЕРА", 27 * scale,
     vec2(panelX + 24 * scale, panelY + 15 * scale),
     vec2(panelX + panelWidth - 24 * scale, panelY + 52 * scale),
@@ -1379,6 +1382,8 @@ local function drawCareerScreen(screen)
   end
 
   -- A large animated race report makes career progression the focal point.
+  local actualPlayer = ac.getCar(0)
+  if actualPlayer then getDriverName(0, actualPlayer) end
   local report = view.lastReport or {}
   local reportTop = sectionY
   local reportHeight = 164 * scale
@@ -1725,7 +1730,7 @@ local function drawArmageddonScreenOverlay()
       if runtime.careerOpen then
         drawCareerScreen(screen)
       else
-        ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.76))
+        ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
         drawRoundResults(screen)
       end
     else
@@ -2924,7 +2929,7 @@ restartRound = function()
     local score = runtime.round.scores[carIndex]
     if score then score.name = Career.getDriverName(driverId) end
   end
-  runtime.round.scores[0].name = Career.getDriverName(1)
+  runtime.round.scores[0].name = getDriverName(0, playerCar)
   runtime.round.careerContract = Career.getActiveContract()
   releaseControls(0)
   logEvent("ARMAGEDDON_ROUND_RESTART bots=%d protection=%.1f",
@@ -3534,7 +3539,7 @@ function Armageddon.start(sim, helpers)
     local score = runtime.round.scores[carIndex]
     if score then score.name = Career.getDriverName(driverId) end
   end
-  runtime.round.scores[0].name = Career.getDriverName(1)
+  runtime.round.scores[0].name = getDriverName(0, playerCar)
   if #runtime.aiOrder == 0 then
     runtime.active = false
     runtime.cars = {}
