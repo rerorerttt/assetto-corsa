@@ -88,6 +88,8 @@ local state = {
   logsEnabled=uiPreferences.logsEnabled==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
+  arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
+  arrowVisibleGroupKeys={},
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
@@ -1441,7 +1443,9 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
-local OUTER_ARROW_DETECTION_BACK=14.0
+local OUTER_ARROW_MIN_AHEAD_BASE=75.0
+local OUTER_ARROW_MIN_AHEAD_SPEED=1.25
+local OUTER_ARROW_MAX_MIN_AHEAD=170.0
 local OUTER_ARROW_MIN_STRAIGHT_GAP=120.0
 local OUTER_ARROW_MAX_GROUPS=3
 local OUTER_ARROW_LOOKAHEAD_BASE=140.0
@@ -1506,15 +1510,6 @@ local function arrowSegmentAtDistance(distance,metrics)
   end
   return low,clamp((target-metrics.cumulative[low])
     /math.max(0.0001,metrics.lengths[low]),0.0,1.0)
-end
-
-local function arrowSegmentDistance(index,progressDistance,metrics)
-  local distance=metrics.cumulative[index] or 0.0
-  if metrics.loop and metrics.total>0.001 then
-    distance=distance+math.floor(
-      (progressDistance-distance)/metrics.total+0.5)*metrics.total
-  end
-  return distance
 end
 
 -- Keep route progress continuous between frames. The local search is bounded
@@ -1610,74 +1605,30 @@ local function updateArrowRouteProgress(player,metrics)
   return state.arrowProgress
 end
 
-local function buildArrowVisibleIndices(progressDistance,metrics,lookahead)
-  if not metrics or metrics.segmentTotal<1 then return {} end
-  local startDistance=progressDistance-OUTER_ARROW_DETECTION_BACK
-  local endDistance=progressDistance+lookahead
-  if not metrics.loop then
-    startDistance=math.max(0.0,startDistance)
-    endDistance=math.min(metrics.total,endDistance)
-  end
-  if endDistance<=startDistance then return {} end
-
-  local index,startT=arrowSegmentAtDistance(startDistance,metrics)
-  if not index then return {} end
-  local visible={}
-  local travelled=0.0
-  local guard=0
-  local firstSegment=true
-  while travelled<endDistance-startDistance and guard<metrics.segmentTotal do
-    visible[#visible+1]=index
-    local length=metrics.lengths[index] or 0.0
-    if length<0.0001 then length=0.0001 end
-    local remaining=firstSegment and length*(1.0-startT) or length
-    travelled=travelled+math.max(0.0001,remaining)
-    firstSegment=false
-    index=index<metrics.segmentTotal and index+1 or 1
-    guard=guard+1
-    if not metrics.loop and index==1 then break end
-  end
-  return visible
-end
-
-local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metrics)
+local function buildOuterCornerArrowGroups(metrics)
   local groups={}
   local active=nil
   local previousNext=nil
-  local previousRouteSegment=nil
-  local previousRouteStartDistance=nil
-  local windowStart=progressDistance-OUTER_ARROW_DETECTION_BACK
-  if not metrics.loop then windowStart=math.max(0.0,windowStart) end
 
   local function finishGroup()
     if active and #active.markers>0 then groups[#groups+1]=active end
     active=nil
   end
 
-  for _,index in ipairs(visibleIndices) do
+  -- Build world-space arrow geometry from the complete route exactly once
+  -- per route revision. Sampling a moving visibility window made arrows slide.
+  for index=1,metrics.segmentTotal do
     local nextIndex=index<metrics.count and index+1
       or (metrics.loop and 1 or nil)
     local previousIndex=index>1 and index-1
       or (metrics.loop and metrics.count or nil)
-    local segmentStartDistance=nil
+    local segmentStartDistance=metrics.cumulative[index] or 0.0
 
     if previousNext and index~=previousNext then
       finishGroup()
-      previousRouteSegment=nil
-      previousRouteStartDistance=nil
-    end
-
-    if previousRouteSegment then
-      segmentStartDistance=previousRouteStartDistance
-        +(metrics.lengths[previousRouteSegment] or 0.0)
-    else
-      local nodeDistance=arrowSegmentDistance(index,windowStart,metrics)
-      segmentStartDistance=math.max(windowStart,nodeDistance)
     end
 
     if previousIndex and nextIndex then
-      -- Keep the original, proven turn classifier and boundary marker geometry.
-      -- Only route-distance metadata is new; the visual arrows are unchanged.
       local previous=state.nodes[previousIndex]
       local current=state.nodes[index]
       local following=state.nodes[nextIndex]
@@ -1759,8 +1710,6 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
     end
 
     previousNext=nextIndex
-    previousRouteSegment=index
-    previousRouteStartDistance=segmentStartDistance
   end
 
   finishGroup()
@@ -1768,23 +1717,50 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
 end
 
 local function selectPathCornerGroups(
-    groups,progressDistance,playerPosition)
-  if #groups==0 then return {} end
+    groups,progressDistance,metrics,playerPosition,minimumLead,lookahead)
+  if #groups==0 then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
 
+  local previousVisible=state.arrowVisibleGroupKeys or {}
   local candidates={}
   for _,group in ipairs(groups) do
-    local startGap=group.startDistance-progressDistance
-    local endGap=group.endDistance-progressDistance
-    -- Retain the active bend until the route progress has passed its end.
-    -- This prevents the selector from hiding the current bend and every
-    -- following bend on tracks where corners are close together.
-    if endGap>=0.0 then
+    local groupStart=group.startDistance
+    local groupEnd=group.endDistance
+
+    -- Express each static group in the player's current route lap.
+    if metrics.loop and metrics.total>0.001 then
+      local lap=math.floor((progressDistance-groupStart)/metrics.total)
+      groupStart=groupStart+lap*metrics.total
+      groupEnd=groupEnd+lap*metrics.total
+      if groupEnd<progressDistance then
+        groupStart=groupStart+metrics.total
+        groupEnd=groupEnd+metrics.total
+      end
+    end
+
+    local startGap=groupStart-progressDistance
+    local endGap=groupEnd-progressDistance
+    local wasVisible=previousVisible[group.key]==true
+    local enterDistance=minimumLead-(wasVisible and 18.0 or 0.0)
+    local leaveDistance=lookahead+(wasVisible and 30.0 or 0.0)
+    if endGap>=0.0 and startGap>=enterDistance
+        and startGap<=leaveDistance then
       candidates[#candidates+1]={
         group=group,startGap=startGap,endGap=endGap,
       }
     end
   end
-  if #candidates==0 then return {} end
+  if #candidates==0 then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
+
+  table.sort(candidates,function(a,b)
+    if a.startGap~=b.startGap then return a.startGap<b.startGap end
+    return a.group.firstIndex<b.group.firstIndex
+  end)
 
   local function spatiallyOnApproach(candidate)
     local marker=candidate.group.markers[1]
@@ -1796,27 +1772,26 @@ local function selectPathCornerGroups(
     return detour<=allowedDetour
   end
 
-  -- The nearest non-passed group is always the primary group. Route progress
-  -- already identifies which branch the car is following, so do not discard
-  -- this group because it is close or because a hairpin has a short chord.
+  -- The primary bend must be ahead of the vehicle by the lead distance.
+  -- No current-corner group is allowed to pop up next to the bumper.
   local selected={candidates[1].group}
   local previousEndDistance=candidates[1].endGap
+  local newVisible={[candidates[1].group.key]=true}
 
-  -- Only additional distant groups need a long straight between corners.
-  -- This keeps the next real bend visible without filling the whole route
-  -- with arrows around a sequence of closely-spaced turns.
+  -- Extra distant bends are shown only after a genuinely long straight.
   for index=2,#candidates do
     local candidate=candidates[index]
     local straightGap=candidate.startGap-previousEndDistance
-    if straightGap>=OUTER_ARROW_MIN_STRAIGHT_GAP then
-      if spatiallyOnApproach(candidate) then
-        selected[#selected+1]=candidate.group
-        if #selected>=OUTER_ARROW_MAX_GROUPS then break end
-      end
+    if straightGap>=OUTER_ARROW_MIN_STRAIGHT_GAP
+        and spatiallyOnApproach(candidate) then
+      selected[#selected+1]=candidate.group
+      newVisible[candidate.group.key]=true
+      if #selected>=OUTER_ARROW_MAX_GROUPS then break end
     end
     previousEndDistance=candidate.endGap
   end
 
+  state.arrowVisibleGroupKeys=newVisible
   return selected
 end
 
@@ -1945,22 +1920,32 @@ render.on('main.track.transparent', function()
       local arrowProgress=updateArrowRouteProgress(player,arrowMetrics)
       local outerCornerGroups={}
       if arrowProgress then
+        -- Generate static world-space chevrons once for each route revision.
+        -- There is no per-frame movement, pulse or reconstruction of markers.
+        if state.arrowCornerGroupsMetrics~=arrowMetrics then
+          local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
+          for _,group in ipairs(allGroups) do
+            for _,marker in ipairs(group.markers) do
+              marker.quads=makeChevronQuads(marker,0.36)
+            end
+          end
+          state.arrowCornerGroups=allGroups
+          state.arrowCornerGroupsMetrics=arrowMetrics
+          state.arrowVisibleGroupKeys={}
+        end
+
         local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
         local arrowLookahead=clamp(
           OUTER_ARROW_LOOKAHEAD_BASE
             +arrowSpeed*OUTER_ARROW_LOOKAHEAD_SECONDS,
           OUTER_ARROW_LOOKAHEAD_BASE,OUTER_ARROW_MAX_LOOKAHEAD)
-        local arrowIndices=buildArrowVisibleIndices(
-          arrowProgress.distance,arrowMetrics,arrowLookahead)
-        local pathCornerGroups=buildOuterCornerArrowGroups(
-          arrowIndices,arrowProgress.distance,arrowMetrics)
+        local arrowMinimumLead=clamp(
+          OUTER_ARROW_MIN_AHEAD_BASE
+            +arrowSpeed*OUTER_ARROW_MIN_AHEAD_SPEED,
+          OUTER_ARROW_MIN_AHEAD_BASE,OUTER_ARROW_MAX_MIN_AHEAD)
         outerCornerGroups=selectPathCornerGroups(
-          pathCornerGroups,arrowProgress.distance,player.position)
-      end
-      for _,group in ipairs(outerCornerGroups) do
-        for _,marker in ipairs(group.markers) do
-          marker.quads=makeChevronQuads(marker,0.36)
-        end
+          state.arrowCornerGroups or {},arrowProgress.distance,arrowMetrics,
+          player.position,arrowMinimumLead,arrowLookahead)
       end
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
