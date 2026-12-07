@@ -85,7 +85,7 @@ local state = {
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
-  arrowFocusSegment=1, arrowVisibleGroupKeys={},
+  arrowFocusSegment=1, arrowVisibleGroupKeys={}, arrowRouteMetrics=nil,
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
@@ -1397,7 +1397,7 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
-local OUTER_ARROW_ROUTE_HYSTERESIS=8.0
+local OUTER_ARROW_ROUTE_HYSTERESIS=24.0
 
 local function buildOuterCornerArrowGroups(visibleIndices)
   local groups={}
@@ -1509,23 +1509,55 @@ local function buildOuterCornerArrowGroups(visibleIndices)
   return groups
 end
 
-local function routeGapToCornerGroup(group,focusSegment,routeCount,isLoop)
+local function getArrowRouteMetrics()
+  local count=#state.nodes
+  local cached=state.arrowRouteMetrics
+  if cached and cached.count==count and cached.loop==state.loopRoute then
+    return cached
+  end
+
+  local cumulative={}
+  local total=0.0
+  for index=1,count do
+    cumulative[index]=total
+    local nextIndex=index<count and index+1
+      or (state.loopRoute and 1 or nil)
+    if nextIndex then
+      total=total+flatDist(state.nodes[index],state.nodes[nextIndex])
+    end
+  end
+
+  cached={count=count,loop=state.loopRoute,cumulative=cumulative,total=total}
+  state.arrowRouteMetrics=cached
+  return cached
+end
+
+local function routeGapToCornerGroup(group,focusSegment,focusT,metrics)
   local first,last=group.firstIndex,group.lastIndex
   local inside=false
-  if isLoop and first>last then
+  if metrics.loop and first>last then
     inside=focusSegment>=first or focusSegment<=last
   else
     inside=focusSegment>=first and focusSegment<=last
   end
   if inside then return 0.0,true end
 
-  if isLoop then
-    local forward=(first-focusSegment)%routeCount
-    local backward=(focusSegment-last)%routeCount
-    return math.min(forward,backward),false
+  if not metrics.loop and last<focusSegment then
+    -- A turn already passed is behind the direction of travel.
+    return math.huge,false
   end
-  if focusSegment<first then return first-focusSegment,false end
-  return focusSegment-last,false
+
+  local focusDistance=metrics.cumulative[focusSegment] or 0.0
+  local focusSegmentLength=flatDist(
+    state.nodes[focusSegment],segEnd(focusSegment))
+  focusDistance=focusDistance+focusSegmentLength*clamp(focusT or 0.0,0.0,1.0)
+
+  local groupDistance=metrics.cumulative[first] or 0.0
+  local forwardDistance=groupDistance-focusDistance
+  if metrics.loop and metrics.total>0.001 then
+    forwardDistance=forwardDistance%metrics.total
+  end
+  return math.max(0.0,forwardDistance),false
 end
 
 local function arrowGroupsOverlap(a,b,margin)
@@ -1547,7 +1579,7 @@ local function arrowGroupsOverlap(a,b,margin)
   return false
 end
 
-local function keepNearestNonOverlappingCornerGroups(groups,focusSegment)
+local function keepNearestNonOverlappingCornerGroups(groups,focusSegment,focusT)
   local previousVisible=state.arrowVisibleGroupKeys or {}
   local function saveVisible(list)
     local keys={}
@@ -1575,7 +1607,7 @@ local function keepNearestNonOverlappingCornerGroups(groups,focusSegment)
     return saveVisible(unchanged)
   end
 
-  local routeCount=#state.nodes
+  local routeMetrics=getArrowRouteMetrics()
   local candidates={}
   for _,group in ipairs(groups) do
     local candidate={
@@ -1584,7 +1616,7 @@ local function keepNearestNonOverlappingCornerGroups(groups,focusSegment)
       maxX=-math.huge,maxY=-math.huge,
     }
     candidate.routeGap,candidate.isCurrent=routeGapToCornerGroup(
-      group,focusSegment,routeCount,state.loopRoute)
+      group,focusSegment,focusT,routeMetrics)
 
     local nearestDepth=math.huge
     for _,marker in ipairs(group.markers) do
@@ -1626,7 +1658,7 @@ local function keepNearestNonOverlappingCornerGroups(groups,focusSegment)
 
   table.sort(candidates,function(a,b)
     if a.isCurrent~=b.isCurrent then return a.isCurrent end
-    if math.abs(a.routeGap-b.routeGap)>0.001 then
+    if a.routeGap~=b.routeGap then
       return a.routeGap<b.routeGap
     end
     if math.abs(a.depth-b.depth)>0.001 then return a.depth<b.depth end
@@ -1647,7 +1679,7 @@ local function keepNearestNonOverlappingCornerGroups(groups,focusSegment)
         OUTER_ARROW_ROUTE_HYSTERESIS
     end
 
-    if math.abs(candidate.routeGap-incumbent.routeGap)>0.001 then
+    if candidate.routeGap~=incumbent.routeGap then
       return candidate.routeGap<incumbent.routeGap
     end
     return candidate.depth<incumbent.depth
@@ -1797,11 +1829,12 @@ render.on('main.track.transparent', function()
       if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
         arrowHeading=velocity
       end
-      local arrowFocusSegment=select(1,findNearestSeg(
-        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true))
+      local arrowFocusSegment,arrowFocusT=findNearestSeg(
+        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
       state.arrowFocusSegment=arrowFocusSegment
       local outerCornerGroups=keepNearestNonOverlappingCornerGroups(
-        buildOuterCornerArrowGroups(visibleBoundaryIndices),arrowFocusSegment)
+        buildOuterCornerArrowGroups(visibleBoundaryIndices),
+        arrowFocusSegment,arrowFocusT)
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
