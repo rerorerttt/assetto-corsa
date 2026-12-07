@@ -239,13 +239,11 @@ local function validScreenPoint(point)
 end
 
 local function drawOpponentHealthBars(screen)
-  if not render or type(render.projectPoint) ~= "function" then return end
+  if not ui or type(ui.projectPoint) ~= "function" then return end
   local sim = ac.getSim()
   if not sim then return end
 
-  local uiState = ac.getUI()
-  local uiScale = math.max(0.1, safe(uiState and uiState.uiScale, 1))
-  -- projectPoint returns physical screen pixels; IMGUI coordinates are UI-scaled.
+  -- ui.projectPoint() returns IMGUI coordinates and applies uiScale itself.
   local width, panelHeight, barHeight = 112, 22, 7
 
   for carIndex = 1, sim.carsCount - 1 do
@@ -253,15 +251,17 @@ local function drawOpponentHealthBars(screen)
     local car = health and ac.getCar(carIndex) or nil
     if health and car and car.isActive and car.position then
       local boxHeight = safe(car.aabbSize and car.aabbSize.y, 1.4)
-      local lift = clamp(boxHeight * 0.72 + 0.9, 1.8, 3.2)
+      local boxCenterY = safe(car.aabbCenter and car.aabbCenter.y)
+      -- Position is model-space origin; place marker just above the AABB roof.
+      local roofHeight = boxCenterY + boxHeight * 0.5 + 0.35
       local worldPoint = vec3(
         car.position.x,
-        car.position.y + lift,
+        car.position.y + roofHeight,
         car.position.z)
-      local ok, projected = pcall(render.projectPoint, worldPoint)
+      local ok, projected = pcall(ui.projectPoint, worldPoint, true)
       if ok and validScreenPoint(projected) then
-        local x = projected.x / uiScale
-        local y = projected.y / uiScale
+        local x = projected.x
+        local y = projected.y
         local left = x - width * 0.5
         local top = y - panelHeight - 4
         if x >= -width and x <= screen.x + width and
@@ -327,6 +327,8 @@ local function drawDeathBanner(screen)
     rgbm(1, 0.88, 0.88, 1))
 end
 
+local drawPlayerHUD
+
 local function drawArmageddonScreenOverlay()
   if not runtime.active then return end
   local uiState = ac.getUI()
@@ -349,13 +351,13 @@ local function drawArmageddonScreenOverlay()
     -- Overlay failures must never interrupt the combat/control update.
     pcall(ui.endTransparentWindow)
   end
+
+  -- Draw our compact health widget only after AC and app UI has finished.
+  if drawPlayerHUD then drawPlayerHUD(screen) end
 end
 
-local function drawPlayerHUD(mode)
-  if not runtime.active or mode ~= "game" then return end
-
-  local uiState = ac.getUI()
-  local screen = uiState and uiState.windowSize or vec2(1920, 1080)
+drawPlayerHUD = function(screen)
+  if not runtime.active then return end
 
   local width, height = 226, 76
   if runtime.hudX == nil then
@@ -428,7 +430,6 @@ local function drawPlayerHUD(mode)
     -- Do not let a transient HUD drawing error interrupt vehicle control.
     pcall(ui.endTransparentWindow)
   end
-  return "finalize"
 end
 
 local function clearPairCooldowns()
@@ -837,8 +838,9 @@ function Armageddon.start(sim, helpers)
   if type(ac.onCarCollision) ~= "function" then
     return false, "CSP не предоставляет события столкновений"
   end
-  if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" then
-    return false, "CSP не предоставляет игровой HUD"
+  if type(ui) ~= "table" or type(ui.onUIFinale) ~= "function" or
+      type(ui.projectPoint) ~= "function" then
+    return false, "CSP не предоставляет финальную отрисовку HUD или проекцию UI"
   end
 
   runtime.active = true
@@ -872,13 +874,12 @@ function Armageddon.start(sim, helpers)
 
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
-  local hudOK, hudHook = pcall(ui.onExclusiveHUD, drawPlayerHUD, true)
-  if hudOK then runtime.hudHook = hudHook end
+  -- Use the non-exclusive final UI stage: it draws above AC without replacing its HUD.
   local finaleOK, finaleHook = pcall(ui.onUIFinale, drawArmageddonScreenOverlay)
   if finaleOK then runtime.hudFinaleHook = finaleHook end
-  if not runtime.collisionHook or not runtime.hudHook or not runtime.hudFinaleHook then
+  if not runtime.collisionHook or not runtime.hudFinaleHook then
     Armageddon.stop()
-    return false, "Не удалось включить регистрацию столкновений или игровой HUD"
+    return false, "Не удалось включить регистрацию столкновений или финальную отрисовку HUD"
   end
 
   logEvent("ARMAGEDDON_MODE_ON bots=%d route=%s",
@@ -923,9 +924,6 @@ function Armageddon.stop()
   end
   if runtime.nameTagHook and runtime.nameTagHook.dispose then
     pcall(runtime.nameTagHook.dispose, runtime.nameTagHook)
-  end
-  if runtime.hudHook and runtime.hudHook.dispose then
-    pcall(runtime.hudHook.dispose, runtime.hudHook)
   end
   if runtime.hudFinaleHook and runtime.hudFinaleHook.dispose then
     pcall(runtime.hudFinaleHook.dispose, runtime.hudFinaleHook)
