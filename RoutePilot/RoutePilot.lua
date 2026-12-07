@@ -1250,7 +1250,7 @@ function script.update(dt)
     if state.enabled and #state.nodes>=2 then
       if state.driftMode and Drift then
         -- Drift owns every AI control channel while active; no second writer.
-        Drift.updateAll(sim,dt,writeLog,teleportHome)
+        Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil,teleportHome)
       elseif Driver and ensureDriver() then
         local driveOrder={}
         for i=0,sim.carsCount-1 do
