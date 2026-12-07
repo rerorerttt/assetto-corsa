@@ -265,7 +265,9 @@ function Career.beginRound(gridCount)
   elseif hunterCount == 1 then
     plans[#plans + 1] = "ЛИЧНАЯ ОХОТА: " .. getDriver(loneHunter).name .. " будет преследовать Игрока."
   end
-  if rival then plans[#plans + 1] = "ЛИЧНАЯ ВРАЖДА: " .. rival.name .. " будет преследовать Игрока." end
+  if rival and not state.huntPlayer[rival.id] then
+    plans[#plans + 1] = "ЛИЧНАЯ ВРАЖДА: " .. rival.name .. " будет преследовать Игрока."
+  end
   if top <= 20 then
     plans[#plans + 1] = "ОХОТА ЗА РЕЙТИНГОМ: ближайшие конкуренты будут пытаться отобрать ваши позиции."
   else
