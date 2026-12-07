@@ -1760,7 +1760,9 @@ local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
 
     local startGap=groupStart-progressDistance
     local endGap=groupEnd-progressDistance
-    if endGap>=0.0 then
+    -- Do not keep drawing the bend after its start has passed the car.
+    -- The next bend becomes the new queue head immediately.
+    if startGap>=0.0 and endGap>=0.0 then
       candidates[#candidates+1]={
         group=group,startGap=startGap,endGap=endGap,
       }
