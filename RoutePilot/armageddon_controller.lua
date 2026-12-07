@@ -16,10 +16,9 @@ local ATTACK_SPEED_MIN = 30.0
 local ATTACK_SPEED_MAX = 56.0
 local KILL_BANNER_DURATION = 2.25
 local CRITICAL_HEALTH_THRESHOLD = 1.5
-local CRITICAL_ENGINE_LIFE_RATIO = 0.95
-local CRITICAL_BOT_SPEED_RATIO = 0.93
+local CRITICAL_RESTRICTOR_INCREASE = 2.0
+local CRITICAL_BOT_SPEED_RATIO = 0.97
 local FIRE_HEALTH_THRESHOLD = 1.2
-local FIRE_ENGINE_THRESHOLD = 300
 local WALL_ESCAPE_DURATION = 1.05
 local WALL_ESCAPE_COOLDOWN = 3.5
 local WALL_DETECTION_DISTANCE = 3.0
@@ -138,9 +137,9 @@ local function newBotState(carIndex, car)
     damage = 0,
     phase = "active",
     wait = 0,
-    engineLife = safe(car and car.engineLifeLeft, 1000),
-    originalEngineLife = safe(car and car.engineLifeLeft, 1000),
-    engineDamageApplied = 0,
+    originalRestrictor = clamp(safe(car and car.restrictor, 0), 0, 20),
+    restrictorApplied = false,
+    appliedRestrictor = nil,
     fireActive = false,
     fireAccum = 0,
     wallEscapeTimer = 0,
@@ -170,8 +169,8 @@ local function newBotState(carIndex, car)
   end
 end
 
-local function canWritePhysicsDamage()
-  if type(physics) ~= "table" or type(physics.setCarEngineLife) ~= "function" then
+local function canWritePhysicsChanges()
+  if type(physics) ~= "table" or type(physics.setCarRestrictor) ~= "function" then
     return false
   end
   if type(physics.allowed) == "function" then
@@ -181,50 +180,35 @@ local function canWritePhysicsDamage()
   return true
 end
 
-local function setEngineLife(carIndex, engineLife)
-  if not canWritePhysicsDamage() then return false end
-  local ok, result = pcall(physics.setCarEngineLife, carIndex, clamp(engineLife, 0, 1000))
-  return ok and result ~= false
-end
+local function applyCriticalRestrictor(carIndex, carState)
+  if not carState or carState.health > CRITICAL_HEALTH_THRESHOLD or
+      carState.restrictorApplied then return end
+  if not canWritePhysicsChanges() then return end
 
-local function applyEngineDamage(carIndex, amount)
-  local carState = carIndex == 0 and runtime.player or runtime.cars[carIndex]
-  if not carState then return end
-  local car = ac.getCar(carIndex)
-  local current = safe(carState.engineLife, safe(car and car.engineLifeLeft, 1000))
-  if car and type(car.engineLifeLeft) == "number" then
-    current = math.min(current, car.engineLifeLeft)
-  end
-  -- Minor and moderate hits affect only the Armageddon health counter.
-  -- Touch the native engine only after the car reaches critical health, and
-  -- apply one small, bounded reduction instead of stacking power loss per hit.
-  if carState.health <= CRITICAL_HEALTH_THRESHOLD and
-      safe(carState.engineDamageApplied) <= 0 then
-    local original = clamp(safe(carState.originalEngineLife, current), 0, 1000)
-    local criticalLife = math.min(current, original * CRITICAL_ENGINE_LIFE_RATIO)
-    carState.engineDamageApplied = math.max(0, current - criticalLife)
-    carState.engineLife = criticalLife
-    if carState.engineDamageApplied > 0 then
-      setEngineLife(carIndex, criticalLife)
-    end
-  else
-    carState.engineLife = current
-  end
+  local original = clamp(safe(carState.originalRestrictor, 0), 0, 20)
+  local restricted = clamp(original + CRITICAL_RESTRICTOR_INCREASE, 0, 20)
+  if restricted <= original then return end
 
-  if carState.health <= FIRE_HEALTH_THRESHOLD or
-      safe(carState.engineLife) <= FIRE_ENGINE_THRESHOLD then
-    carState.fireActive = true
+  local ok, result = pcall(physics.setCarRestrictor, carIndex, restricted)
+  if ok and result ~= false then
+    carState.restrictorApplied = true
+    carState.appliedRestrictor = restricted
+    logEvent("ARMAGEDDON_CRITICAL_RESTRICTOR car=%d original=%.2f applied=%.2f",
+      carIndex, original, restricted)
   end
 end
 
-local function restoreEngineLife(carIndex, carState)
-  if not carState or safe(carState.engineDamageApplied) <= 0 then return end
-  local original = clamp(safe(carState.originalEngineLife, 1000), 0, 1000)
-  setEngineLife(carIndex, original)
-  carState.engineLife = original
-  carState.engineDamageApplied = 0
-  carState.fireActive = false
-  carState.fireAccum = 0
+local function restoreRestrictor(carIndex, carState)
+  if not carState or not carState.restrictorApplied or
+      type(physics) ~= "table" or type(physics.setCarRestrictor) ~= "function" then
+    return
+  end
+  local original = clamp(safe(carState.originalRestrictor, 0), 0, 20)
+  local ok = pcall(physics.setCarRestrictor, carIndex, original)
+  if ok then
+    carState.restrictorApplied = false
+    carState.appliedRestrictor = nil
+  end
 end
 
 local function triggerKillBanner(victimIndex)
@@ -241,7 +225,7 @@ local function damageCar(carIndex, sourceIndex, amount)
   carState.hits = safe(carState.hits) + 1
   carState.damage = clamp(safe(carState.damage) + amount, 0, MAX_HEALTH)
   carState.health = clamp(MAX_HEALTH - carState.damage, 0, MAX_HEALTH)
-  applyEngineDamage(carIndex, amount)
+  applyCriticalRestrictor(carIndex, carState)
 
   logEvent("ARMAGEDDON_HIT target=%s source=%d damage=%.2f hits=%d health=%.1f engine=%.0f",
     carIndex == 0 and "PLAYER" or tostring(carIndex),
@@ -775,7 +759,10 @@ local function resetBotAfterRespawn(carIndex, carState)
   carState.hits = 0
   carState.health = MAX_HEALTH
   carState.damage = 0
-  restoreEngineLife(carIndex, carState)
+  restoreRestrictor(carIndex, carState)
+  local respawnedBot = ac.getCar(carIndex)
+  carState.originalRestrictor = clamp(safe(
+    respawnedBot and respawnedBot.restrictor, carState.originalRestrictor), 0, 20)
   carState.fireActive = false
   carState.fireAccum = 0
   carState.wallEscapeTimer = 0
@@ -817,7 +804,10 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
           carState.hits = 0
           carState.health = MAX_HEALTH
           carState.damage = 0
-          restoreEngineLife(0, carState)
+          restoreRestrictor(0, carState)
+          local respawnedPlayer = ac.getCar(0)
+          carState.originalRestrictor = clamp(safe(
+            respawnedPlayer and respawnedPlayer.restrictor, carState.originalRestrictor), 0, 20)
           carState.fireActive = false
           carState.fireAccum = 0
           carState.phase = "active"
@@ -1155,11 +1145,11 @@ function Armageddon.start(sim, helpers)
   runtime.active = true
   runtime.cars = {}
   local playerCar = ac.getCar(0)
-  local playerEngineLife = safe(playerCar and playerCar.engineLifeLeft, 1000)
+  local playerRestrictor = clamp(safe(playerCar and playerCar.restrictor, 0), 0, 20)
   runtime.player = {
     hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
-    engineLife = playerEngineLife, originalEngineLife = playerEngineLife,
-    engineDamageApplied = 0, fireActive = false, fireAccum = 0
+    originalRestrictor = playerRestrictor, restrictorApplied = false,
+    appliedRestrictor = nil, fireActive = false, fireAccum = 0
   }
   -- Clear any throttle/brake override left by the previous Armageddon controller
   -- version once, then leave the player's controls untouched during normal play.
@@ -1286,7 +1276,7 @@ function Armageddon.stop()
 
   for carIndex, carState in pairs(runtime.cars) do
     releaseControls(carIndex)
-    restoreEngineLife(carIndex, carState)
+    restoreRestrictor(carIndex, carState)
     if carState.wallEscapeMode and type(physics) == "table" and
         type(physics.setCarAutoShifter) == "function" then
       pcall(physics.setCarAutoShifter, carIndex, true)
@@ -1300,13 +1290,13 @@ function Armageddon.stop()
   if runtime.player.phase ~= "active" then
     releaseControls(0)
   end
-  restoreEngineLife(0, runtime.player)
+  restoreRestrictor(0, runtime.player)
 
   logEvent("ARMAGEDDON_MODE_OFF")
   runtime.active = false
   runtime.cars = {}
   runtime.player = { hits = 0, health = MAX_HEALTH, damage = 0, phase = "active", wait = 0,
-    engineLife = 1000, originalEngineLife = 1000, engineDamageApplied = 0, fireActive = false }
+    originalRestrictor = 0, restrictorApplied = false, appliedRestrictor = nil, fireActive = false }
   runtime.killBanner = nil
   runtime.fireEmitter = nil
   runtime.pairHitTimes = {}
