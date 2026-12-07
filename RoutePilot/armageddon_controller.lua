@@ -1689,7 +1689,7 @@ local function chooseCareerRivalTarget(carIndex, carState, car)
         if candidate and candidate.isActive then
           local gap = distance2(car.position, candidate.position)
           if gap <= 90 then
-            local cost = gap - bias + countAssignedAttackers(candidateIndex, carIndex) * 22.0
+            local cost = gap - bias
             if cost < bestCost then
               bestCost = cost
               bestIndex = candidateIndex
