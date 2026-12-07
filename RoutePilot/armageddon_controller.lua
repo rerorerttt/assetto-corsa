@@ -37,7 +37,6 @@ local runtime = {
   nameTagHook = nil,
   hudHook = nil,
   hudFinaleHook = nil,
-  renderHook = nil,
   hudX = nil,
   hudY = nil
 }
@@ -229,84 +228,72 @@ local function collisionCallback(carIndex)
   damageCar(otherIndex, carIndex)
 end
 
-local function normalize3(x, y, z)
-  local length = math.sqrt(x * x + y * y + z * z)
-  if length < 0.00001 then return vec3(0, 0, 1) end
-  return vec3(x / length, y / length, z / length)
+local function validScreenPoint(point)
+  if not point or type(point.x) ~= "number" or type(point.y) ~= "number" then
+    return false
+  end
+  return point.x == point.x and point.y == point.y and
+    point.x ~= math.huge and point.x ~= -math.huge and
+    point.y ~= math.huge and point.y ~= -math.huge and
+    math.abs(point.x) < 100000 and math.abs(point.y) < 100000
 end
 
-local function drawWorldHealthBar(car, health, carIndex, sim, isPlayer)
-  if not car or not car.isActive or not car.position or not health then return end
-  if type(render.rectangle) ~= "function" then return end
-
-  local boxHeight = safe(car.aabbSize and car.aabbSize.y, 1.4)
-  local boxCenterY = safe(car.aabbCenter and car.aabbCenter.y)
-  local roofHeight = boxCenterY + boxHeight * 0.5 + (isPlayer and 0.72 or 0.48)
-  local anchor = vec3(
-    car.position.x,
-    car.position.y + roofHeight,
-    car.position.z)
-
-  local camera = sim.cameraPosition
-  if not camera then return end
-  local facing = normalize3(
-    camera.x - anchor.x,
-    camera.y - anchor.y,
-    camera.z - anchor.z)
-
-  local cameraSide = sim.cameraSide or vec3(1, 0, 0)
-  local side = normalize3(cameraSide.x, 0, cameraSide.z)
-  local width = isPlayer and 1.85 or 1.6
-  local height = isPlayer and 0.17 or 0.145
-  local ratio = clamp(safe(health.health) / MAX_HEALTH, 0, 1)
-
-  -- World-space billboards are drawn from the render callback, not an app window.
-  -- They remain visible when the RoutePilot window is collapsed or hidden.
-  render.rectangle(anchor, facing, width, height,
-    rgbm(0.012, 0.015, 0.02, 0.88), true)
-
-  if ratio > 0 then
-    local fillWidth = width * ratio
-    local fillCenter = anchor
-      + side * (-(width - fillWidth) * 0.5)
-      + facing * 0.012
-    render.rectangle(fillCenter, facing, fillWidth, height * 0.62,
-      isPlayer and rgbm(1, 0.045, 0.025, 1) or rgbm(0.94, 0.035, 0.025, 1), true)
-  end
-
-  -- Small in-world counter keeps a zero-health opponent distinguishable.
-  if type(render.debugText) == "function" then
-    local labelPosition = anchor + sim.cameraUp * (height * 1.35) + facing * 0.018
-    local label = isPlayer
-      and string.format("PLAYER  %d/%d", health.health, MAX_HEALTH)
-      or string.format("BOT %02d  %d/%d", carIndex, health.health, MAX_HEALTH)
-    pcall(render.debugText, labelPosition, label, rgbm(1, 1, 1, 1), 0.42,
-      render.FontAlign and render.FontAlign.Center or nil)
-  end
-end
-
-local function drawWorldHealthBars()
-  if not runtime.active or not render then return end
+local function drawOpponentHealthBars(screen)
+  if not ui or type(ui.projectPoint) ~= "function" then return end
   local sim = ac.getSim()
   if not sim then return end
 
-  local ok = pcall(function()
-    local playerCar = ac.getCar(0)
-    if playerCar and runtime.player then
-      drawWorldHealthBar(playerCar, runtime.player, 0, sim, true)
-    end
+  -- ui.projectPoint() returns IMGUI coordinates and applies uiScale itself.
+  local width, panelHeight, barHeight = 112, 22, 7
 
-    for carIndex, health in pairs(runtime.cars) do
-      local car = ac.getCar(carIndex)
-      if health and car and car.isAIControlled then
-        drawWorldHealthBar(car, health, carIndex, sim, false)
+  for carIndex = 1, sim.carsCount - 1 do
+    local health = runtime.cars[carIndex]
+    local car = health and ac.getCar(carIndex) or nil
+    if health and car and car.isActive and car.position then
+      local boxHeight = safe(car.aabbSize and car.aabbSize.y, 1.4)
+      local boxCenterY = safe(car.aabbCenter and car.aabbCenter.y)
+      -- Position is model-space origin; place marker just above the AABB roof.
+      local roofHeight = boxCenterY + boxHeight * 0.5 + 0.35
+      local worldPoint = vec3(
+        car.position.x,
+        car.position.y + roofHeight,
+        car.position.z)
+      local ok, projected = pcall(ui.projectPoint, worldPoint, true)
+      if ok and validScreenPoint(projected) then
+        local x = projected.x
+        local y = projected.y
+        local left = x - width * 0.5
+        local top = y - panelHeight - 4
+        if x >= -width and x <= screen.x + width and
+            y >= -panelHeight and y <= screen.y + panelHeight then
+          local healthRatio = clamp(health.health / MAX_HEALTH, 0, 1)
+          local barLeft = left + 5
+          local barTop = top + 13
+          local barWidth = width - 10
+
+          -- Screen-space drawing keeps each bar flat and readable, while its
+          -- projected anchor follows the opponent's world position every frame.
+          ui.drawRectFilled(
+            vec2(left, top), vec2(left + width, top + panelHeight),
+            rgbm(0.012, 0.015, 0.02, 0.88), 3)
+          ui.drawRectFilled(
+            vec2(barLeft, barTop),
+            vec2(barLeft + barWidth, barTop + barHeight),
+            rgbm(0.36, 0.37, 0.39, 1), 2)
+          if healthRatio > 0 then
+            ui.drawRectFilled(
+              vec2(barLeft, barTop),
+              vec2(barLeft + barWidth * healthRatio, barTop + barHeight),
+              rgbm(0.94, 0.035, 0.025, 1), 2)
+          end
+          ui.dwriteDrawTextClipped(
+            string.format("BOT %02d   %d/%d", carIndex, health.health, MAX_HEALTH),
+            11, vec2(left + 4, top + 1), vec2(left + width - 4, top + 13),
+            ui.Alignment.Center, ui.Alignment.Center, false,
+            rgbm(1, 1, 1, 1))
+        end
       end
     end
-  end)
-
-  if not ok then
-    -- Rendering errors must not interrupt combat or vehicle control.
-    return
   end
 end
 
@@ -356,6 +343,7 @@ local function drawArmageddonScreenOverlay()
       ui.drawRectFilled(vec2(0, 0), screen, rgbm(0, 0, 0, 0.52))
     end
 
+    drawOpponentHealthBars(screen)
     drawDeathBanner(screen)
     ui.endTransparentWindow()
   end)
@@ -850,12 +838,9 @@ function Armageddon.start(sim, helpers)
   if type(ac.onCarCollision) ~= "function" then
     return false, "CSP не предоставляет события столкновений"
   end
-  if type(ui) ~= "table" or type(ui.onUIFinale) ~= "function" then
-    return false, "CSP не предоставляет финальную отрисовку HUD"
-  end
-  if type(render) ~= "table" or type(render.on) ~= "function" or
-      type(render.rectangle) ~= "function" then
-    return false, "CSP не предоставляет независимую от окна отрисовку 3D HUD"
+  if type(ui) ~= "table" or type(ui.onUIFinale) ~= "function" or
+      type(ui.projectPoint) ~= "function" then
+    return false, "CSP не предоставляет финальную отрисовку HUD или проекцию UI"
   end
 
   runtime.active = true
@@ -889,15 +874,12 @@ function Armageddon.start(sim, helpers)
 
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
-  -- The render callback is independent of the app window visibility.
-  local renderOK, renderHook = pcall(render.on, "main.root.transparent", drawWorldHealthBars)
-  if renderOK then runtime.renderHook = renderHook end
-  -- Keep death effects and the movable player panel in the final UI stage.
+  -- Use the non-exclusive final UI stage: it draws above AC without replacing its HUD.
   local finaleOK, finaleHook = pcall(ui.onUIFinale, drawArmageddonScreenOverlay)
   if finaleOK then runtime.hudFinaleHook = finaleHook end
-  if not runtime.collisionHook or not runtime.hudFinaleHook or not runtime.renderHook then
+  if not runtime.collisionHook or not runtime.hudFinaleHook then
     Armageddon.stop()
-    return false, "Не удалось включить столкновения, render HUD или финальную отрисовку"
+    return false, "Не удалось включить регистрацию столкновений или финальную отрисовку HUD"
   end
 
   logEvent("ARMAGEDDON_MODE_ON bots=%d route=%s",
@@ -946,9 +928,6 @@ function Armageddon.stop()
   if runtime.hudFinaleHook and runtime.hudFinaleHook.dispose then
     pcall(runtime.hudFinaleHook.dispose, runtime.hudFinaleHook)
   end
-  if runtime.renderHook and runtime.renderHook.dispose then
-    pcall(runtime.renderHook.dispose, runtime.renderHook)
-  end
 
   for carIndex, _ in pairs(runtime.cars) do
     releaseControls(carIndex)
@@ -973,7 +952,6 @@ function Armageddon.stop()
   runtime.nameTagHook = nil
   runtime.hudHook = nil
   runtime.hudFinaleHook = nil
-  runtime.renderHook = nil
 end
 
 function Armageddon.isActive()
