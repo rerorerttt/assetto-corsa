@@ -1260,8 +1260,8 @@ function script.update(dt)
   end
 end
 
--- Draw one solid, thick boundary stroke along the exact map boundary segment.
--- CSP render.debugLine has no width parameter, so a single quad is used instead.
+-- Draw one solid boundary stroke. The boundary center points are Catmull-Rom
+-- interpolated so corners are rounded without changing the recorded route data.
 local function drawThickBoundaryLine(a,b,color,width)
   local dx,dz=b.x-a.x,b.z-a.z
   local length=math.sqrt(dx*dx+dz*dz)
@@ -1273,6 +1273,50 @@ local function drawThickBoundaryLine(a,b,color,width)
     vec3(b.x-px,b.y,b.z-pz),
     vec3(a.x-px,a.y,a.z-pz),
     color)
+end
+
+local function boundaryNodeIndex(index,count)
+  if state.loopRoute then return ((index-1)%count)+1 end
+  return clamp(index,1,count)
+end
+
+local function getBoundaryPoint(index,side)
+  local count=#state.nodes
+  local i=boundaryNodeIndex(index,count)
+  local previous=state.nodes[boundaryNodeIndex(i-1,count)]
+  local current=state.nodes[i]
+  local following=state.nodes[boundaryNodeIndex(i+1,count)]
+  local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+  if flatDist(previous,following)<0.001 then
+    tx,tz=normalize2(following.x-current.x,following.z-current.z)
+  end
+  local left,right=boundsAt(i)
+  local offset=side=="left" and left or right
+  return vec3(current.x-tz*offset,current.y+0.05,current.z+tx*offset)
+end
+
+local function catmullRomPoint(p0,p1,p2,p3,t)
+  local t2,t3=t*t,t*t*t
+  local function axis(a,b,c,d)
+    return 0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t2+(-a+3*b-3*c+d)*t3)
+  end
+  return vec3(
+    axis(p0.x,p1.x,p2.x,p3.x),
+    axis(p0.y,p1.y,p2.y,p3.y),
+    axis(p0.z,p1.z,p2.z,p3.z))
+end
+
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,count)
+  local p0=getBoundaryPoint(index-1,side)
+  local p1=getBoundaryPoint(index,side)
+  local p2=getBoundaryPoint(nextIndex,side)
+  local p3=getBoundaryPoint(nextIndex+1,side)
+  local previous=p1
+  for step=1,6 do
+    local point=catmullRomPoint(p0,p1,p2,p3,step/6)
+    drawThickBoundaryLine(previous,point,color,width)
+    previous=point
+  end
 end
 
 -- 3D WORLD LINES.
@@ -1290,6 +1334,9 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
+    -- HDR red with alpha=1; OpaqueForced keeps the stroke solid in this
+    -- transparent render callback and lets CSP post-processing bloom it.
+    local GLOW_RED=rgbm(3.0,0.035,0.035,1)
     local seg=select(1,findNearestSeg(player.position,1))
     local fromI,toI=1,n
     if isRec then
@@ -1321,24 +1368,23 @@ render.on('main.track.transparent', function()
       count=count+1
       local node=state.nodes[i2]
       local nx=state.nodes[nextIndex]
-      local lx,lz=normalize2(nx.x-node.x,nx.z-node.z)
-      local al,ar=boundsAt(i2)
-      local bl,br=boundsAt(nextIndex)
       if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
         if isRec or state.showWorldLines then
           render.debugLine(vec3(node.x,node.y+0.05,node.z),vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
         end
-        local leftA=vec3(node.x-lz*al,node.y+0.05,node.z+lx*al)
-        local leftB=vec3(nx.x-lz*bl,nx.y+0.05,nx.z+lx*bl)
-        local rightA=vec3(node.x-lz*ar,node.y+0.05,node.z+lx*ar)
-        local rightB=vec3(nx.x-lz*br,node.y+0.05,nx.z+lx*br)
         if not state.showBounds and (isRec or state.showWorldLines) then
+          local leftA=getBoundaryPoint(i2,"left")
+          local leftB=getBoundaryPoint(nextIndex,"left")
+          local rightA=getBoundaryPoint(i2,"right")
+          local rightB=getBoundaryPoint(nextIndex,"right")
           render.debugLine(leftA,leftB,RED)
           render.debugLine(rightA,rightB,RED)
         end
         if state.showBounds then
-          drawThickBoundaryLine(leftA,leftB,RED,0.36)
-          drawThickBoundaryLine(rightA,rightB,RED,0.36)
+          render.setBlendMode(render.BlendMode.OpaqueForced)
+          drawSmoothBoundarySegment(i2,nextIndex,"left",GLOW_RED,0.36,n)
+          drawSmoothBoundarySegment(i2,nextIndex,"right",GLOW_RED,0.36,n)
+          render.setBlendMode(render.BlendMode.AlphaBlend)
         end
       end
       if i2==toI then break end
@@ -1347,6 +1393,7 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.Normal)
   end)
   if not ok then
+    render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
     writeLog("DRAW3D_ERROR"); flushLog()
   end
@@ -1858,7 +1905,7 @@ function windowMain(dt)
           writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
         end
         ui.sameLine(0,visualGap)
-        if stateButton("Границы",vec2(visualWidth,24),state.showBounds) then
+        if stateButton("Большие границы",vec2(visualWidth,24),state.showBounds) then
           state.showBounds=not state.showBounds
           uiPreferences.showBounds=state.showBounds
           writeLog("WORLD_BOUNDARIES %s",state.showBounds and "ON" or "OFF")
