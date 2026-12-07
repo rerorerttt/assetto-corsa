@@ -52,7 +52,7 @@ local storageCache = {}
 local state = {
   initialized = false, rounds = 0,
   drivers = {}, relations = {}, news = {}, plans = {},
-  gridIds = {}, huntPlayer = {}, lastReport = nil
+  gridIds = {}, huntPlayer = {}, lastReport = nil, rankHistory = {}
 }
 
 local function clamp(v, lo, hi)
@@ -143,6 +143,13 @@ local function initialize()
   if state.initialized then return end
   state.initialized = true
   state.rounds = storageValue("rounds", 0)
+  state.rankHistory = {}
+  for i = 1, 10 do
+    local rank = storageValue("rank_history_" .. i, 0)
+    if type(rank) == "number" and rank >= 1 and rank <= DRIVER_COUNT then
+      state.rankHistory[#state.rankHistory + 1] = rank
+    end
+  end
   state.lastReport = {
     rankBefore = storageValue("report_rank_before", 100),
     rankAfter = storageValue("report_rank_after", 100),
@@ -174,6 +181,10 @@ local function initialize()
     if item ~= "" then state.news[#state.news + 1] = item end
   end
   sortDrivers()
+  if #state.rankHistory == 0 then
+    state.rankHistory[1] = state.drivers[PLAYER_ID].rank
+    setStorage("rank_history_1", state.rankHistory[1])
+  end
   if #state.news == 0 then
     addNews("Открыт чемпионат: в рейтинге 100 сильнейших появился новый претендент — Игрок.")
     addNews("Лидеры уже следят за новичком. Пока он занимает последнее место.")
@@ -485,6 +496,11 @@ function Career.completeRound(results, carToDriver)
     or "нет результата"
   local detail = string.format("%s   •   Рейтинг %d → %d (%+d)   •   Уничтожено: %d   •   Выбытий: %d",
     placeText, ratingBefore, player.rating, playerDelta, playerKills, playerDeaths)
+  table.insert(state.rankHistory, 1, after)
+  while #state.rankHistory > 10 do table.remove(state.rankHistory) end
+  for i = 1, 10 do
+    setStorage("rank_history_" .. i, state.rankHistory[i] or 0)
+  end
   state.lastReport = {
     rankBefore = before, rankAfter = after,
     ratingBefore = ratingBefore, ratingAfter = player.rating,
@@ -600,7 +616,7 @@ function Career.getView()
     rounds = state.rounds, playerRank = state.drivers[PLAYER_ID].rank,
     playerRating = state.drivers[PLAYER_ID].rating, ranking = ranking,
     news = state.news, plans = state.plans, rivalries = rivalries,
-    lastReport = state.lastReport,
+    lastReport = state.lastReport, rankHistory = state.rankHistory,
     coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
   }
 end
