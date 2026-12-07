@@ -3533,7 +3533,9 @@ local function emitFireForCar(carIndex, car, carState, dt)
     car.position.y + math.max(0.55, safe(car.aabbCenter and car.aabbCenter.y) + 0.25),
     car.position.z + fz * 0.62)
   local velocity = car.velocity or vec3(0, 0, 0)
-  local flameVelocity = vec3(safe(velocity.x), safe(velocity.y) + 1.25, safe(velocity.z))
+  -- Blow the flame backward relative to the car's actual movement.
+  -- Keep the upward lift while reversing only the horizontal velocity.
+  local flameVelocity = vec3(-safe(velocity.x), safe(velocity.y) + 1.25, -safe(velocity.z))
   pcall(runtime.fireEmitter.emit, runtime.fireEmitter, position, flameVelocity, 4)
 end
 
