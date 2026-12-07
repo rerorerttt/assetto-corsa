@@ -1830,7 +1830,8 @@ local function drawCareerContract(screen)
     7, nil, 1.5 * scale)
   ui.drawRectFilled(vec2(left + 1 * scale, top + 5 * scale),
     vec2(left + 4 * scale, top + height - 5 * scale),
-    rgbm(0.24, 1.0, 0.43, 0.95), 2)
+    completed and rgbm(0.95, 0.63, 0.20, 1) or
+      (failed and rgbm(0.95, 0.24, 0.16, 1) or rgbm(0.24, 1.0, 0.43, 0.95)), 2)
   ui.dwriteDrawTextClipped("КАРЬЕРНЫЙ КОНТРАКТ  •  " .. tostring(contract.title),
     12.5 * scale,
     vec2(left + 13 * scale, top + 7 * scale),
