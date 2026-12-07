@@ -1982,7 +1982,8 @@ render.on('main.track.transparent', function()
           end
           state.arrowCornerGroups=allGroups
           state.arrowCornerGroupsMetrics=arrowMetrics
-                end
+          state.arrowVisibleGroupKeys={}
+        end
 
         local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
         outerCornerGroups=selectPathCornerGroups(
