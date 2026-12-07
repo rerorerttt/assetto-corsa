@@ -1455,7 +1455,8 @@ local OUTER_ARROW_GROUP_GAP=15.0
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
 -- discarded by a count or distance quota.
-local OUTER_ARROW_REVERSE_OVERLAP_DISTANCE=18.0
+-- Reject route sections whose forward arrow direction is opposite to the
+-- direction of the route segment currently acquired under the car.
 local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
 local OUTER_ARROW_PASSED_TAIL=45.0
 
@@ -1646,44 +1647,32 @@ local function routeGapToCornerGroup(group,progressDistance,metrics)
   return gap,false,endGap
 end
 
-local function groupsOverlapInOppositeDirections(nearGroup,farGroup)
-  local nearMarkers=nearGroup.markers or {}
-  local farMarkers=farGroup.markers or {}
-  local maxDistanceSq=OUTER_ARROW_REVERSE_OVERLAP_DISTANCE
-    *OUTER_ARROW_REVERSE_OVERLAP_DISTANCE
-
-  -- Compare actual world-space arrow paths and their forward tangents.
-  for nearIndex=1,#nearMarkers,2 do
-    local nearMarker=nearMarkers[nearIndex]
-    for farIndex=1,#farMarkers,2 do
-      local farMarker=farMarkers[farIndex]
-      local dx=nearMarker.point.x-farMarker.point.x
-      local dz=nearMarker.point.z-farMarker.point.z
-      if dx*dx+dz*dz<=maxDistanceSq then
-        local directionDot=nearMarker.tx*farMarker.tx
-          +nearMarker.tz*farMarker.tz
-        if directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT then
-          return true
-        end
-      end
-    end
-  end
-  return false
-end
-
-local function buildArrowReverseOverlapIndex(groups)
-  -- Geometry is static for a route revision, so calculate conflicting
-  -- group pairs once instead of comparing every marker every render frame.
+local function buildArrowGroupDirections(groups)
+  -- A group can contain many markers along a curved section. Its mean tangent
+  -- describes the direction in which that complete section is travelled.
+  -- This is cached with the static arrow geometry, not recalculated per frame.
   for _,group in ipairs(groups) do
-    group.reverseOverlapKeys={}
-  end
-  for i=1,#groups do
-    for j=i+1,#groups do
-      if groupsOverlapInOppositeDirections(groups[i],groups[j]) then
-        groups[i].reverseOverlapKeys[groups[j].key]=true
-        groups[j].reverseOverlapKeys[groups[i].key]=true
-      end
+    local directionX,directionZ=0.0,0.0
+    for _,marker in ipairs(group.markers or {}) do
+      directionX=directionX+marker.tx
+      directionZ=directionZ+marker.tz
     end
+    local magnitude=math.sqrt(directionX*directionX+directionZ*directionZ)
+    if magnitude<0.001 then
+      local index=group.peakIndex or group.firstIndex
+      local a=index and state.nodes[index] or nil
+      local b=index and segEnd(index) or nil
+      if a and b then
+        directionX,directionZ=normalize2(b.x-a.x,b.z-a.z)
+      else
+        directionX,directionZ=0.0,0.0
+      end
+    else
+      directionX=directionX/magnitude
+      directionZ=directionZ/magnitude
+    end
+    group.routeDirectionX=directionX
+    group.routeDirectionZ=directionZ
   end
 end
 
@@ -1691,8 +1680,12 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   local candidates={}
   local previous=state.arrowVisibleGroupKeys or {}
   local nextVisible={}
+  local focusStart=state.nodes[focusSegment]
+  local focusEnd=segEnd(focusSegment)
+  local focusTX,focusTZ=normalize2(
+    focusEnd.x-focusStart.x,focusEnd.z-focusStart.z)
   local segmentLength=metrics.lengths[focusSegment]
-    or flatDist(state.nodes[focusSegment],segEnd(focusSegment))
+    or flatDist(focusStart,focusEnd)
   local progressDistance=(metrics.cumulative[focusSegment] or 0.0)
     +segmentLength*clamp(focusT or 0.0,0.0,1.0)
 
@@ -1700,9 +1693,14 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     local gap,isCurrent,endGap=routeGapToCornerGroup(
       group,progressDistance,metrics)
     local wasVisible=previous[group.key]==true
+    local directionDot=(group.routeDirectionX or focusTX)*focusTX
+      +(group.routeDirectionZ or focusTZ)*focusTZ
+    local isOppositeDirection=
+      directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
 
-    -- Every nearby/upcoming group is admitted. Once shown, a group remains
-    -- locked until its final segment and the small exit tail are passed.
+    -- The current/previously entered section is never dropped before its end.
+    -- New sections are admitted only when they travel in the same general
+    -- direction as the currently acquired route segment.
     if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
       candidates[#candidates+1]={
         group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
@@ -1712,7 +1710,7 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
       candidates[#candidates+1]={
         group=group,gap=0.0,locked=true,
       }
-    elseif gap<math.huge then
+    elseif not isOppositeDirection and gap<math.huge then
       candidates[#candidates+1]={
         group=group,gap=gap,locked=false,
       }
@@ -1723,28 +1721,12 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  -- Keep every group unless a farther, not-yet-shown group occupies the
-  -- same physical area while its arrows point against the nearer group's
-  -- direction. Route distance is deliberately irrelevant to this test.
+  -- No proximity or overlap test: the only rejected groups are those
+  -- facing against the currently travelled route direction.
   local selected={}
-  local kept={}
   for _,candidate in ipairs(candidates) do
-    local confusing=false
-    if not candidate.locked then
-      for _,nearer in ipairs(kept) do
-        if nearer.group.reverseOverlapKeys
-            and nearer.group.reverseOverlapKeys[candidate.group.key] then
-          confusing=true
-          break
-        end
-      end
-    end
-
-    if not confusing then
-      selected[#selected+1]=candidate.group
-      kept[#kept+1]=candidate
-      nextVisible[candidate.group.key]=true
-    end
+    selected[#selected+1]=candidate.group
+    nextVisible[candidate.group.key]=true
   end
 
   state.arrowVisibleGroupKeys=nextVisible
@@ -1889,7 +1871,7 @@ render.on('main.track.transparent', function()
         -- segment and the small distance queue are evaluated each frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
           local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
-          buildArrowReverseOverlapIndex(allGroups)
+          buildArrowGroupDirections(allGroups)
           for _,group in ipairs(allGroups) do
             for _,marker in ipairs(group.markers) do
               marker.quads=makeChevronQuads(marker,0.36)
