@@ -205,8 +205,8 @@ local function restoreRestrictor(carIndex, carState)
     return
   end
   local original = clamp(safe(carState.originalRestrictor, 0), 0, 20)
-  local ok = pcall(physics.setCarRestrictor, carIndex, original)
-  if ok then
+  local ok, result = pcall(physics.setCarRestrictor, carIndex, original)
+  if ok and result ~= false then
     carState.restrictorApplied = false
     carState.appliedRestrictor = nil
   end
@@ -761,9 +761,6 @@ local function resetBotAfterRespawn(carIndex, carState)
   carState.health = MAX_HEALTH
   carState.damage = 0
   restoreRestrictor(carIndex, carState)
-  local respawnedBot = ac.getCar(carIndex)
-  carState.originalRestrictor = clamp(safe(
-    respawnedBot and respawnedBot.restrictor, carState.originalRestrictor), 0, 20)
   carState.fireActive = false
   carState.fireAccum = 0
   carState.wallEscapeTimer = 0
@@ -806,9 +803,6 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
           carState.health = MAX_HEALTH
           carState.damage = 0
           restoreRestrictor(0, carState)
-          local respawnedPlayer = ac.getCar(0)
-          carState.originalRestrictor = clamp(safe(
-            respawnedPlayer and respawnedPlayer.restrictor, carState.originalRestrictor), 0, 20)
           carState.fireActive = false
           carState.fireAccum = 0
           carState.phase = "active"
