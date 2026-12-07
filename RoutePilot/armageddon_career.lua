@@ -50,9 +50,9 @@ local styles = {
 
 local storageCache = {}
 local state = {
-  initialized = false, rounds = 0, playerRating = 650,
+  initialized = false, rounds = 0,
   drivers = {}, relations = {}, news = {}, plans = {},
-  gridIds = {}, huntPlayer = {}, roundSeed = 0
+  gridIds = {}, huntPlayer = {}
 }
 
 local function clamp(v, lo, hi)
@@ -186,7 +186,7 @@ end
 function Career.driverForSlot(slot)
   initialize()
   local order = sortDrivers()
-  local found, count = {}, 0
+  local count = 0
   for i = 1, #order do
     local id = order[i]
     if id ~= PLAYER_ID then
