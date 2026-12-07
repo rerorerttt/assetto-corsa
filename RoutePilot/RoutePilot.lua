@@ -1306,7 +1306,7 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
-local function drawSmoothBoundarySegment(index,nextIndex,side,bodyColor,glowColor,width)
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   local p0=getBoundaryPoint(index-1,side)
   local p1=getBoundaryPoint(index,side)
   local p2=getBoundaryPoint(nextIndex,side)
@@ -1314,13 +1314,10 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,bodyColor,glowColo
   local previous=p1
   for step=1,6 do
     local point=catmullRomPoint(p0,p1,p2,p3,step/6)
-    -- Keep the wide, fully opaque body, then use CSP's regular debug-line
-    -- renderer for the emissive center so bloom matches the other route lines.
-    drawThickBoundaryLine(previous,point,bodyColor,width)
-    render.debugLine(
-      vec3(previous.x,previous.y+0.012,previous.z),
-      vec3(point.x,point.y+0.012,point.z),
-      glowColor)
+    -- Match ordinary route boundaries: same debugLine renderer, color and
+    -- inherited transparent-pass blend state; the quad only widens the stroke.
+    drawThickBoundaryLine(previous,point,color,width)
+    render.debugLine(previous,point,color)
     previous=point
   end
 end
@@ -1340,9 +1337,6 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    -- HDR red with alpha=1; OpaqueForced keeps the stroke solid in this
-    -- transparent render callback and lets CSP post-processing bloom it.
-    local GLOW_RED=rgbm(3.0,0.035,0.035,1)
     local seg=select(1,findNearestSeg(player.position,1))
     local fromI,toI=1,n
     if isRec then
@@ -1387,10 +1381,8 @@ render.on('main.track.transparent', function()
           render.debugLine(rightA,rightB,RED)
         end
         if state.showBounds then
-          render.setBlendMode(render.BlendMode.OpaqueForced)
-          drawSmoothBoundarySegment(i2,nextIndex,"left",RED,GLOW_RED,0.36)
-          drawSmoothBoundarySegment(i2,nextIndex,"right",RED,GLOW_RED,0.36)
-          render.setBlendMode(render.BlendMode.AlphaBlend)
+          drawSmoothBoundarySegment(i2,nextIndex,"left",RED,0.36)
+          drawSmoothBoundarySegment(i2,nextIndex,"right",RED,0.36)
         end
       end
       if i2==toI then break end
@@ -1399,7 +1391,6 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.Normal)
   end)
   if not ok then
-    render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
     writeLog("DRAW3D_ERROR"); flushLog()
   end
