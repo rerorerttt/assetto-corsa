@@ -1625,7 +1625,8 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
     local blockedAhead = front < WALL_DETECTION_DISTANCE * 0.72
     local wallStuck = speed < 7.0 or
       (trackContact and speed < 12.0) or carState.stuckTime > 0.35 or front < 2.8
-    if (trackContact or blockedAhead) and wallStuck then
+    if ((trackContact or blockedAhead) and wallStuck) or
+        carState.stuckTime > 0.35 then
       beginWallEscape(carIndex, car, carState, front, left, right, rear)
       return runWallEscape(carIndex, car, carState, dt)
     end
