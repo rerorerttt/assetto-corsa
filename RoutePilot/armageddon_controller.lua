@@ -87,6 +87,9 @@ local runtime = {
   dialogue = nil,
   achievementBanner = nil,
   careerOpen = false,
+  debugSummaryOpen = false,
+  debugClockStart = nil,
+  debugClockBase = 0,
   careerFocusRank = nil,
   careerDriverByCarIndex = {},
   dialogueCooldownUntil = 0,
@@ -1179,17 +1182,50 @@ local function drawRoundResults(screen)
     end
   end
 
-  local buttonGap = 12 * scale
-  local buttonWidth = math.min(280 * scale, (panelWidth - 48 - buttonGap) * 0.5)
-  local buttonY = panelY + panelHeight - 62 * scale
-  ui.setCursor(vec2(panelX + (panelWidth - buttonWidth * 2 - buttonGap) * 0.5, buttonY))
-  if ui.button("КАРЬЕРА", vec2(buttonWidth, 44 * scale)) then
+  -- The career entry is the primary call-to-action: centered, oversized and
+  -- continuously breathing in both size and glow.
+  local pulseTime = runtime.debugSummaryOpen and os and type(os.clock) == "function"
+    and (runtime.debugClockBase + math.max(0, os.clock() - safe(runtime.debugClockStart, os.clock())))
+    or runtime.time
+  local pulse = 0.5 + 0.5 * math.sin(pulseTime * 4.0)
+  local buttonScale = 0.96 + pulse * 0.10
+  local careerWidth = math.min(420 * scale * buttonScale, panelWidth - 72 * scale)
+  local careerHeight = 62 * scale * buttonScale
+  local careerX = panelX + (panelWidth - careerWidth) * 0.5
+  local careerY = panelY + panelHeight - 116 * scale
+  local glow = (8 + pulse * 9) * scale
+  ui.drawRectFilled(
+    vec2(careerX - glow, careerY - glow * 0.65),
+    vec2(careerX + careerWidth + glow, careerY + careerHeight + glow * 0.65),
+    rgbm(0.08, 0.82, 0.22, 0.12 + pulse * 0.18), 16 * scale)
+  ui.drawRect(
+    vec2(careerX - glow * 0.35, careerY - glow * 0.25),
+    vec2(careerX + careerWidth + glow * 0.35, careerY + careerHeight + glow * 0.25),
+    rgbm(0.25, 1.0, 0.42, 0.28 + pulse * 0.40), 13 * scale, nil, 2 * scale)
+  ui.setCursor(vec2(careerX, careerY))
+  ui.pushStyleColor(ui.StyleColor.Button,
+    rgbm(0.055, 0.34 + pulse * 0.15, 0.12, 0.98))
+  ui.pushStyleColor(ui.StyleColor.ButtonHovered,
+    rgbm(0.08, 0.62 + pulse * 0.12, 0.20, 1.0))
+  ui.pushStyleColor(ui.StyleColor.ButtonActive,
+    rgbm(0.035, 0.25, 0.09, 1.0))
+  local openCareer = ui.button("КАРЬЕРА", vec2(careerWidth, careerHeight))
+  ui.popStyleColor(3)
+  if openCareer then
     runtime.careerOpen = true
     runtime.careerFocusRank = Career.getView().playerRank
   end
-  ui.sameLine(0, buttonGap)
-  if ui.button("ПРОДОЛЖИТЬ", vec2(buttonWidth, 44 * scale)) and restartRound then
-    restartRound()
+
+  local secondaryWidth = math.min(220 * scale, panelWidth - 72 * scale)
+  ui.setCursor(vec2(panelX + (panelWidth - secondaryWidth) * 0.5,
+    panelY + panelHeight - 43 * scale))
+  local secondaryLabel = runtime.debugSummaryOpen and "ЗАКРЫТЬ ТЕСТ" or "ПРОДОЛЖИТЬ"
+  if ui.button(secondaryLabel, vec2(secondaryWidth, 32 * scale)) then
+    if runtime.debugSummaryOpen then
+      Armageddon.closeAutoRound()
+    elseif restartRound then
+      restartRound()
+    end
   end
 end
 
@@ -1497,8 +1533,13 @@ local function drawCareerScreen(screen)
   local buttonWidth = math.min(340 * scale, rightWidth)
   ui.setCursor(vec2(rightX + (rightWidth - buttonWidth) * 0.5,
     panelY + panelHeight - 54 * scale))
-  if ui.button("ПРОДОЛЖИТЬ", vec2(buttonWidth, 42 * scale)) and restartRound then
-    restartRound()
+  local continueLabel = runtime.debugSummaryOpen and "К РЕЗУЛЬТАТАМ" or "ПРОДОЛЖИТЬ"
+  if ui.button(continueLabel, vec2(buttonWidth, 42 * scale)) then
+    if runtime.debugSummaryOpen then
+      runtime.careerOpen = false
+    elseif restartRound then
+      restartRound()
+    end
   end
 end
 
@@ -1644,7 +1685,10 @@ local function drawAchievementBanner(screen)
 end
 
 local function drawArmageddonScreenOverlay()
-  if not runtime.active then return end
+  if not runtime.active and not runtime.debugSummaryOpen then return end
+  if runtime.debugSummaryOpen and runtime.debugClockStart and os and type(os.clock) == "function" then
+    runtime.time = runtime.debugClockBase + math.max(0, os.clock() - runtime.debugClockStart)
+  end
   local uiState = ac.getUI()
   local screen = uiState and uiState.windowSize or vec2(1920, 1080)
   local summary = runtime.round and runtime.round.phase == "summary"
@@ -3314,6 +3358,9 @@ function Armageddon.start(sim, helpers)
   runtime.dialogue = nil
   runtime.achievementBanner = nil
   runtime.careerOpen = false
+  runtime.debugSummaryOpen = false
+  runtime.debugClockStart = nil
+  runtime.debugClockBase = 0
   runtime.careerFocusRank = nil
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
@@ -3424,6 +3471,125 @@ function Armageddon.start(sim, helpers)
   return true
 end
 
+local function ensureDebugSummaryHook()
+  if runtime.hudHook then return true end
+  if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" then
+    return false, "Постоянная отрисовка HUD недоступна"
+  end
+  local ok, hook = pcall(ui.onExclusiveHUD, function(mode)
+    if mode == "game" then drawArmageddonScreenOverlay() end
+    return false
+  end)
+  if not ok or not hook then
+    return false, "Не удалось открыть окно результатов"
+  end
+  runtime.hudHook = hook
+  return true
+end
+
+-- Dev-only career simulation. It updates the same persistent championship
+-- standings as a real round, but never touches car controls or physics.
+function Armageddon.autoRound()
+  if runtime.active then
+    return false, "Сначала выключите Armageddon"
+  end
+  local hookOK, hookError = ensureDebugSummaryHook()
+  if not hookOK then return false, hookError end
+
+  local participantCount = 99
+  local grid = Career.beginRound(participantCount)
+  local carToDriver = {}
+  local opponents = {}
+  for slot = 1, participantCount do
+    local driverId = grid and grid[slot] or Career.driverForSlot(slot)
+    if not driverId then
+      if runtime.hudHook and runtime.hudHook.dispose then
+        pcall(runtime.hudHook.dispose, runtime.hudHook)
+      end
+      runtime.hudHook = nil
+      return false, "Не удалось сформировать стартовую решётку карьеры"
+    end
+    carToDriver[slot] = driverId
+    opponents[#opponents + 1] = { index = slot, driverId = driverId }
+  end
+
+  -- A win is possible, otherwise the player receives a random place from 2 to 100.
+  local playerPlace = math.random(1, 100) <= 35 and 1 or math.random(2, 100)
+  for i = #opponents, 2, -1 do
+    local j = math.random(1, i)
+    opponents[i], opponents[j] = opponents[j], opponents[i]
+  end
+
+  local results = {}
+  local opponentCursor = 1
+  for place = 1, participantCount + 1 do
+    local points = (participantCount + 2 - place) * 85 + math.random(0, 35)
+    if place == playerPlace then
+      results[#results + 1] = {
+        index = 0, name = Career.getDriverName(1), points = points,
+        kills = playerPlace == 1 and math.random(3, 7) or math.random(0, 4),
+        heals = math.random(0, 2), deaths = math.random(0, 3),
+        playerKills = math.random(0, 3), revengeKills = math.random(0, 1),
+        bountyKills = math.random(0, 1), bestSurvival = math.random(25, 180)
+      }
+    else
+      local opponent = opponents[opponentCursor]
+      opponentCursor = opponentCursor + 1
+      results[#results + 1] = {
+        index = opponent.index, name = Career.getDriverName(opponent.driverId),
+        points = points, kills = math.random(0, place <= 8 and 6 or 3),
+        heals = math.random(0, 2), deaths = math.random(0, 3),
+        playerKills = 0, revengeKills = 0, bountyKills = 0,
+        bestSurvival = math.random(15, 180)
+      }
+    end
+  end
+
+  local round = newRoundState()
+  round.phase = "summary"
+  round.elapsed = ROUND_DURATION
+  round.results = results
+  round.commentary = chooseRoundBanter(results)
+  round.careerApplied = true
+  runtime.round = round
+  runtime.careerOpen = false
+  runtime.careerFocusRank = Career.getView().playerRank
+  runtime.debugSummaryOpen = true
+  runtime.debugClockStart = os and type(os.clock) == "function" and os.clock() or nil
+  runtime.debugClockBase = runtime.time
+
+  local careerOK, careerError = pcall(Career.completeRound, results, carToDriver)
+  if not careerOK then
+    runtime.debugSummaryOpen = false
+    if runtime.hudHook and runtime.hudHook.dispose then
+      pcall(runtime.hudHook.dispose, runtime.hudHook)
+    end
+    runtime.hudHook = nil
+    runtime.round = newRoundState()
+    return false, "Ошибка расчёта карьеры: " .. tostring(careerError)
+  end
+
+  addRoundHighlight(string.format("АВТОРАУНД: игрок занял %d-е место из 100", playerPlace), 8)
+  addRoundHighlight("ТЕСТОВЫЙ ЗАЕЗД: результаты сгенерированы для всей карьерной сетки", 5)
+  addRoundAwards(results)
+  logEvent("ARMAGEDDON_AUTO_ROUND place=%d participants=%d", playerPlace, #results)
+  return true, playerPlace
+end
+
+function Armageddon.closeAutoRound()
+  if not runtime.debugSummaryOpen then return false end
+  runtime.debugSummaryOpen = false
+  runtime.debugClockStart = nil
+  runtime.careerOpen = false
+  runtime.careerFocusRank = nil
+  if not runtime.active and runtime.hudHook and runtime.hudHook.dispose then
+    pcall(runtime.hudHook.dispose, runtime.hudHook)
+    runtime.hudHook = nil
+  end
+  runtime.round = newRoundState()
+  return true
+end
+
 local function emitFireForCar(carIndex, car, carState, dt)
   if not runtime.fireEmitter or not carState or not carState.fireActive or
       not car or not car.isActive or not car.position then return end
@@ -3497,7 +3663,7 @@ function Armageddon.update(sim, dt)
 end
 
 function Armageddon.stop()
-  if not runtime.active then return end
+  if not runtime.active and not runtime.debugSummaryOpen then return end
 
   if runtime.collisionHook and runtime.collisionHook.dispose then
     pcall(runtime.collisionHook.dispose, runtime.collisionHook)
