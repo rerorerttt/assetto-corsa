@@ -82,7 +82,7 @@ local runtime = {
     commentary = nil, eventType = nil, eventText = nil, eventUntil = 0,
     eventTargetIndex = nil, eventReward = 150, nextEventAt = 26,
     eventsStarted = 0, doublePointsUntil = 0, difficultyPressure = 1.0,
-    difficultyTimer = 1.0, commentary = nil
+    difficultyTimer = 1.0
   }
 }
 
@@ -158,7 +158,7 @@ local function newRoundState()
     commentary = nil, eventType = nil, eventText = nil, eventUntil = 0,
     eventTargetIndex = nil, eventReward = 150, nextEventAt = 26,
     eventsStarted = 0, doublePointsUntil = 0, difficultyPressure = 1.0,
-    difficultyTimer = 1.0, commentary = nil
+    difficultyTimer = 1.0
   }
 end
 
@@ -1705,6 +1705,85 @@ local function addRoundAwards(results)
     addRoundHighlight(string.format("КОНТРАКТНЫЙ ОХОТНИК: %s — %d контракта",
       mostBountyKills.name, mostBountyKills.bountyKills), 6)
   end
+end
+
+local function selectRoundLeader(sim)
+  local bestIndex, bestScore = nil, -math.huge
+  for index, entry in pairs(runtime.round.scores or {}) do
+    if targetIsAvailable(index) then
+      local car = ac.getCar(index)
+      if car and car.isActive then
+        local score = safe(entry.points) + safe(entry.kills) * 18
+        if score > bestScore then
+          bestScore, bestIndex = score, index
+        end
+      end
+    end
+  end
+  return bestIndex
+end
+
+local function updateRoundEvents(sim)
+  local round = runtime.round
+  if round.eventType ~= nil and runtime.time >= safe(round.eventUntil) then
+    round.eventType = nil
+    round.eventTargetIndex = nil
+    round.eventText = nil
+  end
+
+  if runtime.time < safe(round.nextEventAt) or
+      runtime.time >= ROUND_DURATION - 18 then return end
+
+  round.eventsStarted = safe(round.eventsStarted) + 1
+  round.nextEventAt = runtime.time + 46
+  if round.eventsStarted % 2 == 1 then
+    local targetIndex = selectRoundLeader(sim)
+    if targetIndex ~= nil then
+      local target = ac.getCar(targetIndex)
+      local name = getDriverName(targetIndex, target)
+      round.eventType = "bounty"
+      round.eventTargetIndex = targetIndex
+      round.eventReward = round.eventsStarted >= 3 and 200 or 150
+      round.eventUntil = runtime.time + 26
+      round.eventText = "ОХОТА НА ЛИДЕРА: " .. name ..
+        "  •  НАГРАДА +" .. tostring(round.eventReward)
+      addRoundHighlight(round.eventText, 6)
+      logEvent("ARMAGEDDON_EVENT type=BOUNTY target=%d reward=%d",
+        targetIndex, round.eventReward)
+    end
+  else
+    round.eventType = "double"
+    round.eventTargetIndex = nil
+    round.doublePointsUntil = runtime.time + 18.0
+    round.eventUntil = round.doublePointsUntil
+    round.eventText = "ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!"
+    addRoundHighlight(round.eventText, 6)
+    logEvent("ARMAGEDDON_EVENT type=DOUBLE_POINTS duration=18")
+  end
+end
+
+local function updateAdaptiveDifficulty(dt)
+  local round = runtime.round
+  round.difficultyTimer = safe(round.difficultyTimer) - dt
+  if round.difficultyTimer > 0 then return end
+  round.difficultyTimer = 1.5
+
+  local player = round.scores and round.scores[0]
+  local targetPressure = 1.0
+  if player then
+    local advantage = safe(player.kills) - safe(player.deaths)
+    if player.kills >= 3 and advantage >= 2 then
+      targetPressure = 1.16 + clamp((advantage - 2) * 0.015, 0, 0.06)
+    elseif player.deaths >= 3 and advantage <= -2 then
+      targetPressure = 0.96
+    elseif advantage >= 2 then
+      targetPressure = 1.08
+    end
+  end
+
+  local current = safe(round.difficultyPressure, 1.0)
+  round.difficultyPressure = clamp(current +
+    (targetPressure - current) * 0.32, 0.94, 1.22)
 end
 
 local function beginRoundEnd(sim)
