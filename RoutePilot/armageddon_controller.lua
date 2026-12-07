@@ -2460,8 +2460,12 @@ local function updateRoundFreeze(sim, dt)
       round.commentary = chooseRoundBanter(round.results)
       addRoundAwards(round.results)
       if not round.careerApplied then
-        pcall(Career.completeRound, round.results, runtime.careerDriverByCarIndex)
+        local careerOK, careerError = pcall(
+          Career.completeRound, round.results, runtime.careerDriverByCarIndex)
         round.careerApplied = true
+        if not careerOK then
+          logEvent("ARMAGEDDON_CAREER_UPDATE_FAILED error=%s", tostring(careerError))
+        end
       end
       runtime.careerOpen = false
       round.phase = "summary"
