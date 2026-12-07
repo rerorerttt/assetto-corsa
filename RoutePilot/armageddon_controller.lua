@@ -90,7 +90,8 @@ local runtime = {
   careerOpen = false,
   careerFocusRank = nil,
   careerPopup = nil,
-  careerLastNews = nil,
+  careerPopupQueue = {},
+  careerNewsSnapshot = {},
   careerDriverByCarIndex = {},
   dialogueCooldownUntil = 0,
   driftTime = 0,
@@ -1750,8 +1751,16 @@ local function drawCareerNewsPopup(screen)
   local popup = runtime.careerPopup
   if not popup then return end
   local age = runtime.time - safe(popup.startedAt)
-  if age < 0 or age >= safe(popup.duration, 7.0) then
+  if age < 0 then return end
+  if age >= safe(popup.duration, 7.0) then
     runtime.careerPopup = nil
+    if runtime.careerPopupQueue and #runtime.careerPopupQueue > 0 then
+      runtime.careerPopup = {
+        text = table.remove(runtime.careerPopupQueue, 1),
+        startedAt = runtime.time,
+        duration = 7.0
+      }
+    end
     return
   end
 
@@ -1792,13 +1801,33 @@ local function updateCareerNewsPopup()
   if not runtime.active then return end
   local ok, view = pcall(Career.getView)
   if not ok or type(view) ~= "table" or type(view.news) ~= "table" then return end
-  local latest = view.news[1]
-  if latest and latest ~= runtime.careerLastNews then
-    runtime.careerLastNews = latest
+  local oldCounts = {}
+  for i = 1, #(runtime.careerNewsSnapshot or {}) do
+    local message = runtime.careerNewsSnapshot[i]
+    oldCounts[message] = (oldCounts[message] or 0) + 1
+  end
+  local fresh = {}
+  for i = 1, #view.news do
+    local message = view.news[i]
+    if oldCounts[message] and oldCounts[message] > 0 then
+      oldCounts[message] = oldCounts[message] - 1
+    else
+      fresh[#fresh + 1] = message
+    end
+  end
+  runtime.careerNewsSnapshot = {}
+  for i = 1, #view.news do
+    runtime.careerNewsSnapshot[i] = view.news[i]
+  end
+  for i = #fresh, 1, -1 do
+    runtime.careerPopupQueue[#runtime.careerPopupQueue + 1] = fresh[i]
+  end
+  if not runtime.careerPopup and #runtime.careerPopupQueue > 0 then
     runtime.careerPopup = {
-      text = latest, startedAt = runtime.time, duration = 7.0
+      text = table.remove(runtime.careerPopupQueue, 1),
+      startedAt = runtime.time,
+      duration = 7.0
     }
-    logEvent("ARMAGEDDON_CAREER_POPUP text=%s", tostring(latest))
   end
 end
 
@@ -3022,7 +3051,10 @@ restartRound = function()
   runtime.round.scores[0].name = Career.getDriverName(1)
   runtime.round.careerContract = Career.getActiveContract()
   local currentCareerView = Career.getView()
-  runtime.careerLastNews = currentCareerView.news and currentCareerView.news[1] or runtime.careerLastNews
+  runtime.careerNewsSnapshot = {}
+  for i = 1, #(currentCareerView.news or {}) do
+    runtime.careerNewsSnapshot[i] = currentCareerView.news[i]
+  end
   releaseControls(0)
   logEvent("ARMAGEDDON_ROUND_RESTART bots=%d protection=%.1f",
     #runtime.aiOrder, PLAYER_PROTECTION_TIME)
@@ -3654,8 +3686,12 @@ function Armageddon.start(sim, helpers)
 
   runtime.round.careerContract = Career.getActiveContract()
   local initialCareerView = Career.getView()
-  runtime.careerLastNews = initialCareerView.news and initialCareerView.news[1] or nil
+  runtime.careerNewsSnapshot = {}
+  for i = 1, #(initialCareerView.news or {}) do
+    runtime.careerNewsSnapshot[i] = initialCareerView.news[i]
+  end
   runtime.careerPopup = nil
+  runtime.careerPopupQueue = {}
 
   loadCombatGifPlayers()
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
@@ -3814,7 +3850,8 @@ function Armageddon.stop()
   runtime.achievementBanner = nil
   runtime.careerOpen = false
   runtime.careerPopup = nil
-  runtime.careerLastNews = nil
+  runtime.careerPopupQueue = {}
+  runtime.careerNewsSnapshot = {}
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
