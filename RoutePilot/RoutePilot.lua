@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.20 (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.21 Armageddon (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -24,6 +24,11 @@ local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
+local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
+if not okArmageddon or type(Armageddon) ~= "table" or
+    type(Armageddon.start) ~= "function" or type(Armageddon.update) ~= "function" then
+  Armageddon = nil
+end
 
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
@@ -90,7 +95,7 @@ local state = {
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
-  selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
+  armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
 local function invalidateArrowCornerCache()
@@ -152,6 +157,15 @@ local function stopDriftMode(reason)
   state.p={}
   state.status=reason or "Drift Mode: остановлен"
   writeLog("DRIFT_MODE_OFF reason=%s",tostring(reason or "user"))
+  flushLog()
+end
+local function stopArmageddonMode(reason)
+  if not state.armageddonMode then return end
+  state.armageddonMode=false
+  if Armageddon and Armageddon.stop then pcall(Armageddon.stop) end
+  if state.selectedMode=="Armageddon" then state.selectedMode="Race" end
+  state.status=reason or "Armageddon: остановлен"
+  writeLog("ARMAGEDDON_MODE_OFF reason=%s",tostring(reason or "user"))
   flushLog()
 end
 local function invalidateDriftPath()
@@ -378,6 +392,7 @@ local function saveLine()
 end
 local function loadLine()
   if state.recBounds then finishBoundsRecording() end
+  stopArmageddonMode("Armageddon остановлен: маршрут перезагружен")
   stopDriftMode("Drift Mode остановлен: маршрут перезагружен")
   invalidateDriftPath()
   local loaded=nil
@@ -662,7 +677,7 @@ end
 -- point near the beginning, preserving the recorded forward direction.
 -- This is shared by normal driving and Drift Mode.
 local function tryEndTeleport(sim,dt)
-  if state.loopRoute or not state.loaded or #state.nodes<2 or
+  if state.armageddonMode or state.loopRoute or not state.loaded or #state.nodes<2 or
      type(physics)~="table" or type(physics.setAICarPosition)~="function" then return end
   state.endTeleportCooldown=state.endTeleportCooldown or {}
   local metrics=state.endRouteMetrics
@@ -1098,6 +1113,7 @@ local function addPoint(pos)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=-width*0.5,width*0.5
 end
 local function startBoundsRecording(player)
+  stopArmageddonMode("Armageddon остановлен: запись границ")
   stopDriftMode("Drift Mode остановлен: запись границ")
   invalidateDriftPath()
   if #state.nodes<2 then state.status="Сначала запишите линию ИИ"; return end
@@ -1186,6 +1202,7 @@ function script.update(dt)
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
       if state.recBounds then finishBoundsRecording() end
+      stopArmageddonMode("Armageddon остановлен: смена трассы")
       stopDriftMode("Drift Mode остановлен: смена трассы")
       invalidateDriftPath()
       state.activeTrackTag=currentTrackTag
@@ -1199,7 +1216,7 @@ function script.update(dt)
     end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    if state.enabled and state.loaded and #state.nodes>=2 then
+    if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode then
       trySpawnTeleport(sim,dt)
     end
     if state.enabled and state.loaded and #state.nodes>=2 then
@@ -1258,7 +1275,11 @@ function script.update(dt)
 
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
-    if state.enabled and #state.nodes>=2 then
+    if state.armageddonMode and Armageddon then
+      -- Armageddon owns its own AI and player-death control channels.
+      -- Race and Drift controllers are not called while this mode is active.
+      Armageddon.update(sim,dt)
+    elseif state.enabled and #state.nodes>=2 then
       if state.driftMode and Drift then
         -- Drift owns every AI control channel while active; no second writer.
         Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil,teleportHome)
@@ -2104,12 +2125,13 @@ end
 local MODE_BANNERS = {
   {id="Race", label="RACE", file="Race.jpg", enabled=true},
   {id="Drift", label="DRIFT", file="Drift.jpg", enabled=true},
-  {id="Armageddon", label="ARMAGEDDON", file="Armageddon.jpg", enabled=false},
+  {id="Armageddon", label="ARMAGEDDON", file="Armageddon.jpg", enabled=true},
 }
 local MODE_BANNER_ASPECT_FALLBACK = 868/375
 
 local function selectMode(modeID)
   if modeID=="Race" then
+    stopArmageddonMode("Race Mode: активен")
     stopDriftMode("Race Mode: активен")
     state.selectedMode="Race"
     state.status="Race Mode: активен"
@@ -2118,7 +2140,49 @@ local function selectMode(modeID)
     return true
   end
 
+  if modeID=="Armageddon" then
+    if state.armageddonMode then
+      state.selectedMode="Armageddon"
+      return true
+    end
+    if state.recLine then
+      state.status="Сначала завершите запись линии"
+      return false
+    end
+    if state.recBounds then finishBoundsRecording() end
+    stopDriftMode("Drift Mode остановлен: запуск Armageddon")
+    for idx in pairs(state.p) do releaseCar(idx) end
+    state.p={}
+    if not Armageddon then
+      state.status="Armageddon: модуль контроллера недоступен"
+      writeLog("ARMAGEDDON_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
+      flushLog()
+      return false
+    end
+    local started,reason=Armageddon.start(ac.getSim(),{
+      buildSpawnRouteMetrics=buildSpawnRouteMetrics,
+      sampleSpawnRoute=sampleSpawnRoute,
+      findRouteDistanceAtPosition=findRouteDistanceAtPosition,
+      spotIsClear=spotIsClear,
+      log=writeLog,
+    })
+    if started then
+      state.driftMode=false
+      state.armageddonMode=true
+      state.selectedMode="Armageddon"
+      state.status="Armageddon: охота началась"
+      writeLog("ARMAGEDDON_MODE_ON")
+      flushLog()
+      return true
+    end
+    state.status="Armageddon: "..tostring(reason or "не удалось запустить")
+    writeLog("ARMAGEDDON_ENABLE_FAIL reason=%s",tostring(reason))
+    flushLog()
+    return false
+  end
+
   if modeID~="Drift" then return false end
+  stopArmageddonMode("Armageddon остановлен: запуск Drift Mode")
   if state.driftMode then
     state.selectedMode="Drift"
     return true
@@ -2160,7 +2224,6 @@ local function selectMode(modeID)
   flushLog()
   return false
 end
-
 local function ensureModeBannerAssets()
   if state.modeBannerAssetsLoaded then return end
   local appRoot=""
@@ -2370,6 +2433,7 @@ function windowMain(dt)
         local pairGap=4
         if stateButton("Закольцовка",vec2(ui.availableSpaceX(),26),state.loopRoute) then
           if state.recBounds then finishBoundsRecording() end
+          stopArmageddonMode("Armageddon остановлен: изменена замкнутость маршрута")
           stopDriftMode("Drift Mode остановлен: изменена замкнутость маршрута")
           invalidateDriftPath()
           if state.loopRoute then
@@ -2390,6 +2454,7 @@ function windowMain(dt)
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
         if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
+            stopArmageddonMode("Armageddon остановлен: запись линии")
             stopDriftMode("Drift Mode остановлен: запись линии")
             invalidateDriftPath()
           end
@@ -2469,6 +2534,7 @@ function windowMain(dt)
         if ui.button("Загрузить",vec2(actionWidth,24)) then loadLine() end
         ui.sameLine(0,actionGap)
         if ui.button("Очистить",vec2(actionWidth,24)) then
+          stopArmageddonMode("Armageddon остановлен: маршрут очищен")
           if state.driftMode and Drift then Drift.releaseAll() end
           state.driftMode=false
           state.selectedMode="Race"
@@ -2539,6 +2605,7 @@ function windowMain(dt)
 end
 if ac.onRelease then
   ac.onRelease(function()
+    if Armageddon then pcall(Armageddon.stop) end
     if Drift then Drift.releaseAll() end
     for idx in pairs(state.p) do releaseCar(idx) end
     if ui.unloadImage then
