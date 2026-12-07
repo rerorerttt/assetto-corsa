@@ -1363,6 +1363,8 @@ local function resetBotAfterRespawn(carIndex, carState)
   carState.targetRefresh = 0
   carState.brakeHold = 0
   carState.retireTimer = 0
+  carState.lastX = nil
+  carState.lastZ = nil
   startParticipantLife(carIndex)
   if physics and physics.setAIAggression then
     pcall(physics.setAIAggression, carIndex, 0.95)
@@ -1397,6 +1399,10 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
           carState.fireAccum = 0
           carState.phase = "active"
           carState.wait = 0
+          carState.flipTimer = 0
+          carState.stuckTime = 0
+          carState.lastX = nil
+          carState.lastZ = nil
           runtime.playerProtection = PLAYER_PROTECTION_TIME
           releaseControls(0)
           logEvent("ARMAGEDDON_RESPAWN car=PLAYER protection=%.1f", PLAYER_PROTECTION_TIME)
