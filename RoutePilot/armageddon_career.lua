@@ -229,7 +229,7 @@ function Career.beginRound(gridCount)
       if d and d.rank <= 35 and d.style ~= "Одиночка" then eligible[#eligible + 1] = id end
     end
   end
-  if shouldHunt and #eligible > 0 then
+  if shouldHunt and #eligible >= 2 then
     local count = math.min(#eligible, math.random(2, 3))
     for i = #eligible, 2, -1 do
       local j = math.random(i)
@@ -237,6 +237,9 @@ function Career.beginRound(gridCount)
     end
     for i = 1, count do state.huntPlayer[eligible[i]] = true end
     addNews(string.format("%d гонщика объединились: они хотят выбить Игрока из рейтинговой гонки.", count))
+  elseif shouldHunt and #eligible == 1 then
+    state.huntPlayer[eligible[1]] = true
+    addNews(getDriver(eligible[1]).name .. " начал личную охоту на Игрока.")
   end
 
   local top = state.drivers[PLAYER_ID].rank
@@ -252,8 +255,15 @@ function Career.beginRound(gridCount)
   end
 
   local plans = {}
-  if next(state.huntPlayer) then
+  local hunterCount, loneHunter = 0, nil
+  for id in pairs(state.huntPlayer) do
+    hunterCount = hunterCount + 1
+    loneHunter = id
+  end
+  if hunterCount >= 2 then
     plans[#plans + 1] = "КОАЛИЦИЯ: несколько соперников будут искать возможность атаковать Игрока."
+  elseif hunterCount == 1 then
+    plans[#plans + 1] = "ЛИЧНАЯ ОХОТА: " .. getDriver(loneHunter).name .. " будет преследовать Игрока."
   end
   if rival then plans[#plans + 1] = "ЛИЧНАЯ ВРАЖДА: " .. rival.name .. " будет преследовать Игрока." end
   if top <= 20 then
