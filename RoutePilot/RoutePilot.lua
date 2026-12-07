@@ -1452,19 +1452,12 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
--- Visibility uses a small ordered queue of route bends. Sharp corners receive
--- a short preview range; mild curves remain visible much farther ahead.
-local OUTER_ARROW_MIN_AHEAD_BASE=45.0
-local OUTER_ARROW_MIN_AHEAD_SPEED=0.55
-local OUTER_ARROW_MAX_MIN_AHEAD=85.0
+-- Only two horizons and two group limits: short for sharp bends, long for
+-- gentle curves. The current nearest route segment determines the queue.
 local OUTER_ARROW_SHARP_CURVATURE=0.0035
-local OUTER_ARROW_SHARP_LOOKAHEAD_BASE=260.0
-local OUTER_ARROW_SHARP_LOOKAHEAD_SPEED=4.0
-local OUTER_ARROW_SHARP_MAX_LOOKAHEAD=480.0
-local OUTER_ARROW_MILD_LOOKAHEAD_BASE=850.0
-local OUTER_ARROW_MILD_LOOKAHEAD_SPEED=12.0
-local OUTER_ARROW_MILD_MAX_LOOKAHEAD=1500.0
-local OUTER_ARROW_MAX_SHARP_GROUPS=2
+local OUTER_ARROW_SHARP_LOOKAHEAD=420.0
+local OUTER_ARROW_MILD_LOOKAHEAD=1400.0
+local OUTER_ARROW_MAX_SHARP_GROUPS=1
 local OUTER_ARROW_MAX_MILD_GROUPS=4
 
 local function getArrowRouteMetrics()
@@ -1505,121 +1498,6 @@ local function getArrowRouteMetrics()
   }
   state.arrowRouteMetrics=cached
   return cached
-end
-
-local function arrowSegmentAtDistance(distance,metrics)
-  if not metrics or metrics.segmentTotal<1 or metrics.total<0.001 then return nil end
-  local target=distance
-  if metrics.loop then
-    target=target%metrics.total
-  else
-    target=clamp(target,0.0,math.max(0.0,metrics.total-0.0001))
-  end
-
-  local low,high=1,metrics.segmentTotal
-  while low<high do
-    local middle=math.floor((low+high+1)*0.5)
-    if metrics.cumulative[middle]<=target then
-      low=middle
-    else
-      high=middle-1
-    end
-  end
-  return low,clamp((target-metrics.cumulative[low])
-    /math.max(0.0001,metrics.lengths[low]),0.0,1.0)
-end
-
--- Keep route progress continuous between frames. The local search is bounded
--- in metres, not node indices, so dense and sparse recordings behave equally.
-local function updateArrowRouteProgress(player,metrics)
-  if not player or not metrics or metrics.segmentTotal<1 or metrics.total<1.0 then
-    return nil
-  end
-
-  local progress=state.arrowProgress
-  local expected=nil
-  if progress then
-    local tangentA=state.nodes[progress.segment]
-    local tangentB=segEnd(progress.segment)
-    local tx,tz=normalize2(tangentB.x-tangentA.x,tangentB.z-tangentA.z)
-    local dx=player.position.x-progress.lastX
-    local dz=player.position.z-progress.lastZ
-    local projected=dx*tx+dz*tz
-    local maximumStep=math.max(25.0,safeNumber(player.speedMs,0.0)*0.4)
-    projected=clamp(projected,-12.0,maximumStep)
-    expected=progress.distance+projected
-    if not metrics.loop then expected=clamp(expected,0.0,metrics.total) end
-  end
-
-  local bestSegment,bestT,bestDistance,bestScore=nil,nil,math.huge,math.huge
-  local bestRouteDistance=nil
-  if expected then
-    local seen={}
-    for offset=-90.0,90.0,4.0 do
-      local candidateSegment=arrowSegmentAtDistance(expected+offset,metrics)
-      if candidateSegment and not seen[candidateSegment] then
-        seen[candidateSegment]=true
-        local a=state.nodes[candidateSegment]
-        local b=segEnd(candidateSegment)
-        local vx,vz=b.x-a.x,b.z-a.z
-        local lengthSq=vx*vx+vz*vz
-        if lengthSq>0.0001 then
-          local t=clamp(((player.position.x-a.x)*vx
-            +(player.position.z-a.z)*vz)/lengthSq,0.0,1.0)
-          local px,pz=a.x+vx*t,a.z+vz*t
-          local dx,dz=player.position.x-px,player.position.z-pz
-          local distanceSq=dx*dx+dz*dz
-          local candidateDistance=(metrics.cumulative[candidateSegment] or 0.0)
-            +metrics.lengths[candidateSegment]*t
-          if metrics.loop and metrics.total>0.001 then
-            candidateDistance=candidateDistance+math.floor(
-              (expected-candidateDistance)/metrics.total+0.5)*metrics.total
-          end
-          local pathGap=candidateDistance-expected
-          if math.abs(pathGap)<=96.0 then
-            local tx,tz=normalize2(vx,vz)
-            local hx,hz=normalize2(player.look.x,player.look.z)
-            local alignment=clamp(tx*hx+tz*hz,-1.0,1.0)
-            local score=distanceSq+pathGap*pathGap*0.035
-              +(1.0-alignment)*2.5
-            if score<bestScore then
-              bestScore=score
-              bestDistance=math.sqrt(distanceSq)
-              bestSegment,bestT=candidateSegment,t
-              bestRouteDistance=candidateDistance
-            end
-          end
-        end
-      end
-    end
-  end
-
-  -- A respawn, teleport or large off-route excursion requires one global
-  -- acquisition. Subsequent frames return to the bounded continuity search.
-  if not bestSegment or bestDistance>45.0 then
-    local hint=progress and progress.segment or state.arrowFocusSegment or 1
-    local segment,t,distance=findNearestSeg(
-      player.position,hint,true,player.look,true)
-    bestSegment,bestT=segment,t
-    bestDistance=distance
-    bestRouteDistance=(metrics.cumulative[segment] or 0.0)
-      +metrics.lengths[segment]*t
-    if metrics.loop and expected and metrics.total>0.001 then
-      bestRouteDistance=bestRouteDistance+math.floor(
-        (expected-bestRouteDistance)/metrics.total+0.5)*metrics.total
-    end
-  end
-
-  if not bestSegment then return nil end
-  if not metrics.loop then
-    bestRouteDistance=clamp(bestRouteDistance,0.0,metrics.total)
-  end
-  state.arrowProgress={
-    distance=bestRouteDistance,segment=bestSegment,t=bestT,
-    lastX=player.position.x,lastZ=player.position.z,
-  }
-  state.arrowFocusSegment=bestSegment
-  return state.arrowProgress
 end
 
 local function buildOuterCornerArrowGroups(metrics)
@@ -1740,109 +1618,63 @@ local function buildOuterCornerArrowGroups(metrics)
   return groups
 end
 
-local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
-  if #groups==0 then
-    state.arrowVisibleGroupKeys={}
-    return {}
+local function routeGapToCornerGroup(group,focusSegment,focusT,metrics)
+  local first,last=group.firstIndex,group.lastIndex
+  local inside=false
+  if metrics.loop and first>last then
+    inside=focusSegment>=first or focusSegment<last
+  else
+    inside=focusSegment>=first and focusSegment<last
   end
+  if inside then return 0.0,true end
+  if not metrics.loop and last<focusSegment then return math.huge,false end
 
-  -- Convert static groups into the current lap, then sort by forward route
-  -- distance. Selection intentionally uses no spatial/chord heuristics.
-  local previousVisible=state.arrowVisibleGroupKeys or {}
+  local focusDistance=(metrics.cumulative[focusSegment] or 0.0)
+    +flatDist(state.nodes[focusSegment],segEnd(focusSegment))
+      *clamp(focusT or 0.0,0.0,1.0)
+  local groupDistance=metrics.cumulative[first] or 0.0
+  local gap=groupDistance-focusDistance
+  if metrics.loop and metrics.total>0.001 then
+    gap=gap%metrics.total
+  end
+  return gap,false
+end
+
+local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   local candidates={}
   for _,group in ipairs(groups) do
-    local groupStart=group.startDistance
-    local groupEnd=group.endDistance
-
-    if metrics.loop and metrics.total>0.001 then
-      local lap=math.floor((progressDistance-groupStart)/metrics.total)
-      groupStart=groupStart+lap*metrics.total
-      groupEnd=groupEnd+lap*metrics.total
-      if groupEnd<progressDistance then
-        groupStart=groupStart+metrics.total
-        groupEnd=groupEnd+metrics.total
-      end
-    end
-
-    local startGap=groupStart-progressDistance
-    local endGap=groupEnd-progressDistance
-    -- Do not keep drawing the bend after its start has passed the car.
-    -- The next bend becomes the new queue head immediately.
-    if startGap>=0.0 and endGap>=0.0 then
-      candidates[#candidates+1]={
-        group=group,startGap=startGap,endGap=endGap,
-        wasVisible=previousVisible[group.key]==true,
-      }
+    local gap,isCurrent=routeGapToCornerGroup(
+      group,focusSegment,focusT,metrics)
+    -- Only bends which have not started yet belong to the forward queue.
+    if not isCurrent and gap>1.5 and gap<math.huge then
+      candidates[#candidates+1]={group=group,gap=gap}
     end
   end
-  if #candidates==0 then
-    state.arrowVisibleGroupKeys={}
-    return {}
-  end
+  if #candidates==0 then return {} end
 
   table.sort(candidates,function(a,b)
-    if a.startGap~=b.startGap then return a.startGap<b.startGap end
-    return a.group.firstIndex<b.group.firstIndex
+    return a.gap<b.gap
   end)
 
-  local arrowSpeed=math.max(0.0,speed or 0.0)
-  local minimumLead=clamp(
-    OUTER_ARROW_MIN_AHEAD_BASE+arrowSpeed*OUTER_ARROW_MIN_AHEAD_SPEED,
-    OUTER_ARROW_MIN_AHEAD_BASE,OUTER_ARROW_MAX_MIN_AHEAD)
-
-  -- Never skip an imminent corner to show an unrelated distant group.
   local first=candidates[1]
-  if first.startGap<minimumLead and not first.wasVisible then
-    state.arrowVisibleGroupKeys={}
-    return {}
-  end
+  local sharp=(first.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
+  local horizon=sharp and OUTER_ARROW_SHARP_LOOKAHEAD
+    or OUTER_ARROW_MILD_LOOKAHEAD
+  local limit=sharp and OUTER_ARROW_MAX_SHARP_GROUPS
+    or OUTER_ARROW_MAX_MILD_GROUPS
 
-  local firstIsSharp=
-    (first.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
   local selected={}
-
-  if firstIsSharp then
-    local horizon=clamp(
-      OUTER_ARROW_SHARP_LOOKAHEAD_BASE
-        +arrowSpeed*OUTER_ARROW_SHARP_LOOKAHEAD_SPEED,
-      OUTER_ARROW_SHARP_LOOKAHEAD_BASE,OUTER_ARROW_SHARP_MAX_LOOKAHEAD)
-
-    -- A sharp-turn chain shows only its two nearest bends. Remaining groups
-    -- enter the queue as route progress passes these ones.
-    local newVisible={}
-    for _,candidate in ipairs(candidates) do
-      if candidate.startGap>horizon then break end
-      if candidate.startGap>=minimumLead or candidate.wasVisible then
-        selected[#selected+1]=candidate.group
-        newVisible[candidate.group.key]=true
-        if #selected>=OUTER_ARROW_MAX_SHARP_GROUPS then break end
-      else
-        break
-      end
-    end
-    state.arrowVisibleGroupKeys=newVisible
-    return selected
-  end
-
-  local horizon=clamp(
-    OUTER_ARROW_MILD_LOOKAHEAD_BASE
-      +arrowSpeed*OUTER_ARROW_MILD_LOOKAHEAD_SPEED,
-    OUTER_ARROW_MILD_LOOKAHEAD_BASE,OUTER_ARROW_MILD_MAX_LOOKAHEAD)
-
-  -- Preview several mild curves far ahead, but stop at the first sharp bend.
-  local newVisible={}
   for _,candidate in ipairs(candidates) do
-    if candidate.startGap>horizon then break end
-    if candidate.startGap<minimumLead and not candidate.wasVisible then break end
-
+    if candidate.gap>horizon then break end
     selected[#selected+1]=candidate.group
-    newVisible[candidate.group.key]=true
-    local isSharp=
-      (candidate.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
-    if isSharp or #selected>=OUTER_ARROW_MAX_MILD_GROUPS then break end
-  end
 
-  state.arrowVisibleGroupKeys=newVisible
+    -- A sharp bend ends the preview queue. Farther turns are shown only
+    -- after the player advances and this bend becomes current/passed.
+    if (candidate.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
+        or #selected>=limit then
+      break
+    end
+  end
   return selected
 end
 
@@ -1967,12 +1799,21 @@ render.on('main.track.transparent', function()
       i2=nextIndex
     end
     if state.showBounds then
+      local arrowHeading=player.look
+      local velocity=player.velocity
+      if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
+        arrowHeading=velocity
+      end
+      -- Use the same nearest-segment acquisition as the working 0.46 renderer.
+      local arrowFocusSegment,arrowFocusT=findNearestSeg(
+        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
+      state.arrowFocusSegment=arrowFocusSegment
+
       local arrowMetrics=getArrowRouteMetrics()
-      local arrowProgress=updateArrowRouteProgress(player,arrowMetrics)
       local outerCornerGroups={}
-      if arrowProgress then
-        -- Generate static world-space chevrons once for each route revision.
-        -- There is no per-frame movement, pulse or reconstruction of markers.
+      if arrowMetrics.segmentTotal>0 then
+        -- Static markers are built once and reused; only the nearest route
+        -- segment and the small distance queue are evaluated each frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
           local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
           for _,group in ipairs(allGroups) do
@@ -1982,13 +1823,10 @@ render.on('main.track.transparent', function()
           end
           state.arrowCornerGroups=allGroups
           state.arrowCornerGroupsMetrics=arrowMetrics
-          state.arrowVisibleGroupKeys={}
         end
-
-        local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
         outerCornerGroups=selectPathCornerGroups(
-          state.arrowCornerGroups or {},arrowProgress.distance,
-          arrowMetrics,arrowSpeed)
+          state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
+          arrowMetrics)
       end
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
