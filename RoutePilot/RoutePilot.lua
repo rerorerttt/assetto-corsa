@@ -1642,15 +1642,32 @@ end
 
 local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   local candidates={}
+  local previous=state.arrowVisibleGroupKeys or {}
+  local nextVisible={}
+
   for _,group in ipairs(groups) do
     local gap,isCurrent=routeGapToCornerGroup(
       group,focusSegment,focusT,metrics)
-    -- Only bends which have not started yet belong to the forward queue.
-    if not isCurrent and gap>1.5 and gap<math.huge then
-      candidates[#candidates+1]={group=group,gap=gap}
+    local wasVisible=previous[group.key]==true
+
+    -- Once a group has appeared, keep it while the player is inside its
+    -- segment range. It is removed only after the final segment is passed.
+    if wasVisible and isCurrent then
+      candidates[#candidates+1]={
+        group=group,gap=0.0,locked=true,
+      }
+      nextVisible[group.key]=true
+    elseif not isCurrent and gap>1.5 and gap<math.huge then
+      candidates[#candidates+1]={
+        group=group,gap=gap,locked=wasVisible,
+      }
     end
   end
-  if #candidates==0 then return {} end
+
+  if #candidates==0 then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
 
   table.sort(candidates,function(a,b)
     return a.gap<b.gap
@@ -1665,16 +1682,19 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
 
   local selected={}
   for _,candidate in ipairs(candidates) do
-    if candidate.gap>horizon then break end
+    if not candidate.locked and candidate.gap>horizon then break end
     selected[#selected+1]=candidate.group
+    nextVisible[candidate.group.key]=true
 
-    -- A sharp bend ends the preview queue. Farther turns are shown only
-    -- after the player advances and this bend becomes current/passed.
+    -- A sharp bend ends the preview queue. Already-visible groups are kept
+    -- through their complete turn even if that temporarily exceeds the limit.
     if (candidate.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
         or #selected>=limit then
       break
     end
   end
+
+  state.arrowVisibleGroupKeys=nextVisible
   return selected
 end
 
