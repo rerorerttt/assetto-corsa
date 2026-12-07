@@ -1386,16 +1386,25 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   end
 end
 
--- Create a dense row of vertical chevrons along sustained corners.
--- Markers are sampled by distance along the outer boundary, not by node count.
+-- Build dense chevrons as indivisible corner groups. A short straight
+-- gap is tolerated so one real corner does not fragment into many groups.
 local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
-local function buildOuterCornerArrowMarkers(visibleIndices)
-  local markers={}
+local OUTER_ARROW_GROUND_LIFT=1.40
+local OUTER_ARROW_GROUP_GAP=6.0
+
+local function buildOuterCornerArrowGroups(visibleIndices)
+  local groups={}
+  local active=nil
   local previousNext=nil
-  local curveSign=0
-  local distanceUntilMarker=OUTER_ARROW_SPACING
+
+  local function finishGroup()
+    if active and #active.markers>0 then
+      groups[#groups+1]=active
+    end
+    active=nil
+  end
 
   for _,index in ipairs(visibleIndices) do
     local nextIndex=index<#state.nodes and index+1
@@ -1404,8 +1413,7 @@ local function buildOuterCornerArrowMarkers(visibleIndices)
       or (state.loopRoute and #state.nodes or nil)
 
     if previousNext and index~=previousNext then
-      curveSign=0
-      distanceUntilMarker=OUTER_ARROW_SPACING
+      finishGroup()
     end
 
     if previousIndex and nextIndex then
@@ -1422,131 +1430,161 @@ local function buildOuterCornerArrowMarkers(visibleIndices)
         (flatDist(previous,current)+segmentLength)*0.5)
       local curvature=turn/averageLength
       local sign=cross>=0 and 1 or -1
+      local isCorner=turn>=0.0025 and curvature>=0.0008
+        and segmentLength>0.05
 
-      if turn>=0.0025 and curvature>=0.0008 and segmentLength>0.05 then
-        if curveSign~=sign then
-          curveSign=sign
-          distanceUntilMarker=OUTER_ARROW_SPACING
+      if isCorner then
+        if active and (active.sign~=sign
+            or active.gapDistance>OUTER_ARROW_GROUP_GAP) then
+          finishGroup()
         end
+        if not active then
+          active={
+            sign=sign,
+            markers={},
+            distanceUntilMarker=OUTER_ARROW_SPACING,
+            gapDistance=0.0,
+          }
+        end
+        active.gapDistance=0.0
 
+        -- Positive curvature uses the outer boundary for that turn. Derive
+        -- its tangent from the boundary itself, then enforce forward travel
+        -- direction so changing road width cannot mirror the chevron.
         local side=sign>0 and "left" or "right"
         local edgeA=getBoundaryPoint(index,side)
         local edgeB=getBoundaryPoint(nextIndex,side)
         local centerA=getCenterLinePoint(index)
         local centerB=getCenterLinePoint(nextIndex)
-        local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
-
-        while distanceUntilMarker<segmentLength do
-          local t=distanceUntilMarker/segmentLength
-          local x=lerp(lerp(edgeA.x,edgeB.x,t),
-            lerp(centerA.x,centerB.x,t),0.10)
-          local z=lerp(lerp(edgeA.z,edgeB.z,t),
-            lerp(centerA.z,centerB.z,t),0.10)
-          local referenceY=lerp(current.y,following.y,t)+0.05
-          local markerKey=string.format("%d_%.3f",index,t)
-          local point=trackSurfacePoint("cornerArrow:"..side,
-            markerKey,x,referenceY,z)
-          markers[#markers+1]={point=point,tx=edgeTX,tz=edgeTZ}
-          distanceUntilMarker=distanceUntilMarker+OUTER_ARROW_SPACING
+        local edgeTX,edgeTZ=normalize2(
+          edgeB.x-edgeA.x,edgeB.z-edgeA.z)
+        if edgeTX*bx+edgeTZ*bz<0 then
+          edgeTX,edgeTZ=-edgeTX,-edgeTZ
         end
-        distanceUntilMarker=distanceUntilMarker-segmentLength
-      else
-        curveSign=0
-        distanceUntilMarker=OUTER_ARROW_SPACING
+
+        local edgeLength=flatDist(edgeA,edgeB)
+        if edgeLength>0.05 then
+          while active.distanceUntilMarker<edgeLength do
+            local markerDistance=math.max(0.0,active.distanceUntilMarker)
+            local t=clamp(markerDistance/edgeLength,0.0,0.999)
+            local x=lerp(lerp(edgeA.x,edgeB.x,t),
+              lerp(centerA.x,centerB.x,t),0.10)
+            local z=lerp(lerp(edgeA.z,edgeB.z,t),
+              lerp(centerA.z,centerB.z,t),0.10)
+            -- Boundary endpoint heights are already cached/raycasted by the
+            -- boundary renderer; do not raycast every individual arrow.
+            local y=lerp(edgeA.y,edgeB.y,t)
+            active.markers[#active.markers+1]={
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
+            active.distanceUntilMarker=
+              active.distanceUntilMarker+OUTER_ARROW_SPACING
+          end
+          active.distanceUntilMarker=
+            active.distanceUntilMarker-edgeLength
+        end
+      elseif active then
+        active.gapDistance=active.gapDistance+segmentLength
+        if active.gapDistance>OUTER_ARROW_GROUP_GAP then
+          finishGroup()
+        end
       end
     else
-      curveSign=0
-      distanceUntilMarker=OUTER_ARROW_SPACING
+      finishGroup()
     end
 
     previousNext=nextIndex
   end
-  return markers
+
+  finishGroup()
+  return groups
 end
 
--- Cull farther chevrons when their projected screen rectangles overlap.
--- Camera basis vectors are provided directly by the CSP Lua SDK.
-local function keepNearestNonOverlappingCornerArrows(markers)
-  if #markers<2 then return markers end
+-- Cull complete distant turns, never individual chevrons. Each corner is
+-- reduced to one projected screen rectangle; only the number of corners is
+-- sorted/compared, not the full row of arrows.
+local function keepNearestNonOverlappingCornerGroups(groups)
+  if #groups<2 then return groups end
   local camera=ac.getCameraPosition()
   local cameraSide=ac.getCameraSide()
   local cameraUp=ac.getCameraUp()
   local cameraForward=ac.getCameraForward()
   if not camera or not cameraSide or not cameraUp or not cameraForward then
-    return markers
+    return groups
   end
 
-  local inFront={}
-  for _,marker in ipairs(markers) do
-    local p=marker.point
-    local dx=p.x-camera.x
-    local dy=p.y+1.25-camera.y
-    local dz=p.z-camera.z
-    local depth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
-    if depth>0.1 then
-      marker.cameraDepth=depth
-      marker.screenX=(dx*cameraSide.x+dy*cameraSide.y+dz*cameraSide.z)/depth
-      marker.screenY=(dx*cameraUp.x+dy*cameraUp.y+dz*cameraUp.z)/depth
-      marker.screenHalfX=(OUTER_ARROW_HALF_LENGTH+0.08)/depth
-      marker.screenHalfY=(OUTER_ARROW_HALF_HEIGHT+0.08)/depth
-      inFront[#inFront+1]=marker
+  local candidates={}
+  for _,group in ipairs(groups) do
+    local minX,minY=math.huge,math.huge
+    local maxX,maxY=-math.huge,-math.huge
+    local nearestDepth=math.huge
+    local hasVisibleMarker=false
+
+    for _,marker in ipairs(group.markers) do
+      local p=marker.point
+      local dx=p.x-camera.x
+      local dy=p.y+OUTER_ARROW_GROUND_LIFT-camera.y
+      local dz=p.z-camera.z
+      local depth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
+      if depth>0.1 then
+        hasVisibleMarker=true
+        if depth<nearestDepth then nearestDepth=depth end
+
+        local screenX=(dx*cameraSide.x+dy*cameraSide.y+
+          dz*cameraSide.z)/depth
+        local screenY=(dx*cameraUp.x+dy*cameraUp.y+
+          dz*cameraUp.z)/depth
+        local tangentSide=marker.tx*cameraSide.x+marker.tz*cameraSide.z
+        local tangentUp=marker.tx*cameraUp.x+marker.tz*cameraUp.z
+        local halfX=(math.abs(tangentSide)*OUTER_ARROW_HALF_LENGTH+
+          math.abs(cameraSide.y)*OUTER_ARROW_HALF_HEIGHT+0.18)/depth
+        local halfY=(math.abs(tangentUp)*OUTER_ARROW_HALF_LENGTH+
+          math.abs(cameraUp.y)*OUTER_ARROW_HALF_HEIGHT+0.18)/depth
+
+        minX=math.min(minX,screenX-halfX)
+        maxX=math.max(maxX,screenX+halfX)
+        minY=math.min(minY,screenY-halfY)
+        maxY=math.max(maxY,screenY+halfY)
+      end
+    end
+
+    if hasVisibleMarker then
+      candidates[#candidates+1]={
+        group=group,depth=nearestDepth,
+        minX=minX,maxX=maxX,minY=minY,maxY=maxY}
     end
   end
 
-  table.sort(inFront,function(a,b) return a.cameraDepth<b.cameraDepth end)
+  table.sort(candidates,function(a,b) return a.depth<b.depth end)
 
-  -- Spatial bins keep overlap removal close to linear even on long routes.
-  local cellSize=0.05
-  local bins={}
   local kept={}
-  for _,candidate in ipairs(inFront) do
-    local minX=math.floor((candidate.screenX-candidate.screenHalfX)/cellSize)
-    local maxX=math.floor((candidate.screenX+candidate.screenHalfX)/cellSize)
-    local minY=math.floor((candidate.screenY-candidate.screenHalfY)/cellSize)
-    local maxY=math.floor((candidate.screenY+candidate.screenHalfY)/cellSize)
+  for _,candidate in ipairs(candidates) do
     local overlaps=false
-    for gx=minX,maxX do
-      for gy=minY,maxY do
-        local bucket=bins[gx..":"..gy]
-        if bucket then
-          for _,nearer in ipairs(bucket) do
-            local overlapX=math.abs(candidate.screenX-nearer.screenX)
-              < candidate.screenHalfX+nearer.screenHalfX
-            local overlapY=math.abs(candidate.screenY-nearer.screenY)
-              < candidate.screenHalfY+nearer.screenHalfY
-            if overlapX and overlapY then
-              overlaps=true
-              break
-            end
-          end
-        end
-        if overlaps then break end
+    for _,nearer in ipairs(kept) do
+      if candidate.minX<nearer.maxX and candidate.maxX>nearer.minX
+          and candidate.minY<nearer.maxY and candidate.maxY>nearer.minY then
+        overlaps=true
+        break
       end
-      if overlaps then break end
     end
     if not overlaps then
       kept[#kept+1]=candidate
-      for gx=minX,maxX do
-        for gy=minY,maxY do
-          local key=gx..":"..gy
-          local bucket=bins[key]
-          if not bucket then bucket={}; bins[key]=bucket end
-          bucket[#bucket+1]=candidate
-        end
-      end
     end
   end
-  return kept
+
+  local visibleGroups={}
+  for i=1,#kept do
+    visibleGroups[i]=kept[i].group
+  end
+  return visibleGroups
 end
 
 -- Draw the complete chevron in the vertical plane tangent to the boundary.
--- Both arms share one mitered joint: there is no gap or protruding corner.
+-- Both arms share one mitered joint; the full glyph is lifted above the border.
 local function drawVerticalChevron(marker,color,width)
   local tx,tz=marker.tx,marker.tz
   local ground=marker.point
-  local centerY=ground.y+1.25
+  local centerY=ground.y+OUTER_ARROW_GROUND_LIFT
 
-  -- Work in the (distance along boundary, height) plane.
   local function segmentNormal(a,b)
     local ds=b.s-a.s
     local dy=b.y-a.y
@@ -1566,9 +1604,9 @@ local function drawVerticalChevron(marker,color,width)
 
   local function worldPoint(s,y,offsetSign)
     return vec3(
-      ground.x+tx*s+tx*os*offsetSign,
+      ground.x+tx*(s+os*offsetSign),
       centerY+y+oy*offsetSign,
-      ground.z+tz*s+tz*os*offsetSign)
+      ground.z+tz*(s+os*offsetSign))
   end
   local function drawArm(aS,aY,bS,bY)
     local aPlus=worldPoint(aS,aY,1)
@@ -1578,7 +1616,6 @@ local function drawVerticalChevron(marker,color,width)
     render.quad(aPlus,bPlus,bMinus,aMinus,color,nil,true)
   end
 
-  -- Both quads use the exact same miter edge at the shared vertex.
   drawArm(a.s,a.y,b.s,b.y)
   drawArm(b.s,b.y,c.s,c.y)
 end
@@ -1652,8 +1689,8 @@ render.on('main.track.transparent', function()
       i2=nextIndex
     end
     if state.showBounds then
-      local outerCornerArrows=keepNearestNonOverlappingCornerArrows(
-        buildOuterCornerArrowMarkers(visibleBoundaryIndices))
+      local outerCornerGroups=keepNearestNonOverlappingCornerGroups(
+        buildOuterCornerArrowGroups(visibleBoundaryIndices))
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
@@ -1664,9 +1701,11 @@ render.on('main.track.transparent', function()
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36)
           end
         end
-        for arrowIndex=1,#outerCornerArrows do
-          local arrow=outerCornerArrows[arrowIndex]
-          drawVerticalChevron(arrow,color,0.36)
+        for groupIndex=1,#outerCornerGroups do
+          local group=outerCornerGroups[groupIndex]
+          for arrowIndex=1,#group.markers do
+            drawVerticalChevron(group.markers[arrowIndex],color,0.36)
+          end
         end
       end
 
