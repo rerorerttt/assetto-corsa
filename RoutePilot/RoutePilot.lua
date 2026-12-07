@@ -1314,10 +1314,9 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   local previous=p1
   for step=1,6 do
     local point=catmullRomPoint(p0,p1,p2,p3,step/6)
-    -- Match ordinary route boundaries: same debugLine renderer, color and
-    -- inherited transparent-pass blend state; the quad only widens the stroke.
+    -- The complete wide quad is rendered additively with HDR color so its
+    -- entire surface contributes to CSP bloom, not just a thin center line.
     drawThickBoundaryLine(previous,point,color,width)
-    render.debugLine(previous,point,color)
     previous=point
   end
 end
@@ -1336,7 +1335,8 @@ render.on('main.track.transparent', function()
     if not player then return end
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
-    local RED=rgbm(0.6,0.05,0.05,1)
+    -- Same HDR red level as CSP debug-line defaults, applied to the full-width stroke.
+    local GLOW_RED=rgbm(3.0,0.0,0.0,1)
     local seg=select(1,findNearestSeg(player.position,1))
     local fromI,toI=1,n
     if isRec then
@@ -1381,8 +1381,10 @@ render.on('main.track.transparent', function()
           render.debugLine(rightA,rightB,RED)
         end
         if state.showBounds then
-          drawSmoothBoundarySegment(i2,nextIndex,"left",RED,0.36)
-          drawSmoothBoundarySegment(i2,nextIndex,"right",RED,0.36)
+          render.setBlendMode(render.BlendMode.BlendAdd)
+          drawSmoothBoundarySegment(i2,nextIndex,"left",GLOW_RED,0.36)
+          drawSmoothBoundarySegment(i2,nextIndex,"right",GLOW_RED,0.36)
+          render.setBlendMode(render.BlendMode.AlphaBlend)
         end
       end
       if i2==toI then break end
@@ -1391,6 +1393,7 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.Normal)
   end)
   if not ok then
+    render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
     writeLog("DRAW3D_ERROR"); flushLog()
   end
