@@ -1310,7 +1310,7 @@ local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
   if physics and physics.raycastTrack then
     local hitPoint=vec3()
     local ok,distance=pcall(physics.raycastTrack,
-      vec3(x,referenceY+5.0,z),vec3(0,-1,0),20.0,hitPoint,false,false)
+      vec3(x,referenceY+2.0,z),vec3(0,-1,0),6.0,hitPoint,false,false)
     if ok and type(distance)=="number" and distance>=0 then
       surfaceY=hitPoint.y+0.15
     end
@@ -1370,7 +1370,17 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   local steps=clamp(math.ceil(angle/(5.0*math.pi/180)),1,6)
   local previous=p1
   for step=1,steps do
-    local point=catmullRomPoint(p0,p1,p2,p3,step/steps)
+    local t=step/steps
+    local point=catmullRomPoint(p0,p1,p2,p3,t)
+    -- Cubic Y can overshoot on crests and dips; keep height linear and
+    -- raycast intermediate curve samples onto the actual road surface.
+    point.y=lerp(p1.y,p2.y,t)
+    if step<steps then
+      point=trackSurfacePoint(side..":curve:"..steps..":"..step,
+        index,point.x,point.y,point.z)
+    else
+      point=p2
+    end
     drawThickBoundaryLine(previous,point,color,width)
     previous=point
   end
