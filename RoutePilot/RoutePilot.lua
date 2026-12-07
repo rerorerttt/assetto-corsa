@@ -1387,9 +1387,10 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
 end
 
 -- Create a dense row of vertical chevrons along sustained corners.
--- Markers are sampled by distance, not by route-node count, so even routes
--- recorded every 3 m get closely spaced arrows.
-local OUTER_ARROW_SPACING=1.35
+-- Markers are sampled by distance along the outer boundary, not by node count.
+local OUTER_ARROW_SPACING=1.85
+local OUTER_ARROW_HALF_LENGTH=0.80
+local OUTER_ARROW_HALF_HEIGHT=1.10
 local function buildOuterCornerArrowMarkers(visibleIndices)
   local markers={}
   local previousNext=nil
@@ -1422,21 +1423,18 @@ local function buildOuterCornerArrowMarkers(visibleIndices)
       local curvature=turn/averageLength
       local sign=cross>=0 and 1 or -1
 
-      -- Ignore tiny recording noise and keep markers on actual continuous bends.
       if turn>=0.0025 and curvature>=0.0008 and segmentLength>0.05 then
         if curveSign~=sign then
           curveSign=sign
           distanceUntilMarker=OUTER_ARROW_SPACING
         end
 
-        -- In the route coordinate convention, positive turn bends to the
-        -- right; its outside is the left boundary. Negative turn is vice versa.
         local side=sign>0 and "left" or "right"
         local edgeA=getBoundaryPoint(index,side)
         local edgeB=getBoundaryPoint(nextIndex,side)
         local centerA=getCenterLinePoint(index)
         local centerB=getCenterLinePoint(nextIndex)
-        local tx,tz=normalize2(following.x-current.x,following.z-current.z)
+        local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
 
         while distanceUntilMarker<segmentLength do
           local t=distanceUntilMarker/segmentLength
@@ -1448,7 +1446,7 @@ local function buildOuterCornerArrowMarkers(visibleIndices)
           local markerKey=string.format("%d_%.3f",index,t)
           local point=trackSurfacePoint("cornerArrow:"..side,
             markerKey,x,referenceY,z)
-          markers[#markers+1]={point=point,tx=tx,tz=tz,turnSign=sign}
+          markers[#markers+1]={point=point,tx=edgeTX,tz=edgeTZ}
           distanceUntilMarker=distanceUntilMarker+OUTER_ARROW_SPACING
         end
         distanceUntilMarker=distanceUntilMarker-segmentLength
@@ -1466,47 +1464,115 @@ local function buildOuterCornerArrowMarkers(visibleIndices)
   return markers
 end
 
--- Draw an upright stroke in a vertical sign plane. Its quad, material,
--- thickness and color path are identical to the thick road-boundary renderer.
-local function drawThickVerticalStroke(a,b,normalX,normalZ,color,width)
-  local across=(b.x-a.x)*normalX+(b.z-a.z)*normalZ
-  local vertical=b.y-a.y
-  local length=math.sqrt(across*across+vertical*vertical)
-  if length<0.015 then return end
-  local half=width*0.5
-  local wx=vertical/length*normalX*half
-  local wy=-across/length*half
-  local wz=vertical/length*normalZ*half
-  render.quad(
-    vec3(a.x+wx,a.y+wy,a.z+wz),
-    vec3(b.x+wx,b.y+wy,b.z+wz),
-    vec3(b.x-wx,b.y-wy,b.z-wz),
-    vec3(a.x-wx,a.y-wy,a.z-wz),
-    color,nil,true)
+-- Cull farther chevrons when their projected screen rectangles overlap.
+-- Camera basis vectors are provided directly by the CSP Lua SDK.
+local function keepNearestNonOverlappingCornerArrows(markers)
+  if #markers<2 then return markers end
+  local camera=ac.getCameraPosition()
+  local cameraSide=ac.getCameraSide()
+  local cameraUp=ac.getCameraUp()
+  local cameraForward=ac.getCameraForward()
+  if not camera or not cameraSide or not cameraUp or not cameraForward then
+    return markers
+  end
+
+  for _,marker in ipairs(markers) do
+    local p=marker.point
+    local dx=p.x-camera.x
+    local dy=p.y+1.25-camera.y
+    local dz=p.z-camera.z
+    marker.cameraDepth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
+    if marker.cameraDepth>0.1 then
+      marker.screenX=(dx*cameraSide.x+dy*cameraSide.y+dz*cameraSide.z)/marker.cameraDepth
+      marker.screenY=(dx*cameraUp.x+dy*cameraUp.y+dz*cameraUp.z)/marker.cameraDepth
+      marker.screenHalfX=(OUTER_ARROW_HALF_LENGTH+0.08)/marker.cameraDepth
+      marker.screenHalfY=(OUTER_ARROW_HALF_HEIGHT+0.08)/marker.cameraDepth
+    else
+      marker.screenX=nil
+    end
+  end
+
+  table.sort(markers,function(a,b)
+    return (a.cameraDepth or math.huge)<(b.cameraDepth or math.huge)
+  end)
+
+  local kept={}
+  for _,candidate in ipairs(markers) do
+    if candidate.screenX==nil then
+      kept[#kept+1]=candidate
+    else
+      local overlaps=false
+      for _,nearer in ipairs(kept) do
+        if nearer.screenX~=nil then
+          local overlapX=math.abs(candidate.screenX-nearer.screenX)
+            < candidate.screenHalfX+nearer.screenHalfX
+          local overlapY=math.abs(candidate.screenY-nearer.screenY)
+            < candidate.screenHalfY+nearer.screenHalfY
+          if overlapX and overlapY then
+            overlaps=true
+            break
+          end
+        end
+      end
+      if not overlaps then kept[#kept+1]=candidate end
+    end
+  end
+  return kept
 end
 
--- A tall, broad-angle chevron, not a cursor arrowhead or a flat road marking.
--- Its tip points into the turn; the complete row stands on the outside edge.
-local function drawOuterCornerArrow(marker,color,width)
-  local normalX,normalZ=-marker.tz,marker.tx
-  local sign=marker.turnSign
+-- Draw the complete chevron in the vertical plane tangent to the boundary.
+-- Both arms share one mitered joint: there is no gap or protruding corner.
+local function drawVerticalChevron(marker,color,width)
+  local tx,tz=marker.tx,marker.tz
   local ground=marker.point
-  local halfWidth=0.40
-  local halfHeight=1.20
-  local middleY=ground.y+1.25
+  local centerY=ground.y+1.25
 
-  local tip=vec3(
-    ground.x+normalX*sign*halfWidth,middleY,
-    ground.z+normalZ*sign*halfWidth)
-  local upperTail=vec3(
-    ground.x-normalX*sign*halfWidth,middleY+halfHeight,
-    ground.z-normalZ*sign*halfWidth)
-  local lowerTail=vec3(
-    ground.x-normalX*sign*halfWidth,middleY-halfHeight,
-    ground.z-normalZ*sign*halfWidth)
+  local p0=vec3(
+    ground.x-tx*OUTER_ARROW_HALF_LENGTH,
+    centerY+OUTER_ARROW_HALF_HEIGHT,
+    ground.z-tz*OUTER_ARROW_HALF_LENGTH)
+  local p1=vec3(ground.x+tx*OUTER_ARROW_HALF_LENGTH,
+    centerY,ground.z+tz*OUTER_ARROW_HALF_LENGTH)
+  local p2=vec3(
+    ground.x-tx*OUTER_ARROW_HALF_LENGTH,
+    centerY-OUTER_ARROW_HALF_HEIGHT,
+    ground.z-tz*OUTER_ARROW_HALF_LENGTH)
 
-  drawThickVerticalStroke(upperTail,tip,normalX,normalZ,color,width)
-  drawThickVerticalStroke(tip,lowerTail,normalX,normalZ,color,width)
+  -- Work in the (distance along boundary, height) plane.
+  local function segmentNormal(a,b)
+    local ds=b.s-a.s
+    local dy=b.y-a.y
+    local length=math.sqrt(ds*ds+dy*dy)
+    return -dy/length,ds/length
+  end
+  local a={s=-OUTER_ARROW_HALF_LENGTH,y=OUTER_ARROW_HALF_HEIGHT}
+  local b={s= OUTER_ARROW_HALF_LENGTH,y=0}
+  local c={s=-OUTER_ARROW_HALF_LENGTH,y=-OUTER_ARROW_HALF_HEIGHT}
+  local n1s,n1y=segmentNormal(a,b)
+  local n2s,n2y=segmentNormal(b,c)
+  local miterS,miterY=n1s+n2s,n1y+n2y
+  local miterDot=miterS*n1s+miterY*n1y
+  if math.abs(miterDot)<0.001 then return end
+  local miterScale=(width*0.5)/miterDot
+  local os,oy=miterS*miterScale,miterY*miterScale
+
+  local function worldPoint(s,y,offsetSign)
+    return vec3(
+      ground.x+tx*s+tx*os*offsetSign,
+      centerY+y+oy*offsetSign,
+      ground.z+tz*s+tz*os*offsetSign)
+  end
+  local function drawArm(aS,aY,bS,bY,offsetA,offsetB)
+    local aPlus=worldPoint(aS,aY,1)
+    local bPlus=worldPoint(bS,bY,1)
+    local bMinus=worldPoint(bS,bY,-1)
+    local aMinus=worldPoint(aS,aY,-1)
+    render.quad(aPlus,bPlus,bMinus,aMinus,color,nil,true)
+  end
+
+  -- Both quads use the exact same miter edge at the shared vertex.
+  drawArm(a.s,a.y,b.s,b.y,1,1)
+  drawArm(b.s,b.y,c.s,c.y,1,1)
 end
 
 -- 3D WORLD LINES.
@@ -1578,7 +1644,8 @@ render.on('main.track.transparent', function()
       i2=nextIndex
     end
     if state.showBounds then
-      local outerCornerArrows=buildOuterCornerArrowMarkers(visibleBoundaryIndices)
+      local outerCornerArrows=keepNearestNonOverlappingCornerArrows(
+        buildOuterCornerArrowMarkers(visibleBoundaryIndices))
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
@@ -1591,7 +1658,7 @@ render.on('main.track.transparent', function()
         end
         for arrowIndex=1,#outerCornerArrows do
           local arrow=outerCornerArrows[arrowIndex]
-          drawOuterCornerArrow(arrow,color,0.36)
+          drawVerticalChevron(arrow,color,0.36)
         end
       end
 
