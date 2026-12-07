@@ -1646,49 +1646,20 @@ local function buildArrowVisibleIndices(progressDistance,metrics,lookahead)
   return visible
 end
 
-local function getSmoothedArrowTurn(index)
-  local p0=walkLineSigned(index,0.5,8.0,-1)
-  local p1=walkLineSigned(index,0.5,2.0,-1)
-  local p2=walkLineSigned(index,0.5,2.0,1)
-  local p3=walkLineSigned(index,0.5,8.0,1)
-  local ax,az,bx,bz
-
-  if p0 and p1 and p2 and p3 then
-    ax,az=normalize2(p1.x-p0.x,p1.z-p0.z)
-    bx,bz=normalize2(p3.x-p2.x,p3.z-p2.z)
-  else
-    local previousIndex=index>1 and index-1
-      or (state.loopRoute and #state.nodes or nil)
-    local nextIndex=index<#state.nodes and index+1
-      or (state.loopRoute and 1 or nil)
-    if not previousIndex or not nextIndex then return 0.0,0.0,1,0,1 end
-    local previous,current,following=
-      state.nodes[previousIndex],state.nodes[index],state.nodes[nextIndex]
-    ax,az=normalize2(current.x-previous.x,current.z-previous.z)
-    bx,bz=normalize2(following.x-current.x,following.z-current.z)
-  end
-
-  local dot=clamp(ax*bx+az*bz,-1.0,1.0)
-  local cross=ax*bz-az*bx
-  local turn=math.acos(dot)
-  local curvature=turn/10.0
-  return turn,curvature,cross>=0 and 1 or -1,bx,bz
-end
-
 local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metrics)
   local groups={}
   local active=nil
   local previousNext=nil
+  local previousRouteSegment=nil
+  local previousRouteStartDistance=nil
+  local windowStart=progressDistance-OUTER_ARROW_DETECTION_BACK
+  if not metrics.loop then windowStart=math.max(0.0,windowStart) end
 
   local function finishGroup()
-    if active and #active.markers>0 then
-      groups[#groups+1]=active
-    end
+    if active and #active.markers>0 then groups[#groups+1]=active end
     active=nil
   end
 
-  local previousRouteSegment=nil
-  local previousRouteStartDistance=nil
   for _,index in ipairs(visibleIndices) do
     local nextIndex=index<metrics.count and index+1
       or (metrics.loop and 1 or nil)
@@ -1706,15 +1677,27 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
       segmentStartDistance=previousRouteStartDistance
         +(metrics.lengths[previousRouteSegment] or 0.0)
     else
-      segmentStartDistance=arrowSegmentDistance(
-        index,progressDistance-OUTER_ARROW_DETECTION_BACK,metrics)
+      local nodeDistance=arrowSegmentDistance(index,windowStart,metrics)
+      segmentStartDistance=math.max(windowStart,nodeDistance)
     end
 
     if previousIndex and nextIndex then
-      local turn,curvature,sign,bx,bz=getSmoothedArrowTurn(index)
+      -- Keep the original, proven turn classifier and boundary marker geometry.
+      -- Only route-distance metadata is new; the visual arrows are unchanged.
+      local previous=state.nodes[previousIndex]
+      local current=state.nodes[index]
+      local following=state.nodes[nextIndex]
+      local ax,az=normalize2(current.x-previous.x,current.z-previous.z)
+      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
+      local cross=ax*bz-az*bx
+      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
+      local turn=math.acos(dot)
       local segmentLength=metrics.lengths[index] or 0.0
-      local isCorner=turn>=OUTER_ARROW_MIN_CURVE_ANGLE
-        and curvature>=OUTER_ARROW_MIN_CURVATURE
+      local averageLength=math.max(0.1,
+        (flatDist(previous,current)+segmentLength)*0.5)
+      local curvature=turn/averageLength
+      local sign=cross>=0 and 1 or -1
+      local isCorner=turn>=0.0025 and curvature>=0.0008
         and segmentLength>0.05
 
       if isCorner then
@@ -1724,13 +1707,16 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
         end
         if not active then
           active={
-            sign=sign,markers={},
+            sign=sign,
+            markers={},
             distanceUntilMarker=OUTER_ARROW_SPACING,
             gapDistance=0.0,
-            firstIndex=index,lastIndex=nextIndex,
+            firstIndex=index,
+            lastIndex=nextIndex,
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
             peakCurvature=curvature,
+            peakIndex=index,
             key=string.format("%d:%d",index,sign),
           }
         end
@@ -1739,6 +1725,7 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
         active.endDistance=segmentStartDistance+segmentLength
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
+          active.peakIndex=index
           active.key=string.format("%d:%d",index,active.sign)
         end
 
@@ -1755,13 +1742,11 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
           while active.distanceUntilMarker<edgeLength do
             local markerDistance=math.max(0.0,active.distanceUntilMarker)
             local t=clamp(markerDistance/edgeLength,0.0,0.999)
+            local x=lerp(edgeA.x,edgeB.x,t)
+            local z=lerp(edgeA.z,edgeB.z,t)
+            local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(
-                lerp(edgeA.x,edgeB.x,t),
-                lerp(edgeA.y,edgeB.y,t),
-                lerp(edgeA.z,edgeB.z,t)),
-              tx=edgeTX,tz=edgeTZ,
-            }
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1795,12 +1780,8 @@ local function selectPathCornerGroups(
   for _,group in ipairs(groups) do
     local startGap=group.startDistance-progressDistance
     local endGap=group.endDistance-progressDistance
-    -- A group completely behind the car is discarded; a group intersecting
-    -- the current position remains a blocker for later groups.
     if endGap>=-OUTER_ARROW_EXIT_CLEARANCE then
-      candidates[#candidates+1]={
-        group=group,startGap=startGap,endGap=endGap,
-      }
+      candidates[#candidates+1]={group=group,startGap=startGap,endGap=endGap}
     end
   end
   if #candidates==0 then return {} end
@@ -1811,27 +1792,36 @@ local function selectPathCornerGroups(
     local straightDistance=flatDist(playerPosition,marker.point)
     local routeDistance=math.max(0.0,candidate.startGap)
     local detour=routeDistance-straightDistance
-    local allowedDetour=math.max(22.0,math.min(55.0,routeDistance*0.30))
+    -- Route progress disambiguates the branch. This is only a sanity check
+    -- for a wildly indirect candidate, not a tight chord-distance cutoff.
+    local allowedDetour=math.max(80.0,math.min(220.0,routeDistance*0.65))
     return detour<=allowedDetour
   end
 
-  local first=candidates[1]
-  -- Never skip an imminent or already-entered turn to display arrows beyond it.
-  if first.startGap<=entryHideDistance
-      or not spatiallyOnApproach(first) then
-    return {}
-  end
+  local selected={}
+  local previousEndDistance=nil
+  for _,candidate in ipairs(candidates) do
+    local nearOrEntered=candidate.startGap<=entryHideDistance
+    local gap=previousEndDistance and
+      (candidate.startGap-previousEndDistance) or math.huge
+    local allowed=#selected==0 and previousEndDistance==nil
+      or gap>=OUTER_ARROW_MIN_STRAIGHT_GAP
 
-  local selected={first.group}
-  local previousEndDistance=first.endGap
-  for index=2,#candidates do
-    local candidate=candidates[index]
-    local gap=candidate.startGap-previousEndDistance
-    if gap>=OUTER_ARROW_MIN_STRAIGHT_GAP then
-      if not spatiallyOnApproach(candidate) then break end
-      selected[#selected+1]=candidate.group
-      previousEndDistance=candidate.endGap
-      if #selected>=OUTER_ARROW_MAX_GROUPS then break end
+    if not nearOrEntered and allowed then
+      if spatiallyOnApproach(candidate) then
+        selected[#selected+1]=candidate.group
+        previousEndDistance=candidate.endGap
+        if #selected>=OUTER_ARROW_MAX_GROUPS then break end
+      else
+        -- A topologically next but spatially remote bend blocks turns behind it.
+        previousEndDistance=candidate.endGap
+      end
+    else
+      -- Hide a bend at entry, but allow a later bend after a genuinely long
+      -- straight instead of suppressing every arrow on the whole horizon.
+      if not previousEndDistance or candidate.endGap>previousEndDistance then
+        previousEndDistance=candidate.endGap
+      end
     end
   end
   return selected
@@ -2601,9 +2591,14 @@ function windowMain(dt)
       end)
       ui.tabItem("Dev", function()
         ui.text("Диагностика контроллера RoutePilot")
-        if stateButton(state.logsEnabled and "Отключить логи" or "Включить логи",
-            vec2(ui.availableSpaceX(),28),state.logsEnabled) then
-          setLogsEnabled(not state.logsEnabled)
+        local logButtonGap=4
+        local logButtonWidth=math.max(1,(ui.availableSpaceX()-logButtonGap)*0.5)
+        if stateButton("Включить логи",vec2(logButtonWidth,28),state.logsEnabled) then
+          setLogsEnabled(true)
+        end
+        ui.sameLine(0,logButtonGap)
+        if stateButton("Отключить логи",vec2(logButtonWidth,28),not state.logsEnabled) then
+          setLogsEnabled(false)
         end
         ui.text(state.logsEnabled and
           "Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика." or
