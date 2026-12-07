@@ -2539,18 +2539,6 @@ restartRound = function()
   runtime.time = 0
   runtime.playerProtection = PLAYER_PROTECTION_TIME
   runtime.careerOpen = false
-  runtime.careerDriverByCarIndex = {}
-  local careerGrid = Career.beginRound(#runtime.aiOrder)
-  for i = 1, #runtime.aiOrder do
-    local carIndex = runtime.aiOrder[i]
-    local driverId = careerGrid[i] or Career.driverForSlot(i)
-    runtime.careerDriverByCarIndex[carIndex] = driverId
-    local carState = runtime.cars[carIndex]
-    if carState then carState.careerId = driverId end
-    local score = runtime.round.scores[carIndex]
-    if score then score.name = Career.getDriverName(driverId) end
-  end
-  runtime.round.scores[0].name = Career.getDriverName(1)
   runtime.pairHitTimes = {}
   runtime.killBanner = nil
   runtime.round = newRoundState()
@@ -2564,6 +2552,18 @@ restartRound = function()
     local car = ac.getCar(index)
     if car and car.isActive then ensureRoundParticipant(index, car) end
   end
+  runtime.careerDriverByCarIndex = {}
+  local careerGrid = Career.beginRound(#runtime.aiOrder)
+  for i = 1, #runtime.aiOrder do
+    local carIndex = runtime.aiOrder[i]
+    local driverId = careerGrid[i] or Career.driverForSlot(i)
+    runtime.careerDriverByCarIndex[carIndex] = driverId
+    local carState = runtime.cars[carIndex]
+    if carState then carState.careerId = driverId end
+    local score = runtime.round.scores[carIndex]
+    if score then score.name = Career.getDriverName(driverId) end
+  end
+  runtime.round.scores[0].name = Career.getDriverName(1)
   releaseControls(0)
   logEvent("ARMAGEDDON_ROUND_RESTART bots=%d protection=%.1f",
     #runtime.aiOrder, PLAYER_PROTECTION_TIME)
