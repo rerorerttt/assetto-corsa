@@ -2593,6 +2593,26 @@ function windowMain(dt)
           (state.steeringDiagnostics and
           "Подробные STEER_DIAG и DYN_TRACE включены для ИИ; PLAYER_DYN_TRACE — для ручного управления игроком. Обычные CAR= строки записываются отдельно." or
           "Подробная диагностика неактивна. Записываются только обычные CAR= строки."))
+
+        ui.separator()
+        ui.text("ТЕСТ КАРЬЕРЫ")
+        if stateButton("Автораунд",vec2(ui.availableSpaceX(),36),false) then
+          if Armageddon and type(Armageddon.autoRound)=="function" then
+            local callOK,started,place=pcall(Armageddon.autoRound)
+            if callOK and started then
+              state.autoRoundStatus=place==1 and
+                "Автораунд: победа среди 100 гонщиков" or
+                string.format("Автораунд: случайное %d-е место из 100",place)
+              writeLog("DEV_AUTO_ROUND_RESULT place=%d",place)
+            else
+              state.autoRoundStatus="Автораунд не запущен: "..tostring(callOK and place or started)
+            end
+          else
+            state.autoRoundStatus="Контроллер карьеры недоступен"
+          end
+        end
+        ui.text(state.autoRoundStatus or
+          "Случайная победа или место в таблице 100 гонщиков. Окно результатов откроется сразу.")
       end)
     end)
   end)
