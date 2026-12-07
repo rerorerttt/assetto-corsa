@@ -1293,7 +1293,7 @@ local function drawCareerScreen(screen)
   local maxFirst = math.max(1, 20 - visibleRows + 1)
   local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 20)
 
-  -- The thumb represents an absolute championship position: #1 at the top, #100 at the bottom.
+  -- The thumb represents an absolute championship position: #1 at the top, #20 at the bottom.
   local trackX = leftX + leftWidth - 25 * scale
   local trackWidth = 19 * scale
   ui.drawRectFilled(vec2(trackX + 5 * scale, listTop),
