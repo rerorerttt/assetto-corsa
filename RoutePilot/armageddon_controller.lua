@@ -1179,16 +1179,41 @@ local function drawRoundResults(screen)
     end
   end
 
-  local buttonGap = 12 * scale
-  local buttonWidth = math.min(280 * scale, (panelWidth - 48 - buttonGap) * 0.5)
-  local buttonY = panelY + panelHeight - 62 * scale
-  ui.setCursor(vec2(panelX + (panelWidth - buttonWidth * 2 - buttonGap) * 0.5, buttonY))
-  if ui.button("КАРЬЕРА", vec2(buttonWidth, 44 * scale)) then
+  local pulse = 0.5 + 0.5 * math.sin(runtime.time * 4.0)
+  local buttonScale = 0.92 + pulse * 0.16
+  local careerWidth = math.min(420 * scale * buttonScale, panelWidth - 64 * scale)
+  local careerHeight = 62 * scale * buttonScale
+  local careerX = panelX + (panelWidth - careerWidth) * 0.5
+  local careerY = panelY + panelHeight - 112 * scale
+  local glow = (7 + pulse * 10) * scale
+
+  ui.drawRectFilled(
+    vec2(careerX - glow, careerY - glow * 0.65),
+    vec2(careerX + careerWidth + glow, careerY + careerHeight + glow * 0.65),
+    rgbm(0.08, 0.85, 0.22, 0.10 + pulse * 0.20), 14 * scale)
+  ui.drawRect(
+    vec2(careerX - glow * 0.35, careerY - glow * 0.25),
+    vec2(careerX + careerWidth + glow * 0.35, careerY + careerHeight + glow * 0.25),
+    rgbm(0.30, 1.0, 0.46, 0.30 + pulse * 0.42), 12 * scale, nil, 2 * scale)
+
+  ui.setCursor(vec2(careerX, careerY))
+  ui.pushStyleColor(ui.StyleColor.Button,
+    rgbm(0.055, 0.34 + pulse * 0.16, 0.12, 0.99))
+  ui.pushStyleColor(ui.StyleColor.ButtonHovered,
+    rgbm(0.08, 0.60 + pulse * 0.16, 0.20, 1.0))
+  ui.pushStyleColor(ui.StyleColor.ButtonActive,
+    rgbm(0.035, 0.25, 0.09, 1.0))
+  local careerClicked = ui.button("КАРЬЕРА", vec2(careerWidth, careerHeight))
+  ui.popStyleColor(3)
+  if careerClicked then
     runtime.careerOpen = true
     runtime.careerFocusRank = Career.getView().playerRank
   end
-  ui.sameLine(0, buttonGap)
-  if ui.button("ПРОДОЛЖИТЬ", vec2(buttonWidth, 44 * scale)) and restartRound then
+
+  local continueWidth = math.min(220 * scale, panelWidth - 64 * scale)
+  ui.setCursor(vec2(panelX + (panelWidth - continueWidth) * 0.5,
+    panelY + panelHeight - 42 * scale))
+  if ui.button("ПРОДОЛЖИТЬ", vec2(continueWidth, 30 * scale)) and restartRound then
     restartRound()
   end
 end
@@ -2387,6 +2412,24 @@ local function buildRoundResults()
     if a.bestSurvival ~= b.bestSurvival then return a.bestSurvival > b.bestSurvival end
     return a.index < b.index
   end)
+
+  -- AutoRound changes only the player's final placing. All participant
+  -- records and their real round statistics remain untouched.
+  local forcedPlayerRank = runtime.round and runtime.round.autoPlayerRank
+  if forcedPlayerRank then
+    local playerPosition
+    for i = 1, #results do
+      if results[i].index == 0 then
+        playerPosition = i
+        break
+      end
+    end
+    if playerPosition then
+      local playerResult = table.remove(results, playerPosition)
+      local targetPosition = clamp(math.floor(forcedPlayerRank + 0.5), 1, #results + 1)
+      table.insert(results, targetPosition, playerResult)
+    end
+  end
   return results
 end
 
@@ -2629,9 +2672,13 @@ local function beginRoundEnd(sim)
   round.stopTimer = 0
   round.frozen = {}
   round.elapsed = math.min(runtime.time, ROUND_DURATION)
-  round.endReason = "time"
+  round.endReason = round.endReason or "time"
   updateRoundSurvival()
-  addRoundHighlight("Время раунда истекло — 3:00", 7)
+  if round.endReason == "auto_rank" then
+    addRoundHighlight("АВТОРАУНД: раунд ускоренно завершён", 7)
+  else
+    addRoundHighlight("Время раунда истекло — 3:00", 7)
+  end
   for index = 0, sim.carsCount - 1 do
     local car = ac.getCar(index)
     if car and car.isActive then setControls(index, 0, 0, 1, 1) end
@@ -2695,6 +2742,55 @@ local function updateRoundFreeze(sim, dt)
       end
     end
   end
+end
+
+-- Dev shortcut for the live Armageddon round. It keeps the current grid and
+-- all actual score/stat entries, assigns only a random final player position,
+-- then runs the same end-of-round, career and results path as a normal round.
+function Armageddon.autoRound()
+  if not runtime.active then
+    return false, "Автораунд доступен только в активном режиме Armageddon"
+  end
+  local round = runtime.round
+  if not round or round.phase ~= "playing" then
+    return false, "Автораунд можно запустить только во время текущего раунда"
+  end
+  local sim = ac.getSim()
+  if not sim then
+    return false, "Игровая сессия недоступна"
+  end
+
+  local results = buildRoundResults()
+  local participantCount = #results
+  local hasPlayer = false
+  for i = 1, participantCount do
+    if results[i].index == 0 then
+      hasPlayer = true
+      break
+    end
+  end
+  if not hasPlayer or participantCount < 2 then
+    return false, "В текущем раунде недостаточно участников для определения места"
+  end
+
+  local playerRank = math.random(1, participantCount)
+  round.autoPlayerRank = playerRank
+  round.endReason = "auto_rank"
+  round.endRequested = true
+
+  beginRoundEnd(sim)
+  -- Use the regular freeze/finalization path, but skip its normal waiting time.
+  updateRoundFreeze(sim, ROUND_STOP_FORCE_TIME)
+  if round.phase ~= "summary" then
+    return false, "Не удалось сразу сформировать результаты текущего раунда"
+  end
+
+  addRoundHighlight(string.format(
+    "АВТОРАУНД: случайно назначено %d-е место из %d",
+    playerRank, participantCount), 8)
+  logEvent("ARMAGEDDON_AUTO_ROUND place=%d participants=%d elapsed=%.1f",
+    playerRank, participantCount, round.elapsed)
+  return true, playerRank
 end
 
 restartRound = function()
