@@ -197,14 +197,18 @@ local function getDriverName(carIndex, car)
   if car then
     local ok, name = pcall(function() return car:driverName() end)
     if ok and type(name) == "string" and name ~= "" then
-      if carIndex == 0 then Career.setPlayerName(name) end
+      if carIndex == 0 then pcall(Career.setPlayerName, name) end
       if carIndex == 0 then return name end
     end
   end
-  if carIndex == 0 then return Career.getDriverName(1) end
-  local careerId = runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex]
-  if careerId then return Career.getDriverName(careerId) end
-  return string.format("Гонщик %02d", carIndex)
+
+  local careerId = carIndex == 0 and 1 or
+    (runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex])
+  if careerId then
+    local ok, name = pcall(Career.getDriverName, careerId)
+    if ok and type(name) == "string" and name ~= "" then return name end
+  end
+  return string.format("Driver %02d", carIndex)
 end
 
 local function ensureRoundParticipant(carIndex, car)
@@ -3701,17 +3705,34 @@ function Armageddon.start(sim, helpers)
   refreshBotRoster(sim, 0.016)
   ensureRoundParticipant(0, playerCar)
   runtime.careerDriverByCarIndex = {}
-  local careerGrid = Career.beginRound(#runtime.aiOrder)
+
+  -- Career is supporting metadata: failure to load an old save or build the
+  -- 20-driver grid must never prevent the combat mode itself from starting.
+  local careerGridOK, careerGrid = pcall(Career.beginRound, #runtime.aiOrder)
+  if not careerGridOK or type(careerGrid) ~= "table" then
+    logEvent("ARMAGEDDON_CAREER_INIT_FAILED stage=begin_round error=%s",
+      tostring(careerGrid))
+    careerGrid = {}
+  end
+
   for i = 1, #runtime.aiOrder do
     local carIndex = runtime.aiOrder[i]
-    local driverId = careerGrid[i] or Career.driverForSlot(i)
+    local slotOK, slotDriverId = pcall(Career.driverForSlot, i)
+    local driverId = careerGrid[i] or (slotOK and slotDriverId) or
+      (((i - 1) % 19) + 2)
     runtime.careerDriverByCarIndex[carIndex] = driverId
     local carState = runtime.cars[carIndex]
     if carState then carState.careerId = driverId end
     local score = runtime.round.scores[carIndex]
-    if score then score.name = Career.getDriverName(driverId) end
+    if score then
+      local nameOK, driverName = pcall(Career.getDriverName, driverId)
+      score.name = nameOK and type(driverName) == "string" and driverName ~= ""
+        and driverName or string.format("Driver %02d", i)
+    end
   end
-  runtime.round.scores[0].name = getDriverName(0, playerCar)
+
+  local playerName = getDriverName(0, playerCar)
+  if runtime.round.scores[0] then runtime.round.scores[0].name = playerName end
   if #runtime.aiOrder == 0 then
     runtime.active = false
     runtime.cars = {}
@@ -3722,7 +3743,14 @@ function Armageddon.start(sim, helpers)
     return false, "Добавьте AI-соперников для режима Armageddon"
   end
 
-  runtime.round.careerContract = Career.getActiveContract()
+  local contractOK, careerContract = pcall(Career.getActiveContract)
+  if contractOK then
+    runtime.round.careerContract = careerContract
+  else
+    logEvent("ARMAGEDDON_CAREER_INIT_FAILED stage=contract error=%s",
+      tostring(careerContract))
+    runtime.round.careerContract = nil
+  end
 
   loadCombatGifPlayers()
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
