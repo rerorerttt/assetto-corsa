@@ -156,6 +156,7 @@ local function initialize()
     bonus = tonumber(storageValue("contract_report_bonus", 0)) or 0,
     streak = tonumber(storageValue("contract_report_streak", 0)) or 0,
     message = storageValue("contract_report_message", ""),
+    commentary = storageValue("contract_report_commentary", ""),
     description = storageValue("contract_report_description", ""),
     targetName = storageValue("contract_report_target", "")
   }
@@ -648,6 +649,7 @@ function Career.completeRound(results, carToDriver)
       message = message
     }
     state.lastContractReport = contractReport
+    state.lastContractReport.commentary = personalCommentary
     state.lastContractType = contract.id
     setStorage("contract_streak", state.contractStreak)
     setStorage("contract_wins", state.contractWins)
@@ -657,6 +659,7 @@ function Career.completeRound(results, carToDriver)
     setStorage("contract_report_bonus", contractReport.bonus)
     setStorage("contract_report_streak", contractReport.streak)
     setStorage("contract_report_message", contractReport.message)
+    setStorage("contract_report_commentary", personalCommentary)
     setStorage("contract_report_description", contractReport.description)
     setStorage("contract_report_target", contractReport.targetName)
     if completed then
@@ -748,6 +751,22 @@ function Career.completeRound(results, carToDriver)
   end
   local placeText = playerPlace and string.format("%d-е место из %d", playerPlace, total)
     or "нет результата"
+  local personalCommentary
+  if playerPlace == 1 then
+    personalCommentary = "Вот это заявка! Сегодня весь состав смотрел тебе в задний бампер. Не расслабляйся — теперь за тобой охотятся."
+  elseif playerPlace and playerPlace <= 3 then
+    personalCommentary = "Хорошая работа. Ты доказал, что можешь бороться за верхушку. Ещё один такой раунд — и первое место будет твоим."
+  elseif playerPlace and playerPlace <= math.ceil(total * 0.5) and playerKills >= 2 then
+    personalCommentary = "Неплохо: ты хотя бы заставил соперников нервничать. Но до настоящего доминирования ещё есть куда расти."
+  elseif playerPlace and playerPlace >= math.ceil(total * 0.75) then
+    personalCommentary = playerDeaths >= 3
+      and "Тебя сегодня разобрали на запчасти. Соперники уже празднуют, а ты пока ищешь, где оставил бампер. В следующем раунде придётся отвечать."
+      or "Сегодня ты был слишком удобной мишенью. Хватит кататься статистом — покажи, что тебя рано списали."
+  elseif playerDeaths >= 3 then
+    personalCommentary = "Слишком много ошибок и подаренных жизней. Соберись: чемпионат не будет ждать, пока ты проснёшься."
+  else
+    personalCommentary = "Не лучший день, но это ещё не конец. Разбери ошибки и вернись злее."
+  end
   local detail = string.format("%s   •   Рейтинг %d → %d (%+d)   •   Уничтожено: %d   •   Выбытий: %d",
     placeText, ratingBefore, player.rating, playerDelta, playerKills, playerDeaths)
   if contractReport then detail = detail .. "   •   " .. contractReport.message end
@@ -767,7 +786,8 @@ function Career.completeRound(results, carToDriver)
     contractBonus = contractReport and contractReport.bonus or 0,
     contractMessage = contractReport and contractReport.message or "",
     contractDescription = contractReport and contractReport.description or "",
-    contractTarget = contractReport and contractReport.targetName or ""
+    contractTarget = contractReport and contractReport.targetName or "",
+    commentary = personalCommentary
   }
   setStorage("report_rank_before", before)
   setStorage("report_rank_after", after)
@@ -779,6 +799,7 @@ function Career.completeRound(results, carToDriver)
   setStorage("report_kills", playerKills)
   setStorage("report_headline", headline)
   setStorage("report_detail", detail)
+  setStorage("report_commentary", personalCommentary)
   setStorage("report_contract_title", state.lastReport.contractTitle)
   setStorage("report_contract_success", state.lastReport.contractSuccess)
   setStorage("report_contract_bonus", state.lastReport.contractBonus)
@@ -810,6 +831,7 @@ function Career.completeRound(results, carToDriver)
     end
   end
 
+  addNews("ОЦЕНКА РАУНДА: " .. personalCommentary)
   if movement > 0 then
     addNews(string.format("Игрок поднялся с %d-го на %d-е место. Рейтинг %+d.",
       before, after, playerDelta))
