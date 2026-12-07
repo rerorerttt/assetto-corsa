@@ -1452,13 +1452,15 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 
--- Only two horizons and two group limits: short for sharp bends, long for
--- gentle curves. The current nearest route segment determines the queue.
+-- New groups enter the display queue while the corner is still well ahead.
+-- Once visible, they remain until the whole group plus a short safety tail
+-- has been passed. All real groups in the horizon are kept; the route-group
+-- builder already merges nearby pieces of the same corner.
 local OUTER_ARROW_SHARP_CURVATURE=0.0035
-local OUTER_ARROW_SHARP_LOOKAHEAD=420.0
-local OUTER_ARROW_MILD_LOOKAHEAD=1400.0
-local OUTER_ARROW_MAX_SHARP_GROUPS=1
-local OUTER_ARROW_MAX_MILD_GROUPS=4
+local OUTER_ARROW_MIN_DISPLAY_DISTANCE=180.0
+local OUTER_ARROW_SHARP_LOOKAHEAD=900.0
+local OUTER_ARROW_MILD_LOOKAHEAD=1800.0
+local OUTER_ARROW_PASSED_TAIL=45.0
 
 local function getArrowRouteMetrics()
   local count=#state.nodes
@@ -1594,10 +1596,16 @@ local function buildOuterCornerArrowGroups(metrics)
             active.distanceUntilMarker-edgeLength
         end
       elseif active then
-        active.lastIndex=nextIndex
-        active.gapDistance=active.gapDistance+segmentLength
-        if active.gapDistance>OUTER_ARROW_GROUP_GAP then
+        local nextGapDistance=active.gapDistance+segmentLength
+        if nextGapDistance>OUTER_ARROW_GROUP_GAP then
           finishGroup()
+        else
+          -- A small straight section belongs to the same corner group.
+          -- Extend its end distance as well, so the arrows are not released
+          -- while the car is still completing that connected turn.
+          active.lastIndex=nextIndex
+          active.gapDistance=nextGapDistance
+          active.endDistance=segmentStartDistance+segmentLength
         end
       end
     else
@@ -1618,48 +1626,59 @@ local function buildOuterCornerArrowGroups(metrics)
   return groups
 end
 
-local function routeGapToCornerGroup(group,focusSegment,focusT,metrics)
-  local first,last=group.firstIndex,group.lastIndex
-  local inside=false
-  if metrics.loop and first>last then
-    inside=focusSegment>=first or focusSegment<last
-  else
-    inside=focusSegment>=first and focusSegment<last
-  end
-  if inside then return 0.0,true end
-  if not metrics.loop and last<focusSegment then return math.huge,false end
+local function routeGapToCornerGroup(group,progressDistance,metrics)
+  local startDistance=group.startDistance or
+    (metrics.cumulative[group.firstIndex] or 0.0)
+  local endDistance=group.endDistance or
+    (metrics.cumulative[group.lastIndex] or startDistance)
+  local endGap=endDistance-progressDistance
+  local isCurrent=progressDistance>=startDistance
+    and progressDistance<=endDistance
 
-  local focusDistance=(metrics.cumulative[focusSegment] or 0.0)
-    +flatDist(state.nodes[focusSegment],segEnd(focusSegment))
-      *clamp(focusT or 0.0,0.0,1.0)
-  local groupDistance=metrics.cumulative[first] or 0.0
-  local gap=groupDistance-focusDistance
-  if metrics.loop and metrics.total>0.001 then
-    gap=gap%metrics.total
+  if isCurrent then return 0.0,true,endGap end
+
+  local gap=startDistance-progressDistance
+  if gap<0.0 then
+    if metrics.loop and metrics.total>0.001 then
+      -- The group is behind on this lap; its next occurrence is one lap ahead.
+      gap=gap+metrics.total
+    else
+      return math.huge,false,endGap
+    end
   end
-  return gap,false
+  return gap,false,endGap
 end
 
 local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   local candidates={}
   local previous=state.arrowVisibleGroupKeys or {}
   local nextVisible={}
+  local segmentLength=metrics.lengths[focusSegment]
+    or flatDist(state.nodes[focusSegment],segEnd(focusSegment))
+  local progressDistance=(metrics.cumulative[focusSegment] or 0.0)
+    +segmentLength*clamp(focusT or 0.0,0.0,1.0)
 
   for _,group in ipairs(groups) do
-    local gap,isCurrent=routeGapToCornerGroup(
-      group,focusSegment,focusT,metrics)
+    local gap,isCurrent,endGap=routeGapToCornerGroup(
+      group,progressDistance,metrics)
     local wasVisible=previous[group.key]==true
 
-    -- Once a group has appeared, keep it while the player is inside its
-    -- segment range. It is removed only after the final segment is passed.
-    if wasVisible and isCurrent then
+    -- Keep an entered group through its final segment and a 45 m exit tail.
+    -- The distance test is more reliable than an index-only test when the
+    -- car slides across the route and nearest-segment acquisition advances.
+    if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
+      candidates[#candidates+1]={
+        group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
+        locked=true,
+      }
+    elseif isCurrent then
+      -- Also show the current corner if the app/route was acquired mid-turn.
       candidates[#candidates+1]={
         group=group,gap=0.0,locked=true,
       }
-      nextVisible[group.key]=true
-    elseif not isCurrent and gap>1.5 and gap<math.huge then
+    elseif gap>=OUTER_ARROW_MIN_DISPLAY_DISTANCE and gap<math.huge then
       candidates[#candidates+1]={
-        group=group,gap=gap,locked=wasVisible,
+        group=group,gap=gap,locked=false,
       }
     end
   end
@@ -1673,24 +1692,27 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  local first=candidates[1]
-  local sharp=(first.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
-  local horizon=sharp and OUTER_ARROW_SHARP_LOOKAHEAD
-    or OUTER_ARROW_MILD_LOOKAHEAD
-  local limit=sharp and OUTER_ARROW_MAX_SHARP_GROUPS
-    or OUTER_ARROW_MAX_MILD_GROUPS
+  -- The nearest upcoming bend determines the preview range. Every genuine
+  -- corner inside that range is retained; no "sharp = one group" cutoff.
+  local firstUpcoming=nil
+  for _,candidate in ipairs(candidates) do
+    if not candidate.locked then
+      firstUpcoming=candidate
+      break
+    end
+  end
+  local horizon=OUTER_ARROW_MILD_LOOKAHEAD
+  if firstUpcoming
+      and (firstUpcoming.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE then
+    horizon=math.max(OUTER_ARROW_MIN_DISPLAY_DISTANCE,
+      OUTER_ARROW_SHARP_LOOKAHEAD)
+  end
 
   local selected={}
   for _,candidate in ipairs(candidates) do
-    if not candidate.locked and candidate.gap>horizon then break end
-    selected[#selected+1]=candidate.group
-    nextVisible[candidate.group.key]=true
-
-    -- A sharp bend ends the preview queue. Already-visible groups are kept
-    -- through their complete turn even if that temporarily exceeds the limit.
-    if (candidate.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
-        or #selected>=limit then
-      break
+    if candidate.locked or candidate.gap<=horizon then
+      selected[#selected+1]=candidate.group
+      nextVisible[candidate.group.key]=true
     end
   end
 
