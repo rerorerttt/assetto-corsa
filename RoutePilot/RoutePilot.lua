@@ -1644,6 +1644,8 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
     active=nil
   end
 
+  local previousRouteSegment=nil
+  local previousRouteStartDistance=nil
   for _,index in ipairs(visibleIndices) do
     local nextIndex=index<metrics.count and index+1
       or (metrics.loop and 1 or nil)
@@ -1652,6 +1654,16 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
 
     if previousNext and index~=previousNext then
       finishGroup()
+      previousRouteSegment=nil
+      previousRouteStartDistance=nil
+    end
+
+    if previousRouteSegment then
+      segmentStartDistance=previousRouteStartDistance
+        +(metrics.lengths[previousRouteSegment] or 0.0)
+    else
+      segmentStartDistance=arrowSegmentDistance(
+        index,progressDistance-OUTER_ARROW_DETECTION_BACK,metrics)
     end
 
     if previousIndex and nextIndex then
@@ -1660,8 +1672,6 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
       local isCorner=turn>=OUTER_ARROW_MIN_CURVE_ANGLE
         and curvature>=OUTER_ARROW_MIN_CURVATURE
         and segmentLength>0.05
-      local segmentStartDistance=arrowSegmentDistance(
-        index,progressDistance,metrics)
 
       if isCorner then
         if active and (active.sign~=sign
@@ -1726,6 +1736,8 @@ local function buildOuterCornerArrowGroups(visibleIndices,progressDistance,metri
     end
 
     previousNext=nextIndex
+    previousRouteSegment=index
+    previousRouteStartDistance=segmentStartDistance
   end
 
   finishGroup()
