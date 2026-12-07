@@ -1503,6 +1503,7 @@ local function updateArrowRouteProgress(player,metrics)
   end
 
   local bestSegment,bestT,bestDistance,bestScore=nil,nil,math.huge,math.huge
+  local bestRouteDistance=nil
   if expected then
     local seen={}
     for offset=-90.0,90.0,4.0 do
@@ -1582,16 +1583,19 @@ local function buildArrowVisibleIndices(progressDistance,metrics,lookahead)
   end
   if endDistance<=startDistance then return {} end
 
-  local index=arrowSegmentAtDistance(startDistance,metrics)
+  local index,startT=arrowSegmentAtDistance(startDistance,metrics)
   if not index then return {} end
   local visible={}
   local travelled=0.0
   local guard=0
+  local firstSegment=true
   while travelled<endDistance-startDistance and guard<metrics.segmentTotal do
     visible[#visible+1]=index
     local length=metrics.lengths[index] or 0.0
     if length<0.0001 then length=0.0001 end
-    travelled=travelled+length
+    local remaining=firstSegment and length*(1.0-startT) or length
+    travelled=travelled+math.max(0.0001,remaining)
+    firstSegment=false
     index=index<metrics.segmentTotal and index+1 or 1
     guard=guard+1
     if not metrics.loop and index==1 then break end
