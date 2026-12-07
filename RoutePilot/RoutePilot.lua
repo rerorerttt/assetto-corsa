@@ -1514,8 +1514,8 @@ local function buildOuterCornerArrowGroups(visibleIndices)
 end
 
 
-local OUTER_ARROW_AHEAD_RANGE=450.0
-local OUTER_ARROW_BEHIND_RANGE=12.0
+local OUTER_ARROW_AHEAD_RANGE=300.0
+local OUTER_ARROW_BEHIND_RANGE=80.0
 local OUTER_ARROW_GRID_CELL=0.12
 local OUTER_ARROW_GRID_MAX_CELLS=96
 
@@ -1662,6 +1662,7 @@ local function projectChevronQuad(quad,camera,cameraSide,cameraUp,cameraForward)
   local points={}
   local minX,minY=math.huge,math.huge
   local maxX,maxY=-math.huge,-math.huge
+  local depthSum=0.0
   for index=1,4 do
     local p=quad[index]
     local dx=p.x-camera.x
@@ -1669,6 +1670,7 @@ local function projectChevronQuad(quad,camera,cameraSide,cameraUp,cameraForward)
     local dz=p.z-camera.z
     local depth=dx*cameraForward.x+dy*cameraForward.y+dz*cameraForward.z
     if depth<=0.15 then return nil end
+    depthSum=depthSum+depth
     local point={
       x=(dx*cameraSide.x+dy*cameraSide.y+dz*cameraSide.z)/depth,
       y=(dx*cameraUp.x+dy*cameraUp.y+dz*cameraUp.z)/depth,
@@ -1683,7 +1685,10 @@ local function projectChevronQuad(quad,camera,cameraSide,cameraUp,cameraForward)
   if maxX< -3.0 or minX>3.0 or maxY< -3.0 or minY>3.0 then
     return nil
   end
-  return {points=points,minX=minX,maxX=maxX,minY=minY,maxY=maxY}
+  return {
+    points=points,minX=minX,maxX=maxX,minY=minY,maxY=maxY,
+    centerDepth=depthSum*0.25,
+  }
 end
 
 -- Exact convex-quad SAT. The small signed margin provides a stable deadband:
@@ -1776,17 +1781,7 @@ local function keepNearestNonOverlappingCornerGroups(
             local projected=projectChevronQuad(marker.quads[quadIndex],
               camera,cameraSide,cameraUp,cameraForward)
             if projected then
-              local centerDepth=0.0
-              for vertex=1,4 do
-                local p=marker.quads[quadIndex][vertex]
-                local dx=p.x-camera.x
-                local dy=p.y-camera.y
-                local dz=p.z-camera.z
-                local depth=dx*cameraForward.x+dy*cameraForward.y+
-                  dz*cameraForward.z
-                centerDepth=centerDepth+depth*0.25
-              end
-              candidate.depth=math.min(candidate.depth,centerDepth)
+              candidate.depth=math.min(candidate.depth,projected.centerDepth)
               candidate.polygons[#candidate.polygons+1]=projected
             end
           end
