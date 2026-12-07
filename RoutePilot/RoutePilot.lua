@@ -85,7 +85,7 @@ local state = {
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
-  arrowFocusSegment=1, arrowVisibleGroupKeys={}, arrowRouteMetrics=nil,
+  arrowFocusSegment=1, arrowRouteMetrics=nil,
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
@@ -294,7 +294,6 @@ local function closeLoopGap()
   state.routeMetricCount=nil
   state.endRouteMetrics=nil
   state.arrowRouteMetrics=nil
-  state.arrowVisibleGroupKeys={}
   state.driftPathAttempted=false
   return true
 end
@@ -311,7 +310,6 @@ local function restoreLoopSource()
   state.routeMetricCount=nil
   state.endRouteMetrics=nil
   state.arrowRouteMetrics=nil
-  state.arrowVisibleGroupKeys={}
   state.driftPathAttempted=false
   return true
 end
@@ -353,7 +351,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowVisibleGroupKeys={}; state.arrowRouteMetrics=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1547,10 +1545,12 @@ end
 local function routeGapToCornerGroup(group,focusSegment,focusT,metrics)
   local first,last=group.firstIndex,group.lastIndex
   local inside=false
+  -- A group covers its start segment through the segment before lastIndex.
+  -- Excluding lastIndex prevents the following corner from being marked current.
   if metrics.loop and first>last then
-    inside=focusSegment>=first or focusSegment<=last
+    inside=focusSegment>=first or focusSegment<last
   else
-    inside=focusSegment>=first and focusSegment<=last
+    inside=focusSegment>=first and focusSegment<last
   end
   if inside then return 0.0,true end
   if not metrics.loop and last<focusSegment then return math.huge,false end
@@ -2296,7 +2296,7 @@ function windowMain(dt)
             closeLoopGap()
           end
           state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil
-          state.arrowRouteMetrics=nil; state.arrowVisibleGroupKeys={}
+          state.arrowRouteMetrics=nil
           state.endRouteMetrics=nil; state.endRouteMetricCount=nil
           state.endTeleportCooldown={}
           saveLoopPreference()
@@ -2312,7 +2312,7 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1; state.arrowVisibleGroupKeys={}
+            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
@@ -2389,7 +2389,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowVisibleGroupKeys={}
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
