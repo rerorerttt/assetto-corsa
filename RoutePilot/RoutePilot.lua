@@ -1457,7 +1457,9 @@ local OUTER_ARROW_GROUP_GAP=15.0
 -- discarded by a count or distance quota.
 -- Reject route sections whose forward arrow direction is opposite to the
 -- direction of the route segment currently acquired under the car.
-local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
+-- Only reject a group when its overall travel direction is clearly opposed
+-- to the route direction under the car. Ordinary bends are not "reverse".
+local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.65
 local OUTER_ARROW_PASSED_TAIL=45.0
 
 local function getArrowRouteMetrics()
@@ -1698,17 +1700,18 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     local isOppositeDirection=
       directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
 
-    -- The current/previously entered section is never dropped before its end.
-    -- New sections are admitted only when they travel in the same general
-    -- direction as the currently acquired route segment.
-    if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
-      candidates[#candidates+1]={
-        group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
-        locked=true,
-      }
-    elseif isCurrent then
+    -- Current corner stays visible. Every other group, including one that
+    -- was visible on the previous frame, must pass the reverse-direction
+    -- test before it can remain in the display queue.
+    if isCurrent then
       candidates[#candidates+1]={
         group=group,gap=0.0,locked=true,
+      }
+    elseif not isOppositeDirection
+        and wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
+      candidates[#candidates+1]={
+        group=group,gap=math.max(0.0,gap),
+        locked=true,
       }
     elseif not isOppositeDirection and gap<math.huge then
       candidates[#candidates+1]={
