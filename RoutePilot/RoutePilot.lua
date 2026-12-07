@@ -76,6 +76,7 @@ local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
+  surfacePointCache={},
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -347,7 +348,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1275,31 +1276,53 @@ end
 
 -- Draw one solid boundary stroke. The boundary center points are Catmull-Rom
 -- interpolated so corners are rounded without changing the recorded route data.
+-- Draw one solid quad. Blend modes are selected once for each complete
+-- boundary pass, not once per quad (important on tracks with many nodes).
 local function drawThickBoundaryLine(a,b,color,width)
   local dx,dz=b.x-a.x,b.z-a.z
   local length=math.sqrt(dx*dx+dz*dz)
   if length<0.015 then return end
   local px,pz=-dz/length*width*0.5,dx/length*width*0.5
-  local p1=vec3(a.x+px,a.y,a.z+pz)
-  local p2=vec3(b.x+px,b.y,b.z+pz)
-  local p3=vec3(b.x-px,b.y,b.z-pz)
-  local p4=vec3(a.x-px,a.y,a.z-pz)
-
-  -- First pass is fully opaque: sunlight and road transparency cannot wash
-  -- out the selected boundary color. The second pass adds glow over the same
-  -- complete 0.36 m surface, never a separate thin center line.
-  render.setBlendMode(render.BlendMode.OpaqueForced)
-  render.quad(p1,p2,p3,p4,rgbm(color.r,color.g,color.b,1))
-  if state.boundsGlow>0 then
-    render.setBlendMode(render.BlendMode.BlendAdd)
-    render.quad(p1,p2,p3,p4,rgbm(color.r,color.g,color.b,state.boundsGlow))
-  end
-  render.setBlendMode(render.BlendMode.AlphaBlend)
+  render.quad(
+    vec3(a.x+px,a.y,a.z+pz),
+    vec3(b.x+px,b.y,b.z+pz),
+    vec3(b.x-px,b.y,b.z-pz),
+    vec3(a.x-px,a.y,a.z-pz),
+    color,nil,true)
 end
 
 local function boundaryNodeIndex(index,count)
   if state.loopRoute then return ((index-1)%count)+1 end
   return clamp(index,1,count)
+end
+
+-- Cache physical asphalt heights by route point and side. Raycasts run only
+-- when a point is new or its position changes, never on every render frame.
+local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
+  local key=cacheSide..":"..tostring(index)
+  local cached=state.surfacePointCache[key]
+  if cached and math.abs(cached.x-x)<0.02 and math.abs(cached.z-z)<0.02
+      and math.abs(cached.referenceY-referenceY)<0.20 then
+    return vec3(x,cached.y,z)
+  end
+
+  local surfaceY=referenceY+0.05
+  if physics and physics.raycastTrack then
+    local hitPoint=vec3()
+    local ok,distance=pcall(physics.raycastTrack,
+      vec3(x,referenceY+5.0,z),vec3(0,-1,0),20.0,hitPoint,false,false)
+    if ok and type(distance)=="number" and distance>=0 then
+      surfaceY=hitPoint.y+0.15
+    end
+  end
+  state.surfacePointCache[key]={
+    x=x,z=z,referenceY=referenceY,y=surfaceY}
+  return vec3(x,surfaceY,z)
+end
+
+local function getCenterLinePoint(index)
+  local node=state.nodes[index]
+  return trackSurfacePoint("center",index,node.x,node.y+0.05,node.z)
 end
 
 local function getBoundaryPoint(index,side)
@@ -1314,7 +1337,8 @@ local function getBoundaryPoint(index,side)
   end
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
-  return vec3(current.x-tz*offset,current.y+0.05,current.z+tx*offset)
+  local x,z=current.x-tz*offset,current.z+tx*offset
+  return trackSurfacePoint(side,i,x,current.y+0.05,z)
 end
 
 local function catmullRomPoint(p0,p1,p2,p3,t)
@@ -1328,16 +1352,25 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
+local function boundaryTurnAngle(a,b,c)
+  local ax,az=normalize2(b.x-a.x,b.z-a.z)
+  local bx,bz=normalize2(c.x-b.x,c.z-b.z)
+  return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
+end
+
 local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   local p0=getBoundaryPoint(index-1,side)
   local p1=getBoundaryPoint(index,side)
   local p2=getBoundaryPoint(nextIndex,side)
   local p3=getBoundaryPoint(nextIndex+1,side)
+  local angle=math.max(boundaryTurnAngle(p0,p1,p2),
+    boundaryTurnAngle(p1,p2,p3))
+  -- A straight section needs only one quad; subdivisions increase only where
+  -- the local heading changes, keeping tight corners smoothly rounded.
+  local steps=clamp(math.ceil(angle/(5.0*math.pi/180)),1,6)
   local previous=p1
-  for step=1,6 do
-    local point=catmullRomPoint(p0,p1,p2,p3,step/6)
-    -- The complete wide quad is rendered additively with HDR color so its
-    -- entire surface contributes to CSP bloom, not just a thin center line.
+  for step=1,steps do
+    local point=catmullRomPoint(p0,p1,p2,p3,step/steps)
     drawThickBoundaryLine(previous,point,color,width)
     previous=point
   end
@@ -1396,8 +1429,7 @@ render.on('main.track.transparent', function()
       local nx=state.nodes[nextIndex]
       if isRec or flatDist(player.position,node)<CFG.DRAW_RANGE then
         if isRec or state.showWorldLines then
-          render.debugLine(vec3(node.x,node.y+0.05,node.z),
-            vec3(nx.x,nx.y+0.05,nx.z),YELLOW)
+          render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
         end
         if not state.showBounds and (isRec or state.showWorldLines) then
           local leftA=getBoundaryPoint(i2,"left")
@@ -1407,13 +1439,38 @@ render.on('main.track.transparent', function()
           render.debugLine(leftA,leftB,RED)
           render.debugLine(rightA,rightB,RED)
         end
-        if state.showBounds then
-          drawSmoothBoundarySegment(i2,nextIndex,"left",GLOW_RED,0.36)
-          drawSmoothBoundarySegment(i2,nextIndex,"right",GLOW_RED,0.36)
-        end
       end
       if i2==toI then break end
       i2=nextIndex
+    end
+    if state.showBounds then
+      local function drawBoundaryPass(color)
+        local boundaryCount=0
+        local boundaryIndex=fromI
+        while boundaryCount<maxSteps do
+          local boundaryNext=boundaryIndex<n and boundaryIndex+1
+            or (state.loopRoute and 1 or nil)
+          if not boundaryNext then break end
+          boundaryCount=boundaryCount+1
+          local boundaryNode=state.nodes[boundaryIndex]
+          if isRec or flatDist(player.position,boundaryNode)<CFG.DRAW_RANGE then
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36)
+          end
+          if boundaryIndex==toI then break end
+          boundaryIndex=boundaryNext
+        end
+      end
+
+      -- One opaque pass followed by one additive pass for the entire route.
+      render.setBlendMode(render.BlendMode.OpaqueForced)
+      drawBoundaryPass(GLOW_RED)
+      if state.boundsGlow>0 then
+        render.setBlendMode(render.BlendMode.BlendAdd)
+        drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
+          state.boundsColor.b,state.boundsGlow))
+      end
+      render.setBlendMode(render.BlendMode.AlphaBlend)
     end
     render.setDepthMode(render.DepthMode.Normal)
   end)
@@ -1894,7 +1951,7 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.loopClosureOriginalCount=nil; state.p={}
+            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
@@ -1971,7 +2028,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.p={}; state.boundsL={}; state.boundsR={}
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
