@@ -36,7 +36,6 @@ local runtime = {
   collisionHook = nil,
   nameTagHook = nil,
   hudHook = nil,
-  hudFinaleHook = nil,
   hudX = nil,
   hudY = nil
 }
@@ -838,9 +837,9 @@ function Armageddon.start(sim, helpers)
   if type(ac.onCarCollision) ~= "function" then
     return false, "CSP не предоставляет события столкновений"
   end
-  if type(ui) ~= "table" or type(ui.onUIFinale) ~= "function" or
+  if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" or
       type(ui.projectPoint) ~= "function" then
-    return false, "CSP не предоставляет финальную отрисовку HUD или проекцию UI"
+    return false, "CSP не предоставляет постоянную отрисовку HUD или проекцию UI"
   end
 
   runtime.active = true
@@ -874,12 +873,19 @@ function Armageddon.start(sim, helpers)
 
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
-  -- Use the non-exclusive final UI stage: it draws above AC without replacing its HUD.
-  local finaleOK, finaleHook = pcall(ui.onUIFinale, drawArmageddonScreenOverlay)
-  if finaleOK then runtime.hudFinaleHook = finaleHook end
-  if not runtime.collisionHook or not runtime.hudFinaleHook then
+  -- This game-level HUD callback stays alive when the RoutePilot app window
+  -- is collapsed or hidden. "apps-nonexclusive" keeps the stock AC HUD and
+  -- every other app rendering normally; Armageddon does not take over them.
+  local hudOK, hudHook = pcall(ui.onExclusiveHUD, function(mode)
+    if mode == "game" then
+      drawArmageddonScreenOverlay()
+    end
+    return "apps-nonexclusive"
+  end)
+  if hudOK then runtime.hudHook = hudHook end
+  if not runtime.collisionHook or not runtime.hudHook then
     Armageddon.stop()
-    return false, "Не удалось включить регистрацию столкновений или финальную отрисовку HUD"
+    return false, "Не удалось включить регистрацию столкновений или постоянную отрисовку HUD"
   end
 
   logEvent("ARMAGEDDON_MODE_ON bots=%d route=%s",
@@ -925,8 +931,8 @@ function Armageddon.stop()
   if runtime.nameTagHook and runtime.nameTagHook.dispose then
     pcall(runtime.nameTagHook.dispose, runtime.nameTagHook)
   end
-  if runtime.hudFinaleHook and runtime.hudFinaleHook.dispose then
-    pcall(runtime.hudFinaleHook.dispose, runtime.hudFinaleHook)
+  if runtime.hudHook and runtime.hudHook.dispose then
+    pcall(runtime.hudHook.dispose, runtime.hudHook)
   end
 
   for carIndex, _ in pairs(runtime.cars) do
@@ -951,7 +957,6 @@ function Armageddon.stop()
   runtime.collisionHook = nil
   runtime.nameTagHook = nil
   runtime.hudHook = nil
-  runtime.hudFinaleHook = nil
 end
 
 function Armageddon.isActive()
