@@ -334,8 +334,6 @@ local function collisionCallback(carIndex)
 end
 
 local function validScreenPoint(point)
-
-local function validScreenPoint(point)
   if not point or type(point.x) ~= "number" or type(point.y) ~= "number" then
     return false
   end
@@ -919,8 +917,9 @@ local function recoverBotIfNeeded(carIndex, car, carState, dt)
     local trackContact = safe(car.collidedWith, -1) == 0 and
       safe(car.collisionDepth) > 0.015
     local blockedAhead = math.min(front, left, right) < WALL_DETECTION_DISTANCE * 0.72
-    if (trackContact or blockedAhead) and
-        (safe(car.speedMs) < 7.0 or trackContact or carState.stuckTime > 0.35) then
+    local wallStuck = safe(car.speedMs) < 7.0 or
+      (trackContact and safe(car.speedMs) < 12.0) or carState.stuckTime > 0.35
+    if (trackContact or blockedAhead) and wallStuck then
       beginWallEscape(carIndex, car, carState, front, left, right, rear)
       return runWallEscape(carIndex, carState, dt)
     end
@@ -1246,8 +1245,8 @@ function Armageddon.update(sim, dt)
     updateDeathState(0, playerCar, runtime.player, dt, true)
     if runtime.player.phase == "active" then
       applyPlayerDamageLimit(playerCar)
-      emitFireForCar(0, playerCar, runtime.player, dt)
     end
+    emitFireForCar(0, playerCar, runtime.player, dt)
   end
 
   for _, carIndex in ipairs(runtime.aiOrder) do
