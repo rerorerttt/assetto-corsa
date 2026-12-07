@@ -383,6 +383,8 @@ function Career.completeRound(results, carToDriver)
   if type(results) ~= "table" then return end
   state.rounds = state.rounds + 1
   setStorage("rounds", state.rounds)
+  local previousRanks = {}
+  for id = 1, DRIVER_COUNT do previousRanks[id] = state.drivers[id].rank end
   local active = {}
   local playerPlace, playerDelta = nil, 0
   local total = #results
@@ -417,9 +419,34 @@ function Career.completeRound(results, carToDriver)
   local virtualMatches = math.floor(#pool / 2)
   for i = 1, virtualMatches do virtualDuel(pool[i * 2 - 1], pool[i * 2]) end
 
-  local before = state.drivers[PLAYER_ID].rank
+  local before = previousRanks[PLAYER_ID]
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
+  local movers = {}
+  for id = 2, DRIVER_COUNT do
+    local oldRank = previousRanks[id]
+    local newRank = state.drivers[id].rank
+    local movement = oldRank - newRank
+    if math.abs(movement) >= 4 then
+      movers[#movers + 1] = {
+        name = state.drivers[id].name, oldRank = oldRank,
+        newRank = newRank, movement = movement
+      }
+    end
+  end
+  table.sort(movers, function(a, b)
+    return math.abs(a.movement) > math.abs(b.movement)
+  end)
+  for i = 1, math.min(3, #movers) do
+    local mover = movers[i]
+    if mover.movement > 0 then
+      addNews(string.format("%s ворвался с #%d на #%d в рейтинге.",
+        mover.name, mover.oldRank, mover.newRank))
+    else
+      addNews(string.format("%s потерял позиции: #%d → #%d.",
+        mover.name, mover.oldRank, mover.newRank))
+    end
+  end
   if after < before then
     addNews(string.format("Игрок поднялся с %d-го на %d-е место. Рейтинг +%d.", before, after, playerDelta))
   elseif after > before then
