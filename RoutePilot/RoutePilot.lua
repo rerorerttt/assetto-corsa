@@ -89,12 +89,14 @@ local state = {
   activeTrackTag=nil, endTeleportCooldown={},
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
+  arrowVisibleGroupKeys={},
   selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
   state.arrowCornerGroupsMetrics=nil
+  state.arrowVisibleGroupKeys={}
 end
 local function createLogger()
   if not state.logsEnabled or logger or not Logger or type(Logger.new)~="function" then
@@ -1739,10 +1741,14 @@ local function buildOuterCornerArrowGroups(metrics)
 end
 
 local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
-  if #groups==0 then return {} end
+  if #groups==0 then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
 
   -- Convert static groups into the current lap, then sort by forward route
   -- distance. Selection intentionally uses no spatial/chord heuristics.
+  local previousVisible=state.arrowVisibleGroupKeys or {}
   local candidates={}
   for _,group in ipairs(groups) do
     local groupStart=group.startDistance
@@ -1765,10 +1771,14 @@ local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
     if startGap>=0.0 and endGap>=0.0 then
       candidates[#candidates+1]={
         group=group,startGap=startGap,endGap=endGap,
+        wasVisible=previousVisible[group.key]==true,
       }
     end
   end
-  if #candidates==0 then return {} end
+  if #candidates==0 then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
 
   table.sort(candidates,function(a,b)
     if a.startGap~=b.startGap then return a.startGap<b.startGap end
@@ -1782,7 +1792,10 @@ local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
 
   -- Never skip an imminent corner to show an unrelated distant group.
   local first=candidates[1]
-  if first.startGap<minimumLead then return {} end
+  if first.startGap<minimumLead and not first.wasVisible then
+    state.arrowVisibleGroupKeys={}
+    return {}
+  end
 
   local firstIsSharp=
     (first.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
@@ -1796,13 +1809,18 @@ local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
 
     -- A sharp-turn chain shows only its two nearest bends. Remaining groups
     -- enter the queue as route progress passes these ones.
+    local newVisible={}
     for _,candidate in ipairs(candidates) do
       if candidate.startGap>horizon then break end
-      if candidate.startGap>=minimumLead then
+      if candidate.startGap>=minimumLead or candidate.wasVisible then
         selected[#selected+1]=candidate.group
+        newVisible[candidate.group.key]=true
         if #selected>=OUTER_ARROW_MAX_SHARP_GROUPS then break end
+      else
+        break
       end
     end
+    state.arrowVisibleGroupKeys=newVisible
     return selected
   end
 
@@ -1812,16 +1830,19 @@ local function selectPathCornerGroups(groups,progressDistance,metrics,speed)
     OUTER_ARROW_MILD_LOOKAHEAD_BASE,OUTER_ARROW_MILD_MAX_LOOKAHEAD)
 
   -- Preview several mild curves far ahead, but stop at the first sharp bend.
+  local newVisible={}
   for _,candidate in ipairs(candidates) do
     if candidate.startGap>horizon then break end
-    if candidate.startGap<minimumLead then break end
+    if candidate.startGap<minimumLead and not candidate.wasVisible then break end
 
     selected[#selected+1]=candidate.group
+    newVisible[candidate.group.key]=true
     local isSharp=
       (candidate.group.peakCurvature or 0.0)>=OUTER_ARROW_SHARP_CURVATURE
     if isSharp or #selected>=OUTER_ARROW_MAX_MILD_GROUPS then break end
   end
 
+  state.arrowVisibleGroupKeys=newVisible
   return selected
 end
 
