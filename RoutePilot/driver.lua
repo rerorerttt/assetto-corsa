@@ -1250,7 +1250,7 @@ local function getFullTrackRacingLine(car,p)
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,modelCar,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
-    plannerGrip,route.loop==true,6,true)
+    plannerGrip,route.loop==true,6,true,state.trackAnalysis)
 
   if not plan or plan.blockedDistance~=nil then
     entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
@@ -1387,7 +1387,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
     previousPlan,previousAdvance,22.0,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,false)
+      RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
