@@ -3,7 +3,7 @@
 -- from real control/physics samples; persists the profile through CSP Storage.
 local VehicleLearning = {}
 
-local VERSION = 2
+local VERSION = 3
 local BAND_LIMITS = {8.0,16.0,26.0,38.0,52.0}
 local BAND_CENTERS = {4.0,12.0,21.0,32.0,45.0,66.0}
 local ACCEL_PRIOR = {5.0,4.2,3.5,2.8,2.1,1.45}
@@ -34,9 +34,7 @@ local function makeLayout()
     schema=VERSION,
     brake=0,brake_n=0,
     steer=0,steer_n=0,
-    steer_rate=4.5,steer_rate_n=0,
-    grip=0,grip_n=0,
-    wheelspin_start=0,wheelspin_n=0
+    grip=0,grip_n=0
   }
   for i=1,6 do
     values["accel_"..i]=0
@@ -83,7 +81,7 @@ function VehicleLearning.attach(p,car)
   for i=1,6 do
     local samples=math.max(0,read(storage,"accel_n_"..i,0))
     local value=read(storage,"accel_"..i,0)
-    if samples>0 and value>=0.25 and value<=14.0 then
+    if samples>=5 and value>=0.25 and value<=14.0 then
       p.accelBands[i]=value
       p.accelBandSamples[i]=samples
       loaded=true
@@ -92,7 +90,7 @@ function VehicleLearning.attach(p,car)
 
   local brakeSamples=math.max(0,read(storage,"brake_n",0))
   local brake=read(storage,"brake",0)
-  if brakeSamples>0 and brake>=3.5 and brake<=20.0 then
+  if brakeSamples>=5 and brake>=5.0 and brake<=20.0 then
     p.brakeAccelEstimate=brake
     p.brakeLearningSamples=brakeSamples
     p.brakeConfidence=math.min(1.0,brakeSamples/5.0)
@@ -101,20 +99,16 @@ function VehicleLearning.attach(p,car)
 
   local steerSamples=math.max(0,read(storage,"steer_n",0))
   local steer=read(storage,"steer",0)
-  if steerSamples>=3 and steer>=0.035 and steer<=0.65 then
-    p.steerCurvaturePerInput=steer
+  if steerSamples>=30 and steer>=0.035 and steer<=0.65 then
+    local prior=number(p.steerCurvaturePrior,
+      number(p.steerCurvaturePerInput,1.0/4.5))
+    local bounded=math.max(prior*0.65,math.min(prior*1.45,steer))
+    local confidence=math.max(0.25,math.min(0.75,
+      steerSamples/(steerSamples+30.0)))
+    p.steerCurvaturePerInput=prior+(bounded-prior)*confidence
     p.steerResponseSamples=steerSamples
-    p.steerResponseConfidence=math.min(1.0,steerSamples/60.0)
-    p.steerResponsePersisted=steer
-    loaded=true
-  end
-
-  local steerRateSamples=math.max(0,read(storage,"steer_rate_n",0))
-  local steerRate=read(storage,"steer_rate",4.5)
-  if steerRateSamples>=3 and steerRate>=4.5 and steerRate<=12.0 then
-    p.steerRateCapability=steerRate
-    p.steerRateLearningSamples=steerRateSamples
-    p.steerRatePersisted=steerRate
+    p.steerResponseConfidence=confidence
+    p.steerResponsePersisted=p.steerCurvaturePerInput
     loaded=true
   end
 
@@ -124,15 +118,6 @@ function VehicleLearning.attach(p,car)
     p.lateralAccelLimit=grip
     p.lateralGripSamples=gripSamples
     p.lateralGripPersisted=grip
-    loaded=true
-  end
-
-  local wheelspinSamples=math.max(0,read(storage,"wheelspin_n",0))
-  local wheelspin=read(storage,"wheelspin_start",0)
-  if wheelspinSamples>=3 and wheelspin>=0.15 and wheelspin<=0.55 then
-    p.wheelspinSlipStart=wheelspin
-    p.wheelspinSlipPersisted=wheelspin
-    p.wheelspinLearningSamples=wheelspinSamples
     loaded=true
   end
 
@@ -167,10 +152,12 @@ function VehicleLearning.accelerationFor(p,speed)
   -- bands that have not yet produced a valid full-throttle sample. A launch
   -- measurement must never become the high-speed acceleration limit.
   local values={}
+  local samplesByBand=p and p.accelBandSamples or {}
   for i=1,6 do
     local measured=bands[i]
-    values[i]=finite(measured) and measured>=0.25 and measured<=14.0
-      and measured or ACCEL_PRIOR[i]
+    local samples=math.max(0,number(samplesByBand[i],0))
+    values[i]=samples>=5 and finite(measured) and
+      measured>=0.25 and measured<=14.0 and measured or ACCEL_PRIOR[i]
   end
   if target<=BAND_CENTERS[1] then return values[1] end
   if target>=BAND_CENTERS[6] then return values[6] end
