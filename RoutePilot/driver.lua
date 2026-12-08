@@ -549,16 +549,41 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.routeProgress=projection.s; p.segIdx=projection.seg
   p.lineDist=projection.distance; p.latOff=projection.lateral
 
-  -- Preview the complete vehicle footprint through the steering horizon.
-  -- The common safe lateral interval forces the target to remain inside both
-  -- saved boundaries before the car reaches a narrowing or a bend.
-  local ahead=clamp(RACE_PACE.LOOKAHEAD_BASE+
+  -- A fixed speed-only preview aims too far through tight linked bends:
+  -- the car then sees a distant point beyond the corner and snaps its heading
+  -- toward it. Start with a speed-based preview, then shorten it only when
+  -- sustained curvature is actually present on the path being driven.
+  local baseAhead=clamp(RACE_PACE.LOOKAHEAD_BASE+
     speed*RACE_PACE.LOOKAHEAD_SPEED,
     RACE_PACE.LOOKAHEAD_MIN,RACE_PACE.LOOKAHEAD_MAX)
+  local planAdvance=p.racingPlanGlobal and projection.s or
+    (p.racingPlanStartProgress and
+      routeGap(p.racingPlanStartProgress,projection.s) or 0)
+  local currentRace=p.racingPlan and
+    (p.racingPlanGlobal or planAdvance<=p.racingPlan.horizon) and
+    RacingLine.sample(p.racingPlan,math.max(0,planAdvance)) or nil
+  local previewCurvature=0
+  for _,fraction in ipairs({0.15,0.30,0.45,0.60,0.75}) do
+    local distance=baseAhead*fraction
+    local sample
+    local curvature
+    if p.racingPlan and
+        (p.racingPlanGlobal or planAdvance+distance<=p.racingPlan.horizon) then
+      sample=RacingLine.sample(p.racingPlan,planAdvance+distance)
+      curvature=smoothedPlanCurvature(p.racingPlan,planAdvance+distance,sample)
+    else
+      sample=Geometry.sample(route,projection.s+distance)
+      curvature=smoothedRouteCurvature(route,projection.s,distance,sample)
+    end
+    previewCurvature=math.max(previewCurvature,math.abs(safeNumber(curvature)))
+  end
+  local minimumAhead=math.max(12.0,speed*0.30)
+  local curveAhead=previewCurvature>0.001 and
+    (8.0+4.0/math.sqrt(previewCurvature)) or baseAhead
+  local ahead=math.min(baseAhead,math.max(minimumAhead,curveAhead))
   local current=Geometry.sample(route,projection.s)
   local future=Geometry.sample(route,projection.s+ahead)
-  local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
-  if not current or not future or not curvePreview then return 0 end
+  if not current or not future then return 0 end
 
   local halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
   local bl,br=routeBoundsAtSample(current)
@@ -583,11 +608,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
-  local planAdvance=p.racingPlanGlobal and projection.s or
-    (p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,projection.s) or 0)
-  local currentRace=p.racingPlan and
-    (p.racingPlanGlobal or planAdvance<=p.racingPlan.horizon) and
-    RacingLine.sample(p.racingPlan,math.max(0,planAdvance)) or nil
   local targetPlanDistance=ahead+math.max(0,planAdvance)
   local raceTarget=p.racingPlan and
     (p.racingPlanGlobal or targetPlanDistance<=p.racingPlan.horizon) and
@@ -620,15 +640,52 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     return 0
   end
 
-  -- Pure-pursuit curvature from the preview point, plus modest curvature
-  -- feed-forward to begin rotating into the bend before heading error grows.
+  -- Pure pursuit remains a stabilizing preview term, but it is no longer
+  -- the entire steering command. Track the continuous racing spline itself:
+  -- local path curvature supplies the turn radius, while heading and lateral
+  -- errors correct the car's pose relative to that curve. This avoids treating
+  -- every sampled route station as a separate steering destination.
   local alpha=signedAngle(fx,fz,dx/targetDist,dz/targetDist)
   local pursuitCurvature=2.0*math.sin(alpha)/targetDist
   p.steeringAlpha=alpha
-  -- Pure pursuit already calculates the curvature needed to reach this
-  -- preview point. Adding the planner's curvature again double-counts the
-  -- same bend and can create an oversteer/oscillation feedback loop.
-  local desiredCurvature=pursuitCurvature
+
+  local pathX,pathZ,pathTx,pathTz,pathCurvature
+  if currentRace then
+    pathX,pathZ=currentRace.x,currentRace.z
+    local tangentSample=RacingLine.sample(p.racingPlan,
+      math.max(0,planAdvance+2.0))
+    if tangentSample then
+      pathTx,pathTz=normalize2(tangentSample.x-currentRace.x,
+        tangentSample.z-currentRace.z)
+    end
+    local before=RacingLine.sample(p.racingPlan,math.max(0,planAdvance-4.0))
+    local after=RacingLine.sample(p.racingPlan,planAdvance+4.0)
+    if before and after then
+      pathCurvature=(safeNumber(before.k)+2.0*safeNumber(currentRace.k)+
+        safeNumber(after.k))*0.25
+    else
+      pathCurvature=safeNumber(currentRace.k)
+    end
+  end
+  if not pathTx or not pathTz or pathTx*pathTx+pathTz*pathTz<0.5 then
+    pathX=current.x-current.tz*p.laneOffsetCurrent
+    pathZ=current.z+current.tx*p.laneOffsetCurrent
+    pathTx,pathTz=current.tx,current.tz
+    pathCurvature=safeNumber(current.k)
+  end
+  local pathHeadingError=signedAngle(fx,fz,pathTx,pathTz)
+  local pathLateralError=(car.position.x-pathX)*(-pathTz)+
+    (car.position.z-pathZ)*pathTx
+  local trackingDistance=math.max(12.0,ahead*0.72)
+  local pathCorrection=2.0*math.sin(pathHeadingError)/trackingDistance-
+    2.0*pathLateralError/(trackingDistance*trackingDistance)
+  local continuousCurvature=pathCurvature+pathCorrection
+  local desiredCurvature=continuousCurvature*0.65+
+    pursuitCurvature*0.35
+  p.pathHeadingError=pathHeadingError
+  p.pathLateralError=pathLateralError
+  p.pathFeedForwardCurvature=pathCurvature
+  p.continuousPathCurvature=continuousCurvature
 
   -- Predict lateral drift over the preview time and steer back before the
   -- vehicle footprint reaches a saved boundary.
