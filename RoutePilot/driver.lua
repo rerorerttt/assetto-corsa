@@ -83,6 +83,17 @@ local function safeNumber(v, fb)
   if v ~= v or v == math.huge or v == -math.huge then return fb or 0 end
   return v
 end
+local function saveVehicleLearningValues(p,values)
+  if not VehicleLearning or not p then return false end
+  local saved,err=VehicleLearning.saveMany(p,values)
+  if not saved and H and H.log then
+    H.log("VEHICLE_LEARNING_SAVE_FAILED id=%d model=%s reason=%s",
+      math.floor(safeNumber(p.carIndex,-1)),
+      tostring(p.modelId or "UNKNOWN"),tostring(err or "UNKNOWN"))
+  end
+  return saved
+end
+
 local function carRand(i, s)
   local n = math.sin(i * 127.1 + s * 311.7) * 43758.5453
   return n - math.floor(n)
@@ -288,7 +299,7 @@ local function newPersonality(carIndex, car)
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     raceGripApplied = false, raceGripResetCounter = 0,
     carIndex = carIndex,
-    modelId = carStringMethod(car,"id"),
+    modelId = carStringMethod(car,"id") or carStringMethod(car,"name"),
     tractionType = type(car and car.tractionType)=="number" and car.tractionType or -1,
     vehicleMass = safeNumber(car and car.mass),
     slipAngle = 0, lateralAccel = 0, lateralAccelG = 0,
@@ -311,21 +322,22 @@ local function newPersonality(carIndex, car)
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
   if VehicleLearning then
-    local attachOK,profileKey,loaded=pcall(VehicleLearning.attach,p,car)
-    if attachOK then
+    local attachOK,profileKey,loaded,attachError=pcall(VehicleLearning.attach,p,car)
+    if attachOK and type(profileKey)=="string" then
       local accelSamples=0
       for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples[i]) end
-      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey or "NO_STORAGE"),
-        loaded and 1 or 0,math.floor(accelSamples),
-        math.floor(safeNumber(p.brakeLearningSamples)),
+      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
+        carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
+        tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
+        math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
         math.floor(safeNumber(p.steerResponseSamples)),
         math.floor(safeNumber(p.lateralGripSamples)),
         safeNumber(p.steerRateCapability,CFG.STEER_RATE),
         safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START))
     else
       H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey))
+        carIndex,tostring(p.modelId or "UNKNOWN"),
+        tostring(attachOK and attachError or profileKey))
     end
   end
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
@@ -466,11 +478,10 @@ local function readVehicleDynamics(car, p, dt)
   if VehicleLearning and p.learningStore and gripSample and
       p.lateralGripSamples>=8 and
       math.abs(grip-safeNumber(p.lateralGripPersisted,grip))>=0.20 then
-    local saved=VehicleLearning.save(p,"grip",grip)
+    local saved=saveVehicleLearningValues(p,{grip=grip,grip_n=p.lateralGripSamples})
     if saved then
       p.lateralGripPersisted=grip
-      VehicleLearning.save(p,"grip_n",p.lateralGripSamples)
-      if H and H.log then
+       if H and H.log then
         H.log("RACE_LIMIT_LEARNED channel=LATERAL id=%d model=%s limit=%.2f slip_deg=%.1f samples=%d",
           math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
           grip,math.deg(combinedSlip),
@@ -530,8 +541,7 @@ local function readVehicleDynamics(car, p, dt)
           p.brakeConfidence=math.min(1.0,
             safeNumber(p.brakeConfidence)+(firstSample and 0.35 or 0.15))
           if VehicleLearning and p.learningStore then
-            VehicleLearning.save(p,"brake",p.brakeAccelEstimate)
-            VehicleLearning.save(p,"brake_n",p.brakeLearningSamples)
+            saveVehicleLearningValues(p,{brake=p.brakeAccelEstimate,brake_n=p.brakeLearningSamples})
           end
           if H and H.log then
             H.log("RACE_LIMIT_LEARNED channel=BRAKE id=%d model=%s pedal=%.3f measured=%.2f full_pedal=%.2f confidence=%.2f samples=%d",
@@ -607,8 +617,7 @@ local function readVehicleDynamics(car, p, dt)
           p.accelBandSamples[band]=samples+1
           p.accelEstimate=estimate
           if VehicleLearning and p.learningStore then
-            VehicleLearning.save(p,"accel_"..band,estimate)
-            VehicleLearning.save(p,"accel_n_"..band,samples+1)
+            saveVehicleLearningValues(p,{["accel_"..band]=estimate,["accel_n_"..band]=samples+1})
           end
           if H and H.log then
             H.log("RACE_LIMIT_LEARNED channel=ACCEL id=%d model=%s band=%d mean_speed=%.1f measured=%.2f usable=%.2f samples=%d",
@@ -689,11 +698,10 @@ local function readVehicleDynamics(car, p, dt)
       if VehicleLearning and p.learningStore and
           (samples==1 or samples%30==0 or
            math.abs(p.steerCurvaturePerInput-safeNumber(p.steerResponsePersisted))>0.015) then
-        local saved=VehicleLearning.save(p,"steer",p.steerCurvaturePerInput)
+        local saved=saveVehicleLearningValues(p,{steer=p.steerCurvaturePerInput,steer_n=samples})
         if saved then
           p.steerResponsePersisted=p.steerCurvaturePerInput
-          VehicleLearning.save(p,"steer_n",samples)
-        end
+         end
       end
       if H and H.log and (samples==1 or samples%30==0) then
         H.log("RACE_LIMIT_LEARNED channel=STEER id=%d model=%s response=%.4f samples=%d confidence=%.2f body_slip_deg=%.2f speed=%.1f",
@@ -1212,12 +1220,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if VehicleLearning and p.learningStore and
       math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
         RACE_PACE.TC_SLIP_START))>=0.015 then
-    local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
+    local saved=saveVehicleLearningValues(p,{wheelspin_start=wheelspinStart,wheelspin_n=safeNumber(p.wheelspinLearningSamples)+1})
     if saved then
       p.wheelspinSlipPersisted=wheelspinStart
       p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
-      VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
-      if H and H.log then
+       if H and H.log then
         H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
           math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
           wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
@@ -1340,12 +1347,11 @@ local function filterSteering(p, target, dt)
   p.steerRateCapability=steerRate
   if VehicleLearning and p.learningStore and
       math.abs(steerRate-safeNumber(p.steerRatePersisted,CFG.STEER_RATE))>=0.20 then
-    local saved=VehicleLearning.save(p,"steer_rate",steerRate)
+    local saved=saveVehicleLearningValues(p,{steer_rate=steerRate,steer_rate_n=safeNumber(p.steerRateLearningSamples)+1})
     if saved then
       p.steerRatePersisted=steerRate
       p.steerRateLearningSamples=safeNumber(p.steerRateLearningSamples)+1
-      VehicleLearning.save(p,"steer_rate_n",p.steerRateLearningSamples)
-      if H and H.log then
+       if H and H.log then
         H.log("RACE_LIMIT_LEARNED channel=STEER_RATE id=%d model=%s rate=%.2f samples=%d",
           math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
           steerRate,math.floor(p.steerRateLearningSamples))
