@@ -344,16 +344,17 @@ local function ensureRaceSpeedProfile(p,plan)
     math.abs(brakeAccel-safeNumber(p.raceSpeedProfileBrake,-100))>=0.50
   if stale then
     p.raceSpeedProfile=RacingLine.buildSpeedProfile(
-      plan,lateralGrip,brakeAccel,90.0)
+      plan,lateralGrip*RACE_PACE.PLANNER_GRIP_SCALE,brakeAccel,90.0)
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=lateralGrip
     p.raceSpeedProfileBrake=brakeAccel
     p.raceSpeedProfileAge=0
     if p.raceSpeedProfile and H and H.log and not p.raceSpeedProfileLogged then
       p.raceSpeedProfileLogged=true
-      H.log("RACE_SPEED_PROFILE_READY points=%d spacing=%.2f loop=%s grip=%.2f brake=%.2f",
+      H.log("RACE_SPEED_PROFILE_READY points=%d spacing=%.2f loop=%s grip=%.2f brake=%.2f estimated_lap=%.2f",
         p.raceSpeedProfile.count,p.raceSpeedProfile.spacing,
-        tostring(p.raceSpeedProfile.loop),lateralGrip,brakeAccel)
+        tostring(p.raceSpeedProfile.loop),lateralGrip,brakeAccel,
+        safeNumber(p.raceSpeedProfile.estimatedLapTime))
     end
   end
   return p.raceSpeedProfile
@@ -391,14 +392,16 @@ local function planTargetSpeed(p,speed)
     local profileSpeed,profileCurvature,index=
       RacingLine.sampleSpeed(profile,p.routeProgress)
     if profileSpeed then
-      target=math.min(target,profileSpeed)
-      p.speedLimitSource="FULL_LAP_PROFILE"
-      p.speedLimitDistance=0
-      p.speedLimitCurvature=safeNumber(profileCurvature)
-      p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
-        math.sqrt(clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-          RACE_PACE.CURVE_GRIP_UTILIZATION,5.0,19.5)/profileCurvature) or 90.0
-      p.speedLimitProfileIndex=index or -1
+      if profileSpeed<target then
+        target=profileSpeed
+        p.speedLimitSource="FULL_LAP_PROFILE"
+        p.speedLimitDistance=0
+        p.speedLimitCurvature=safeNumber(profileCurvature)
+        p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
+          math.sqrt(clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+            RACE_PACE.PLANNER_GRIP_SCALE*0.92,5.0,19.5)/profileCurvature) or 90.0
+        p.speedLimitProfileIndex=index or -1
+      end
       return math.max(0,target)
     end
   end
@@ -906,9 +909,13 @@ local function getFullTrackRacingLine(car,p)
   state.racingLineTrackCache=state.racingLineTrackCache or {}
   local width=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.x,2.0))
   local length=math.max(3.0,safeNumber(car.aabbSize and car.aabbSize.z,4.5))
+  local plannerGrip=clamp(
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+      RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
   for _,entry in ipairs(state.racingLineTrackCache) do
     if math.abs(entry.width-width)<0.05 and
-       math.abs(entry.length-length)<0.05 then
+       math.abs(entry.length-length)<0.05 and
+       math.abs(safeNumber(entry.grip,plannerGrip)-plannerGrip)<0.75 then
       return entry.plan,entry.failure
     end
   end
@@ -920,14 +927,13 @@ local function getFullTrackRacingLine(car,p)
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,car,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,route.loop==true,6)
+    plannerGrip,route.loop==true,6)
   if plan and plan.blockedDistance==nil then
     plan.fullTrack=true
     plan.loop=route.loop==true
     plan.loopDistance=route.loop and route.total or nil
     state.racingLineTrackCache[#state.racingLineTrackCache+1]={
-      width=width,length=length,plan=plan
+      width=width,length=length,grip=plannerGrip,plan=plan
     }
     H.log("RACE_TRACK_LINE_READY length=%.1f points=%d spacing=%.2f loop=%s",
       route.total,plan.count,plan.spacing,tostring(route.loop==true))
@@ -935,7 +941,7 @@ local function getFullTrackRacingLine(car,p)
   end
   local reason=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
   state.racingLineTrackCache[#state.racingLineTrackCache+1]={
-    width=width,length=length,plan=nil,failure=reason
+    width=width,length=length,grip=plannerGrip,plan=nil,failure=reason
   }
   H.log("RACE_TRACK_LINE_FALLBACK reason=%s length=%.1f",
     tostring(reason),route.total)
