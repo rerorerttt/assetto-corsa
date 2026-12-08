@@ -346,33 +346,6 @@ local function readVehicleDynamics(car, p, dt)
     end
   end
   local speed = math.max(0, safeNumber(car.speedMs, longVel))
-  -- Estimate maximum braking from the measured deceleration and the actual
-  -- brake command. Requiring >70% pedal meant normal proportional braking
-  -- samples (around 0.55-0.68) were discarded forever, leaving the planner at
-  -- its conservative 10.2 m/s² default and pulling the speed target down early.
-  if p.previousSpeed ~= nil and dt > 0.002 then
-    local brakeCommand=clamp(safeNumber(p.brake),0,1)
-    if brakeCommand>=0.55 and speed<p.previousSpeed and
-       speed>15.0 and safeNumber(p.lateralAccel)<5.0 then
-      local measured=(p.previousSpeed-speed)/dt
-      local fullBrakeEstimate=measured/math.max(0.55,brakeCommand)
-      if measured>=1.5 and fullBrakeEstimate>=3.5 and
-         fullBrakeEstimate<=22.0 then
-        p.brakeAccelEstimate=lerp(
-          safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
-          fullBrakeEstimate,0.12)
-        p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
-      end
-    elseif brakeCommand<0.20 and p.gas>0.2 and speed>p.previousSpeed then
-      local measured=(speed-p.previousSpeed)/dt
-      if measured>=0.3 and measured<=18.0 then
-        local estimate=clamp(measured,0.5,18.0)
-        p.accelEstimate=lerp(safeNumber(p.accelEstimate,4.0),estimate,0.08)
-      end
-    end
-  end
-  p.previousSpeed = speed
-  p.previousFx, p.previousFz = fx, fz
   -- CSP StateCar.acceleration is expressed in G; its X component is the
   -- lateral acceleration in the car's local frame. Do not infer tyre load
   -- from yawRate*speed: while sliding, that kinematic proxy can greatly
@@ -424,6 +397,135 @@ local function readVehicleDynamics(car, p, dt)
       -RACE_PACE.SLIP_GRIP_DROP_PER_SECOND*math.max(0,dt))
     grip=lerp(grip,measuredLimit,dropAlpha)
   end
+  -- Learn braking capability on the first usable brake event. A short window
+  -- suppresses frame-to-frame speed noise and estimates the full-pedal limit
+  -- from the actual deceleration divided by the average brake command.
+  local previousSpeed=p.previousSpeed
+  local brakeCommand=clamp(safeNumber(p.brake),0,1)
+  if previousSpeed~=nil and dt>0.002 then
+    if brakeCommand<0.08 then
+      p.brakeWindowLatched=false
+      p.brakeLearningWindow=nil
+    elseif brakeCommand>=0.18 and not p.brakeWindowLatched then
+      local window=p.brakeLearningWindow
+      if not window then
+        window={startSpeed=previousSpeed,elapsed=0,brakeIntegral=0,
+          lateralIntegral=0,longitudinalIntegral=0,samples=0}
+        p.brakeLearningWindow=window
+      end
+      window.elapsed=window.elapsed+dt
+      window.brakeIntegral=window.brakeIntegral+brakeCommand*dt
+      window.lateralIntegral=window.lateralIntegral+
+        math.abs(safeNumber(p.lateralAccel))*dt
+      local longitudinalG=acceleration and acceleration.z
+      if type(longitudinalG)=="number" and longitudinalG==longitudinalG and
+          longitudinalG~=math.huge and longitudinalG~=-math.huge then
+        window.longitudinalIntegral=window.longitudinalIntegral+
+          math.max(0,-longitudinalG*9.80665)*dt
+      end
+      window.samples=window.samples+1
+
+      if window.elapsed>=0.08 and window.samples>=4 then
+        local averageCommand=window.brakeIntegral/window.elapsed
+        local averageLateral=window.lateralIntegral/window.elapsed
+        local measuredDecel=(window.startSpeed-speed)/window.elapsed
+        local averageLongitudinal=window.longitudinalIntegral/window.elapsed
+        if averageLateral<6.0 and averageCommand>=0.30 and
+            measuredDecel>=0.70 then
+          -- Use longitudinal physics acceleration as a cross-check when it
+          -- agrees with the speed-derived deceleration. This prevents a road
+          -- gradient or one noisy speed sample from inflating brake capacity.
+          local deceleration=measuredDecel
+          if averageLongitudinal>0.3 and
+              math.abs(averageLongitudinal-measuredDecel)<
+                math.max(2.0,measuredDecel*0.45) then
+            deceleration=(measuredDecel+averageLongitudinal)*0.5
+          end
+          local estimate=clamp(
+            (deceleration-0.25)/math.max(0.30,averageCommand),4.0,18.0)
+          local previous=clamp(
+            safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),4.0,18.0)
+          local firstSample=safeNumber(p.brakeLearningSamples)==0
+          local alpha
+          if firstSample then
+            alpha=estimate<previous and 0.65 or 0.22
+          else
+            alpha=estimate<previous and 0.32 or 0.10
+          end
+          p.brakeAccelEstimate=lerp(previous,estimate,alpha)
+          p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
+          p.brakeConfidence=math.min(1.0,
+            safeNumber(p.brakeConfidence)+ (firstSample and 0.30 or 0.12))
+          if H and H.log then
+            H.log("BRAKE_CAPABILITY_LEARNED id=%d model=%s command=%.3f decel=%.2f accel_g=%.2f lateral=%.2f estimate=%.2f confidence=%.2f sample=%d",
+              math.floor(safeNumber(p.carIndex,-1)),
+              tostring(p.modelId or "UNKNOWN"),averageCommand,
+              measuredDecel,averageLongitudinal,averageLateral,
+              p.brakeAccelEstimate,p.brakeConfidence,
+              math.floor(safeNumber(p.brakeLearningSamples)))
+          end
+        elseif H and H.log then
+          local reason=averageLateral>=6.0 and "LATERAL_LOAD" or
+            (averageCommand<0.30 and "BRAKE_COMMAND_TOO_LOW" or "WEAK_DECEL")
+          H.log("BRAKE_CAPABILITY_REJECTED id=%d model=%s reason=%s command=%.3f decel=%.2f lateral=%.2f",
+            math.floor(safeNumber(p.carIndex,-1)),
+            tostring(p.modelId or "UNKNOWN"),reason,averageCommand,
+            measuredDecel,averageLateral)
+        end
+        p.brakeWindowLatched=true
+        p.brakeLearningWindow=nil
+      elseif window.elapsed>0.32 then
+        p.brakeWindowLatched=true
+        p.brakeLearningWindow=nil
+      end
+    end
+
+    if brakeCommand<0.20 and safeNumber(p.gas)>0.20 and
+        speed>previousSpeed then
+      local measured=(speed-previousSpeed)/dt
+      if measured>=0.3 and measured<=18.0 then
+        local estimate=clamp(measured,0.5,18.0)
+        p.accelEstimate=lerp(
+          safeNumber(p.accelEstimate,4.0),estimate,0.08)
+      end
+    end
+  end
+
+  -- Identify each car's steering authority from clean, settled cornering.
+  -- Samples containing heavy tyre slip, braking or wheelspin are discarded:
+  -- those describe lost grip, not the steering system's response.
+  local measuredYaw=p.vehicleDynamicsValid and
+    -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
+  local frontSlipForSteer=math.abs(math.rad(safeNumber(p.frontTireSlipDeg)))
+  local rearSlipForSteer=math.abs(math.rad(safeNumber(p.rearTireSlipDeg)))
+  local bodySlipForSteer=math.abs(safeNumber(p.slipAngle))
+  local tireSlipForSteer=math.max(frontSlipForSteer,rearSlipForSteer)
+  local steerCommand=math.abs(safeNumber(p.steer))
+  if speed>12.0 and steerCommand>0.07 and brakeCommand<0.15 and
+      p.lateralAccel>1.0 and p.lateralAccel<14.0 and
+      bodySlipForSteer<0.13 and tireSlipForSteer<math.rad(12.0) and
+      safeNumber(p.wheelSlip)<0.30 then
+    local response=math.abs(measuredYaw)/math.max(8.0,speed)/steerCommand
+    if response>=0.035 and response<=0.65 then
+      local previous=safeNumber(p.steerCurvaturePerInput,
+        1.0/math.max(1.0,CFG.CURVATURE_STEER_GAIN))
+      local alpha=clamp(dt*2.0,0.01,0.06)
+      p.steerCurvaturePerInput=lerp(previous,response,alpha)
+      p.steerResponseSamples=safeNumber(p.steerResponseSamples)+1
+      p.steerResponseConfidence=math.min(1.0,
+        safeNumber(p.steerResponseSamples)/12.0)
+      local samples=math.floor(p.steerResponseSamples)
+      if H and H.log and (samples==1 or samples%30==0) then
+        H.log("STEER_RESPONSE_LEARNED id=%d model=%s response=%.4f samples=%d confidence=%.2f slip=%.2f speed=%.1f",
+          math.floor(safeNumber(p.carIndex,-1)),
+          tostring(p.modelId or "UNKNOWN"),p.steerCurvaturePerInput,
+          samples,p.steerResponseConfidence,math.deg(bodySlipForSteer),speed)
+      end
+    end
+  end
+
+  p.previousSpeed=speed
+  p.previousFx,p.previousFz=fx,fz
   p.lateralAccelLimit=grip
   return speed, fx, fz
 end
