@@ -330,8 +330,7 @@ local function readVehicleDynamics(car, p, dt)
   if speed>12.0 and combinedSlip<0.08 and
      safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
     grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),RACE_PACE.STABLE_GRIP_LEARN_RATE)
-  elseif speed>12.0 and
-     (combinedSlip>0.25 or safeNumber(p.wheelSlip)>0.45) and
+  elseif speed>12.0 and combinedSlip>0.25 and
      p.lateralAccel>3.0 then
     local measuredLimit=clamp(p.lateralAccel*0.95,gripFloor,grip)
     grip=lerp(grip,measuredLimit,RACE_PACE.SLIP_GRIP_DROP_RATE)
