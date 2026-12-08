@@ -736,7 +736,7 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccelLimit=grip
   end -- p.learningTracked
 
-  if VehicleLearning and p.learningStore and p.learningDirty then
+  if p.learningTracked and VehicleLearning and p.learningStore and p.learningDirty then
     p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
     if p.learningFlushTimer>=1.0 then
       p.learningFlushTimer=p.learningFlushTimer-1.0
@@ -3424,7 +3424,7 @@ function Driver.releaseCar(index)
   if index<0 then return end
   local p=state and state.p and state.p[index]
   if not p then return end
-  if VehicleLearning and p.learningStore and p.learningDirty then
+  if p.learningTracked and VehicleLearning and p.learningStore and p.learningDirty then
     local flushOK,flushError=VehicleLearning.flush(p)
     if not flushOK and H and H.log then
       H.log("VEHICLE_LEARNING_SHUTDOWN_FLUSH_FAILED id=%d model=%s file=%s err=%s",
