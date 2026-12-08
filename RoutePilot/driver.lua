@@ -1554,8 +1554,12 @@ local function getFullTrackRacingLine(car,p)
   -- The model's plan must not inherit a temporarily depressed estimate from
   -- whichever grid slot happened to request it first. All same-model cars
   -- therefore start from the same nominal AI grip/braking envelope.
+  local bestProfile=p.learningProfileKey and
+    state.vehicleLearningBestProfiles[p.learningProfileKey] or nil
+  local committedGrip=bestProfile and
+    safeNumber(bestProfile.grip,nominalRaceGrip()) or nominalRaceGrip()
   local plannerGrip=clamp(
-    effectiveRaceGrip(p)*RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
+    committedGrip*RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
   local nominalBrake=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),6.0,18.0)
   local plannerBrake=nominalBrake
 
@@ -2102,7 +2106,6 @@ local function coordinatorEmergencyMove(record,targetLane,records,otherIndex)
   p.emergencyTargetOffset=p.coordinatorOffset
   p.emergencyObstacleIndex=otherIndex
   p.emergencySteerFullLock=false
-  p.coordinatorChangeT=0.10
   p.emergencyUntil=1.25
   p.emergencyBlockedT=0
   p.emergencyRescueReady=false
@@ -2994,6 +2997,9 @@ local function applyModelBestProfile(profileKey,snapshot,bestPace,bestTime,bestD
   if not profileKey or not snapshot then return end
   state.vehicleLearningBestProfiles[profileKey]=snapshot
   if bestPace and bestPace>0 then state.vehicleLearningBestByKey[profileKey]=bestPace end
+  -- The shared model path is frozen from the champion profile, never from a
+  -- temporary per-car candidate. Rebuild it after a better stable lap wins.
+  state.racingLineTrackPlansByModel={}
   for _,other in pairs(state.p or {}) do
     if other.learningProfileKey==profileKey then
       VehicleLearning.apply(other,snapshot)
@@ -3001,6 +3007,10 @@ local function applyModelBestProfile(profileKey,snapshot,bestPace,bestTime,bestD
       other.bestStableLapTime=safeNumber(bestTime,other.bestStableLapTime)
       other.bestStableDistance=safeNumber(bestDistance,other.bestStableDistance)
       other.bestStableLapCount=safeNumber(bestCount,other.bestStableLapCount)
+      other.racingPlan=nil
+      other.racingPlanGlobal=false
+      other.racingPlanTimer=0
+      other.racingPlanMode=nil
     end
   end
 end
@@ -3014,6 +3024,8 @@ local function beginModelPerformanceTrial(carIndex,car,p,progress)
   p.performanceTrialReason=nil
   p.performanceTrialSpinTime=0
   p.performanceTrialReverseTime=0
+  p.performanceTrialReverseProgressTime=0
+  p.performanceTrialReverseDistance=0
   p.performanceTrialRolloverTime=0
   p.performanceTrialProjectionLostTime=0
   p.performanceTrialResetCounter=safeNumber(car and car.resetCounter,-1)
@@ -3064,7 +3076,20 @@ local function updateBestStablePerformance(carIndex,car,p,dt,speed)
   local previous=safeNumber(p.performanceTrialPreviousProgress,progress)
   local delta=routeGap(previous,progress)
   local maxExpected=math.max(14.0,speed*dt*5.0+10.0)
-  if delta < -1.0 then
+  local reverseStepLimit=math.max(1.5,speed*dt*0.45+0.25)
+  if delta < -reverseStepLimit then
+    p.performanceTrialReverseProgressTime=
+      safeNumber(p.performanceTrialReverseProgressTime)+dt
+    p.performanceTrialReverseDistance=
+      safeNumber(p.performanceTrialReverseDistance)-delta
+  else
+    p.performanceTrialReverseProgressTime=math.max(0,
+      safeNumber(p.performanceTrialReverseProgressTime)-dt*2.0)
+    p.performanceTrialReverseDistance=math.max(0,
+      safeNumber(p.performanceTrialReverseDistance)-dt*3.0)
+  end
+  if safeNumber(p.performanceTrialReverseProgressTime)>=0.22 or
+      safeNumber(p.performanceTrialReverseDistance)>=5.0 then
     invalidateModelTrial(carIndex,p,"REVERSE_PROGRESS")
   elseif delta > maxExpected then
     invalidateModelTrial(carIndex,p,"PROJECTION_JUMP")
@@ -3096,10 +3121,10 @@ local function updateBestStablePerformance(carIndex,car,p,dt,speed)
     math.abs(safeNumber(p.rearTireSlipDeg)))
   local yawRate=math.abs(safeNumber(p.measuredYawRate,
     safeNumber(p.yawRate)))
-  local spinSignal=speed>7.0 and (
-    bodySlipDeg>48.0 or
-    (bodySlipDeg>34.0 and safeNumber(p.oversteerRisk)>0.76 and
-      axleSlipDeg>18.0) or
+  local spinSignal=speed>5.0 and (
+    bodySlipDeg>46.0 or
+    (bodySlipDeg>32.0 and safeNumber(p.oversteerRisk)>0.80 and
+      axleSlipDeg>16.0) or
     (safeNumber(p.oversteerRisk)>0.94 and yawRate>1.40 and
       bodySlipDeg>24.0))
   if spinSignal then
