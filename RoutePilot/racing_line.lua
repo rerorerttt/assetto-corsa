@@ -535,7 +535,7 @@ end
 -- racing path that the steering controller follows. The backward pass carries
 -- each corner's braking constraint upstream instead of reacting independently
 -- to every small local bend.
-function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
+function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,accelLimit)
   if not plan or not plan.curvature or not plan.count or plan.count<2 then
     return nil
   end
@@ -544,32 +544,51 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   if count<2 then return nil end
   local spacing=math.max(0.1,safe(plan.spacing,6.0))
   local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
-  -- Use the measured/boosted grip envelope with a small reserve. Braking
-  -- constraints are propagated by the backward pass, not by broad smoothing.
   local lateralLimit=totalGrip*0.95
   local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
+  local acceleration=clamp(safe(accelLimit,4.5),2.0,12.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
-    speed={},curvature={},count=count,spacing=spacing,
-    loop=loop,loopDistance=loop and safe(plan.loopDistance,plan.horizon) or nil,
-    horizon=safe(plan.horizon)
+    speed={},curvature={},rawCurvature={},section={},localCurveSpeed={},
+    count=count,spacing=spacing,loop=loop,
+    loopDistance=loop and safe(plan.loopDistance,plan.horizon) or nil,
+    horizon=safe(plan.horizon),grip=totalGrip,braking=braking,
+    acceleration=acceleration
   }
 
+  -- Classify the road from a multi-sample curvature window, not from one
+  -- spline sample. Isolated curvature spikes and tiny recorded-node wiggles
+  -- must not turn a straight into a braking zone.
+  local function sampleIndex(index)
+    if loop then return ((index-1)%count)+1 end
+    return clamp(index,1,count)
+  end
+  local smooth={}
   for i=1,count do
-    -- The Hermite path already has continuous, analytic curvature at each
-    -- station. Use its local magnitude directly: wide symmetric smoothing
-    -- spreads a corner's speed limit far beyond the bend and delays exit
-    -- acceleration. Taking absolute curvature preserves both sides of an
-    -- S-bend without cancelling them; the backward pass handles approach
-    -- braking over the actual distance needed to reach the corner.
-    local k=math.abs(safe(plan.curvature[i]))
+    local weighted,weightSum,votes=0,0,0
+    for delta=-2,2 do
+      local j=sampleIndex(i+delta)
+      local magnitude=math.abs(safe(plan.curvature[j]))
+      local weight=3-math.abs(delta)
+      weighted=weighted+magnitude*weight
+      weightSum=weightSum+weight
+      if magnitude>=0.0022 then votes=votes+1 end
+    end
+    smooth[i]=weighted/math.max(1,weightSum)
+    local isCorner=(votes>=2 and smooth[i]>=0.0018) or smooth[i]>=0.0045
+    local k=isCorner and smooth[i] or 0
+    profile.rawCurvature[i]=math.abs(safe(plan.curvature[i]))
     profile.curvature[i]=k
-    local curveSpeed=k>0.00025 and math.sqrt(lateralLimit/k) or top
-    profile.speed[i]=math.min(top,curveSpeed)
+    profile.section[i]=isCorner and "CORNER" or "STRAIGHT"
+    local curveSpeed=k>0 and math.sqrt(lateralLimit/k) or top
+    profile.localCurveSpeed[i]=math.min(top,curveSpeed)
+    profile.speed[i]=profile.localCurveSpeed[i]
   end
 
-  -- A combined tyre-force envelope leaves braking authority while cornering.
-  -- The 0.95 utilisation cap matches the controller's race grip envelope.
+  -- Braking is propagated backward from the actual corner speed limit.
+  -- Acceleration is propagated forward from corner exits. Together these
+  -- passes produce a feasible speed envelope: brake late, then apply full
+  -- throttle immediately when the exit geometry permits it.
   local function availableBrake(index)
     local speed=profile.speed[index]
     local lateralDemand=speed*speed*profile.curvature[index]
@@ -577,32 +596,65 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       totalGrip*totalGrip-lateralDemand*lateralDemand))
     return math.max(1.0,math.min(braking,remaining))
   end
-
-  if loop then
-    -- Iterate around the seam so a corner just after start/finish constrains
-    -- the approach to it exactly like every other corner on the lap.
-    for _=1,6 do
-      local largestChange=0
+  local function backwardPass()
+    local largestChange=0
+    if loop then
       for i=count,1,-1 do
         local nextIndex=i==count and 1 or i+1
-        local decel=availableBrake(i)
         local allowed=math.sqrt(profile.speed[nextIndex]^2+
-          2.0*decel*spacing)
+          2.0*availableBrake(i)*spacing)
         if allowed<profile.speed[i] then
           largestChange=math.max(largestChange,profile.speed[i]-allowed)
           profile.speed[i]=allowed
         end
       end
-      if largestChange<0.02 then break end
+    else
+      for i=count-1,1,-1 do
+        local allowed=math.sqrt(profile.speed[i+1]^2+
+          2.0*availableBrake(i)*spacing)
+        if allowed<profile.speed[i] then
+          largestChange=math.max(largestChange,profile.speed[i]-allowed)
+          profile.speed[i]=allowed
+        end
+      end
+    end
+    return largestChange
+  end
+  local function forwardPass()
+    local largestChange=0
+    if loop then
+      for i=1,count do
+        local previous=i==1 and count or i-1
+        local allowed=math.sqrt(profile.speed[previous]^2+
+          2.0*acceleration*spacing)
+        if allowed<profile.speed[i] then
+          largestChange=math.max(largestChange,profile.speed[i]-allowed)
+          profile.speed[i]=allowed
+        end
+      end
+    else
+      for i=2,count do
+        local allowed=math.sqrt(profile.speed[i-1]^2+
+          2.0*acceleration*spacing)
+        if allowed<profile.speed[i] then
+          largestChange=math.max(largestChange,profile.speed[i]-allowed)
+          profile.speed[i]=allowed
+        end
+      end
+    end
+    return largestChange
+  end
+
+  if loop then
+    for _=1,12 do
+      local change=math.max(backwardPass(),forwardPass())
+      if change<0.02 then break end
     end
   else
-    for i=count-1,1,-1 do
-      local decel=availableBrake(i)
-      local allowed=math.sqrt(profile.speed[i+1]^2+
-        2.0*decel*spacing)
-      if allowed<profile.speed[i] then profile.speed[i]=allowed end
-    end
+    backwardPass()
+    forwardPass()
   end
+
   local lapTime=0
   local segmentCount=loop and count or count-1
   for i=1,segmentCount do
@@ -638,7 +690,9 @@ function RacingLine.sampleSpeed(profile,distance)
   end
   local a,b=profile.speed[index],profile.speed[nextIndex]
   local ka,kb=profile.curvature[index],profile.curvature[nextIndex]
-  return a+(b-a)*t,ka+(kb-ka)*t,index
+  return a+(b-a)*t,ka+(kb-ka)*t,index,
+    profile.section[index],profile.localCurveSpeed[index]+
+      (profile.localCurveSpeed[nextIndex]-profile.localCurveSpeed[index])*t
 end
 
 function RacingLine.sample(plan, distance)
