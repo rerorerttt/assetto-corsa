@@ -467,14 +467,19 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   if loop then
     -- Iterate around the seam so a corner just after start/finish constrains
     -- the approach to it exactly like every other corner on the lap.
-    for _=1,3 do
+    for _=1,6 do
+      local largestChange=0
       for i=count,1,-1 do
         local nextIndex=i==count and 1 or i+1
         local decel=availableBrake(i)
         local allowed=math.sqrt(profile.speed[nextIndex]^2+
           2.0*decel*spacing)
-        if allowed<profile.speed[i] then profile.speed[i]=allowed end
+        if allowed<profile.speed[i] then
+          largestChange=math.max(largestChange,profile.speed[i]-allowed)
+          profile.speed[i]=allowed
+        end
       end
+      if largestChange<0.02 then break end
     end
   else
     for i=count-1,1,-1 do
