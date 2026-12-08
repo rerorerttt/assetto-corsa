@@ -72,17 +72,26 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- the sign of a real S-bend. The separate absolute-angle window prevents
   -- opposing bends from cancelling into a false straight.
   for i = 1, count do
-    local weighted, weightSum, angleWindow = 0, 0, 0
+    local weighted, weightSum = 0, 0
     for delta = -3, 3 do
       local j = indexAt(i + delta, count, loop)
       local weight = 4 - math.abs(delta)
       weighted = weighted + raw[j] * weight
       weightSum = weightSum + weight
-      angleWindow = angleWindow + math.abs(raw[j]) * spacing
     end
     local k = weighted / math.max(1, weightSum)
     smooth[i] = k
     magnitude[i] = math.abs(k)
+  end
+
+  for i = 1, count do
+    local angleWindow = 0
+    for delta = -3, 3 do
+      local j = indexAt(i + delta, count, loop)
+      -- Integrate the smoothed magnitude, not raw node noise. Opposite sides
+      -- of a real S-bend still add, but alternating spline jitter disappears.
+      angleWindow = angleWindow + magnitude[j] * spacing
+    end
     -- A peak catches a compact hairpin; accumulated angle catches a long,
     -- gentle sweep that would be missed by a point curvature threshold.
     core[i] = magnitude[i] >= 0.0075 or
