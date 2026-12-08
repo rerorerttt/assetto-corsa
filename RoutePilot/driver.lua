@@ -1648,7 +1648,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="LANE_OPTIMIZED"
+  local laneTransition=p.coordinatorFromLane~=nil and
+    p.coordinatorTargetLane~=nil
+  local mode=laneTransition and "LANE_TRANSITION" or "LANE_OPTIMIZED"
   -- Traffic reservations select a lane, not a point-by-point path. Keep the
   -- optimizer active inside that reserved lane so it can connect linked bends
   -- with a safe diagonal chord instead of tracing every spline kink.
@@ -1690,13 +1692,23 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- The lane centre is the preferred starting point; the optimizer may use
-  -- the full safe width of this reserved slot to connect linked corners.
+  -- During a committed pass/return, the car is still physically in the old
+  -- lane. Constraining the first planner sample to the destination lane clips
+  -- its starting offset and creates an instantaneous lateral steering demand.
+  -- Keep the entire road corridor available and interpolate from the measured
+  -- current offset to the reserved lane centre over a speed/grip-aware distance.
+  local planBounds=laneTransition and routeBoundsAtSample or reservedLaneBounds
+  local fixedOffset=laneTransition and base or nil
+  local transitionDistance=math.max(22.0,
+    math.max(0,speed)*clamp(
+      math.sqrt(2.0*math.abs(base-safeNumber(p.latOff,base))/
+        math.max(2.0,safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45)),
+      0.65,2.5)+12.0)
   local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
-    safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
-    previousPlan,previousAdvance,22.0,
+    state.routeGeometry,Geometry.sample,p.routeProgress,car,planBounds,
+    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
+    previousPlan,previousAdvance,transitionDistance,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
       RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
 
@@ -2233,47 +2245,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       end
     end
   end
-  if state.groupTrafficActive then
-    -- Group bots use the exact same full-width racing-line controller as a
-    -- single car. Traffic is handled longitudinally in updateTrafficControl();
-    -- it must not replace the proven path with lane-optimized steering,
-    -- emergency full-lock steering, or coordinator stop commands.
-    for _,index in ipairs(driveOrder or {}) do
-      local p=state.p[index]
-      if p then
-        p.passTargetIndex=nil
-        p.yieldingFor=nil
-        p.coordinatorReturn=false
-        p.coordinatorChangeT=0
-        p.coordinatorFromLane=nil
-        p.coordinatorTargetLane=nil
-        p.coordinatedLane=nil
-        p.homeLane=nil
-        p.coordinatorOffset=nil
-        p.baseLaneOffset=nil
-        p.laneOffset=nil
-        p.coordinatorConflictSpeed=nil
-        p.emergencyEscape=false
-        p.emergencyTargetOffset=nil
-        p.emergencyObstacleIndex=nil
-        p.emergencySteerFullLock=false
-        p.emergencyUntil=0
-        p.emergencyBlockedT=0
-        p.emergencyBlockedByOncoming=false
-        p.emergencyRescueReady=false
-        p.headOnWaitLogged=false
-        p.headOnEvasionLogged=false
-        p.overtakeSide=0
-        p.trafficPriority=0
-        p.racingPlanTimer=0
-        p.racingPlanTargetOffset=nil
-        p.racingPlanGlobal=false
-      end
-    end
-    return
-  end
-
-  -- Single-car and one-bot sessions retain the original traffic coordinator.
+  -- Keep the original traffic coordinator active in group sessions as well:
+  -- passing, yielding, emergency avoidance and return-to-line reservations
+  -- remain available. The racing-line planner below now handles lane changes
+  -- as a smooth full-road transition instead of clamping the car into the
+  -- destination lane on the first planning frame.
   -- Include the manually controlled player and any non-managed active car as
   -- read-only obstacles. The coordinator may route AI around them, never move them.
   for index=0,sim.carsCount-1 do
