@@ -550,9 +550,10 @@ end
 
 local function updateSteeringResponseModel(p,speed,dt)
   local wheelbase=clamp(safeNumber(p.measuredWheelbase,2.7),1.8,3.8)
-  if not p.steerModelInitialized then
-    -- Geometric wheelbase scaling is only the initial estimate. The model
-    -- then learns the actual yaw response of this individual car from physics.
+  if not p.steerModelInitialized and p.vehicleDynamicsValid and
+      safeNumber(p.measuredWheelbase)>1.8 then
+    -- Wait for the actual per-car wheelbase instead of freezing a generic
+    -- estimate during the first physics-unavailable frame.
     p.steerCurvatureGain=clamp(
       (2.7/wheelbase)/math.max(1.0,CFG.CURVATURE_STEER_GAIN),0.06,0.65)
     p.steerModelInitialized=true
