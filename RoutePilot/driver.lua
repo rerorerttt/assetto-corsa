@@ -2060,7 +2060,7 @@ local function logRacePaceSample(carIndex,p,speed,targetSpeed,dt)
     math.max(0,safeNumber(dt))
   if p.racePaceStatusTimer<1.0 then return end
   p.racePaceStatusTimer=p.racePaceStatusTimer-1.0
-  local target=targetSpeed==math.huge and 999.0 or safeNumber(targetSpeed)
+  local target=targetSpeed==math.huge and (999.0/3.6) or safeNumber(targetSpeed)
   H.log("RACE_PACE_SAMPLE id=%d speed_kmh=%.1f target_kmh=%.1f gas=%.2f brake=%.2f source=%s limit_m=%.1f curve_k=%.5f curve_v_kmh=%.1f grip=%.2f brake_acc=%.2f accel_est=%.2f wheel_slip=%.2f traffic=%s gap_m=%.1f plan_global=%d",
     carIndex,safeNumber(speed)*3.6,target*3.6,safeNumber(p.gas),
     safeNumber(p.brake),tostring(p.speedLimitSource or "UNKNOWN"),
