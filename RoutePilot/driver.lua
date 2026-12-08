@@ -295,6 +295,20 @@ local function routeGap(ownProgress, otherProgress)
   return gap
 end
 
+local function nominalRaceGrip()
+  return clamp(
+    math.max(safeNumber(CFG and CFG.MAX_LATERAL_ACCEL,12.0),
+      RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER,
+    10.0,20.0)
+end
+
+local function effectiveRaceGrip(p)
+  if p and safeNumber(p.lateralGripSamples)>0 then
+    return clamp(safeNumber(p.lateralAccelLimit,nominalRaceGrip()),7.5,20.0)
+  end
+  return nominalRaceGrip()
+end
+
 local function newPersonality(carIndex, car)
   -- No artificial cruise-speed ceiling: the route planner and vehicle physics
   -- determine speed. Curvature and measured braking capability remain limits.
@@ -318,13 +332,9 @@ local function newPersonality(carIndex, car)
     wheelspinLearningSamples = 0,
     -- Start from a neutral physical prior, then learn toward the measured
     -- AI-grip-adjusted limit from clean cornering and confirmed tyre slip.
-    lateralAccelLimit = clamp(
-      math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
+    lateralAccelLimit = nominalRaceGrip(),
     lateralGripSamples = 0,
-    lateralGripPersisted = clamp(
-      math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
+    lateralGripPersisted = nominalRaceGrip(),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -802,7 +812,7 @@ local function ensureRaceSpeedProfile(p,plan)
   -- limits are not: tyres, wear, temperature, fuel and setup can differ.
   -- Keep a per-car envelope and rebuild only after a material change, not
   -- every frame while the adaptive estimates converge.
-  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local grip=effectiveRaceGrip(p)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
     math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=0.75 or
@@ -922,10 +932,7 @@ local function planTargetSpeed(p,speed)
       -- The AI receives extra physics grip. Keep speed planning above the
       -- nominal AI baseline even when a noisy slip sample temporarily lowers
       -- this car's adaptive handling estimate.
-      local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
-        RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
-      local plannerGrip=clamp(
-        safeNumber(p.lateralAccelLimit,nominalGrip),7.5,20.0)
+      local plannerGrip=effectiveRaceGrip(p)
       local gripUtilization=RACE_PACE.CURVE_GRIP_UTILIZATION
       if p.coordinatorFromLane~=nil or
           (safeNumber(p.coordinatorChangeT)>0.15 and
@@ -1359,7 +1366,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       -- whenever lateral speed crossed the threshold, causing steering kicks.
       -- Proportional position demand plus velocity damping gives one smooth,
       -- progressively reducing steering command throughout the escape.
-      rawSteer=clamp(escapeError*0.55-lateralVelocity*0.18,-0.85,0.85)
+      rawSteer=clamp(escapeError*0.32-lateralVelocity*0.12,-0.52,0.52)
       p.emergencySteerFullLock=false
     end
   else
@@ -1407,7 +1414,7 @@ local function filterSteering(p, target, dt)
     p.steerRateLearningSamples=safeNumber(p.steerRateLearningSamples)+1
   end
   local maxChange=steerRate*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
+    ((p.emergencyEscape or emergencyActive) and 1.20 or 1.0)
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
   p.steerRateLimitDemand=requestedChange
@@ -1547,11 +1554,8 @@ local function getFullTrackRacingLine(car,p)
   -- The model's plan must not inherit a temporarily depressed estimate from
   -- whichever grid slot happened to request it first. All same-model cars
   -- therefore start from the same nominal AI grip/braking envelope.
-  local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
-    RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
   local plannerGrip=clamp(
-    math.max(safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)*
-      RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
+    effectiveRaceGrip(p)*RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
   local nominalBrake=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),6.0,18.0)
   local plannerBrake=nominalBrake
 
@@ -1711,8 +1715,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
     safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
     previousPlan,previousAdvance,22.0,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
+    effectiveRaceGrip(p)*RACE_PACE.PLANNER_GRIP_SCALE,
+    false,6,false,state.trackAnalysis)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -2005,10 +2009,9 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
   local ownLatHalf=math.max(0.75,
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local lateralDelta=math.abs(center-safeNumber(owner.p.latOff,center))
-  local lateralAccel=clamp(
-    safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
-  local transitionTime=clamp(math.sqrt(2.0*math.max(0.15,lateralDelta)/lateralAccel),
-    0.65,2.5)
+  local lateralAccel=2.2
+  local transitionTime=clamp(
+    math.sqrt(2.0*math.max(0.15,lateralDelta)/lateralAccel),1.0,3.8)
   for _,other in ipairs(records) do
     if other.index~=owner.index and other.p.routeProgress~=nil then
       local gap=coordinatorGap(owner,other)
@@ -2078,12 +2081,21 @@ local function coordinatorEmergencyMove(record,targetLane,records,otherIndex)
       safeNumber(rejectClosing),safeNumber(rejectTTC,999))
     return false
   end
+  local fromOffset=safeNumber(p.latOff,record.lanes.centers[current])
+  local targetOffset=record.lanes.centers[targetLane]
+  local lateralDelta=math.abs(targetOffset-fromOffset)
+  local transitionTime=clamp(math.sqrt(2.0*math.max(0.15,lateralDelta)/2.2),
+    1.0,3.8)
   p.coordinatorFromLane=current
   p.coordinatorTargetLane=targetLane
+  p.coordinatorTransitionStartProgress=safeNumber(p.routeProgress)
+  p.coordinatorTransitionDistance=math.max(22.0,
+    record.speed*transitionTime)
   p.coordinatedLane=targetLane
-  p.coordinatorOffset=record.lanes.centers[targetLane]
+  p.coordinatorOffset=targetOffset
   p.baseLaneOffset=p.coordinatorOffset
   p.laneOffset=p.coordinatorOffset
+  p.coordinatorChangeT=transitionTime
   -- A separate physical escape controller owns steering until the adjacent
   -- lane is reached; ordinary racing-line smoothing must not cancel it.
   p.emergencyEscape=true
