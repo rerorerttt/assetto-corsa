@@ -206,6 +206,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     return checked>0
   end
 
+  local straightAnchorCount=0
   local previousOffsets={}
   if previousPlan then
     for i=1,n do
@@ -266,7 +267,6 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     -- optimiser from inventing lateral S-curves that then become false braking
     -- limits in the full-lap speed profile.
     local straightAnchorAt={}
-    local straightAnchorCount=0
     if straightAnchor==true then
       for i=1,n do
         local d=(i-1)*step
@@ -643,6 +643,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
         if allowed<profile.speed[i] then
           largestChange=math.max(largestChange,profile.speed[i]-allowed)
           profile.speed[i]=allowed
+          profile.limitSourceIndex[i]=profile.limitSourceIndex[i+1] or i+1
         end
       end
     end
