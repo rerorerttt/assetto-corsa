@@ -35,8 +35,8 @@ local RACE_PACE = {
   AI_GRIP_MULTIPLIER = 1.35,
   AI_GRIP_RESET = 1.20,
   INITIAL_LATERAL_ACCEL = 13.5,
-  CURVE_GRIP_UTILIZATION = 0.97,
-  PLANNER_GRIP_SCALE = 1.08,
+  CURVE_GRIP_UTILIZATION = 0.90,
+  PLANNER_GRIP_SCALE = 1.00,
   -- Longer preview suppresses small path-node zigzags at racing speed and
   -- naturally opens the line before a corner instead of chasing each bend.
   LOOKAHEAD_BASE = 14.0,
@@ -207,7 +207,9 @@ local function newPersonality(carIndex)
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     raceGripApplied = false, raceGripResetCounter = 0,
-    slipAngle = 0, lateralAccel = 0, yawRate = 0,
+    carIndex = carIndex,
+    slipAngle = 0, lateralAccel = 0, lateralAccelG = 0,
+    lateralAccelSource = "UNAVAILABLE", yawRate = 0,
     previousFx = nil, previousFz = nil,
     lateralVelocityFiltered = 0,
     yawRateFiltered = 0,
@@ -301,9 +303,22 @@ local function readVehicleDynamics(car, p, dt)
   end
   p.previousSpeed = speed
   p.previousFx, p.previousFz = fx, fz
-  local measuredYaw= p.vehicleDynamicsValid and
-    math.abs(safeNumber(p.measuredYawRate)) or math.abs(safeNumber(p.yawRate))
-  p.lateralAccel = measuredYaw * speed
+  -- CSP StateCar.acceleration is expressed in G; its X component is the
+  -- lateral acceleration in the car's local frame. Do not infer tyre load
+  -- from yawRate*speed: while sliding, that kinematic proxy can greatly
+  -- exceed the acceleration the tyres are actually producing.
+  local acceleration=car.acceleration
+  local lateralG=acceleration and acceleration.x
+  if type(lateralG)=="number" and lateralG==lateralG and
+      lateralG~=math.huge and lateralG~=-math.huge then
+    p.lateralAccelG=lateralG
+    p.lateralAccel=clamp(math.abs(lateralG)*9.80665,0,50.0)
+    p.lateralAccelSource="CSP_ACCEL_X"
+  else
+    p.lateralAccelG=0
+    p.lateralAccel=0
+    p.lateralAccelSource="UNAVAILABLE"
+  end
   -- Use measured axle tyre slip when CSP physics data is available; retain
   -- the body-velocity estimate as a fallback for cars without wheel telemetry.
   local frontSlipAngle=math.rad(safeNumber(p.frontTireSlipDeg))
@@ -353,13 +368,33 @@ local function smoothedPlanCurvature(plan, distance, centerSample)
 end
 
 local function ensureRaceSpeedProfile(p,plan)
-  -- The speed envelope belongs to the model-specific full-track plan.
-  -- Every car with the same model reuses this exact profile; learned per-car
-  -- grip values never trigger another full-lap profile build.
-  local profile=plan and plan.speedProfile or nil
-  p.raceSpeedProfile=profile
-  p.raceSpeedProfilePlan=plan
-  return profile
+  if not plan then return nil end
+  -- The geometry is shared by cars of the same model, but grip and braking
+  -- limits are not: tyres, wear, temperature, fuel and setup can differ.
+  -- Keep a per-car envelope and rebuild only after a material change, not
+  -- every frame while the adaptive estimates converge.
+  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+  local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
+    math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=0.75 or
+    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=1.0
+  if rebuild then
+    local profile=RacingLine.buildSpeedProfile(plan,grip,braking,90.0)
+    p.raceSpeedProfile=profile
+    p.raceSpeedProfilePlan=plan
+    p.raceSpeedProfileGrip=grip
+    p.raceSpeedProfileBrake=braking
+    if profile and H and H.log then
+      H.log("RACE_SPEED_PROFILE_BUILT_PER_CAR id=%d model=%s points=%d spacing=%.2f grip=%.2f brake=%.2f lap=%.2f",
+        math.floor(safeNumber(p.carIndex,-1)),
+        tostring(plan.modelId or "UNKNOWN"),profile.count,profile.spacing,
+        grip,braking,safeNumber(profile.estimatedLapTime))
+    elseif not profile and H and H.log then
+      H.log("RACE_SPEED_PROFILE_BUILD_FAILED_PER_CAR id=%d model=%s",
+        math.floor(safeNumber(p.carIndex,-1)),tostring(plan.modelId or "UNKNOWN"))
+    end
+  end
+  return p.raceSpeedProfile
 end
 
 local function planTargetSpeed(p,speed)
@@ -400,7 +435,8 @@ local function planTargetSpeed(p,speed)
         p.speedLimitDistance=0
         p.speedLimitCurvature=safeNumber(profileCurvature)
         p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
-          math.sqrt(clamp(safeNumber(p.racingPlan.plannerGrip,CFG.MAX_LATERAL_ACCEL)*
+          math.sqrt(clamp(safeNumber(p.raceSpeedProfileGrip,
+            p.racingPlan.plannerGrip or CFG.MAX_LATERAL_ACCEL)*
             RACE_PACE.CURVE_GRIP_UTILIZATION,5.0,19.5)/profileCurvature) or 90.0
         p.speedLimitProfileIndex=index or -1
       end
@@ -766,11 +802,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     yawFeedbackCurvature=clamp(
       yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
   end
+  -- One steering command follows the continuous planned curvature, with
+  -- pose correction and the preview term already combined in desiredCurvature.
+  -- Boundary curvature is included there once; yaw feedback and the separate
+  -- near-edge damping term remain additive stabilizers.
+  local pathSteer=desiredCurvature*CFG.CURVATURE_STEER_GAIN
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  local rawSteer=pursuitSteer+boundaryCurvatureSteer+
-    yawStabilitySteer+boundarySteer
+  local rawSteer=pathSteer+yawStabilitySteer+boundarySteer
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -779,6 +819,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     rawSteer=0
     deadbandActive=true
   end
+  p.pathSteer=pathSteer
   p.pursuitSteer=pursuitSteer
   p.boundaryCurvatureSteer=boundaryCurvatureSteer
   p.yawStabilitySteer=yawStabilitySteer
@@ -997,25 +1038,15 @@ local function getFullTrackRacingLine(car,p)
   plan.modelId=entry.modelId
   plan.plannerGrip=plannerGrip
   plan.plannerBrake=plannerBrake
-  plan.speedProfile=RacingLine.buildSpeedProfile(
-    plan,plannerGrip,plannerBrake,90.0)
-
+  -- Only geometry is shared by model. A speed envelope is built lazily for
+  -- each car in ensureRaceSpeedProfile(), using that car's measured limits.
   entry.plan=plan
-  if not plan.speedProfile then
-    entry.failure="SPEED_PROFILE_BUILD_FAILED"
-  end
 
   H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f spline=%s tension=%.2f",
     entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
     width,length,plannerGrip,plan.tangents and "HERMITE" or "LINEAR",
     safeNumber(plan.splineTension))
-  if plan.speedProfile then
-    H.log("RACE_SPEED_PROFILE_BUILT_ONCE model=%s points=%d spacing=%.2f estimated_lap=%.2f brake=%.2f",
-      entry.modelId,plan.speedProfile.count,plan.speedProfile.spacing,
-      safeNumber(plan.speedProfile.estimatedLapTime),plannerBrake)
-  else
-    H.log("RACE_SPEED_PROFILE_BUILD_FAILED model=%s",entry.modelId)
-  end
+  H.log("RACE_SPEED_PROFILE_DEFERRED model=%s scope=PER_CAR",entry.modelId)
   return plan,entry.failure
 end
 
@@ -2514,7 +2545,7 @@ function Driver.update(carIndex, car, dt)
       local lv=car.localVelocity
       local acc=car.acceleration
       H.racePerfLog(
-        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s",
+        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s",
         carIndex,safeNumber(dt),
         safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
         speed,safeNumber(acc and acc.x),safeNumber(acc and acc.y),safeNumber(acc and acc.z),
@@ -2534,7 +2565,9 @@ function Driver.update(carIndex, car, dt)
         safeNumber(p.rearTireSlipDeg),safeNumber(p.wheelSlip),
         safeNumber(p.brakeAccelEstimate),safeNumber(p.accelEstimate),
         p.controlWriteOk and 1 or 0,tostring(p.trafficAction or "NONE"),
-        tostring(p.trafficReason or "NONE"),tostring(p.racingPlanMode or "NONE"))
+        tostring(p.trafficReason or "NONE"),tostring(p.racingPlanMode or "NONE"),
+        safeNumber(p.pathSteer),safeNumber(p.steerCurvature),
+        safeNumber(p.lateralAccelG),tostring(p.lateralAccelSource or "UNKNOWN"))
     end
   end
 end
