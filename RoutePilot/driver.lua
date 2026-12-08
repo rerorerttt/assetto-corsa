@@ -269,6 +269,37 @@ local function routeGap(ownProgress, otherProgress)
   return gap
 end
 
+local function attachVehicleLearning(p, car, carIndex)
+  if not VehicleLearning or not p or p.learningStore then return p and p.learningStore ~= nil end
+  -- Resolve identity from the live car object every time. This also covers
+  -- cars whose model ID is unavailable during the first initialization tick.
+  p.modelId = p.modelId or carStringMethod(car,"id") or carStringMethod(car,"name")
+  p.learningAttachAttempts = safeNumber(p.learningAttachAttempts) + 1
+  local attachOK,profileKey,loaded,attachError=pcall(VehicleLearning.attach,p,car)
+  if attachOK and type(profileKey)=="string" and profileKey~="" then
+    local accelSamples=0
+    for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples and p.accelBandSamples[i]) end
+    p.learningAttachRetryTimer=0
+    H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f attempts=%d",
+      carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
+      tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
+      math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
+      math.floor(safeNumber(p.steerResponseSamples)),
+      math.floor(safeNumber(p.lateralGripSamples)),
+      safeNumber(p.steerRateCapability,CFG.STEER_RATE),
+      safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),
+      math.floor(p.learningAttachAttempts))
+    return true
+  end
+  p.learningAttachError=tostring(attachOK and attachError or profileKey)
+  if p.learningAttachAttempts==1 or p.learningAttachAttempts%10==0 then
+    H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s attempts=%d",
+      carIndex,tostring(p.modelId or "UNKNOWN"),
+      p.learningAttachError,math.floor(p.learningAttachAttempts))
+  end
+  return false
+end
+
 local function newPersonality(carIndex, car)
   -- No artificial cruise-speed ceiling: the route planner and vehicle physics
   -- determine speed. Curvature and measured braking capability remain limits.
@@ -325,25 +356,7 @@ local function newPersonality(carIndex, car)
     routeTravelSign = 1, emergencyBlockedByOncoming = false,
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
-  if VehicleLearning then
-    local attachOK,profileKey,loaded,attachError=pcall(VehicleLearning.attach,p,car)
-    if attachOK and type(profileKey)=="string" and profileKey~="" then
-      local accelSamples=0
-      for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples[i]) end
-      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
-        carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
-        tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
-        math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
-        math.floor(safeNumber(p.steerResponseSamples)),
-        math.floor(safeNumber(p.lateralGripSamples)),
-        safeNumber(p.steerRateCapability,CFG.STEER_RATE),
-        safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START))
-    else
-      H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s",
-        carIndex,tostring(p.modelId or "UNKNOWN"),
-        tostring(attachOK and attachError or profileKey))
-    end
-  end
+  attachVehicleLearning(p,car,carIndex)
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
   if spawnHint and state.routeGeometry then
     local seededProgress=Geometry.distanceAt(
@@ -2149,7 +2162,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     local car=ac.getCar(index)
     if car and car.isActive then
       local p=state.p[index]
-      if not p then newPersonality(index);p=state.p[index] end
+      if not p then newPersonality(index,car);p=state.p[index] end
       local speed=math.max(0,safeNumber(car.speedMs))
       local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
@@ -2941,6 +2954,17 @@ function Driver.update(carIndex, car, dt)
   if not p then
     newPersonality(carIndex,car)
     p = state.p[carIndex]
+  end
+
+  -- Retry profile attachment if the model ID or writable path was not
+  -- available during preparation. This is independent of route projection,
+  -- so cars spawned off-track still get a persistent per-model profile.
+  if VehicleLearning and not p.learningStore then
+    p.learningAttachRetryTimer=safeNumber(p.learningAttachRetryTimer)+math.max(0,dt)
+    if p.learningAttachRetryTimer>=3.0 then
+      p.learningAttachRetryTimer=0
+      attachVehicleLearning(p,car,carIndex)
+    end
   end
 
   p.retireT = p.retireT + dt
