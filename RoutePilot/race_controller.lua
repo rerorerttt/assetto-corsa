@@ -84,6 +84,9 @@ function Race.invalidateRoute()
 end
 
 function Race.resetCars()
+  if Driver and type(Driver.releaseAll)=="function" then
+    pcall(Driver.releaseAll)
+  end
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
@@ -108,6 +111,9 @@ function Race.stop(releaseCar)
       pcall(releaseCar, index)
     end
   end
+  if Driver and type(Driver.releaseAll)=="function" then
+    pcall(Driver.releaseAll)
+  end
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
@@ -124,6 +130,9 @@ function Race.releaseAll(releaseCar)
     for index in pairs(runtime.p) do
       pcall(releaseCar, index)
     end
+  end
+  if Driver and type(Driver.releaseAll)=="function" then
+    pcall(Driver.releaseAll)
   end
   runtime.p = {}
   runtime.playerTelemetry = nil
@@ -207,8 +216,11 @@ function Race.updateAll(sim, dt, helpers)
     if index == 0 then shouldDrive = shouldDrive and helpers.playerAI == true end
     if shouldDrive then
       driveOrder[#driveOrder + 1] = index
-    elseif runtime.p[index] and helpers.releaseCar then
-      helpers.releaseCar(index)
+    elseif runtime.p[index] then
+      if Driver and type(Driver.releaseCar)=="function" then
+        pcall(Driver.releaseCar,index)
+      end
+      if helpers.releaseCar then helpers.releaseCar(index) end
     end
   end
 
@@ -257,6 +269,9 @@ function Race.getRouteHint(index)
 end
 
 function Race.removeCar(index)
+  if Driver and type(Driver.releaseCar)=="function" then
+    pcall(Driver.releaseCar,index)
+  end
   runtime.p[index] = nil
 end
 
