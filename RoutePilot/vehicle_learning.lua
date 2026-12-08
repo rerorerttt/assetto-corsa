@@ -67,7 +67,7 @@ function VehicleLearning.attach(p,car)
   if not ok or not storage then return nil,false end
 
   -- Earlier experimental profiles were passive/under-trained. Do not treat
-  -- their values as measured capabilities: schema 2 starts a clean profile.
+  -- their values as measured capabilities: schema 3 starts a clean profile.
   if read(storage,"schema",0)~=VERSION then
     for key,value in pairs(layout) do
       pcall(function() storage[key]=value end)
