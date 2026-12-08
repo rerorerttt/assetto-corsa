@@ -2578,7 +2578,7 @@ function Driver.update(carIndex, car, dt)
       local lv=car.localVelocity
       local acc=car.acceleration
       H.racePerfLog(
-        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f gasDemand=%.4f tc=%.3f headroom=%.3f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s",
+        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f gasDemand=%.4f tc=%.3f headroom=%.3f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f limitCornerDist=%.2f limitCornerK=%.6f limitCornerV=%.2f limitCornerI=%d slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s",
         carIndex,safeNumber(dt),
         safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
         speed,safeNumber(acc and acc.x),safeNumber(acc and acc.y),safeNumber(acc and acc.z),
@@ -2593,7 +2593,9 @@ function Driver.update(carIndex, car, dt)
         safeNumber(p.tractionScale,1.0),safeNumber(p.throttleHeadroom),
         safeNumber(p.brake),safeNumber(targetSpeed),
         tostring(p.speedLimitSource or "NONE"),safeNumber(p.speedLimitDistance),
-        safeNumber(p.speedLimitCurvature),safeNumber(p.slipAngle),safeNumber(p.yawRate),
+        safeNumber(p.speedLimitCurvature),safeNumber(p.profileLimitDistance,-1),
+        safeNumber(p.profileCornerCurvature),safeNumber(p.profileCornerSpeed,90.0),
+        math.floor(safeNumber(p.profileCornerIndex,-1)),safeNumber(p.slipAngle),safeNumber(p.yawRate),
         safeNumber(p.measuredYawRate),safeNumber(p.lateralAccel),
         safeNumber(p.lateralAccelLimit),safeNumber(p.frontAxleSlip),
         safeNumber(p.rearAxleSlip),safeNumber(p.frontTireSlipDeg),
