@@ -436,10 +436,30 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local chordLength=math.sqrt(dx*dx+dz*dz)
       if chordLength<step*1.5 then return false end
 
-      local nextPoint=linePoint(first+1)
-      local previousPoint=linePoint(last-1)
-      if directionAngle(dx,dz,nextPoint.x-a.x,nextPoint.z-a.z)>0.22 or
-         directionAngle(dx,dz,b.x-previousPoint.x,b.z-previousPoint.z)>0.22 then
+      local startReference
+      if first>1 then
+        local previousPoint=linePoint(first-1)
+        startReference={x=a.x-previousPoint.x,z=a.z-previousPoint.z}
+      elseif loopPlan==true then
+        local previousPoint=linePoint(n-1)
+        startReference={x=a.x-previousPoint.x,z=a.z-previousPoint.z}
+      else
+        local nextPoint=linePoint(first+1)
+        startReference={x=nextPoint.x-a.x,z=nextPoint.z-a.z}
+      end
+      local endReference
+      if last<n then
+        local nextPoint=linePoint(last+1)
+        endReference={x=nextPoint.x-b.x,z=nextPoint.z-b.z}
+      elseif loopPlan==true then
+        local nextPoint=linePoint(n)
+        endReference={x=nextPoint.x-b.x,z=nextPoint.z-b.z}
+      else
+        local previousPoint=linePoint(last-1)
+        endReference={x=b.x-previousPoint.x,z=b.z-previousPoint.z}
+      end
+      if directionAngle(dx,dz,startReference.x,startReference.z)>0.22 or
+         directionAngle(dx,dz,endReference.x,endReference.z)>0.22 then
         return false
       end
 
