@@ -782,12 +782,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     return 0
   end
 
-  -- Track the actual direction of travel when tyre slip separates it from
-  -- the body heading. This prevents the controller from steering against
-  -- lateral motion as though the car were still travelling along its nose.
-  -- Keep the controller reference tied to the car body. Using the velocity
-  -- vector as a second heading source can reverse the steering correction as
-  -- lateral slip changes sign, feeding the very sway this controller must damp.
+  -- Keep the controller reference tied to the car body. The separate yaw
+  -- feedback term damps its rotational response without changing the heading
+  -- reference when lateral velocity crosses through zero.
   local alpha=signedAngle(fx,fz,dx/targetDist,dz/targetDist)
   local pursuitCurvature=2.0*math.sin(alpha)/targetDist
   p.steeringAlpha=alpha
@@ -833,7 +830,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.pathHeadingError=signedAngle(fx,fz,current.tx,current.tz)
   p.pathLateralError=(car.position.x-current.x)*(-current.tz)+
     (car.position.z-current.z)*current.tx
-  p.headingError=signedAngle(controllerFx,controllerFz,future.tx,future.tz)
+  p.headingError=signedAngle(fx,fz,future.tx,future.tz)
   p.crossTrackError=p.laneOffsetCurrent-projection.lateral
   p.pathCurvature=referenceCurvature
   p.steerCurvature=pursuitCurvature+yawFeedbackCurvature
