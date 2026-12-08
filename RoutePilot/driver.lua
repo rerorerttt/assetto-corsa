@@ -755,18 +755,31 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
+  local sim=ac.getSim()
+  local frameTime=sim and safeNumber(sim.time,-1) or -1
+  if frameTime>=0 and p.raceTrafficCheckTime==frameTime then
+    return p.raceTrafficCheckResult==true
+  end
+  local function finish(result)
+    if frameTime>=0 then
+      p.raceTrafficCheckTime=frameTime
+      p.raceTrafficCheckResult=result==true
+    end
+    if not result then p.defendingFor=nil end
+    return result==true
+  end
   if p.passTargetIndex~=nil or p.yieldingFor~=nil or
       p.emergencyEscape or p.coordinatorReturn or
       safeNumber(p.coordinatorChangeT)>0.15 then
-    return true
+    return finish(true)
   end
-  local sim=ac.getSim()
   local route=state.routeGeometry
-  if not sim or not route or p.routeProgress==nil then return false end
+  if not sim or not route or p.routeProgress==nil then
+    return finish(false)
+  end
   local speed=math.max(0,safeNumber(car.speedMs))
   local range=clamp(speed*2.5+35.0,85.0,145.0)
   local rangeSq=range*range
-  local ownLateral=safeNumber(p.latOff)
   for otherIndex=0,sim.carsCount-1 do
     if otherIndex~=carIndex then
       local other=ac.getCar(otherIndex)
@@ -775,23 +788,23 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
         local dz=safeNumber(other.position.z)-safeNumber(car.position.z)
         local distanceSq=dx*dx+dz*dz
         if distanceSq<=rangeSq then
-          local otherState=state.p[otherIndex]
+          if distanceSq<=45.0*45.0 then return finish(true) end
+          local otherState=state.p[otherIndex] or
+            (otherIndex==0 and state.playerTelemetry or nil)
           local locked=otherState and otherState.routeLocked==true and
             otherState.routeProgress~=nil
           local projection=Geometry.project(route,other.position,
             locked and otherState.routeProgress or nil,other.look,
             math.max(0,safeNumber(other.speedMs)),dt,locked)
-          if distanceSq<=45.0*45.0 then return true end
           if projection then
             local gap=routeGap(p.routeProgress,projection.s)
-            if math.abs(gap)<=range then return true end
+            if math.abs(gap)<=range then return finish(true) end
           end
         end
       end
     end
   end
-  p.defendingFor=nil
-  return false
+  return finish(false)
 end
 
 local function getFullTrackRacingLine(car,p)
