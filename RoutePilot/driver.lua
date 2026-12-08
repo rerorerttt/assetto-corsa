@@ -736,6 +736,13 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccelLimit=grip
   end -- p.learningTracked
 
+  -- Group bots still read the stored acceleration envelope for this model;
+  -- only learning/writing is disabled. This keeps their speed planning on the
+  -- same measured model capability as a single-car session.
+  if not p.learningTracked and VehicleLearning then
+    p.accelEstimate=VehicleLearning.accelerationFor(p,speed)
+  end
+
   if p.learningTracked and VehicleLearning and p.learningStore and p.learningDirty then
     p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
     if p.learningFlushTimer>=1.0 then
