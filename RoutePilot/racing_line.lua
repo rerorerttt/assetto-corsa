@@ -57,9 +57,10 @@ local function splineTangents(points, spacing, loop, tension)
 end
 
 local function evaluateSpline(points, tangents, spacing, distance)
-  local position=math.max(0,distance)/math.max(0.001,spacing)
+  local position=clamp(math.max(0,distance)/math.max(0.001,spacing),0,#points-1)
   local index=math.floor(position)+1
   local t=position-math.floor(position)
+  if index>=#points then index=#points-1; t=1 end
   index=clamp(index,1,#points-1)
   local a,b=points[index],points[index+1]
   local ma,mb=tangents[index],tangents[index+1]
@@ -464,7 +465,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     local candidate=splineTangents(points,step,loopPlan==true,tension)
     local fits=true
     for i=1,n-1 do
-      for _,t in ipairs({0.2,0.4,0.6,0.8}) do
+      for _,t in ipairs({0.0,0.2,0.4,0.6,0.8,1.0}) do
         local distance=((i-1)+t)*step
         local curve=evaluateSpline(points,candidate,step,distance)
         if not bodyFitsAt(distance,{x=curve.x,z=curve.z},curve.dx,curve.dz) then
