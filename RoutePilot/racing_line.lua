@@ -565,10 +565,15 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       previous=math.max(1,previous)
       following=math.min(count,following)
     end
-    local k0=math.abs(safe(plan.curvature[previous]))
-    local k1=math.abs(safe(plan.curvature[i]))
-    local k2=math.abs(safe(plan.curvature[following]))
-    local k=(k0+2.0*k1+k2)*0.25
+    -- Smooth signed curvature before taking its magnitude. Averaging
+    -- absolute values treats a small left-right spline wobble as sustained
+    -- cornering demand and needlessly lowers the speed target. Opposite
+    -- micro-curvature cancels, while a sustained corner keeps its sign and
+    -- therefore retains its full speed constraint.
+    local k0=safe(plan.curvature[previous])
+    local k1=safe(plan.curvature[i])
+    local k2=safe(plan.curvature[following])
+    local k=math.abs((k0+2.0*k1+k2)*0.25)
     profile.curvature[i]=k
     local curveSpeed=k>0.00025 and math.sqrt(lateralLimit/k) or top
     profile.speed[i]=math.min(top,curveSpeed)
