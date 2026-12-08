@@ -1854,7 +1854,7 @@ local function coordinatorLaneGeometry(seg,car)
   while count>1 and width/count<carWidth+0.55 do count=count-1 end
   local slotWidth=width/count
   local centers={}
-  if count==2 then
+  if state.groupTrafficActive==true and count==2 then
     -- Group passing needs a real side corridor beside the single-car racing
     -- line. The old +/- half-slot centres were too close to the centre line:
     -- two vehicle footprints still overlapped, so every pass was rejected.
@@ -1923,6 +1923,23 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local otherHalf=math.max(0.75,
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
+
+  -- Preserve the original single-managed-car obstacle check byte-for-byte in
+  -- behaviour. The predictive group occupancy rules below are only active
+  -- when RoutePilot controls at least two bots simultaneously.
+  if state.groupTrafficActive~=true then
+    local current=safeNumber(other.p.latOff,targetCenter)
+    local target=current
+    if other.managed and other.lanes then
+      local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
+      target=safeNumber(other.lanes.centers[targetLane],current)
+    end
+    local occupiedMin=math.min(current,target)-otherHalf
+    local occupiedMax=math.max(current,target)+otherHalf
+    return targetCenter+ownHalf+0.35>occupiedMin and
+      targetCenter-ownHalf-0.35<occupiedMax
+  end
+
   local p=other.p or {}
   local current=safeNumber(p.latOff,targetCenter)
   local occupiedMin=current-otherHalf
@@ -2196,9 +2213,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   if not sim or not state.routeGeometry then return end
   local records={}
   local managedSet={}
+  local managedCount=0
   for _,index in ipairs(driveOrder or {}) do
     managedSet[index]=true
+    local car=ac.getCar(index)
+    if car and car.isActive then managedCount=managedCount+1 end
   end
+  state.groupTrafficActive=managedCount>1
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
