@@ -128,15 +128,14 @@ function VehicleLearning.attach(p,car,trackKey)
   local steerSamples=math.max(0,read(storage,"steer_n",0))
   local steer=read(storage,"steer",0)
   if steerSamples>=30 and steer>=0.035 and steer<=0.65 then
-    local prior=number(p.steerCurvaturePrior,
-      number(p.steerCurvaturePerInput,1.0/4.5))
-    local bounded=math.max(prior*0.65,math.min(prior*1.45,steer))
-    local confidence=math.max(0.25,math.min(0.75,
-      steerSamples/(steerSamples+30.0)))
-    p.steerCurvaturePerInput=prior+(bounded-prior)*confidence
+    -- A committed profile already passed a stable best-lap gate. Apply its
+    -- steering response exactly; blending with defaults makes identical cars
+    -- start with different controller settings across sessions.
+    p.steerCurvaturePrior=steer
+    p.steerCurvaturePerInput=steer
     p.steerResponseSamples=steerSamples
-    p.steerResponseConfidence=confidence
-    p.steerResponsePersisted=p.steerCurvaturePerInput
+    p.steerResponseConfidence=math.min(1.0,steerSamples/60.0)
+    p.steerResponsePersisted=steer
     loaded=true
   end
 
@@ -208,6 +207,7 @@ function VehicleLearning.apply(p,snapshot)
     p.brakeConfidence=math.min(1.0,snapshot.brake_n/8.0)
   end
   if snapshot.steer>=0.035 and snapshot.steer<=0.65 then
+    p.steerCurvaturePrior=snapshot.steer
     p.steerCurvaturePerInput=snapshot.steer
     p.steerResponseSamples=snapshot.steer_n
     p.steerResponseConfidence=math.min(1.0,snapshot.steer_n/60.0)
