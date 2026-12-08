@@ -261,7 +261,7 @@ local function newPersonality(carIndex, car)
     segIdx = 1, cruiseSpeed = math.huge,
     -- Begin with the configured nominal braking value, not an optimistic
     -- common 1.20x guess. The first valid brake event learns this car's limit.
-    brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5),4.0,12.0),
+    brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5)*0.70,4.5,8.5),
     brakeConfidence = 0.0, brakeLearningSamples = 0,
     brakeLearningWindow = nil, brakeWindowLatched = false,
     accelEstimate = 4.0, accelBands = {}, accelBandSamples = {},
@@ -271,9 +271,9 @@ local function newPersonality(carIndex, car)
     oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     wheelspinSlipStart = RACE_PACE.TC_SLIP_START,
     wheelspinLearningSamples = 0,
-    lateralAccelLimit = clamp(
+    lateralAccelLimit = math.min(20.0,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL) * 1.33,10.0,19.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_MULTIPLIER),
     lateralGripSamples = 0, lateralGripPersisted = 0,
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
@@ -413,7 +413,7 @@ local function readVehicleDynamics(car, p, dt)
       safeNumber(p.lateralGripSlipTime)-math.max(0,dt)*1.5)
   end
 
-  local cleanCorner=speed>10.0 and safeNumber(p.steer)>0.06 and
+  local cleanCorner=speed>10.0 and math.abs(safeNumber(p.steer))>0.06 and
     safeNumber(p.brake)<0.15 and p.lateralAccel>3.0 and
     combinedSlip<math.rad(8.0) and
     math.abs(safeNumber(p.wheelSlip))<0.22 and
@@ -431,16 +431,18 @@ local function readVehicleDynamics(car, p, dt)
       grip=lerp(grip,observedLimit,clamp(dt*1.8,0.01,0.08))
     end
   end
-  if VehicleLearning and p.lateralGripSamples>0 and
+  if VehicleLearning and p.learningStore and p.lateralGripSamples>0 and
       math.abs(grip-safeNumber(p.lateralGripPersisted))>=0.25 then
-    p.lateralGripPersisted=grip
-    VehicleLearning.save(p,"grip",grip)
-    VehicleLearning.save(p,"grip_n",p.lateralGripSamples)
-    if H and H.log then
-      H.log("LATERAL_CAPABILITY_LEARNED id=%d model=%s limit=%.2f slip_deg=%.1f stable_samples=%d",
-        math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-        grip,math.deg(combinedSlip),
-        math.floor(safeNumber(p.lateralGripSamples)))
+    local saved=VehicleLearning.save(p,"grip",grip)
+    if saved then
+      p.lateralGripPersisted=grip
+      VehicleLearning.save(p,"grip_n",p.lateralGripSamples)
+      if H and H.log then
+        H.log("LATERAL_CAPABILITY_LEARNED id=%d model=%s limit=%.2f slip_deg=%.1f stable_samples=%d",
+          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+          grip,math.deg(combinedSlip),
+          math.floor(safeNumber(p.lateralGripSamples)))
+      end
     end
   end
 
