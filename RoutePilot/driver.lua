@@ -2052,7 +2052,7 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
           -- close follower does not: it matters only if it is catching up.
           if distance<=physicalGap then
             timeToConflict=0
-          elseif not sameDirection and distance<=minGap then
+          elseif not sameDirection and gap>0.0 and distance<=minGap then
             timeToConflict=0
           elseif closing>0.5 then
             timeToConflict=math.max(0,distance-minGap)/closing
