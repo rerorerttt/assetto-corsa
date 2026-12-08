@@ -736,7 +736,11 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccelLimit=grip
   end -- p.learningTracked
 
-  if VehicleLearning and p.learningStore and p.learningDirty then
+  if not p.learningTracked and VehicleLearning then
+    p.accelEstimate=VehicleLearning.accelerationFor(p,speed)
+  end
+
+  if p.learningTracked and VehicleLearning and p.learningStore and p.learningDirty then
     p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
     if p.learningFlushTimer>=1.0 then
       p.learningFlushTimer=p.learningFlushTimer-1.0
@@ -1254,7 +1258,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
   end
   p.wheelspinSlipStart=wheelspinStart
-  if VehicleLearning and p.learningStore and
+  if p.learningTracked and VehicleLearning and p.learningStore and
       math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
         RACE_PACE.TC_SLIP_START))>=0.015 then
     local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
@@ -1383,7 +1387,7 @@ local function filterSteering(p, target, dt)
     steerRate=math.max(CFG.STEER_RATE,steerRate-dt*2.5)
   end
   p.steerRateCapability=steerRate
-  if VehicleLearning and p.learningStore and
+  if p.learningTracked and VehicleLearning and p.learningStore and
       math.abs(steerRate-safeNumber(p.steerRatePersisted,CFG.STEER_RATE))>=0.20 then
     local saved=VehicleLearning.save(p,"steer_rate",steerRate)
     if saved then
@@ -2155,14 +2159,23 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   if not sim or not state.routeGeometry then return end
   local records={}
   local managedSet={}
+  local managedCount=0
   for _,index in ipairs(driveOrder or {}) do
     managedSet[index]=true
+    local managedCar=ac.getCar(index)
+    if managedCar and managedCar.isActive and managedCar.isAIControlled then
+      managedCount=managedCount+1
+    end
   end
+  state.groupTrafficActive=managedCount>1
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
       local p=state.p[index]
       if not p then newPersonality(index,car);p=state.p[index] end
+      -- A multi-bot session must consume the model's existing CarSpecs profile,
+      -- not let several cars overwrite the same file with transient group data.
+      p.learningTracked=state.groupTrafficActive~=true
       local speed=math.max(0,safeNumber(car.speedMs))
       local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
@@ -2215,6 +2228,47 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       end
     end
   end
+  if state.groupTrafficActive then
+    -- Group bots use the exact same full-width racing-line controller as a
+    -- single car. Traffic is handled longitudinally in updateTrafficControl();
+    -- it must not replace the proven path with lane-optimized steering,
+    -- emergency full-lock steering, or coordinator stop commands.
+    for _,index in ipairs(driveOrder or {}) do
+      local p=state.p[index]
+      if p then
+        p.passTargetIndex=nil
+        p.yieldingFor=nil
+        p.coordinatorReturn=false
+        p.coordinatorChangeT=0
+        p.coordinatorFromLane=nil
+        p.coordinatorTargetLane=nil
+        p.coordinatedLane=nil
+        p.homeLane=nil
+        p.coordinatorOffset=nil
+        p.baseLaneOffset=nil
+        p.laneOffset=nil
+        p.coordinatorConflictSpeed=nil
+        p.emergencyEscape=false
+        p.emergencyTargetOffset=nil
+        p.emergencyObstacleIndex=nil
+        p.emergencySteerFullLock=false
+        p.emergencyUntil=0
+        p.emergencyBlockedT=0
+        p.emergencyBlockedByOncoming=false
+        p.emergencyRescueReady=false
+        p.headOnWaitLogged=false
+        p.headOnEvasionLogged=false
+        p.overtakeSide=0
+        p.trafficPriority=0
+        p.racingPlanTimer=0
+        p.racingPlanTargetOffset=nil
+        p.racingPlanGlobal=false
+      end
+    end
+    return
+  end
+
+  -- Single-car and one-bot sessions retain the original traffic coordinator.
   -- Include the manually controlled player and any non-managed active car as
   -- read-only obstacles. The coordinator may route AI around them, never move them.
   for index=0,sim.carsCount-1 do
@@ -3288,7 +3342,7 @@ function Driver.releaseCar(index)
   if index<0 then return end
   local p=state and state.p and state.p[index]
   if not p then return end
-  if VehicleLearning and p.learningStore and p.learningDirty then
+  if p.learningTracked and VehicleLearning and p.learningStore and p.learningDirty then
     local flushOK,flushError=VehicleLearning.flush(p)
     if not flushOK and H and H.log then
       H.log("VEHICLE_LEARNING_SHUTDOWN_FLUSH_FAILED id=%d model=%s file=%s err=%s",
