@@ -1486,15 +1486,41 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
-  return p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.emergencyEscape or p.coordinatorReturn or
-    safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil
+  -- Group membership, a completed pass, a lane-return timer or a temporary
+  -- coordinator speed cap must not disable the full-track racing line.
+  -- Only an active emergency escape or a real, still-ahead pass/yield target
+  -- requires the reserved-lane trajectory.
+  if p.emergencyEscape then return true end
+
+  local targetIndex=p.passTargetIndex or p.yieldingFor
+  if targetIndex==nil then return false end
+  local target=state.p and state.p[targetIndex]
+  if not target or target.routeProgress==nil or p.routeProgress==nil then
+    return false
+  end
+
+  local gap=routeGap(p.routeProgress,target.routeProgress)
+  if state.routeGeometry and state.routeGeometry.loop and
+      math.abs(gap)>(state.routeLength or 0)*0.5 then
+    return false
+  end
+  -- The target must still be physically ahead. A stale reservation for a car
+  -- behind cannot pull the lead car off its open-track racing plan.
+  if gap<=0.0 then return false end
+
+  local ownSample=Geometry.sample(state.routeGeometry,p.routeProgress)
+  local targetSample=Geometry.sample(state.routeGeometry,target.routeProgress)
+  if not ownSample or not targetSample then return false end
+  local ownHalf=math.max(0.75,
+    safeNumber(car and car.aabbSize and car.aabbSize.x,2.0)*0.5)
+  local targetCar=ac.getCar and ac.getCar(targetIndex) or nil
+  local targetHalf=math.max(0.75,
+    safeNumber(targetCar and targetCar.aabbSize and targetCar.aabbSize.x,2.0)*0.5)
+  local lateralGap=math.abs(safeNumber(p.latOff)-safeNumber(target.latOff))
+  local lateralConflict=lateralGap<=ownHalf+targetHalf+1.0
+  local longitudinalLimit=math.max(18.0,
+    safeNumber(car and car.speedMs)*2.5+ownHalf+targetHalf)
+  return lateralConflict and gap<=longitudinalLimit
 end
 
 local function getFullTrackRacingLine(car,p)
