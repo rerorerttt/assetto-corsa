@@ -21,8 +21,17 @@ if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
   TrackAnalysis = nil
 end
 local okVehicleLearning, VehicleLearning = pcall(require, "vehicle_learning")
-if not okVehicleLearning or type(VehicleLearning) ~= "table" or
-    type(VehicleLearning.attach) ~= "function" then
+local VehicleLearningLoadError
+if not okVehicleLearning then
+  VehicleLearningLoadError = tostring(VehicleLearning)
+  VehicleLearning = nil
+elseif type(VehicleLearning) ~= "table" or
+    type(VehicleLearning.attach) ~= "function" or
+    type(VehicleLearning.save) ~= "function" or
+    type(VehicleLearning.speedBand) ~= "function" or
+    type(VehicleLearning.accelerationFor) ~= "function" or
+    type(VehicleLearning.flush) ~= "function" then
+  VehicleLearningLoadError = "VEHICLE_LEARNING_REQUIRED_API_MISSING"
   VehicleLearning = nil
 end
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
@@ -168,6 +177,12 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
+    if VehicleLearningLoadError then
+      H.log("VEHICLE_LEARNING_MODULE_LOAD_FAILED err=%s",
+        string.sub(tostring(VehicleLearningLoadError),1,240))
+    else
+      H.log("VEHICLE_LEARNING_MODULE_READY version_api=1")
+    end
     H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f planner_grip=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
