@@ -125,7 +125,7 @@ local function writeRacePerfLog(fmt,...)
   pcall(racePerfLogger.log,racePerfLogger,fmt,...)
   local now=0
   local ok,sim=pcall(ac.getSim)
-  if ok and sim then now=safeNumber(sim.gameTime) end
+  if ok and sim then now=tonumber(sim.gameTime) or 0 end
   if now-racePerfFlushAt>=1.0 then
     racePerfFlushAt=now
     pcall(racePerfLogger.flush,racePerfLogger)
