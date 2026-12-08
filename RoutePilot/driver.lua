@@ -811,13 +811,52 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   else
     p.emergencySteerFullLock=false
   end
+  -- High-speed oversteer protection has priority over route tracking.
+  -- When the rear axle/body is already rotating beyond the front axle's
+  -- response, chasing the path with more steering feeds the spin. In that
+  -- state deliberately release steering toward neutral instead of adding
+  -- another counter-command; resume path tracking only after the slide settles.
+  local stabilitySpeed=clamp((speed-16.0)/9.0,0,1)
+  local bodySlip=math.abs(safeNumber(p.slipAngle))
+  local frontSlip=math.abs(math.rad(safeNumber(p.frontTireSlipDeg)))
+  local rearSlip=math.abs(math.rad(safeNumber(p.rearTireSlipDeg)))
+  local rearExcess=math.max(0,rearSlip-frontSlip)
+  local bodySeverity=clamp((bodySlip-0.13)/(0.34-0.13),0,1)
+  local rearSeverity=clamp((rearSlip-0.17)/(0.38-0.17),0,1)
+  local axleImbalance=clamp((rearExcess-0.06)/(0.22-0.06),0,1)
+  local yawExcess=math.max(0,math.abs(yawActual)-math.abs(yawTarget)-0.45)
+  local yawSeverity=clamp(yawExcess/1.15,0,1)*
+    clamp((bodySlip-0.10)/0.18,0,1)
+  local instability=math.max(bodySeverity,rearSeverity*0.85,
+    axleImbalance*0.90,yawSeverity)
+  instability=instability*stabilitySpeed
+  -- Hold a short release tail so one noisy physics frame cannot immediately
+  -- hand steering authority back and trigger another left/right correction.
+  local releaseAlpha=clamp(dt/(0.16+math.max(0,dt)),0,1)
+  if instability>safeNumber(p.stabilityRelease) then
+    p.stabilityRelease=lerp(safeNumber(p.stabilityRelease),instability,
+      clamp(dt/(0.045+math.max(0,dt)),0,1))
+  else
+    p.stabilityRelease=lerp(safeNumber(p.stabilityRelease),instability,
+      releaseAlpha*0.45)
+  end
+  local release=clamp(safeNumber(p.stabilityRelease),0,1)
+  rawSteer=rawSteer*(1-release)
+  p.stabilityReleaseActive=release>0.08
+  p.stabilityRelease=release
+  p.stabilityBodySlip=bodySlip
+  p.stabilityRearSlip=rearSlip
+  p.stabilityYawExcess=yawExcess
+  p.stabilitySteerScale=1-release
+
   p.rawSteer=rawSteer
   p.deadbandActive=deadbandActive
   return clamp(rawSteer,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
 end
 
 local function filterSteering(p, target, dt)
-  local alpha = clamp(dt / (CFG.STEER_FILTER + dt), 0, 1)
+  local releasing=safeNumber(p.stabilityRelease)>0.08
+  local alpha = clamp(dt / ((releasing and 0.045 or CFG.STEER_FILTER) + dt), 0, 1)
   p.steerFiltered = lerp(p.steerFiltered, target, alpha)
   -- Emergency evasion temporarily increases steering slew rate; the normal
   -- steering target, stability limits and absolute steering limit remain active.
@@ -825,8 +864,12 @@ local function filterSteering(p, target, dt)
   if emergencyActive then
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
+  -- During oversteer release, unwind the previous steering command faster;
+  -- otherwise the slew limiter would keep the wheels turned into the spin.
+  local releaseActive=safeNumber(p.stabilityRelease)>0.08
   local maxChange=CFG.STEER_RATE*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
+    (releaseActive and 3.0 or
+      ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0))
   local requestedChange=p.steerFiltered-p.steer
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
