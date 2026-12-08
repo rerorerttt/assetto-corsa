@@ -520,10 +520,9 @@ local function safeCorridorForPreview(route, progress, ahead, car, plan, planAdv
         local before=RacingLine.sample(plan,math.max(0,safeNumber(planAdvance)+distance-2.0))
         local after=RacingLine.sample(plan,math.max(0,safeNumber(planAdvance)+distance+2.0))
         if before and after then
-          local plannedTx,plannedTz=normalize2(
-            after.x-before.x,after.z-before.z)
-          if plannedTx*plannedTx+plannedTz*plannedTz>0.5 then
-            pathTx,pathTz=plannedTx,plannedTz
+          local dx,dz=after.x-before.x,after.z-before.z
+          if dx*dx+dz*dz>0.01 then
+            pathTx,pathTz=normalize2(dx,dz)
           end
         end
       end
