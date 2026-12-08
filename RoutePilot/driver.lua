@@ -857,8 +857,7 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
   return p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
     safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil or
-    p.trafficAction=="EMERGENCY_WAIT"
+    p.coordinatorConflictSpeed~=nil
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -2053,6 +2052,27 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
     tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
 end
 
+-- One-second pace sample makes it possible to distinguish a planner speed
+-- limit from a vehicle that simply cannot accelerate beyond its current speed.
+local function logRacePaceSample(carIndex,p,speed,targetSpeed,dt)
+  if not state.logsEnabled or not H or not H.log then return end
+  p.racePaceStatusTimer=safeNumber(p.racePaceStatusTimer)+
+    math.max(0,safeNumber(dt))
+  if p.racePaceStatusTimer<1.0 then return end
+  p.racePaceStatusTimer=p.racePaceStatusTimer-1.0
+  local target=targetSpeed==math.huge and 999.0 or safeNumber(targetSpeed)
+  H.log("RACE_PACE_SAMPLE id=%d speed_kmh=%.1f target_kmh=%.1f gas=%.2f brake=%.2f source=%s limit_m=%.1f curve_k=%.5f curve_v_kmh=%.1f grip=%.2f brake_acc=%.2f accel_est=%.2f wheel_slip=%.2f traffic=%s gap_m=%.1f plan_global=%d",
+    carIndex,safeNumber(speed)*3.6,target*3.6,safeNumber(p.gas),
+    safeNumber(p.brake),tostring(p.speedLimitSource or "UNKNOWN"),
+    safeNumber(p.speedLimitDistance,-1),safeNumber(p.speedLimitCurvature),
+    safeNumber(p.speedLimitCurveSpeed,-1)*3.6,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
+    safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
+    tostring(p.trafficAction or "UNKNOWN"),safeNumber(p.trafficGap,-1),
+    p.racingPlanGlobal and 1 or 0)
+end
+
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
   if not state.logsEnabled or not state.steeringDiagnostics then return end
   local speed=math.max(0,safeNumber(car.speedMs))
@@ -2352,6 +2372,7 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
+  logRacePaceSample(carIndex,p,speed,targetSpeed,dt)
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
