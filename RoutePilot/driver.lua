@@ -285,22 +285,28 @@ local function readVehicleDynamics(car, p, dt)
     end
   end
   local speed = math.max(0, safeNumber(car.speedMs, longVel))
-  -- Learn this car's real braking response from measured speed loss while
-  -- the previous frame was braking. Ignore noisy samples and filter changes.
+  -- Estimate maximum braking from the measured deceleration and the actual
+  -- brake command. Requiring >70% pedal meant normal proportional braking
+  -- samples (around 0.55-0.68) were discarded forever, leaving the planner at
+  -- its conservative 10.2 m/s² default and pulling the speed target down early.
   if p.previousSpeed ~= nil and dt > 0.002 then
-    if p.brake > 0.70 and speed < p.previousSpeed and
-       safeNumber(p.lateralAccel)<5.0 then
-      local measured = (p.previousSpeed - speed) / dt
-      if measured >= 1.5 and measured <= 25.0 then
-        local estimate = clamp(measured, 3.5, 22.0)
-        p.brakeAccelEstimate = lerp(
-          safeNumber(p.brakeAccelEstimate, CFG.BRAKE_ACCEL), estimate, 0.12)
+    local brakeCommand=clamp(safeNumber(p.brake),0,1)
+    if brakeCommand>=0.55 and speed<p.previousSpeed and
+       speed>15.0 and safeNumber(p.lateralAccel)<5.0 then
+      local measured=(p.previousSpeed-speed)/dt
+      local fullBrakeEstimate=measured/math.max(0.55,brakeCommand)
+      if measured>=1.5 and fullBrakeEstimate>=3.5 and
+         fullBrakeEstimate<=22.0 then
+        p.brakeAccelEstimate=lerp(
+          safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
+          fullBrakeEstimate,0.12)
+        p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
       end
-    elseif p.gas > 0.2 and speed > p.previousSpeed then
-      local measured = (speed - p.previousSpeed) / dt
-      if measured >= 0.3 and measured <= 18.0 then
-        local estimate = clamp(measured, 0.5, 18.0)
-        p.accelEstimate = lerp(safeNumber(p.accelEstimate,4.0),estimate,0.08)
+    elseif brakeCommand<0.20 and p.gas>0.2 and speed>p.previousSpeed then
+      local measured=(speed-p.previousSpeed)/dt
+      if measured>=0.3 and measured<=18.0 then
+        local estimate=clamp(measured,0.5,18.0)
+        p.accelEstimate=lerp(safeNumber(p.accelEstimate,4.0),estimate,0.08)
       end
     end
   end
