@@ -2515,13 +2515,22 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local emergencyConflict=sameDirection and distance>0.0 and
+        local emergencyConflict=state.groupTrafficActive==true and
+          sameDirection and distance>0.0 and
           distance<math.max(14.0,follower.speed*0.95+5.0) and
           leader.speed<=EMERGENCY_TARGET_MAX_SPEED
-        local conflictDistance=(sameDirection and
-          ((distance<trigger and passDemand) or emergencyConflict)) or
-          (not sameDirection and math.abs(gap)<math.max(5.0,
-            (follower.speed+leader.speed)*1.5+5.0))
+        local conflictDistance
+        if state.groupTrafficActive==true then
+          conflictDistance=(sameDirection and
+            ((distance<trigger and passDemand) or emergencyConflict)) or
+            (not sameDirection and math.abs(gap)<math.max(5.0,
+              (follower.speed+leader.speed)*1.5+5.0))
+        else
+          -- Exact 1.38 pair-conflict condition for a single managed car.
+          conflictDistance=sameDirection and distance<trigger or
+            (not sameDirection and math.abs(gap)<math.max(5.0,
+              (follower.speed+leader.speed)*1.5+5.0))
+        end
         if sameLane and conflictDistance and
             not handled[follower.index..":"..leader.index] then
           handled[follower.index..":"..leader.index]=true
