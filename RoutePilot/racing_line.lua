@@ -562,7 +562,7 @@ end
 -- racing path that the steering controller follows. The backward pass carries
 -- each corner's braking constraint upstream instead of reacting independently
 -- to every small local bend.
-function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
+function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,trackAnalysis)
   if not plan or not plan.curvature or not plan.count or plan.count<2 then
     return nil
   end
@@ -591,21 +591,35 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   end
   local smooth={}
   for i=1,count do
-    local weighted,weightSum,votes=0,0,0
-    for delta=-2,2 do
+    local weighted,weightSum=0,0
+    -- Smooth signed curvature before taking its magnitude. This removes
+    -- isolated station noise without cancelling an actual S-bend as an
+    -- absolute-curvature average would.
+    for delta=-3,3 do
       local j=sampleIndex(i+delta)
-      local magnitude=math.abs(safe(plan.curvature[j]))
-      local weight=3-math.abs(delta)
-      weighted=weighted+magnitude*weight
+      local weight=4-math.abs(delta)
+      weighted=weighted+safe(plan.curvature[j])*weight
       weightSum=weightSum+weight
-      if magnitude>=0.0045 then votes=votes+1 end
     end
-    smooth[i]=weighted/math.max(1,weightSum)
-    local isCorner=(votes>=2 and smooth[i]>=0.0045) or smooth[i]>=0.0065
-    local k=isCorner and smooth[i] or 0
+    local signed=weighted/math.max(1,weightSum)
+    local k=math.abs(signed)
+    if k<0.0015 then k=0 end
+
+    local semantic=trackAnalysis and trackAnalysis.kind and
+      trackAnalysis.kind[i] or nil
+    if not semantic then
+      semantic=k<0.0030 and "STRAIGHT" or
+        (k<0.0080 and "SWEEP" or
+        (k<0.0350 and "CORNER" or "TIGHT_CORNER"))
+    end
+
+    smooth[i]=k
     profile.rawCurvature[i]=math.abs(safe(plan.curvature[i]))
     profile.curvature[i]=k
-    profile.section[i]=isCorner and "CORNER" or "STRAIGHT"
+    profile.section[i]=semantic
+    -- The optimized racing path supplies the actual lateral demand. The
+    -- semantic route section explains the shape, but never overrides physics:
+    -- a gentle bend only reduces speed when v²·curvature requires it.
     local curveSpeed=k>0 and math.sqrt(lateralLimit/k) or top
     profile.localCurveSpeed[i]=math.min(top,curveSpeed)
     profile.speed[i]=profile.localCurveSpeed[i]
