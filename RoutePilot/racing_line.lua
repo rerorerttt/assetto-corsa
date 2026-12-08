@@ -118,7 +118,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
   local length = math.min(30000.0, math.max(35.0, horizon or 95.0))
   local requestedStep = math.max(6.0, spacing or 6.0)
-  local divisions=clamp(math.floor(safe(candidateDivisions,6)),3,6)
+  local divisions=clamp(math.floor(safe(candidateDivisions,6)),3,12)
   local count = math.max(3, math.floor(length / requestedStep + 0.5))
   local step = length / count
   local samples, bounds, offsets = {}, {}, {}
@@ -282,8 +282,15 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         local kc=safe(samples[i].k)
         local kn=safe(following and following.k,kc)
         local smoothCurvature=(kp+2.0*kc+kn)*0.25
-        local curvatureCandidate=clamp(
-          preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
+        -- A chord across the two neighbouring stations lies toward the
+        -- inside of the reference arc. In the route's signed lateral frame
+        -- that is the SAME sign as curvature, not the opposite sign.
+        -- For a chord spanning roughly 2*step, its sagitta is k*step^2/2.
+        -- Add this physically scaled shortcut explicitly: a coarse uniform
+        -- offset grid otherwise tends to miss the small offset needed to
+        -- flatten a gentle bend, leaving the optimizer tracing the reference.
+        local chordSagitta=clamp(smoothCurvature*step*step*0.5,-2.8,2.8)
+        local curvatureCandidate=clamp(preferred+chordSagitta,lo,hi)
         addCandidate(list,curvatureCandidate,lo,hi)
       end
       candidateSets[i]=list
@@ -527,7 +534,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     fixed = fixedOffset ~= nil,
     loop = loopPlan == true,
     loopDistance = loopPlan == true and length or nil,
-    blockedDistance = blockedDistance
+    blockedDistance = blockedDistance,
+    candidateDivisions = divisions
   }
 end
 

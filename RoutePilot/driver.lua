@@ -925,7 +925,7 @@ local function getFullTrackRacingLine(car,p)
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,modelCar,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
-    plannerGrip,route.loop==true,6)
+    plannerGrip,route.loop==true,10)
 
   if not plan or plan.blockedDistance~=nil then
     entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
@@ -948,8 +948,9 @@ local function getFullTrackRacingLine(car,p)
     entry.failure="SPEED_PROFILE_BUILD_FAILED"
   end
 
-  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f spline=%s tension=%.2f",
-    entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f stations=%d path_knots=%d spacing=%.2f candidates=%d loop=%s width=%.2f length_car=%.2f grip=%.2f interpolation=%s tension=%.2f",
+    entry.modelId,route.total,plan.count,plan.count,plan.spacing,
+    safeNumber(plan.candidateDivisions,6),tostring(route.loop==true),
     width,length,plannerGrip,plan.tangents and "HERMITE" or "LINEAR",
     safeNumber(plan.splineTension))
   if plan.speedProfile then
