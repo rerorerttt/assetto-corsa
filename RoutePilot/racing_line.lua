@@ -416,6 +416,63 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     offsets[1]=candidateSets[1][1]
   end
 
+  -- Relax the selected lateral path before deriving curvature. The
+  -- optimizer's discrete candidates can otherwise leave small offset kinks
+  -- that force the steering and speed planners to react to planner noise.
+  -- Every relaxed pass is accepted only if the complete swept body remains
+  -- inside the measured road corridor.
+  local function relaxedOffsets(source)
+    local result={}
+    if loopPlan==true then
+      local unique=n-1
+      for i=1,unique do
+        local previous=i==1 and unique or i-1
+        local following=i==unique and 1 or i+1
+        local desired=source[previous]*0.22+
+          source[i]*0.56+source[following]*0.22
+        result[i]=clamp(desired,bounds[i][1],bounds[i][2])
+      end
+      result[n]=result[1]
+    else
+      result[1]=source[1]
+      result[n]=source[n]
+      for i=2,n-1 do
+        local desired=source[i-1]*0.22+
+          source[i]*0.56+source[i+1]*0.22
+        result[i]=clamp(desired,bounds[i][1],bounds[i][2])
+      end
+    end
+    return result
+  end
+  local function relaxedPathFits(candidateOffsets)
+    local candidatePoints={}
+    for i=1,n do
+      candidatePoints[i]=pointAt(samples[i],candidateOffsets[i])
+    end
+    for i=1,n-1 do
+      local a,b=candidatePoints[i],candidatePoints[i+1]
+      local hx,hz=b.x-a.x,b.z-a.z
+      local mid={x=(a.x+b.x)*0.5,z=(a.z+b.z)*0.5}
+      if not bodyFitsAt((i-0.5)*step,mid,hx,hz) or
+         not bodyFitsAt(i*step,b,hx,hz) then
+        return false
+      end
+    end
+    return true
+  end
+  -- Repeatedly relax small lateral kinks into a longer-radius chord. Each
+  -- pass is still checked against the complete swept vehicle footprint;
+  -- stop immediately when another smoothing step would leave the road.
+  local smoothingPasses=5
+  for _=1,smoothingPasses do
+    local candidate=relaxedOffsets(offsets)
+    if relaxedPathFits(candidate) then
+      offsets=candidate
+    else
+      break
+    end
+  end
+
   local chordShortcutCount=0
   local chordShortcutMaxLength=0
   if fixedOffset==nil then
@@ -521,63 +578,6 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       else
         index=index+1
       end
-    end
-  end
-
-  -- Relax the selected lateral path before deriving curvature. The
-  -- optimizer's discrete candidates can otherwise leave small offset kinks
-  -- that force the steering and speed planners to react to planner noise.
-  -- Every relaxed pass is accepted only if the complete swept body remains
-  -- inside the measured road corridor.
-  local function relaxedOffsets(source)
-    local result={}
-    if loopPlan==true then
-      local unique=n-1
-      for i=1,unique do
-        local previous=i==1 and unique or i-1
-        local following=i==unique and 1 or i+1
-        local desired=source[previous]*0.22+
-          source[i]*0.56+source[following]*0.22
-        result[i]=clamp(desired,bounds[i][1],bounds[i][2])
-      end
-      result[n]=result[1]
-    else
-      result[1]=source[1]
-      result[n]=source[n]
-      for i=2,n-1 do
-        local desired=source[i-1]*0.22+
-          source[i]*0.56+source[i+1]*0.22
-        result[i]=clamp(desired,bounds[i][1],bounds[i][2])
-      end
-    end
-    return result
-  end
-  local function relaxedPathFits(candidateOffsets)
-    local candidatePoints={}
-    for i=1,n do
-      candidatePoints[i]=pointAt(samples[i],candidateOffsets[i])
-    end
-    for i=1,n-1 do
-      local a,b=candidatePoints[i],candidatePoints[i+1]
-      local hx,hz=b.x-a.x,b.z-a.z
-      local mid={x=(a.x+b.x)*0.5,z=(a.z+b.z)*0.5}
-      if not bodyFitsAt((i-0.5)*step,mid,hx,hz) or
-         not bodyFitsAt(i*step,b,hx,hz) then
-        return false
-      end
-    end
-    return true
-  end
-  -- Repeatedly relax small lateral kinks into a longer-radius chord. Each
-  -- pass is still checked against the complete swept vehicle footprint;
-  -- stop immediately when another smoothing step would leave the road.
-  local smoothingPasses=5
-  for _=1,smoothingPasses do
-    local candidate=relaxedOffsets(offsets)
-    if relaxedPathFits(candidate) then
-      offsets=candidate
-    else
-      break
     end
   end
 
