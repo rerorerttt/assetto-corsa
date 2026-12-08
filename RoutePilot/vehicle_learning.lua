@@ -53,12 +53,17 @@ local function appDirectoryCandidates()
   local okDn, dn = pcall(function() return __dirname end)
   if okDn then addCandidate(dirs, dn) end
 
-  local okAd, ad = pcall(ac.dirname)
-  if okAd then addCandidate(dirs, ad) end
+  if type(ac) == "table" and type(ac.dirname) == "function" then
+    local okAd, ad = pcall(ac.dirname)
+    if okAd then addCandidate(dirs, ad) end
+  end
 
-  local okRt, rt = pcall(ac.getFolder, ac.FolderID.Root)
-  if okRt and type(rt) == "string" and #rt > 0 then
-    addCandidate(dirs, rt .. "/apps/lua/RoutePilot")
+  if type(ac) == "table" and type(ac.getFolder) == "function" and
+      type(ac.FolderID) == "table" and ac.FolderID.Root ~= nil then
+    local okRt, rt = pcall(ac.getFolder, ac.FolderID.Root)
+    if okRt and type(rt) == "string" and #rt > 0 then
+      addCandidate(dirs, rt .. "/apps/lua/RoutePilot")
+    end
   end
 
   addCandidate(dirs, ".")
@@ -80,9 +85,7 @@ local function carSpecsDirectory()
       return nil, "CSP_FILE_API_UNAVAILABLE api=io." .. name
     end
   end
-  if type(ac) ~= "table" or type(ac.dirname) ~= "function" or
-      type(ac.getFolder) ~= "function" or type(ac.FolderID) ~= "table" or
-      ac.FolderID.Root == nil then
+  if type(ac) ~= "table" then
     return nil, "CSP_APP_PATH_API_UNAVAILABLE"
   end
 
