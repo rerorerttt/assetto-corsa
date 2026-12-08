@@ -97,11 +97,12 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
-    H.log("RACE_PACE_PROFILE base_lat=%.2f curve_util=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
+    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f planner_grip=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
+      RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
-      RACE_PACE.CURVE_GRIP_UTILIZATION,RACE_PACE.TC_SLIP_START,
-      RACE_PACE.TC_SLIP_FULL,RACE_PACE.TC_MAX_CUT,
-      RACE_PACE.TC_RECOVERY_RATE,RACE_PACE.TC_CORNER_CUT)
+      RACE_PACE.CURVE_GRIP_UTILIZATION,RACE_PACE.PLANNER_GRIP_SCALE,
+      RACE_PACE.TC_SLIP_START,RACE_PACE.TC_SLIP_FULL,
+      RACE_PACE.TC_MAX_CUT,RACE_PACE.TC_RECOVERY_RATE,RACE_PACE.TC_CORNER_CUT)
   end
 end
 
@@ -1911,8 +1912,14 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
-  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
-  local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
+  -- Adapt pedal response to the acceleration and braking actually measured
+  -- for this car, then favour decisive response for the Race opponents.
+  local accelResponse=clamp(safeNumber(p.accelEstimate,4.0)/4.0,0.90,1.25)
+  local brakeResponse=clamp(
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)/
+      math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.20)
+  local gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
+  local brake=clamp(-error*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
@@ -1929,9 +1936,6 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Keep useful drive torque on corner exit; measured wheel slip still cuts
   -- torque when the driven tyres actually begin to spin.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
-  local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,1)
   -- Do not pre-emptively cut engine torque merely because the car is cornering.
   -- Wheel-slip feedback above remains the authority for traction intervention.
   gas=gas*p.tractionScale
