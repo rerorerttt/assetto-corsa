@@ -67,12 +67,12 @@ local RACE_PACE = {
   STABLE_GRIP_LEARN_RATE = 0.014,
   SLIP_GRIP_DROP_PER_SECOND = 0.80,
   SLIP_GRIP_CONFIRM_TIME = 0.25,
-  -- Do not choke corner exits on normal tyre slip. Cut torque only when
-  -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.35,
-  TC_SLIP_FULL = 1.00,
-  TC_MAX_CUT = 0.28,
-  TC_RECOVERY_RATE = 6.00,
+  -- Driven-wheel slip is a traction limit, not a condition to tolerate until
+  -- the chassis starts rotating. Cut torque early and recover it gradually.
+  TC_SLIP_START = 0.18,
+  TC_SLIP_FULL = 0.58,
+  TC_MAX_CUT = 0.85,
+  TC_RECOVERY_RATE = 2.50,
   TC_CORNER_CUT = 0.0,
 }
 
@@ -1240,18 +1240,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     rearDominance*0.45+bodySlipRisk*0.35+yawRisk*0.20,0,1)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
   local wheelspinStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.12,0.22)
   -- Learn how much driven-wheel slip this particular vehicle can sustain.
   -- Clean, stable acceleration raises the tolerated window; slip combined
   -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
   if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
       bodySlipRisk<0.12 and yawRisk<0.25 then
     wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
+      clamp(wheelSlipNow*0.92,wheelspinStart,0.22),0.006)
   elseif wheelSlipNow>wheelspinStart and
       (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
     wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
+      clamp(wheelSlipNow*0.78,0.12,wheelspinStart),0.025)
   end
   p.wheelspinSlipStart=wheelspinStart
   if VehicleLearning and p.learningStore and
@@ -1486,15 +1486,38 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
-  return p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.emergencyEscape or p.coordinatorReturn or
-    safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil
+  -- Lane bookkeeping is not proof of a physical obstruction. A stale target,
+  -- return timer or conflict cap must not demote a free-running bot to the
+  -- lane-local optimizer.
+  if p.emergencyEscape then return true end
+  local ownProgress=p.routeProgress
+  if ownProgress==nil then return false end
+  local travelSign=safeNumber(p.routeTravelSign,1)<0 and -1 or 1
+  local routeSample=Geometry.sample(state.routeGeometry,ownProgress)
+  if routeSample and car and car.look then
+    local facingAlong=safeNumber(car.look.x)*routeSample.tx+
+      safeNumber(car.look.z)*routeSample.tz
+    if math.abs(facingAlong)>0.25 then
+      travelSign=facingAlong>0 and 1 or -1
+    end
+  end
+  local range=math.max(65.0,math.max(0,safeNumber(car and car.speedMs))*2.5+25.0)
+  local function targetIsRelevant(targetIndex,expectedDirection)
+    if targetIndex==nil then return false end
+    local otherCar=ac.getCar(targetIndex)
+    if not otherCar or not otherCar.isActive then return false end
+    local other=state.p[targetIndex]
+    if not other or other.routeProgress==nil then return false end
+    local gap=routeGap(ownProgress,other.routeProgress)
+    if gap==nil then return false end
+    gap=gap*travelSign
+    if expectedDirection=="AHEAD" then
+      return gap>0.0 and gap<range
+    end
+    return gap<0.0 and -gap<range
+  end
+  return targetIsRelevant(p.passTargetIndex,"AHEAD") or
+    targetIsRelevant(p.yieldingFor,"BEHIND")
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -1949,25 +1972,27 @@ local function coordinatorLaneFree(owner,targetLane,records,window)
         -- Longitudinal separation and closing speed then decide whether that
         -- intersection is relevant before the lane change completes.
         local sameDirection=coordinatorSameDirection(owner,other)
-        local closing
-        if sameDirection then
-          closing=gap>=0 and owner.speed-other.speed or other.speed-owner.speed
-        else
-          closing=owner.speed+other.speed
+        local approaching=sameDirection
+        if not sameDirection then
+          local otherGap=coordinatorGap(other,owner)
+          approaching=gap>0.0 and otherGap~=nil and otherGap>0.0
         end
-        local distance=math.abs(gap)
-        local physicalGap=ownHalf+otherHalf
-        local reservationGap=math.max(window or 8.0,ownHalf+otherHalf+5.0)
-        local conflict=distance<=physicalGap
-        -- A same-direction leader ahead owns its line, but it does not
-        -- reserve the entire lane indefinitely. If it is pulling away (or
-        -- the follower is slower), the follower may merge behind it.
-        -- Only positive closing speed can turn the longitudinal gap into
-        -- a future conflict during the lane-change interval.
-        if not conflict and closing>0.5 then
-          conflict=distance-closing*transitionTime<=reservationGap
+        if approaching then
+          local closing
+          if sameDirection then
+            closing=gap>=0 and owner.speed-other.speed or other.speed-owner.speed
+          else
+            closing=owner.speed+other.speed
+          end
+          local distance=math.abs(gap)
+          local physicalGap=ownHalf+otherHalf
+          local reservationGap=math.max(window or 8.0,ownHalf+otherHalf+5.0)
+          local conflict=distance<=physicalGap
+          if not conflict and closing>0.5 then
+            conflict=distance-closing*transitionTime<=reservationGap
+          end
+          if conflict then return false end
         end
-        if conflict then return false end
       end
     end
   end
@@ -2001,10 +2026,15 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
         -- lateral transition. Segment-local lane indices are deliberately
         -- ignored: a bend can change lane numbering without moving a car.
         local physicalOverlap=coordinatorLateralOverlap(owner,other,center)
-        if physicalOverlap then
+        local sameDirection=coordinatorSameDirection(owner,other)
+        local approaching=sameDirection
+        if not sameDirection then
+          local otherGap=coordinatorGap(other,owner)
+          approaching=gap>0.0 and otherGap~=nil and otherGap>0.0
+        end
+        if physicalOverlap and approaching then
           local minGap=ownHalf+otherHalf+3.0
           local closing
-          local sameDirection=coordinatorSameDirection(owner,other)
           if sameDirection then
             closing=gap>=0 and owner.speed-other.speed or other.speed-owner.speed
           else
@@ -2358,9 +2388,17 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
+        local headOnApproaching=false
+        local headOnGapA,headOnGapB=nil,nil
+        if not sameDirection then
+          headOnGapA=coordinatorGap(a,b)
+          headOnGapB=coordinatorGap(b,a)
+          headOnApproaching=headOnGapA~=nil and headOnGapB~=nil and
+            headOnGapA>0.0 and headOnGapB>0.0
+        end
         local conflictDistance=sameDirection and distance<trigger or
-          (not sameDirection and math.abs(gap)<math.max(5.0,
-            (follower.speed+leader.speed)*1.5+5.0))
+          (headOnApproaching and math.min(headOnGapA,headOnGapB)<
+            math.max(5.0,(follower.speed+leader.speed)*1.5+5.0))
         if sameLane and conflictDistance and
             not handled[follower.index..":"..leader.index] then
           handled[follower.index..":"..leader.index]=true
@@ -2750,18 +2788,21 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local brake=clamp(
     brakeError*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
-  -- Let the tyres use a wider traction window before intervening. The old
-  -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
+  -- Use the persisted model tolerance only as a starting point, never as
+  -- permission to sustain large driven-wheel slip. Steering-side learning is
+  -- also capped at 0.22, so stale CarSpecs values cannot raise this threshold.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.12,0.22)
   local slipAmount=clamp((slip-slipStart)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-slipStart),0,1)
-  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
-  -- when the car is tracking cleanly; apply the full traction cut only when
-  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
-  local instabilityAuthority=0.25+
-    0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
+  -- Traction cut acts as soon as the driven axle spins, even before the
+  -- chassis has developed a large yaw/body-slip error. Existing oversteer
+  -- risk can only increase the intervention, never postpone it.
+  local instabilityAuthority=0.85+
+    0.15*math.max(
+      clamp(safeNumber(p.wheelspinRisk),0,1),
+      clamp(safeNumber(p.oversteerRisk),0,1))
   local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
@@ -2791,7 +2832,7 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local cornerLimited=safeNumber(p.cornerTorqueLimit,1.0)<0.95
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited and not cornerLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d plan_mode=%s escape=%d pass=%d yield=%d return=%d lane_change=%.2f conflict_speed=%.2f slip_start=%.3f slip_risk=%.3f oversteer=%.3f front_ratio=%.2f rear_ratio=%.2f drive=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
@@ -2811,7 +2852,16 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
     safeNumber(p.wheelSlipRatio),safeNumber(p.wheelSlipSpeedDifference),
     safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
-    tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
+    tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0,
+    tostring(p.racingPlanMode or "NONE"),p.emergencyEscape and 1 or 0,
+    math.floor(safeNumber(p.passTargetIndex,-1)),
+    math.floor(safeNumber(p.yieldingFor,-1)),
+    p.coordinatorReturn and 1 or 0,safeNumber(p.coordinatorChangeT),
+    safeNumber(p.coordinatorConflictSpeed,-1),
+    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),
+    safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk),
+    safeNumber(p.frontWheelSlipRatio),safeNumber(p.rearWheelSlipRatio),
+    math.floor(safeNumber(p.tractionType,-1)))
 end
 
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
