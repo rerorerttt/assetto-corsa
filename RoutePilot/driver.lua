@@ -9,7 +9,7 @@
 --    instead of micro-correcting left/right every frame (zigzag source).
 --  * DECISIVE OVERTAKES: side is picked ONCE from the free room and LOCKED
 --    for the whole pass; no flapping between sides mid-manoeuvre.
---  * SOFT START: gas capped at low speed (no burnout launch).
+--  * FULL EXIT THROTTLE: no artificial low-speed launch cap; tyre physics and TC manage traction.
 --  * Route planned tens of meters ahead (lookahead 14 + 0.8*speed, max 50).
 
 local Driver = {}
@@ -2210,7 +2210,6 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
   gas=gas*p.tractionScale
-  if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
