@@ -382,9 +382,9 @@ local function newPersonality(carIndex, car)
       end
       local accelSamples=0
       for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples[i]) end
-      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s track=%s loaded=%d best_lap=%.3f best_pace=%.6f accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
+      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s track=%s file=%s loaded=%d best_lap=%.3f best_pace=%.6f accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
         carIndex,tostring(p.learningModelKey),profileKey,
-        tostring(state.performanceTrackKey),loaded and 1 or 0,
+        tostring(state.performanceTrackKey),tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
         safeNumber(p.bestStableLapTime),safeNumber(p.bestStablePace),
         math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
         math.floor(safeNumber(p.steerResponseSamples)),
@@ -3210,7 +3210,8 @@ local function updateBestStablePerformance(carIndex,car,p,dt,speed)
       local reason=tostring(oldPace)
       local stillLearning=reason=="BRAKE_NOT_LEARNED" or
         reason=="STEER_NOT_LEARNED" or reason=="GRIP_NOT_LEARNED" or
-        reason=="ACCEL_NOT_LEARNED" or reason=="STORAGE_WRITE_FAILED"
+        reason=="ACCEL_NOT_LEARNED" or reason=="STORAGE_WRITE_FAILED" or
+        reason=="CARSPECS_WRITE_FAILED"
       if stillLearning then
         H.log("MODEL_PROFILE_CANDIDATE_CONTINUE id=%d model=%s profile=%s reason=%s time=%.3f distance=%.1f pace=%.6f best_pace=%.6f",
           carIndex,tostring(p.learningModelKey),profileKey,reason,lapTime,
