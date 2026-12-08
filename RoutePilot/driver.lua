@@ -158,13 +158,39 @@ local function applyRaceAIGrip(carIndex, p, resetCounter)
   return false
 end
 
+local function buildLearningTrackKey()
+  local route=state and state.routeGeometry
+  local total=safeNumber(state and state.routeLength)
+  if not route or total<50.0 then return "unknown" end
+  local hash=5381
+  local function mix(value)
+    local quantized=math.floor(safeNumber(value)/5.0+0.5)
+    hash=(hash*33+quantized+65536)%2147483647
+  end
+  mix(#(state.nodes or {}))
+  mix(total)
+  mix(state.loopRoute and 1 or 0)
+  for _,fraction in ipairs({0.0,0.25,0.5,0.75}) do
+    local sample=Geometry.sample(route,total*fraction)
+    if sample then mix(sample.x);mix(sample.z) end
+  end
+  return tostring(math.floor(hash))
+end
+
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
   state.racingLineTrackPlansByModel = {}
-  state.vehicleLearningOwners = {}
+  state.vehicleLearningBestByKey = {}
+  state.vehicleLearningBestProfiles = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
+  state.performanceTrackKey = buildLearningTrackKey()
   buildTrackAnalysis()
+  if H and H.log then
+    H.log("MODEL_PROFILE_TRACK_READY key=%s length=%.1f loop=%d",
+      tostring(state.performanceTrackKey),safeNumber(state.routeLength),
+      state.loopRoute and 1 or 0)
+  end
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
@@ -313,30 +339,37 @@ local function newPersonality(carIndex, car)
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
   if VehicleLearning then
-    local attachOK,profileKey,loaded=pcall(VehicleLearning.attach,p,car)
-    if attachOK then
-      if type(profileKey)=="string" and profileKey~="NO_STORAGE" then
-        state.vehicleLearningOwners=state.vehicleLearningOwners or {}
-        local owner=state.vehicleLearningOwners[profileKey]
-        if owner==nil then
-          owner=carIndex
-          state.vehicleLearningOwners[profileKey]=carIndex
-        end
-        p.learningTracked=(owner==carIndex)
+    local attachOK,profileKey,loaded,attachError=pcall(
+      VehicleLearning.attach,p,car,state.performanceTrackKey)
+    if attachOK and type(profileKey)=="string" then
+      p.learningProfileKey=profileKey
+      p.learningTrackKey=state.performanceTrackKey
+      p.learningModelKey=tostring(p.modelId or carStringMethod(car,"name") or "UNKNOWN")
+      p.learningTracked=true
+      local best=safeNumber(p.bestStablePace)
+      local previousBest=safeNumber(state.vehicleLearningBestByKey[profileKey])
+      if best>0 and (previousBest<=0 or best<previousBest) then
+        state.vehicleLearningBestByKey[profileKey]=best
+      end
+      if not state.vehicleLearningBestProfiles[profileKey] then
+        state.vehicleLearningBestProfiles[profileKey]=VehicleLearning.capture(p)
       end
       local accelSamples=0
       for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples[i]) end
-      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s loaded=%d learning_owner=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey or "NO_STORAGE"),
-        loaded and 1 or 0,p.learningTracked and 1 or 0,math.floor(accelSamples),
-        math.floor(safeNumber(p.brakeLearningSamples)),
+      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s track=%s loaded=%d best_lap=%.3f best_pace=%.6f accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
+        carIndex,tostring(p.learningModelKey),profileKey,
+        tostring(state.performanceTrackKey),loaded and 1 or 0,
+        safeNumber(p.bestStableLapTime),safeNumber(p.bestStablePace),
+        math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
         math.floor(safeNumber(p.steerResponseSamples)),
         math.floor(safeNumber(p.lateralGripSamples)),
         safeNumber(p.steerRateCapability,CFG.STEER_RATE),
         safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START))
     else
+      p.learningTracked=true
       H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey))
+        carIndex,tostring(p.modelId or "UNKNOWN"),
+        tostring(attachOK and attachError or profileKey))
     end
   end
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
@@ -492,19 +525,15 @@ local function readVehicleDynamics(car, p, dt)
     p.lateralGripSampleTimer=0
   end
 
-  if VehicleLearning and p.learningStore and gripSample and
+  if VehicleLearning and gripSample and
       p.lateralGripSamples>=8 and
       math.abs(grip-safeNumber(p.lateralGripPersisted,grip))>=0.20 then
-    local saved=VehicleLearning.save(p,"grip",grip)
-    if saved then
-      p.lateralGripPersisted=grip
-      VehicleLearning.save(p,"grip_n",p.lateralGripSamples)
-      if H and H.log then
-        H.log("RACE_LIMIT_LEARNED channel=LATERAL id=%d model=%s limit=%.2f slip_deg=%.1f samples=%d",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          grip,math.deg(combinedSlip),
-          math.floor(safeNumber(p.lateralGripSamples)))
-      end
+    p.lateralGripPersisted=grip
+    if H and H.log then
+      H.log("RACE_LIMIT_CANDIDATE channel=LATERAL id=%d model=%s limit=%.2f slip_deg=%.1f samples=%d persistence=BEST_STABLE_RUN_ONLY",
+        math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+        grip,math.deg(combinedSlip),
+        math.floor(safeNumber(p.lateralGripSamples)))
     end
   end
 
@@ -562,10 +591,6 @@ local function readVehicleDynamics(car, p, dt)
           p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
           p.brakeConfidence=math.min(1.0,
             safeNumber(p.brakeConfidence)+(firstSample and 0.35 or 0.15))
-          if VehicleLearning and p.learningStore then
-            VehicleLearning.save(p,"brake",p.brakeAccelEstimate)
-            VehicleLearning.save(p,"brake_n",p.brakeLearningSamples)
-          end
           if H and H.log then
             H.log("RACE_LIMIT_LEARNED channel=BRAKE id=%d model=%s pedal=%.3f measured=%.2f full_pedal=%.2f confidence=%.2f samples=%d",
               math.floor(safeNumber(p.carIndex,-1)),
@@ -639,10 +664,6 @@ local function readVehicleDynamics(car, p, dt)
           p.accelBands[band]=estimate
           p.accelBandSamples[band]=samples+1
           p.accelEstimate=estimate
-          if VehicleLearning and p.learningStore then
-            VehicleLearning.save(p,"accel_"..band,estimate)
-            VehicleLearning.save(p,"accel_n_"..band,samples+1)
-          end
           if H and H.log then
             H.log("RACE_LIMIT_LEARNED channel=ACCEL id=%d model=%s band=%d mean_speed=%.1f measured=%.2f usable=%.2f samples=%d",
               math.floor(safeNumber(p.carIndex,-1)),
@@ -722,14 +743,6 @@ local function readVehicleDynamics(car, p, dt)
       p.steerResponseConfidence=math.min(1.0,
         safeNumber(p.steerResponseSamples)/60.0)
       local samples=math.floor(p.steerResponseSamples)
-      if VehicleLearning and p.learningStore and
-          (samples==1 or samples%30==0) then
-        local saved=VehicleLearning.save(p,"steer",p.steerCurvaturePerInput)
-        if saved then
-          p.steerResponsePersisted=p.steerCurvaturePerInput
-          VehicleLearning.save(p,"steer_n",samples)
-        end
-      end
       if H and H.log and (samples==1 or samples%30==0) then
         H.log("RACE_LIMIT_LEARNED channel=STEER id=%d model=%s response=%.4f samples=%d confidence=%.2f body_slip_deg=%.2f speed=%.1f",
           math.floor(safeNumber(p.carIndex,-1)),
@@ -899,8 +912,16 @@ local function planTargetSpeed(p,speed)
         RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
       local plannerGrip=clamp(
         safeNumber(p.lateralAccelLimit,nominalGrip),7.5,20.0)
-      local lateralLimit=clamp(plannerGrip,7.5,20.0)*
-        RACE_PACE.CURVE_GRIP_UTILIZATION
+      local gripUtilization=RACE_PACE.CURVE_GRIP_UTILIZATION
+      if p.coordinatorFromLane~=nil or
+          (safeNumber(p.coordinatorChangeT)>0.15 and
+           p.coordinatorTargetLane~=nil) then
+        gripUtilization=0.88
+      elseif p.passTargetIndex~=nil or p.yieldingFor~=nil or
+          p.coordinatorReturn then
+        gripUtilization=0.91
+      end
+      local lateralLimit=clamp(plannerGrip,7.5,20.0)*gripUtilization
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -1632,6 +1653,20 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     local slotWidth=width/laneCount
     local slotLeft=roadLeft+(lane-1)*slotWidth
     local slotRight=slotLeft+slotWidth
+    local fromLane=p.coordinatorFromLane
+    if fromLane~=nil and fromLane~=lane and
+        p.coordinatorTransitionStartProgress~=nil and
+        safeNumber(p.coordinatorTransitionDistance)>1.0 then
+      fromLane=clamp(math.floor(safeNumber(fromLane,lane)),1,laneCount)
+      local fromLeft=roadLeft+(fromLane-1)*slotWidth
+      local fromRight=fromLeft+slotWidth
+      local travelled=routeGap(
+        p.coordinatorTransitionStartProgress,safeNumber(sample and sample.s))
+      local blend=clamp(travelled/p.coordinatorTransitionDistance,0,1)
+      blend=blend*blend*(3.0-2.0*blend)
+      slotLeft=lerp(fromLeft,slotLeft,blend)
+      slotRight=lerp(fromRight,slotRight,blend)
+    end
     return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
   end
 
@@ -1900,16 +1935,13 @@ local function coordinatorLaneFree(owner,targetLane,records,window)
           safeNumber(owner.car.aabbSize and owner.car.aabbSize.z,4.5)*0.5)
         local lateralDelta=math.abs(center-
           safeNumber(owner.p.latOff,owner.p.coordinatorOffset or center))
-        local lateralLimit=clamp(
-          safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
-        local transitionDistance=math.max(22.0,
-          owner.speed*math.sqrt(6.0*lateralDelta/lateralLimit))
-        -- The lane reservation must cover the complete physical lane
-        -- change, not only the optimistic lateral-acceleration estimate.
-        -- coordinatorMove commits a 3 s transition; releasing the target
-        -- corridor after ~1 s lets a fast follower enter a lane that is still
-        -- occupied by a car ahead, producing a three-car corner deadlock.
-        local transitionTime=math.max(3.0,
+        -- Reserve the target lane for the complete smoothstep manoeuvre.
+        -- A 2.2 m/s² lateral-acceleration budget avoids snap lane changes
+        -- that previously produced sudden yaw and spins in dense packs.
+        local nominalTransitionTime=math.sqrt(5.8*lateralDelta/2.2)
+        local transitionTime=clamp(nominalTransitionTime,2.0,3.8)
+        local transitionDistance=math.max(22.0,owner.speed*transitionTime)
+        transitionTime=math.max(transitionTime,
           transitionDistance/math.max(8.0,owner.speed))
         -- Only a real lateral footprint intersection can occupy this slot.
         -- Longitudinal separation and closing speed then decide whether that
@@ -2087,13 +2119,20 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
     if lane==targetLane then break end
     lane=lane+step
   end
+  local fromOffset=safeNumber(record.p.latOff,record.lanes.centers[current])
+  local targetOffset=record.lanes.centers[targetLane]
+  local lateralDelta=math.abs(targetOffset-fromOffset)
+  local transitionTime=clamp(math.sqrt(5.8*lateralDelta/2.2),2.0,3.8)
   record.p.coordinatorFromLane=current
   record.p.coordinatorTargetLane=targetLane
+  record.p.coordinatorTransitionStartProgress=safeNumber(record.p.routeProgress)
+  record.p.coordinatorTransitionDistance=math.max(22.0,
+    record.speed*transitionTime)
   record.p.coordinatedLane=targetLane
-  record.p.coordinatorOffset=record.lanes.centers[targetLane]
+  record.p.coordinatorOffset=targetOffset
   record.p.baseLaneOffset=record.p.coordinatorOffset
   record.p.laneOffset=record.p.coordinatorOffset
-  record.p.coordinatorChangeT=3.0
+  record.p.coordinatorChangeT=transitionTime
   if reason=="PASS" then
     record.p.passTargetIndex=otherIndex
     record.p.yieldingFor=nil
@@ -2128,24 +2167,26 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     local car=ac.getCar(index)
     if car and car.isActive then
       local p=state.p[index]
-      if not p then newPersonality(index);p=state.p[index] end
+      if not p then newPersonality(index,car);p=state.p[index] end
       local speed=math.max(0,safeNumber(car.speedMs))
       local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
         not p.routeLocked,p.routeProgress,speed,dt)
       if progress~=nil then
         local routeSample=Geometry.sample(state.routeGeometry,progress)
-        local velocity=car.velocity
-        if routeSample and velocity then
-          local along=safeNumber(velocity.x)*routeSample.tx+
-            safeNumber(velocity.z)*routeSample.tz
-          if math.abs(along)>1.0 then
+        if routeSample and previousProgress~=nil then
+          -- Use route-progress direction as the primary signal. Projected
+          -- velocity can point backwards during a lateral slide and falsely
+          -- classify a same-direction pack as head-on traffic.
+          local delta=routeGap(previousProgress,progress)
+          if math.abs(delta)>0.08 then
+            p.routeTravelSign=delta>0 and 1 or -1
+          end
+        elseif routeSample and car.look then
+          local along=safeNumber(car.look.x)*routeSample.tx+
+            safeNumber(car.look.z)*routeSample.tz
+          if math.abs(along)>0.40 then
             p.routeTravelSign=along>0 and 1 or -1
-          elseif previousProgress~=nil then
-            local delta=routeGap(previousProgress,progress)
-            if math.abs(delta)>0.08 then
-              p.routeTravelSign=delta>0 and 1 or -1
-            end
           end
         end
         p.routeTravelSign=p.routeTravelSign or 1
@@ -2915,6 +2956,204 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagPreviousPlanGeneration=p.racingPlanGeneration or 0
 end
 
+local function applyModelBestProfile(profileKey,snapshot,bestPace,bestTime,bestDistance,bestCount)
+  if not profileKey or not snapshot then return end
+  state.vehicleLearningBestProfiles[profileKey]=snapshot
+  if bestPace and bestPace>0 then state.vehicleLearningBestByKey[profileKey]=bestPace end
+  for _,other in pairs(state.p or {}) do
+    if other.learningProfileKey==profileKey then
+      VehicleLearning.apply(other,snapshot)
+      other.bestStablePace=safeNumber(bestPace,other.bestStablePace)
+      other.bestStableLapTime=safeNumber(bestTime,other.bestStableLapTime)
+      other.bestStableDistance=safeNumber(bestDistance,other.bestStableDistance)
+      other.bestStableLapCount=safeNumber(bestCount,other.bestStableLapCount)
+    end
+  end
+end
+
+local function beginModelPerformanceTrial(carIndex,car,p,progress)
+  p.performanceTrialActive=true
+  p.performanceTrialTime=0
+  p.performanceTrialDistance=0
+  p.performanceTrialPreviousProgress=progress
+  p.performanceTrialInvalid=false
+  p.performanceTrialReason=nil
+  p.performanceTrialSpinTime=0
+  p.performanceTrialReverseTime=0
+  p.performanceTrialRolloverTime=0
+  p.performanceTrialProjectionLostTime=0
+  p.performanceTrialResetCounter=safeNumber(car and car.resetCounter,-1)
+  if H and H.log then
+    H.log("MODEL_TRIAL_STARTED id=%d model=%s profile=%s track=%s progress=%.1f",
+      carIndex,tostring(p.learningModelKey or "UNKNOWN"),
+      tostring(p.learningProfileKey),tostring(p.learningTrackKey),safeNumber(progress))
+  end
+end
+
+local function invalidateModelTrial(carIndex,p,reason)
+  if p.performanceTrialInvalid then return end
+  p.performanceTrialInvalid=true
+  p.performanceTrialReason=reason
+  if H and H.log then
+    H.log("MODEL_TRIAL_INVALID id=%d model=%s reason=%s distance=%.1f time=%.2f",
+      carIndex,tostring(p.learningModelKey or "UNKNOWN"),tostring(reason),
+      safeNumber(p.performanceTrialDistance),safeNumber(p.performanceTrialTime))
+  end
+end
+
+local function resetModelTrialAfterFinish(carIndex,car,p,progress)
+  if state.loopRoute then
+    beginModelPerformanceTrial(carIndex,car,p,progress)
+  else
+    p.performanceTrialActive=false
+    p.performanceTrialPreviousProgress=nil
+  end
+end
+
+local function updateBestStablePerformance(carIndex,car,p,dt,speed)
+  if not VehicleLearning or not p.learningProfileKey or
+      p.learningTrackKey~=state.performanceTrackKey then return end
+  local progress=p.routeProgress
+  local total=safeNumber(state.routeLength)
+  if progress==nil or total<50.0 then return end
+
+  if not p.performanceTrialActive then
+    if state.loopRoute or progress<=total*0.08 then
+      beginModelPerformanceTrial(carIndex,car,p,progress)
+    else
+      return
+    end
+  end
+
+  dt=math.max(0,safeNumber(dt))
+  p.performanceTrialTime=safeNumber(p.performanceTrialTime)+dt
+  local previous=safeNumber(p.performanceTrialPreviousProgress,progress)
+  local delta=routeGap(previous,progress)
+  local maxExpected=math.max(14.0,speed*dt*5.0+10.0)
+  if delta < -1.0 then
+    invalidateModelTrial(carIndex,p,"REVERSE_PROGRESS")
+  elseif delta > maxExpected then
+    invalidateModelTrial(carIndex,p,"PROJECTION_JUMP")
+  elseif delta>0 then
+    p.performanceTrialDistance=safeNumber(p.performanceTrialDistance)+delta
+  end
+  p.performanceTrialPreviousProgress=progress
+
+  if safeNumber(car and car.resetCounter,-1)~=
+      safeNumber(p.performanceTrialResetCounter,-1) then
+    invalidateModelTrial(carIndex,p,"CAR_RESET_OR_TELEPORT")
+  end
+  if safeNumber(p.offTrackT)>0.20 or p.offTrackRecovering then
+    invalidateModelTrial(carIndex,p,"OFF_TRACK")
+  end
+  if p.projectionLost then
+    p.performanceTrialProjectionLostTime=
+      safeNumber(p.performanceTrialProjectionLostTime)+dt
+  else
+    p.performanceTrialProjectionLostTime=0
+  end
+  if p.performanceTrialProjectionLostTime>0.18 then
+    invalidateModelTrial(carIndex,p,"ROUTE_PROJECTION_LOST")
+  end
+
+  local bodySlipDeg=math.deg(math.abs(safeNumber(p.slipAngle)))
+  local axleSlipDeg=math.max(
+    math.abs(safeNumber(p.frontTireSlipDeg)),
+    math.abs(safeNumber(p.rearTireSlipDeg)))
+  local yawRate=math.abs(safeNumber(p.measuredYawRate,
+    safeNumber(p.yawRate)))
+  local spinSignal=speed>7.0 and (
+    bodySlipDeg>48.0 or
+    (bodySlipDeg>34.0 and safeNumber(p.oversteerRisk)>0.76 and
+      axleSlipDeg>18.0) or
+    (safeNumber(p.oversteerRisk)>0.94 and yawRate>1.40 and
+      bodySlipDeg>24.0))
+  if spinSignal then
+    p.performanceTrialSpinTime=safeNumber(p.performanceTrialSpinTime)+dt
+  else
+    p.performanceTrialSpinTime=math.max(0,
+      safeNumber(p.performanceTrialSpinTime)-dt*2.0)
+  end
+  if p.performanceTrialSpinTime>=0.18 then
+    invalidateModelTrial(carIndex,p,"SPIN_OR_BREAKAWAY")
+  end
+
+  local sample=Geometry.sample(state.routeGeometry,progress)
+  if sample and car and car.look then
+    local hx,hz=normalize2(car.look.x,car.look.z)
+    local headingDot=hx*sample.tx+hz*sample.tz
+    if speed>5.0 and headingDot< -0.15 then
+      p.performanceTrialReverseTime=
+        safeNumber(p.performanceTrialReverseTime)+dt
+    else
+      p.performanceTrialReverseTime=math.max(0,
+        safeNumber(p.performanceTrialReverseTime)-dt*2.0)
+    end
+    if p.performanceTrialReverseTime>=0.16 then
+      invalidateModelTrial(carIndex,p,"HEADING_REVERSED")
+    end
+  end
+
+  local upY=car and car.up and safeNumber(car.up.y,1.0) or 1.0
+  if upY<0.55 and speed>4.0 then
+    p.performanceTrialRolloverTime=
+      safeNumber(p.performanceTrialRolloverTime)+dt
+  else
+    p.performanceTrialRolloverTime=math.max(0,
+      safeNumber(p.performanceTrialRolloverTime)-dt*2.0)
+  end
+  if p.performanceTrialRolloverTime>=0.18 then
+    invalidateModelTrial(carIndex,p,"ROLLOVER")
+  end
+
+  local distance=safeNumber(p.performanceTrialDistance)
+  local completed=state.loopRoute and distance>=total*0.97 or
+    (not state.loopRoute and progress>=total*0.97 and distance>=total*0.80)
+  if not completed then return end
+
+  local lapTime=safeNumber(p.performanceTrialTime)
+  local profileKey=p.learningProfileKey
+  if not p.performanceTrialInvalid then
+    local snapshot=VehicleLearning.capture(p)
+    local bestPace=math.max(
+      safeNumber(state.vehicleLearningBestByKey[profileKey]),
+      safeNumber(p.bestStablePace))
+    local committed,oldPace,newPace,countOrReason=
+      VehicleLearning.commitBest(p,snapshot,lapTime,distance,bestPace)
+    if committed then
+      H.log("MODEL_PROFILE_BEST_UPDATED id=%d model=%s profile=%s time=%.3f distance=%.1f pace=%.6f previous_pace=%.6f count=%d accel=%s brake=%.2f grip=%.2f steer=%.4f steer_rate=%.2f",
+        carIndex,tostring(p.learningModelKey),profileKey,lapTime,distance,
+        safeNumber(newPace),safeNumber(oldPace),math.floor(safeNumber(countOrReason)),
+        table.concat({
+          string.format("%.2f",snapshot.accelBands[1]),
+          string.format("%.2f",snapshot.accelBands[2]),
+          string.format("%.2f",snapshot.accelBands[3]),
+          string.format("%.2f",snapshot.accelBands[4]),
+          string.format("%.2f",snapshot.accelBands[5]),
+          string.format("%.2f",snapshot.accelBands[6])
+        }, "/"),snapshot.brake,snapshot.grip,snapshot.steer,snapshot.steer_rate)
+      applyModelBestProfile(profileKey,snapshot,newPace,lapTime,distance,countOrReason)
+    else
+      local reason=tostring(oldPace)
+      H.log("MODEL_PROFILE_NOT_UPDATED id=%d model=%s profile=%s reason=%s time=%.3f distance=%.1f pace=%.6f best_pace=%.6f",
+        carIndex,tostring(p.learningModelKey),profileKey,reason,lapTime,
+        distance,lapTime/math.max(1.0,distance),bestPace)
+      local champion=state.vehicleLearningBestProfiles[profileKey]
+      if champion then applyModelBestProfile(profileKey,champion,bestPace,
+        p.bestStableLapTime,p.bestStableDistance,p.bestStableLapCount) end
+    end
+  else
+    H.log("MODEL_PROFILE_REJECTED id=%d model=%s profile=%s reason=%s time=%.3f distance=%.1f",
+      carIndex,tostring(p.learningModelKey),profileKey,
+      tostring(p.performanceTrialReason),lapTime,distance)
+    local champion=state.vehicleLearningBestProfiles[profileKey]
+    if champion then applyModelBestProfile(profileKey,champion,
+      state.vehicleLearningBestByKey[profileKey],
+      p.bestStableLapTime,p.bestStableDistance,p.bestStableLapCount) end
+  end
+  resetModelTrialAfterFinish(carIndex,car,p,progress)
+end
+
 function Driver.update(carIndex, car, dt)
   local p = state.p[carIndex]
   if not p then
@@ -3078,6 +3317,7 @@ function Driver.update(carIndex, car, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
+  updateBestStablePerformance(carIndex,car,p,dt,speed)
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
