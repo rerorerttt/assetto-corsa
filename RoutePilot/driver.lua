@@ -376,8 +376,8 @@ local function ensureRaceSpeedProfile(p,plan)
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
-    math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=0.75 or
-    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=1.0
+    math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=2.0 or
+    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=2.0
   if rebuild then
     local profile=RacingLine.buildSpeedProfile(plan,grip,braking,90.0)
     p.raceSpeedProfile=profile
