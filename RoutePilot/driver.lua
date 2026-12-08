@@ -271,10 +271,15 @@ local function newPersonality(carIndex, car)
     oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     wheelspinSlipStart = RACE_PACE.TC_SLIP_START,
     wheelspinLearningSamples = 0,
-    lateralAccelLimit = math.min(20.0,
+    -- Start from a neutral physical prior, then learn toward the measured
+    -- AI-grip-adjusted limit from clean cornering and confirmed tyre slip.
+    lateralAccelLimit = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_MULTIPLIER),
-    lateralGripSamples = 0, lateralGripPersisted = 0,
+        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
+    lateralGripSamples = 0,
+    lateralGripPersisted = clamp(
+      math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
