@@ -809,7 +809,7 @@ end
 
 local function getFullTrackRacingLine(car,p)
   local route=state.routeGeometry
-  if not route or route.total<35.0 or route.total>12000.0 then
+  if not route or route.total<35.0 or route.total>30000.0 then
     return nil,"TRACK_LENGTH_UNSUPPORTED"
   end
   state.racingLineTrackCache=state.racingLineTrackCache or {}
@@ -821,13 +821,13 @@ local function getFullTrackRacingLine(car,p)
       return entry.plan,entry.failure
     end
   end
-  local intervals=clamp(math.floor(route.total/10.0+0.5),60,320)
+  local intervals=clamp(math.floor(route.total/10.0+0.5),60,1200)
   local spacing=route.total/intervals
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,car,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,route.loop==true)
+      RACE_PACE.PLANNER_GRIP_SCALE,route.loop==true,4)
   if plan and plan.blockedDistance==nil then
     plan.fullTrack=true
     plan.loop=route.loop==true
