@@ -2277,7 +2277,7 @@ local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
   p.dynTraceTimer=p.dynTraceTimer-interval
   if p.dynTraceTimer>interval then p.dynTraceTimer=0 end
 
-  H.log("DYN_TRACE id=%d v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f axleF=%.5f axleR=%.5f wheelSlip=%.5f pp=%.5f boundK=%.5f bound=%.5f raw=%.5f target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f final=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f offset=%.4f planOffset=%.4f planGen=%d planMode=%s controlOK=%d",
+  H.log("DYN_TRACE id=%d v=%.3f dt=%.4f pos=(%.3f,%.3f,%.3f) look=(%.5f,%.5f,%.5f) worldV=(%.4f,%.4f,%.4f) localV=(%.4f,%.4f,%.4f) omega=(%.5f,%.5f,%.5f) route=%.3f lateral=%.4f cross=%.4f head=%.5f roadK=%.6f slip=%.6f latV=%.5f yawLook=%.5f yawPhys=%.5f axleF=%.5f axleR=%.5f wheelSlip=%.5f pp=%.5f pathSteer=%.5f yawTarget=%.5f yawError=%.5f predLat=%.4f predLatA=%.4f boundK=%.5f bound=%.5f raw=%.5f target=%.5f filtered=%.5f rateDemand=%.5f rateApplied=%.5f final=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f offset=%.4f planOffset=%.4f planGen=%d planMode=%s controlOK=%d",
     carIndex,speed,math.max(0,safeNumber(dt)),
     safeNumber(car.position and car.position.x),safeNumber(car.position and car.position.y),
     safeNumber(car.position and car.position.z),
@@ -2290,7 +2290,10 @@ local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
     safeNumber(p.headingError),safeNumber(p.roadCurvature0),safeNumber(p.slipAngle),
     safeNumber(p.lateralVelocity),safeNumber(p.yawRate),safeNumber(p.measuredYawRate),
     safeNumber(p.frontAxleSlip),safeNumber(p.rearAxleSlip),safeNumber(p.wheelSlip),
-    safeNumber(p.pursuitSteer),safeNumber(p.boundaryCurvatureSteer),safeNumber(p.boundarySteer),
+    safeNumber(p.pursuitSteer),safeNumber(p.pathTrackingSteer),
+    safeNumber(p.yawRateTarget),safeNumber(p.yawRateFeedbackError),
+    safeNumber(p.boundaryPredictedLateral),safeNumber(p.boundaryPredictedAccel),
+    safeNumber(p.boundaryCurvatureSteer),safeNumber(p.boundarySteer),
     safeNumber(p.rawSteer),safeNumber(p.steerTarget),safeNumber(p.steerFiltered),
     safeNumber(p.steerRateLimitDemand),safeNumber(p.steerRateLimitApplied),
     safeNumber(p.steer),safeNumber(p.gas),safeNumber(p.brake),safeNumber(p.targetSpeed),
