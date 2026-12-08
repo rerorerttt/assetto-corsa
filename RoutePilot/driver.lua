@@ -1070,11 +1070,11 @@ local function getFullTrackRacingLine(car,p)
   -- each car in ensureRaceSpeedProfile(), using that car's measured limits.
   entry.plan=plan
 
-  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d chord_candidates=%d chord_max=%.2f design_speed=%.1f spline=%s tension=%.2f",
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d chord_segments=%d chord_max_length=%.1f design_speed=%.1f spline=%s tension=%.2f",
     entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
     width,length,plannerGrip,math.floor(safeNumber(plan.straightAnchorCount)),
-    math.floor(safeNumber(plan.chordCandidateCount)),
-    safeNumber(plan.chordMaxOffset),safeNumber(plan.lineDesignSpeed,50.0),
+    math.floor(safeNumber(plan.chordShortcutCount)),
+    safeNumber(plan.chordShortcutMaxLength),safeNumber(plan.lineDesignSpeed,50.0),
     plan.tangents and "HERMITE" or "LINEAR",safeNumber(plan.splineTension))
   H.log("RACE_SPEED_PROFILE_DEFERRED model=%s scope=PER_CAR",entry.modelId)
   return plan,entry.failure
