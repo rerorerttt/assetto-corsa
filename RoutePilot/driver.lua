@@ -779,14 +779,10 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
           local projection=Geometry.project(route,other.position,
             locked and otherState.routeProgress or nil,other.look,
             math.max(0,safeNumber(other.speedMs)),dt,locked)
+          if distanceSq<=45.0*45.0 then return true end
           if projection then
             local gap=routeGap(p.routeProgress,projection.s)
-            if math.abs(gap)<=range and
-               math.abs(projection.lateral-ownLateral)<=12.0 then
-              return true
-            end
-          elseif distanceSq<=45.0*45.0 then
-            return true
+            if math.abs(gap)<=range then return true end
           end
         end
       end
@@ -2106,7 +2102,11 @@ local function applyStraightRaceBoost(carIndex,car,p,dt,speed)
       safeNumber(p.brake)>0.01 or math.abs(safeNumber(p.steer))>0.055 or
       math.abs(safeNumber(p.slipAngle))>0.045 or
       safeNumber(p.wheelSlip)>0.10 or
-      safeNumber(p.lateralAccel)>3.0 or safeNumber(speed)<22.0 then
+      safeNumber(p.lateralAccel)>3.0 or safeNumber(speed)<22.0 or
+      p.trafficAction=="PASSING" or p.trafficAction=="YIELDING" or
+      p.trafficAction=="EMERGENCY_ESCAPE" or p.trafficAction=="CONFLICT_BRAKE" or
+      (p.trafficAction=="FOLLOW" and safeNumber(p.trafficGap,-1)>=0 and
+        safeNumber(p.trafficGap)<80.0) then
     return false
   end
   local mass=safeNumber(car.mass)
