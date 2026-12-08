@@ -109,7 +109,8 @@ end
 -- follows the reserved passing corridor instead.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
-    fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions)
+    fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,
+    straightAnchor)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
@@ -259,6 +260,27 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       end
       list[#list+1]=v
     end
+    -- The first full-lap plan has no previousPlan, so the old straightOpen
+    -- safeguard never ran. Explicitly anchor its candidate path to the recorded
+    -- road centre on geometrically straight sections. This prevents the global
+    -- optimiser from inventing lateral S-curves that then become false braking
+    -- limits in the full-lap speed profile.
+    local straightAnchorAt={}
+    local straightAnchorCount=0
+    if straightAnchor==true then
+      for i=1,n do
+        local d=(i-1)*step
+        local maxRoadCurvature=0
+        for _,delta in ipairs({-24.0,-12.0,0.0,12.0,24.0}) do
+          local road=sampleFn(route,progress+d+delta)
+          maxRoadCurvature=math.max(maxRoadCurvature,
+            math.abs(safe(road and road.k)))
+        end
+        straightAnchorAt[i]=maxRoadCurvature<0.0012
+        if straightAnchorAt[i] then straightAnchorCount=straightAnchorCount+1 end
+      end
+    end
+
     for i=2,n do
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
@@ -266,6 +288,10 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       if loopPlan==true and i==n then
         -- A full-lap line must meet itself at the start/finish seam.
         addCandidate(list,candidateSets[1][1],lo,hi)
+      elseif straightAnchorAt[i] then
+        -- On a real straight, the recorded centreline is already the shortest
+        -- safe path. Do not let the optimizer weave between boundary candidates.
+        addCandidate(list,preferred,lo,hi)
       else
         for c=0,divisions do
           local value=lo+(hi-lo)*c/divisions
@@ -527,7 +553,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     fixed = fixedOffset ~= nil,
     loop = loopPlan == true,
     loopDistance = loopPlan == true and length or nil,
-    blockedDistance = blockedDistance
+    blockedDistance = blockedDistance,
+    straightAnchorCount = straightAnchorCount or 0
   }
 end
 
@@ -549,6 +576,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
     speed={},curvature={},rawCurvature={},section={},localCurveSpeed={},
+    limitSourceIndex={},
     count=count,spacing=spacing,loop=loop,
     loopDistance=loop and safe(plan.loopDistance,plan.horizon) or nil,
     horizon=safe(plan.horizon),grip=totalGrip,braking=braking
@@ -581,6 +609,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
     local curveSpeed=k>0 and math.sqrt(lateralLimit/k) or top
     profile.localCurveSpeed[i]=math.min(top,curveSpeed)
     profile.speed[i]=profile.localCurveSpeed[i]
+    profile.limitSourceIndex[i]=i
   end
 
   -- Braking is propagated backward from the actual corner speed limit.
@@ -604,6 +633,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
         if allowed<profile.speed[i] then
           largestChange=math.max(largestChange,profile.speed[i]-allowed)
           profile.speed[i]=allowed
+          profile.limitSourceIndex[i]=profile.limitSourceIndex[nextIndex] or nextIndex
         end
       end
     else
@@ -666,9 +696,22 @@ function RacingLine.sampleSpeed(profile,distance)
   end
   local a,b=profile.speed[index],profile.speed[nextIndex]
   local ka,kb=profile.curvature[index],profile.curvature[nextIndex]
+  local sourceIndex=a<=b and profile.limitSourceIndex[index] or
+    profile.limitSourceIndex[nextIndex]
+  sourceIndex=clamp(sourceIndex or index,1,profile.count)
+  local sourcePosition=(sourceIndex-1)*profile.spacing
+  local limitDistance
+  if profile.loop then
+    limitDistance=(sourcePosition-distance)%math.max(1e-6,
+      safe(profile.loopDistance,profile.horizon))
+  else
+    limitDistance=math.max(0,sourcePosition-distance)
+  end
   return a+(b-a)*t,ka+(kb-ka)*t,index,
     profile.section[index],profile.localCurveSpeed[index]+
-      (profile.localCurveSpeed[nextIndex]-profile.localCurveSpeed[index])*t
+      (profile.localCurveSpeed[nextIndex]-profile.localCurveSpeed[index])*t,
+    limitDistance,profile.curvature[sourceIndex],
+    profile.localCurveSpeed[sourceIndex],sourceIndex
 end
 
 function RacingLine.sample(plan, distance)
