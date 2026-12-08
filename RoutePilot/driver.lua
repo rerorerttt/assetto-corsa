@@ -1854,7 +1854,21 @@ local function coordinatorLaneGeometry(seg,car)
   while count>1 and width/count<carWidth+0.55 do count=count-1 end
   local slotWidth=width/count
   local centers={}
-  for lane=1,count do centers[lane]=left+(lane-0.5)*slotWidth end
+  if count==2 then
+    -- Group passing needs a real side corridor beside the single-car racing
+    -- line. The old +/- half-slot centres were too close to the centre line:
+    -- two vehicle footprints still overlapped, so every pass was rejected.
+    -- Keep both centres inside the same predictive body/boundary envelope
+    -- used by the steering controller.
+    local middle=(left+right)*0.5
+    local maximumOffset=math.max(0,width*0.5-carWidth*0.5-BOUND_MARGIN)
+    local passOffset=math.min(maximumOffset,
+      math.max(slotWidth*0.5,carWidth+0.20))
+    centers[1]=middle-passOffset
+    centers[2]=middle+passOffset
+  else
+    for lane=1,count do centers[lane]=left+(lane-0.5)*slotWidth end
+  end
   return {left=left,right=right,count=count,slotWidth=slotWidth,centers=centers}
 end
 
@@ -1909,16 +1923,43 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local otherHalf=math.max(0.75,
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
-  local current=safeNumber(other.p.latOff,targetCenter)
-  local target=current
+  local p=other.p or {}
+  local current=safeNumber(p.latOff,targetCenter)
+  local occupiedMin=current-otherHalf
+  local occupiedMax=current+otherHalf
+
   if other.managed and other.lanes then
-    local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
-    target=safeNumber(other.lanes.centers[targetLane],current)
+    local committed=p.emergencyEscape==true or p.passTargetIndex~=nil or
+      p.yieldingFor~=nil or p.coordinatorReturn==true or
+      safeNumber(p.coordinatorChangeT)>0.15
+    if committed or p.racingPlanGlobal~=true then
+      -- A reserved/lane-optimized car really is moving into its coordinator
+      -- slot. A car on the global racing plan is not: its dormant home slot
+      -- must never be treated as a second, phantom occupied lane.
+      local targetLane=p.coordinatorTargetLane or p.coordinatedLane
+      local target=safeNumber(other.lanes.centers[targetLane],current)
+      occupiedMin=math.min(occupiedMin,target-otherHalf)
+      occupiedMax=math.max(occupiedMax,target+otherHalf)
+    elseif p.racingPlan and p.routeProgress~=nil then
+      -- Reserve the corridor actually traced by the open-track plan, not the
+      -- coordinator's unused lane assignment. Sample ahead as well as now so
+      -- a bend where paths converge is still protected.
+      local preview=clamp(safeNumber(other.speed)*1.5,6.0,24.0)
+      for _,distance in ipairs({0.0,preview*0.5,preview}) do
+        local sample=RacingLine.sample(p.racingPlan,p.routeProgress+distance)
+        if sample and type(sample.offset)=="number" then
+          occupiedMin=math.min(occupiedMin,sample.offset-otherHalf)
+          occupiedMax=math.max(occupiedMax,sample.offset+otherHalf)
+        end
+      end
+    end
   end
-  local occupiedMin=math.min(current,target)-otherHalf
-  local occupiedMax=math.max(current,target)+otherHalf
-  return targetCenter+ownHalf+0.35>occupiedMin and
-    targetCenter-ownHalf-0.35<occupiedMax
+
+  -- A tenth of a metre is a physical clearance. The old 0.35 m extra margin
+  -- made the 7 m road's nominal two-car corridor mathematically impossible.
+  local clearance=0.10
+  return targetCenter+ownHalf+clearance>occupiedMin and
+    targetCenter-ownHalf-clearance<occupiedMax
 end
 
 local function coordinatorLaneFree(owner,targetLane,records,window)
@@ -2326,8 +2367,14 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           return distance/math.max(8.0,rec.speed)
         end
         local maneuverTime=math.max(transitionTime(follower),transitionTime(leader))
-        local trigger=followerHalf+leaderHalf+
-          math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
+        local laneChangeDistance=math.max(22.0,
+          math.max(8.0,follower.speed)*maneuverTime)
+        -- Start a pass while there is still room to move sideways. Previously
+        -- the trigger was only about 14 m for equal-speed cars, but
+        -- safeFollowingSpeed was already cutting throttle/braking at ~20–25 m.
+        -- That created a deadlock: the follower slowed before it could ever
+        -- reach the coordinator's pass trigger.
+        local trigger=followerHalf+leaderHalf+laneChangeDistance+5.0
         local sameDirection=coordinatorSameDirection(follower,leader)
         local followerHalfWidth=math.max(0.75,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
@@ -2358,7 +2405,12 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local conflictDistance=sameDirection and distance<trigger or
+        local followerProfileSpeed=safeNumber(follower.p.profileTargetSpeed,-1)
+        local leaderProfileSpeed=safeNumber(leader.p.profileTargetSpeed,-1)
+        local profilePaceAdvantage=followerProfileSpeed>0 and
+          leaderProfileSpeed>0 and followerProfileSpeed>leaderProfileSpeed+1.0
+        local passDemand=closing>0.75 or profilePaceAdvantage
+        local conflictDistance=(sameDirection and distance<trigger and passDemand) or
           (not sameDirection and math.abs(gap)<math.max(5.0,
             (follower.speed+leader.speed)*1.5+5.0))
         if sameLane and conflictDistance and
