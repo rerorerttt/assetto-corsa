@@ -556,8 +556,8 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   }
 
   for i=1,count do
-    -- Smooth signed curvature over a 48 m neighbourhood (six-metre
-    -- stations). This removes isolated Hermite-knot and waypoint wiggles,
+    -- Smooth signed curvature over a 48 m neighbourhood (eight-metre
+    -- full-lap stations). This removes isolated Hermite-knot and waypoint wiggles,
     -- while a bend sustained across the window still sets the speed limit.
     -- Averaging signed values lets rapid left-right micro-corrections cancel
     -- instead of treating every tiny direction change as a braking event.
