@@ -455,7 +455,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   end
 
   -- A combined tyre-force envelope leaves braking authority while cornering.
-  -- A 0.97 lateral utilisation cap retains a useful longitudinal reserve.
+  -- A 0.92 lateral utilisation cap retains a useful longitudinal reserve.
   local function availableBrake(index)
     local speed=profile.speed[index]
     local lateralDemand=speed*speed*profile.curvature[index]
