@@ -1138,25 +1138,31 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="LANE"
-  local fixedOffset=base
-  local fixedTransitionDistance=22.0
+  local mode="LANE_OPTIMIZED"
+  -- Traffic reservations select a lane, not a point-by-point path. Keep the
+  -- optimizer active inside that reserved lane so it can connect linked bends
+  -- with a safe diagonal chord instead of tracing every spline kink.
   if p.racingPlanTimer>0 and p.racingPlanMode==mode and
       p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
+      math.abs(p.racingPlanTargetOffset-base)<0.05 then
     return
   end
-  if fixedOffset~=nil then
-    local lateralDelta=math.abs(fixedOffset-safeNumber(p.latOff,base))
-    local lateralLimit=clamp(
-      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
-    fixedTransitionDistance=math.max(
-      safeNumber(p.emergencyUntil)>0 and 4.0 or 22.0,
-      math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
-        (safeNumber(p.emergencyUntil)>0 and 0.45 or 1.0))
+  local function reservedLaneBounds(sample)
+    local roadLeft,roadRight=routeBoundsAtSample(sample)
+    local width=math.max(0.1,roadRight-roadLeft)
+    local laneCount=clamp(math.floor((width+1.0)/4.0),1,4)
+    local carWidth=math.max(1.5,
+      safeNumber(car.aabbSize and car.aabbSize.x,2.0))
+    while laneCount>1 and width/laneCount<carWidth+0.55 do
+      laneCount=laneCount-1
+    end
+    local lane=clamp(math.floor(safeNumber(p.coordinatedLane,1)),
+      1,laneCount)
+    local slotWidth=width/laneCount
+    local slotLeft=roadLeft+(lane-1)*slotWidth
+    local slotRight=slotLeft+slotWidth
+    return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
   end
-  -- In OPEN running the optimizer uses the complete road width.
-  -- Only explicit PASS/RETURN/YIELD reservations constrain the path.
 
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local v=math.max(0,speed)
@@ -1174,9 +1180,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- geometry but cannot move the car into another logical lane.
   local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
-    previousPlan,previousAdvance,fixedTransitionDistance,
+    state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
+    safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
+    previousPlan,previousAdvance,22.0,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
       RACE_PACE.PLANNER_GRIP_SCALE,false)
 
@@ -1227,7 +1233,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       safeNumber(p.racingPlan and p.racingPlan.curvature[2]),horizon)
   end
   p.racingPlanMode=mode
-  p.racingPlanTargetOffset=fixedOffset
+  p.racingPlanTargetOffset=base
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
   p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
