@@ -272,6 +272,8 @@ local function newPersonality(carIndex, car)
     raceGripApplied = false, raceGripResetCounter = 0,
     carIndex = carIndex,
     modelId = carStringMethod(car,"id"),
+    tractionType = type(car and car.tractionType)=="number" and car.tractionType or -1,
+    vehicleMass = safeNumber(car and car.mass),
     slipAngle = 0, lateralAccel = 0, lateralAccelG = 0,
     lateralAccelSource = "UNAVAILABLE", yawRate = 0,
     previousFx = nil, previousFz = nil,
@@ -310,8 +312,9 @@ local function newPersonality(carIndex, car)
   end
   state.p[carIndex] = p
   if carIndex > 0 then applyRaceAIGrip(carIndex,p,0) end
-  H.log("CAR_INIT id=%d model=%s lane=LEFT cruise=PHYSICS_LIMITED brake_init=%.2f",
-    carIndex,tostring(p.modelId or "UNKNOWN"),safeNumber(p.brakeAccelEstimate))
+  H.log("CAR_INIT id=%d model=%s drive=%d mass=%.0f lane=LEFT cruise=PHYSICS_LIMITED brake_init=%.2f",
+    carIndex,tostring(p.modelId or "UNKNOWN"),math.floor(safeNumber(p.tractionType,-1)),
+    safeNumber(p.vehicleMass),safeNumber(p.brakeAccelEstimate))
 end
 
 local function readVehicleDynamics(car, p, dt)
@@ -343,6 +346,10 @@ local function readVehicleDynamics(car, p, dt)
       p.vehicleDynamicsValid = true
     else
       p.vehicleDynamicsValid = false
+      p.frontAxleSlip,p.rearAxleSlip=0,0
+      p.frontTireSlipDeg,p.rearTireSlipDeg=0,0
+      p.frontNdSlip,p.rearNdSlip=0,0
+      p.measuredYawRate=nil
     end
   end
   local speed = math.max(0, safeNumber(car.speedMs, longVel))
