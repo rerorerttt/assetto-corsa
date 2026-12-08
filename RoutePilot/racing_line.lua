@@ -544,9 +544,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   if count<2 then return nil end
   local spacing=math.max(0.1,safe(plan.spacing,6.0))
   local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
-  -- Reserve longitudinal tyre force instead of planning every corner at the
-  -- absolute lateral limit, where the model would leave no braking capacity.
-  local lateralLimit=totalGrip*0.92
+  -- Use the same 0.97 lateral utilisation as the race controller. The
+  -- backward pass still reserves braking distance before each sustained bend.
+  local lateralLimit=totalGrip*0.97
   local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
@@ -556,25 +556,11 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   }
 
   for i=1,count do
-    local previous=i-1
-    local following=i+1
-    if loop then
-      if previous<1 then previous=count end
-      if following>count then following=1 end
-    else
-      previous=math.max(1,previous)
-      following=math.min(count,following)
-    end
-    -- Smooth signed curvature before taking its magnitude. Averaging
-    -- absolute values treats a small left-right spline wobble as sustained
-    -- cornering demand and needlessly lowers the speed target. Opposite
-    -- micro-curvature cancels, while a sustained corner keeps its sign and
-    -- therefore retains its full speed constraint.
-    -- Estimate the sustained curvature over a 24 m neighbourhood
-    -- (the plan stations are normally 6 m apart). A point derivative at a
-    -- Hermite knot can spike even when the path on either side is almost
-    -- straight; a short signed window rejects that knot noise without
-    -- cancelling a real, sustained corner.
+    -- Smooth signed curvature over a 48 m neighbourhood (six-metre
+    -- stations). This removes isolated Hermite-knot and waypoint wiggles,
+    -- while a bend sustained across the window still sets the speed limit.
+    -- Averaging signed values lets rapid left-right micro-corrections cancel
+    -- instead of treating every tiny direction change as a braking event.
     local function curvatureAt(offset)
       local index=i+offset
       if loop then
@@ -584,19 +570,19 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       end
       return safe(plan.curvature[index])
     end
-    local k=-0.0
-    local weights={1,2,3,2,1}
-    for offset=-2,2 do
-      k=k+curvatureAt(offset)*weights[offset+3]
+    local k=0.0
+    local weights={1,2,3,4,3,2,1}
+    for offset=-3,3 do
+      k=k+curvatureAt(offset)*weights[offset+4]
     end
-    k=math.abs(k/9.0)
+    k=math.abs(k/16.0)
     profile.curvature[i]=k
     local curveSpeed=k>0.00025 and math.sqrt(lateralLimit/k) or top
     profile.speed[i]=math.min(top,curveSpeed)
   end
 
   -- A combined tyre-force envelope leaves braking authority while cornering.
-  -- A 0.92 lateral utilisation cap retains a useful longitudinal reserve.
+  -- The 0.97 utilisation cap matches the controller's race grip envelope.
   local function availableBrake(index)
     local speed=profile.speed[index]
     local lateralDemand=speed*speed*profile.curvature[index]
