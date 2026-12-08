@@ -607,6 +607,9 @@ local function planTargetSpeed(p,speed)
   p.speedLimitCurvature=0
   p.speedLimitCurveSpeed=-1
   p.speedLimitSection="UNKNOWN"
+  p.speedLimitTargetSection="UNKNOWN"
+  p.speedLimitSectionId=-1
+  p.speedLimitTargetSectionId=-1
   p.profileTargetSpeed=-1
 
   if p.racingPlanBlockedDistance then
@@ -626,12 +629,16 @@ local function planTargetSpeed(p,speed)
      p.racingPlan.fullTrack==true then
     local profile=ensureRaceSpeedProfile(p,p.racingPlan)
     local profileSpeed,profileCurvature,index,profileSection,localCurveSpeed,
-      profileLimitDistance,profileCornerCurvature,profileCornerSpeed,profileCornerIndex=
+      profileLimitDistance,profileCornerCurvature,profileCornerSpeed,profileCornerIndex,
+      profileTargetSection,profileSectionId,profileTargetSectionId=
       RacingLine.sampleSpeed(profile,p.routeProgress)
     if profileSpeed then
       p.speedLimitCurvature=safeNumber(profileCurvature)
       p.speedLimitCurveSpeed=safeNumber(localCurveSpeed,90.0)
       p.speedLimitSection=profileSection or "UNKNOWN"
+      p.speedLimitTargetSection=profileTargetSection or "UNKNOWN"
+      p.speedLimitSectionId=profileSectionId or -1
+      p.speedLimitTargetSectionId=profileTargetSectionId or -1
       p.profileTargetSpeed=profileSpeed
       p.speedLimitProfileIndex=index or -1
       p.profileLimitDistance=safeNumber(profileLimitDistance,-1)
@@ -2478,12 +2485,16 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s section=%s profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
     tostring(p.speedLimitSource or "UNKNOWN"),
-    tostring(p.speedLimitSection or "UNKNOWN"),safeNumber(p.profileTargetSpeed,-1),
+    tostring(p.speedLimitSection or "UNKNOWN"),
+    tostring(p.speedLimitTargetSection or "UNKNOWN"),
+    math.floor(safeNumber(p.speedLimitSectionId,-1)),
+    math.floor(safeNumber(p.speedLimitTargetSectionId,-1)),
+    safeNumber(p.profileTargetSpeed,-1),
     safeNumber(p.speedLimitCurveSpeed,-1),safeNumber(p.speedLimitDistance,-1),
     safeNumber(p.profileCornerCurvature),safeNumber(p.profileCornerSpeed,90.0),
     math.floor(safeNumber(p.profileCornerIndex,-1)),safeNumber(p.speedLimitCurvature),
