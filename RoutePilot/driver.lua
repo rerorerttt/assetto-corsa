@@ -34,7 +34,6 @@ local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for st
 local RACE_PACE = {
   AI_GRIP_MULTIPLIER = 1.35,
   AI_GRIP_RESET = 1.20,
-  STRAIGHT_ACCEL_BOOST = 0.15,
   INITIAL_LATERAL_ACCEL = 13.5,
   CURVE_GRIP_UTILIZATION = 0.97,
   PLANNER_GRIP_SCALE = 1.08,
@@ -92,8 +91,6 @@ end
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
   state.racingLineTrackCache = {}
-  state.raceBoostPhysicsChecked = false
-  state.raceBoostPhysicsAllowed = false
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
   state.routeMetricCount = #state.nodes
@@ -271,10 +268,11 @@ local function readVehicleDynamics(car, p, dt)
   -- Learn this car's real braking response from measured speed loss while
   -- the previous frame was braking. Ignore noisy samples and filter changes.
   if p.previousSpeed ~= nil and dt > 0.002 then
-    if p.brake > 0.15 and speed < p.previousSpeed then
+    if p.brake > 0.70 and speed < p.previousSpeed and
+       safeNumber(p.lateralAccel)<5.0 then
       local measured = (p.previousSpeed - speed) / dt
       if measured >= 1.5 and measured <= 25.0 then
-        local estimate = clamp(measured, 2.5, 22.0)
+        local estimate = clamp(measured, 3.5, 22.0)
         p.brakeAccelEstimate = lerp(
           safeNumber(p.brakeAccelEstimate, CFG.BRAKE_ACCEL), estimate, 0.12)
       end
@@ -312,20 +310,58 @@ local function readVehicleDynamics(car, p, dt)
   return speed, fx, fz
 end
 
+local function smoothedRouteCurvature(route, progress, distance, centerSample)
+  local before=Geometry.sample(route,progress+distance-5.0)
+  local after=Geometry.sample(route,progress+distance+5.0)
+  if before and centerSample and after then
+    return (math.abs(safeNumber(before.k))+
+      2.0*math.abs(safeNumber(centerSample.k))+
+      math.abs(safeNumber(after.k)))*0.25
+  end
+  return math.abs(safeNumber(centerSample and centerSample.k))
+end
+
+local function smoothedPlanCurvature(plan, distance, centerSample)
+  local before=RacingLine.sample(plan,distance-5.0)
+  local after=RacingLine.sample(plan,distance+5.0)
+  if before and centerSample and after then
+    return (math.abs(safeNumber(before.k))+
+      2.0*math.abs(safeNumber(centerSample.k))+
+      math.abs(safeNumber(after.k)))*0.25
+  end
+  return math.abs(safeNumber(centerSample and centerSample.k))
+end
+
 local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
   local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
+  p.speedLimitSource="NONE"
+  p.speedLimitDistance=-1
+  p.speedLimitCurvature=0
+  p.speedLimitCurveSpeed=-1
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
-    target=math.min(target,corridorSpeed)
+    if corridorSpeed<target then
+      target=corridorSpeed
+      p.speedLimitSource="BLOCKED_CORRIDOR"
+      p.speedLimitDistance=p.racingPlanBlockedDistance
+    end
   end
+  -- The open-track optimiser is sampled more coarsely than the recorded road
+  -- spline. Its interpolated curvature can contain local geometric kinks that
+  -- are not real bends. Use the high-resolution road geometry for normal
+  -- driving; use the actual planned path only while a pass/lane manoeuvre is
+  -- explicitly active.
+  local manoeuvreActive=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+    p.coordinatorReturn==true or p.emergencyEscape==true or
+    safeNumber(p.coordinatorChangeT)>0.15
   local distance=0
   while distance<=horizon do
     local planAdvance=p.racingPlanGlobal and p.routeProgress or
@@ -335,30 +371,38 @@ local function planTargetSpeed(p,speed)
       (p.racingPlanGlobal or planDistance<=p.racingPlan.horizon) and
       RacingLine.sample(p.racingPlan,planDistance) or nil
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
-    local sample=planned or roadSample
-    if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
+    if not roadSample then break end
+
+    local curvature,curvatureSource
+    if manoeuvreActive and planned then
+      curvature=smoothedPlanCurvature(p.racingPlan,planDistance,planned)
+      curvatureSource="MANOEUVRE_LINE"
+    else
+      curvature=smoothedRouteCurvature(route,p.routeProgress,distance,roadSample)
+      curvatureSource="ROAD"
+    end
+
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*RACE_PACE.CURVE_GRIP_UTILIZATION
+      local lateralLimit=clamp(
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*
+        RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
-      if safeSpeed<target then target=safeSpeed end
+      if safeSpeed<target then
+        target=safeSpeed
+        p.speedLimitSource=curvatureSource
+        p.speedLimitDistance=distance
+        p.speedLimitCurvature=curvature
+        p.speedLimitCurveSpeed=curveSpeed
+      end
     end
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
   return math.max(0,target)
 end
-
 local function routeBoundsAtSample(sample)
   local count=#state.nodes
   local i=sample and sample.seg or 1
@@ -1960,6 +2004,23 @@ end
 
 -- High-rate dynamics trace. This is observation-only: it never changes controls.
 -- Stable running is sampled at 10 Hz; suspected instability is sampled at 20 Hz.
+local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
+  if not state.logsEnabled then return end
+  p.speedPlanLogTimer=safeNumber(p.speedPlanLogTimer)+math.max(0,safeNumber(dt))
+  if p.speedPlanLogTimer<0.50 then return end
+  p.speedPlanLogTimer=0
+  if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 then return end
+  H.log("RACE_SPEED_PLAN id=%d speed=%.2f target=%.2f gas=%.2f brake=%.2f source=%s limit_dist=%.1f curve_k=%.5f curve_v=%.2f brake_acc=%.2f lateral_grip=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+    carIndex,safeNumber(speed),safeNumber(targetSpeed),safeNumber(p.gas),
+    safeNumber(p.brake),tostring(p.speedLimitSource or "UNKNOWN"),
+    safeNumber(p.speedLimitDistance,-1),safeNumber(p.speedLimitCurvature),
+    safeNumber(p.speedLimitCurveSpeed,-1),
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
+    tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
+end
+
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
   if not state.logsEnabled or not state.steeringDiagnostics then return end
   local speed=math.max(0,safeNumber(car.speedMs))
@@ -2093,60 +2154,6 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagPreviousTargetAlpha=targetAlpha
   p.diagPreviousTargetSource=targetSource
   p.diagPreviousPlanGeneration=p.racingPlanGeneration or 0
-end
-
-local function applyStraightRaceBoost(carIndex,car,p,dt,speed)
-  if carIndex<=0 or not physics or
-      type(physics.addForce)~="function" then return false end
-  if not state.raceBoostPhysicsChecked then
-    state.raceBoostPhysicsChecked=true
-    if type(physics.allowed)=="function" then
-      local ok,allowed=pcall(physics.allowed)
-      state.raceBoostPhysicsAllowed=ok and allowed==true
-    else
-      state.raceBoostPhysicsAllowed=true
-    end
-    H.log("RACE_STRAIGHT_BOOST_API available=%s",
-      tostring(state.raceBoostPhysicsAllowed))
-  end
-  if not state.raceBoostPhysicsAllowed then return false end
-
-  -- A small longitudinal impulse is used only when the road ahead is straight,
-  -- the tyres are settled and the AI is already asking for full throttle.
-  if not p.roadStraight or safeNumber(p.gas)<0.98 or
-      safeNumber(p.brake)>0.01 or math.abs(safeNumber(p.steer))>0.055 or
-      math.abs(safeNumber(p.slipAngle))>0.045 or
-      safeNumber(p.wheelSlip)>0.10 or
-      safeNumber(p.lateralAccel)>3.0 or safeNumber(speed)<22.0 or
-      p.trafficAction=="PASSING" or p.trafficAction=="YIELDING" or
-      p.trafficAction=="EMERGENCY_ESCAPE" or p.trafficAction=="CONFLICT_BRAKE" or
-      (p.trafficAction=="FOLLOW" and safeNumber(p.trafficGap,-1)>=0 and
-        safeNumber(p.trafficGap)<80.0) then
-    return false
-  end
-  local mass=safeNumber(car.mass)
-  if mass<100.0 then return false end
-  local frameDt=clamp(safeNumber(dt),0.0,0.05)
-  if frameDt<=0.0001 then return false end
-
-  -- CSP documents addForce() as lap-invalidating and asks callers to scale
-  -- the force by dt. Keep this assist small and AI-only.
-  local impulse=mass*RACE_PACE.STRAIGHT_ACCEL_BOOST*frameDt
-  local ok,err=pcall(physics.addForce,carIndex,
-    vec3(0,0,0),true,vec3(0,0,impulse),true)
-  if ok then
-    if not p.straightBoostLogged then
-      p.straightBoostLogged=true
-      H.log("RACE_STRAIGHT_BOOST id=%d accel=%.2f speed=%.1f",
-        carIndex,RACE_PACE.STRAIGHT_ACCEL_BOOST,speed)
-    end
-    return true
-  end
-  if not p.straightBoostErrorLogged then
-    p.straightBoostErrorLogged=true
-    H.log("RACE_STRAIGHT_BOOST_FAILED id=%d err=%s",carIndex,tostring(err))
-  end
-  return false
 end
 
 function Driver.update(carIndex, car, dt)
@@ -2311,6 +2318,7 @@ function Driver.update(carIndex, car, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
+  logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
@@ -2321,12 +2329,6 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
-  if p.controlWriteOk then
-    p.straightBoostActive=applyStraightRaceBoost(
-      carIndex,car,p,dt,speed)==true
-  else
-    p.straightBoostActive=false
-  end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
 end
