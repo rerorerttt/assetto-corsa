@@ -450,15 +450,15 @@ local function planTargetSpeed(p,speed)
     local profileSpeed,profileCurvature,index,profileSection,localCurveSpeed=
       RacingLine.sampleSpeed(profile,p.routeProgress)
     if profileSpeed then
+      p.speedLimitCurvature=safeNumber(profileCurvature)
+      p.speedLimitCurveSpeed=safeNumber(localCurveSpeed,90.0)
+      p.speedLimitSection=profileSection or "UNKNOWN"
+      p.profileTargetSpeed=profileSpeed
+      p.speedLimitProfileIndex=index or -1
       if profileSpeed<target then
         target=profileSpeed
         p.speedLimitSource="FULL_LAP_PROFILE"
         p.speedLimitDistance=0
-        p.speedLimitCurvature=safeNumber(profileCurvature)
-        p.speedLimitCurveSpeed=safeNumber(localCurveSpeed,90.0)
-        p.speedLimitSection=profileSection or "UNKNOWN"
-        p.profileTargetSpeed=profileSpeed
-        p.speedLimitProfileIndex=index or -1
       end
       return math.max(0,target)
     end
