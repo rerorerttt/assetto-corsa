@@ -402,7 +402,7 @@ local function ensureRaceSpeedProfile(p,plan,dt)
   return p.raceSpeedProfile
 end
 
-local function planTargetSpeed(p,speed)
+local function planTargetSpeed(p,speed,dt)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
@@ -1117,25 +1117,13 @@ local function getFullTrackRacingLine(car,p)
   plan.modelId=entry.modelId
   plan.plannerGrip=plannerGrip
   plan.plannerBrake=plannerBrake
-  plan.speedProfile=RacingLine.buildSpeedProfile(
-    plan,plannerGrip,plannerBrake,90.0)
-
+  -- Speed profiles are deliberately not stored on the shared model geometry.
+  -- Each car builds its own profile from its measured grip and brake response.
   entry.plan=plan
-  if not plan.speedProfile then
-    entry.failure="SPEED_PROFILE_BUILD_FAILED"
-  end
-
   H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f spline=%s tension=%.2f",
     entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
     width,length,plannerGrip,plan.tangents and "HERMITE" or "LINEAR",
     safeNumber(plan.splineTension))
-  if plan.speedProfile then
-    H.log("RACE_SPEED_PROFILE_BUILT_ONCE model=%s points=%d spacing=%.2f estimated_lap=%.2f brake=%.2f",
-      entry.modelId,plan.speedProfile.count,plan.speedProfile.spacing,
-      safeNumber(plan.speedProfile.estimatedLapTime),plannerBrake)
-  else
-    H.log("RACE_SPEED_PROFILE_BUILD_FAILED model=%s",entry.modelId)
-  end
   return plan,entry.failure
 end
 
