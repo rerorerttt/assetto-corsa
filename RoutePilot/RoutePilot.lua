@@ -222,8 +222,8 @@ local function getLineFilePath()
     appDir=ac.getFolder(ac.FolderID.ACApps) or ""
   end
   local tag=string.gsub(getTrackTag(),"[^%w_%-]","_")
-  if appDir~="" then return appDir.."/lua/RoutePilot/line_"..tag..".txt" end
-  return "line_"..tag..".txt"
+  if appDir~="" then return appDir.."/lua/RoutePilot/Tracks/line_"..tag..".txt" end
+  return "Tracks/line_"..tag..".txt"
 end
 local function getBoundsFilePath()
   return string.gsub(getLineFilePath(),"%.txt$","_bounds.txt")
@@ -2219,7 +2219,7 @@ local function ensureModeBannerAssets()
 
   for i=1,#MODE_BANNERS do
     local banner=MODE_BANNERS[i]
-    local relativePath="images/"..banner.file
+    local relativePath="Images/"..banner.file
     local imageSource=nil
     if appRoot~="" and io and io.open and ui.decodeImage then
       local opened,file=pcall(io.open,appRoot.."/"..relativePath,"rb")

@@ -59,11 +59,11 @@ local DRIFT_AWARD_ANGLE = math.rad(18.0)
 local DRIFT_AWARD_HOLD = 1.7
 local DRIFT_AWARD_COOLDOWN = 22.0
 local GIF_ASSET_PATHS = {
-  portrait2 = "images/Gifs/portrait_2.gif",
-  portrait3 = "images/Gifs/portrait_3.gif",
-  crash = "images/Gifs/Crash.gif",
-  drift = "images/Gifs/Drift.gif",
-  killer = "images/Gifs/Killer.gif"
+  portrait2 = "Images/Gifs/portrait_2.gif",
+  portrait3 = "Images/Gifs/portrait_3.gif",
+  crash = "Images/Gifs/Crash.gif",
+  drift = "Images/Gifs/Drift.gif",
+  killer = "Images/Gifs/Killer.gif"
 }
 
 local defaults = { x = -1, y = -1 }
