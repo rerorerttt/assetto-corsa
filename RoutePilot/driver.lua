@@ -15,6 +15,11 @@
 local Driver = {}
 local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
+local okTrackAnalysis, TrackAnalysis = pcall(require, "track_analysis")
+if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
+    type(TrackAnalysis.build) ~= "function" then
+  TrackAnalysis = nil
+end
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -78,6 +83,54 @@ local function carRand(i, s)
   return n - math.floor(n)
 end
 
+-- CSP exposes model identity through StateCar:id() and StateCar:name().
+-- Treating those methods as fields produced "function: 0xff" in the trace and
+-- caused the model cache to fall back to dimensions shared by unrelated cars.
+local function carStringMethod(car, key)
+  if not car then return nil end
+  local value = car[key]
+  if type(value) == "function" then
+    local ok, result = pcall(value, car)
+    if ok and type(result) == "string" and result ~= "" then return result end
+  elseif type(value) == "string" and value ~= "" then
+    return value
+  end
+  return nil
+end
+
+local function buildTrackAnalysis()
+  state.trackAnalysis = nil
+  if not TrackAnalysis or not state.routeGeometry then return nil end
+  local intervals = clamp(math.floor((state.routeLength or 0) / 8.0 + 0.5), 80, 1800)
+  local analysis = TrackAnalysis.build(
+    state.routeGeometry, Geometry.sample, intervals)
+  state.trackAnalysis = analysis
+  if not analysis then return nil end
+
+  local counts = analysis.counts or {}
+  if H and H.log then
+    H.log("RACE_TRACK_ANALYSIS_READY length=%.1f spacing=%.2f samples=%d sections=%d straight=%d gentle=%d sweep=%d corner=%d tight=%d linked=%d loop=%d",
+      safeNumber(analysis.total),safeNumber(analysis.spacing),
+      math.floor(safeNumber(analysis.count)),#analysis.sections,
+      math.floor(safeNumber(counts.STRAIGHT)),
+      math.floor(safeNumber(counts.GENTLE)),
+      math.floor(safeNumber(counts.SWEEP)),
+      math.floor(safeNumber(counts.CORNER)),
+      math.floor(safeNumber(counts.TIGHT_CORNER)),
+      math.floor(safeNumber(counts.LINKED)),analysis.loop and 1 or 0)
+    for _, section in ipairs(analysis.sections) do
+      H.log("RACE_TRACK_SECTION id=%d type=%s start=%.1f end=%.1f length=%.1f peak_k=%.5f angle=%.3f net=%.3f direction_changes=%d linked=%d",
+        math.floor(safeNumber(section.id)),tostring(section.kind),
+        safeNumber(section.startDistance),safeNumber(section.endDistance),
+        safeNumber(section.length),safeNumber(section.peakCurvature),
+        safeNumber(section.totalAngle),safeNumber(section.netAngle),
+        math.floor(safeNumber(section.directionChanges)),
+        section.linked and 1 or 0)
+    end
+  end
+  return analysis
+end
+
 local function applyRaceAIGrip(carIndex, p, resetCounter)
   if carIndex < 0 or not physics or
       type(physics.setExtraAIGrip) ~= "function" then
@@ -105,6 +158,7 @@ function Driver.setup(cfg, st, helpers)
   state.racingLineTrackPlansByModel = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
+  buildTrackAnalysis()
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
@@ -123,6 +177,7 @@ local function refreshRouteMetrics()
      state.routeMetricLoop == state.loopRoute then return end
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
+  buildTrackAnalysis()
   state.racingLineTrackPlansByModel = {}
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
@@ -194,15 +249,20 @@ local function routeGap(ownProgress, otherProgress)
   return gap
 end
 
-local function newPersonality(carIndex)
+local function newPersonality(carIndex, car)
   -- No artificial cruise-speed ceiling: the route planner and vehicle physics
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge,
-    -- Braking starts from a measured-friendly 1.20x baseline. Lateral grip
-    -- starts at the same 1.50x value applied to AI-controlled cars in CSP.
-    brakeAccelEstimate = CFG.BRAKE_ACCEL * 1.20,
+    -- Begin with the configured nominal braking value, not an optimistic
+    -- common 1.20x guess. The first valid brake event learns this car's limit.
+    brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5),6.0,12.0),
+    brakeConfidence = 0.0, brakeLearningSamples = 0,
+    brakeLearningWindow = nil, brakeWindowLatched = false,
     accelEstimate = 4.0,
+    steerCurvaturePerInput = 1.0 / math.max(1.0,safeNumber(CFG.CURVATURE_STEER_GAIN,4.5)),
+    steerResponseSamples = 0, steerResponseConfidence = 0.0,
+    oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     lateralAccelLimit = math.min(20.0,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
         RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_MULTIPLIER),
@@ -211,6 +271,7 @@ local function newPersonality(carIndex)
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     raceGripApplied = false, raceGripResetCounter = 0,
     carIndex = carIndex,
+    modelId = carStringMethod(car,"id"),
     slipAngle = 0, lateralAccel = 0, lateralAccelG = 0,
     lateralAccelSource = "UNAVAILABLE", yawRate = 0,
     previousFx = nil, previousFz = nil,
@@ -249,8 +310,8 @@ local function newPersonality(carIndex)
   end
   state.p[carIndex] = p
   if carIndex > 0 then applyRaceAIGrip(carIndex,p,0) end
-  H.log("CAR_INIT id=%d lane=LEFT cruise=PHYSICS_LIMITED",
-    carIndex)
+  H.log("CAR_INIT id=%d model=%s lane=LEFT cruise=PHYSICS_LIMITED brake_init=%.2f",
+    carIndex,tostring(p.modelId or "UNKNOWN"),safeNumber(p.brakeAccelEstimate))
 end
 
 local function readVehicleDynamics(car, p, dt)
@@ -398,19 +459,23 @@ local function ensureRaceSpeedProfile(p,plan)
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
-    math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=2.0 or
-    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=2.0
+    math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=0.75 or
+    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=0.50 or
+    p.raceSpeedProfileAnalysis~=state.trackAnalysis
   if rebuild then
-    local profile=RacingLine.buildSpeedProfile(plan,grip,braking,90.0)
+    local profile=RacingLine.buildSpeedProfile(
+      plan,grip,braking,90.0,state.trackAnalysis)
     p.raceSpeedProfile=profile
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=grip
     p.raceSpeedProfileBrake=braking
+    p.raceSpeedProfileAnalysis=state.trackAnalysis
     if profile and H and H.log then
-      H.log("RACE_SPEED_PROFILE_BUILT_PER_CAR id=%d model=%s points=%d spacing=%.2f grip=%.2f brake=%.2f lap=%.2f",
+      H.log("RACE_SPEED_PROFILE_BUILT_PER_CAR id=%d model=%s points=%d spacing=%.2f grip=%.2f brake=%.2f sections=%d lap=%.2f",
         math.floor(safeNumber(p.carIndex,-1)),
         tostring(plan.modelId or "UNKNOWN"),profile.count,profile.spacing,
-        grip,braking,safeNumber(profile.estimatedLapTime))
+        grip,braking,math.floor(safeNumber(profile.sectionCount)),
+        safeNumber(profile.estimatedLapTime))
     elseif not profile and H and H.log then
       H.log("RACE_SPEED_PROFILE_BUILD_FAILED_PER_CAR id=%d model=%s",
         math.floor(safeNumber(p.carIndex,-1)),tostring(plan.modelId or "UNKNOWN"))
@@ -1002,14 +1067,15 @@ local function getFullTrackRacingLine(car,p)
   -- StateCar.id is the CSP car-model ID (skin and driver are deliberately
   -- excluded), so identical models share one plan even across different
   -- grid slots. Dimensions are used only as a fallback if the ID is absent.
-  local modelId=car and car.id
+  local modelId=carStringMethod(car,"id")
+  local modelName=carStringMethod(car,"name")
   local width=math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.x,2.0))
   local length=math.max(3.0,safeNumber(car and car.aabbSize and car.aabbSize.z,4.5))
   local modelKey
-  if type(modelId)=="string" and modelId~="" then
+  if modelId then
     modelKey="model:"..modelId
-  elseif car and type(car.name)=="string" and car.name~="" then
-    modelKey=string.format("name:%s:%.3f:%.3f",car.name,width,length)
+  elseif modelName then
+    modelKey=string.format("name:%s:%.3f:%.3f",modelName,width,length)
   else
     modelKey=string.format("dimensions:%.3f:%.3f",width,length)
   end
@@ -1018,7 +1084,7 @@ local function getFullTrackRacingLine(car,p)
   -- failed plan would be rebuilt every time another same-model car updates.
   local cached=state.racingLineTrackPlansByModel[modelKey]
   if cached then return cached.plan,cached.failure end
-  local entry={built=true,modelId=tostring(modelId or modelKey),
+  local entry={built=true,modelId=tostring(modelId or modelName or modelKey),
     width=width,length=length}
   state.racingLineTrackPlansByModel[modelKey]=entry
 
@@ -1040,10 +1106,8 @@ local function getFullTrackRacingLine(car,p)
   local plannerGrip=clamp(
     math.max(safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)*
       RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
-  local nominalBrake=CFG.BRAKE_ACCEL*1.20
-  local plannerBrake=clamp(
-    math.max(safeNumber(p.brakeAccelEstimate,nominalBrake),nominalBrake),
-    3.5,22.0)
+  local nominalBrake=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),6.0,18.0)
+  local plannerBrake=nominalBrake
 
   -- Eight-metre stations bound the one-time full-lap planning cost per model.
   local intervals=clamp(math.floor(route.total/8.0+0.5),80,1800)
@@ -2403,7 +2467,7 @@ end
 function Driver.update(carIndex, car, dt)
   local p = state.p[carIndex]
   if not p then
-    newPersonality(carIndex)
+    newPersonality(carIndex,car)
     p = state.p[carIndex]
   end
 
