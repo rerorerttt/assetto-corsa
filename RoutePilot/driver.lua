@@ -90,7 +90,7 @@ end
 
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
-  state.racingLineTrackCache = {}
+  state.racingLineTrackPlansByModel = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
   state.routeMetricCount = #state.nodes
@@ -111,7 +111,7 @@ local function refreshRouteMetrics()
      state.routeMetricLoop == state.loopRoute then return end
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
-  state.racingLineTrackCache = {}
+  state.racingLineTrackPlansByModel = {}
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
@@ -340,42 +340,12 @@ local function smoothedPlanCurvature(plan, distance, centerSample)
 end
 
 local function ensureRaceSpeedProfile(p,plan)
-  local lateralGrip=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
-  local brakeAccel=clamp(
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
-  -- Full-track geometry is shared by the field. Cache its speed envelope on
-  -- that shared plan, using conservative 0.5 m/s² buckets so every car with
-  -- similar learned grip reuses the same backward braking solution.
-  local gripBucket=math.floor(lateralGrip*2.0)/2.0
-  local brakeBucket=math.floor(brakeAccel*2.0)/2.0
-  local key=string.format("%.1f:%.1f",gripBucket,brakeBucket)
-  plan.speedProfileCache=plan.speedProfileCache or {}
-  local profile=plan.speedProfileCache[key]
-  if not profile then
-    profile=RacingLine.buildSpeedProfile(
-      plan,gripBucket*RACE_PACE.PLANNER_GRIP_SCALE,brakeBucket,90.0)
-    if profile then
-      plan.speedProfileCache[key]=profile
-      plan.speedProfileCacheOrder=plan.speedProfileCacheOrder or {}
-      plan.speedProfileCacheOrder[#plan.speedProfileCacheOrder+1]=key
-      -- Bound memory if a large mixed-class field produces many grip buckets.
-      while #plan.speedProfileCacheOrder>12 do
-        local expired=table.remove(plan.speedProfileCacheOrder,1)
-        plan.speedProfileCache[expired]=nil
-      end
-      if H and H.log then
-        H.log("RACE_SPEED_PROFILE_READY points=%d spacing=%.2f loop=%s grip=%.2f brake=%.2f estimated_lap=%.2f cache=%s",
-          profile.count,profile.spacing,tostring(profile.loop),
-          gripBucket,brakeBucket,safeNumber(profile.estimatedLapTime),key)
-      end
-    end
-  end
+  -- The speed envelope belongs to the model-specific full-track plan.
+  -- Every car with the same model reuses this exact profile; learned per-car
+  -- grip values never trigger another full-lap profile build.
+  local profile=plan and plan.speedProfile or nil
   p.raceSpeedProfile=profile
   p.raceSpeedProfilePlan=plan
-  p.raceSpeedProfileGrip=gripBucket
-  p.raceSpeedProfileBrake=brakeBucket
-  p.raceSpeedProfileAge=0
   return profile
 end
 
@@ -417,8 +387,8 @@ local function planTargetSpeed(p,speed)
         p.speedLimitDistance=0
         p.speedLimitCurvature=safeNumber(profileCurvature)
         p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
-          math.sqrt(clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-            RACE_PACE.PLANNER_GRIP_SCALE*0.92,5.0,19.5)/profileCurvature) or 90.0
+          math.sqrt(clamp(safeNumber(p.racingPlan.plannerGrip,CFG.MAX_LATERAL_ACCEL)*
+            0.92,5.0,19.5)/profileCurvature) or 90.0
         p.speedLimitProfileIndex=index or -1
       end
       return math.max(0,target)
@@ -881,59 +851,85 @@ end
 
 local function getFullTrackRacingLine(car,p)
   local route=state.routeGeometry
-  if not route or route.total<35.0 or route.total>30000.0 then
-    return nil,"TRACK_LENGTH_UNSUPPORTED"
+  state.racingLineTrackPlansByModel=state.racingLineTrackPlansByModel or {}
+
+  -- StateCar.id is the CSP car-model ID (skin and driver are deliberately
+  -- excluded), so identical models share one plan even across different
+  -- grid slots. Dimensions are used only as a fallback if the ID is absent.
+  local modelId=car and car.id
+  local width=math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.x,2.0))
+  local length=math.max(3.0,safeNumber(car and car.aabbSize and car.aabbSize.z,4.5))
+  local modelKey
+  if type(modelId)=="string" and modelId~="" then
+    modelKey="model:"..modelId
+  else
+    modelKey=string.format("dimensions:%.3f:%.3f",width,length)
   end
-  state.racingLineTrackCache=state.racingLineTrackCache or {}
-  local width=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.x,2.0))
-  local length=math.max(3.0,safeNumber(car.aabbSize and car.aabbSize.z,4.5))
-  local rawPlannerGrip=clamp(
+
+  -- A model is attempted once per route. Cache failures too, otherwise a
+  -- failed plan would be rebuilt every time another same-model car updates.
+  local cached=state.racingLineTrackPlansByModel[modelKey]
+  if cached then return cached.plan,cached.failure end
+  local entry={built=true,modelId=tostring(modelId or modelKey),
+    width=width,length=length}
+  state.racingLineTrackPlansByModel[modelKey]=entry
+
+  if not route or route.total<35.0 or route.total>30000.0 then
+    entry.failure="TRACK_LENGTH_UNSUPPORTED"
+    return nil,entry.failure
+  end
+
+  -- RacingLine.plan reads only the vehicle footprint from the car object.
+  -- Use an immutable model reference instead of retaining a live car handle.
+  local modelCar={aabbSize={x=width,z=length}}
+  -- Freeze planner limits at this model's first build. Subsequent learning
+  -- in an individual car cannot cause the shared model plan to be rebuilt.
+  local plannerGrip=clamp(
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
       RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
-  -- Quantize grip for path geometry: tiny per-car learning differences must
-  -- not trigger another expensive full-lap dynamic-programming search.
-  local plannerGrip=math.floor(rawPlannerGrip/2.0)*2.0
-  for _,entry in ipairs(state.racingLineTrackCache) do
-    if math.abs(entry.width-width)<0.15 and
-       math.abs(entry.length-length)<0.15 and
-       math.abs(safeNumber(entry.grip,plannerGrip)-plannerGrip)<0.01 then
-      return entry.plan,entry.failure
-    end
-  end
-  -- Use an 8 m target station interval and a hard point cap. The previous
-  -- 6 m / 2400-point full-lap search caused long synchronous spikes on large
-  -- circuits; the swept-body checks still validate every accepted segment.
+  local plannerBrake=clamp(
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+
+  -- Eight-metre stations bound the one-time full-lap planning cost per model.
   local intervals=clamp(math.floor(route.total/8.0+0.5),80,1800)
   local spacing=route.total/intervals
   local plan,failure=RacingLine.plan(
-    route,Geometry.sample,0.0,car,routeBoundsAtSample,
+    route,Geometry.sample,0.0,modelCar,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
     plannerGrip,route.loop==true,6)
-  if plan and plan.blockedDistance==nil then
-    plan.fullTrack=true
-    plan.loop=route.loop==true
-    plan.loopDistance=route.loop and route.total or nil
-    state.racingLineTrackCache[#state.racingLineTrackCache+1]={
-      width=width,length=length,grip=plannerGrip,plan=plan
-    }
-    while #state.racingLineTrackCache>12 do
-      table.remove(state.racingLineTrackCache,1)
-    end
-    H.log("RACE_TRACK_LINE_READY length=%.1f points=%d spacing=%.2f loop=%s grip_bucket=%.1f cache=%d",
-      route.total,plan.count,plan.spacing,tostring(route.loop==true),
-      plannerGrip,#state.racingLineTrackCache)
-    return plan
+
+  if not plan or plan.blockedDistance~=nil then
+    entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
+    H.log("RACE_TRACK_LINE_BUILD_FAILED model=%s reason=%s length=%.1f",
+      entry.modelId,tostring(entry.failure),route.total)
+    return nil,entry.failure
   end
-  local reason=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
-  state.racingLineTrackCache[#state.racingLineTrackCache+1]={
-    width=width,length=length,grip=plannerGrip,plan=nil,failure=reason
-  }
-  while #state.racingLineTrackCache>12 do
-    table.remove(state.racingLineTrackCache,1)
+
+  plan.fullTrack=true
+  plan.loop=route.loop==true
+  plan.loopDistance=route.loop and route.total or nil
+  plan.modelId=entry.modelId
+  plan.plannerGrip=plannerGrip
+  plan.plannerBrake=plannerBrake
+  plan.speedProfile=RacingLine.buildSpeedProfile(
+    plan,plannerGrip,plannerBrake,90.0)
+
+  entry.plan=plan
+  if not plan.speedProfile then
+    entry.failure="SPEED_PROFILE_BUILD_FAILED"
   end
-  H.log("RACE_TRACK_LINE_FALLBACK reason=%s length=%.1f grip_bucket=%.1f",
-    tostring(reason),route.total,plannerGrip)
-  return nil,reason
+
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f",
+    entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
+    width,length,plannerGrip)
+  if plan.speedProfile then
+    H.log("RACE_SPEED_PROFILE_BUILT_ONCE model=%s points=%d spacing=%.2f estimated_lap=%.2f brake=%.2f",
+      entry.modelId,plan.speedProfile.count,plan.speedProfile.spacing,
+      safeNumber(plan.speedProfile.estimatedLapTime),plannerBrake)
+  else
+    H.log("RACE_SPEED_PROFILE_BUILD_FAILED model=%s",entry.modelId)
+  end
+  return plan,entry.failure
 end
 
 local function updateRacingPlan(carIndex,car,p,speed,dt)
@@ -2225,7 +2221,6 @@ function Driver.update(carIndex, car, dt)
   end
 
   p.retireT = p.retireT + dt
-  p.raceSpeedProfileAge=safeNumber(p.raceSpeedProfileAge)+math.max(0,dt or 0)
   if p.retireT >= 2.0 then
     p.retireT = 0
     if physics and physics.preventAIFromRetiring then
