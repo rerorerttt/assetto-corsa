@@ -313,7 +313,7 @@ function VehicleLearning.saveMany(p,values)
     local saved,err=persistModelFile(p.learningFileData,filename)
     if not saved then
       for key,value in pairs(backup) do storage[key]=value end
-      state.dirty=false
+      state.dirty=true
       return false,err
     end
   end
