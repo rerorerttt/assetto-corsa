@@ -50,7 +50,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local margin = 0.22
   local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
   local length = math.min(30000.0, math.max(35.0, horizon or 95.0))
-  local requestedStep = math.max(6.0, spacing or 7.5)
+  local requestedStep = math.max(6.0, spacing or 6.0)
   local divisions=clamp(math.floor(safe(candidateDivisions,6)),3,6)
   local count = math.max(3, math.floor(length / requestedStep + 0.5))
   local step = length / count
@@ -233,7 +233,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       if bodyFitsAt(step*0.5,mid,hx,hz) and
          bodyFitsAt(step,pointB,hx,hz) then
         local clearance=math.min(off1-bounds[2][1],bounds[2][2]-off1)
-        local cost=(off1-off0)^2*0.02+
+        local cost=(off1-off0)^2*0.12+
           0.00008/math.max(0.12,clearance+0.12)+
           stabilityCost(2,off1)
         firstLayer[#firstLayer+1]={a=1,b=j,cost=cost,prev=nil}
@@ -261,21 +261,21 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
             bodyFitsAt(station*step,pointC,bcx,bcz)
           if bodyClear then
           local k=curvature(pointA,pointB,pointC)
-          local reference=math.abs(safe(samples[station].k))
-          local excess=math.max(0,math.abs(k)-math.max(reference*1.05,0.003))
           local second=offA-2.0*offB+offC
           local slope=offC-offB
           local clearance=math.min(offC-bounds[station+1][1],
             bounds[station+1][2]-offC)
           local segmentLength=math.sqrt(
             (pointC.x-pointB.x)^2+(pointC.z-pointB.z)^2)
+          -- Minimise estimated segment time on the actual candidate path.
+          -- Do not penalise curvature merely because it exceeds the noisy
+          -- reference spline: the optimized path itself is the speed authority.
           local estimatedCornerSpeed=clamp(
-            math.sqrt(lateralGrip/math.max(math.abs(k),0.0008)),8.0,90.0)
+            math.sqrt(lateralGrip/math.max(math.abs(k),0.00045)),8.0,90.0)
           local segmentTime=segmentLength/estimatedCornerSpeed
           local extraLength=math.max(0,segmentLength-step)
-          local cost=node.cost+segmentTime*8.0+k*k*45.0+
-            excess*excess*200000.0+second*second*0.18+
-            slope*slope*0.075+extraLength*0.35+
+          local cost=node.cost+segmentTime*14.0+k*k*80.0+
+            second*second*0.65+slope*slope*0.12+extraLength*0.20+
             0.00008/math.max(0.12,clearance+0.12)+
             stabilityCost(station+1,offC)
           local key=node.b*100+c
@@ -305,6 +305,55 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       station=station-1
     end
     offsets[1]=candidateSets[1][1]
+  end
+
+  -- Relax the selected lateral path before deriving curvature. The
+  -- optimizer's discrete candidates can otherwise leave small offset kinks
+  -- that force the steering and speed planners to react to planner noise.
+  -- Every relaxed pass is accepted only if the complete swept body remains
+  -- inside the measured road corridor.
+  local function relaxedOffsets(source)
+    local result={}
+    if loopPlan==true then
+      local unique=n-1
+      for i=1,unique do
+        local previous=i==1 and unique or i-1
+        local following=i==unique and 1 or i+1
+        local desired=source[previous]*0.22+
+          source[i]*0.56+source[following]*0.22
+        result[i]=clamp(desired,bounds[i][1],bounds[i][2])
+      end
+      result[n]=result[1]
+    else
+      result[1]=source[1]
+      result[n]=source[n]
+      for i=2,n-1 do
+        local desired=source[i-1]*0.22+
+          source[i]*0.56+source[i+1]*0.22
+        result[i]=clamp(desired,bounds[i][1],bounds[i][2])
+      end
+    end
+    return result
+  end
+  local function relaxedPathFits(candidateOffsets)
+    local candidatePoints={}
+    for i=1,n do
+      candidatePoints[i]=pointAt(samples[i],candidateOffsets[i])
+    end
+    for i=1,n-1 do
+      local a,b=candidatePoints[i],candidatePoints[i+1]
+      local hx,hz=b.x-a.x,b.z-a.z
+      local mid={x=(a.x+b.x)*0.5,z=(a.z+b.z)*0.5}
+      if not bodyFitsAt((i-0.5)*step,mid,hx,hz) or
+         not bodyFitsAt(i*step,b,hx,hz) then
+        return false
+      end
+    end
+    return true
+  end
+  for _=1,2 do
+    local candidate=relaxedOffsets(offsets)
+    if relaxedPathFits(candidate) then offsets=candidate else break end
   end
 
   local points = {}
@@ -360,6 +409,105 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     loopDistance = loopPlan == true and length or nil,
     blockedDistance = blockedDistance
   }
+end
+
+-- Build a complete-lap speed envelope from the curvature of the exact
+-- racing path that the steering controller follows. The backward pass carries
+-- each corner's braking constraint upstream instead of reacting independently
+-- to every small local bend.
+function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
+  if not plan or not plan.curvature or not plan.count or plan.count<2 then
+    return nil
+  end
+  local loop=plan.loop==true
+  local count=loop and plan.count-1 or plan.count
+  if count<2 then return nil end
+  local spacing=math.max(0.1,safe(plan.spacing,6.0))
+  local lateral=clamp(safe(lateralGrip,12.0)*0.97,5.0,19.5)
+  local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
+  local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
+  local profile={
+    speed={},curvature={},count=count,spacing=spacing,
+    loop=loop,loopDistance=loop and safe(plan.loopDistance,plan.horizon) or nil,
+    horizon=safe(plan.horizon)
+  }
+
+  for i=1,count do
+    local previous=i-1
+    local following=i+1
+    if loop then
+      if previous<1 then previous=count end
+      if following>count then following=1 end
+    else
+      previous=math.max(1,previous)
+      following=math.min(count,following)
+    end
+    local k0=math.abs(safe(plan.curvature[previous]))
+    local k1=math.abs(safe(plan.curvature[i]))
+    local k2=math.abs(safe(plan.curvature[following]))
+    local k=(k0+2.0*k1+k2)*0.25
+    profile.curvature[i]=k
+    local curveSpeed=k>0.00025 and math.sqrt(lateral/k) or top
+    profile.speed[i]=math.min(top,curveSpeed)
+  end
+
+  -- A combined tyre-force envelope leaves braking authority while cornering.
+  -- A 0.97 lateral utilisation cap retains a useful longitudinal reserve.
+  local function availableBrake(index)
+    local speed=profile.speed[index]
+    local lateralDemand=speed*speed*profile.curvature[index]
+    local remaining=math.sqrt(math.max(0,
+      lateral*lateral-lateralDemand*lateralDemand))
+    return math.max(1.0,math.min(braking,remaining))
+  end
+
+  if loop then
+    -- Iterate around the seam so a corner just after start/finish constrains
+    -- the approach to it exactly like every other corner on the lap.
+    for _=1,3 do
+      for i=count,1,-1 do
+        local nextIndex=i==count and 1 or i+1
+        local decel=availableBrake(i)
+        local allowed=math.sqrt(profile.speed[nextIndex]^2+
+          2.0*decel*spacing)
+        if allowed<profile.speed[i] then profile.speed[i]=allowed end
+      end
+    end
+  else
+    for i=count-1,1,-1 do
+      local decel=availableBrake(i)
+      local allowed=math.sqrt(profile.speed[i+1]^2+
+        2.0*decel*spacing)
+      if allowed<profile.speed[i] then profile.speed[i]=allowed end
+    end
+  end
+  return profile
+end
+
+function RacingLine.sampleSpeed(profile,distance)
+  if not profile or not profile.speed or profile.count<2 then return nil end
+  distance=safe(distance)
+  if profile.loop then
+    local total=math.max(1e-6,safe(profile.loopDistance,profile.horizon))
+    distance=((distance%total)+total)%total
+  elseif distance<0 or distance>profile.horizon then
+    return nil
+  end
+  local position=distance/profile.spacing
+  local base=math.floor(position)
+  local t=position-base
+  local index=base+1
+  local nextIndex=index+1
+  if profile.loop then
+    index=((index-1)%profile.count)+1
+    nextIndex=(index%profile.count)+1
+  else
+    index=clamp(index,1,profile.count)
+    nextIndex=math.min(profile.count,index+1)
+  end
+  local a,b=profile.speed[index],profile.speed[nextIndex]
+  local ka,kb=profile.curvature[index],profile.curvature[nextIndex]
+  return a+(b-a)*t,ka+(kb-ka)*t,index
 end
 
 function RacingLine.sample(plan, distance)
