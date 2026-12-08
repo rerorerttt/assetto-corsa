@@ -1013,11 +1013,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if wheelspinState~=p.wheelspinState then
     p.wheelspinState=wheelspinState
     if H and H.log then
-      H.log("VEHICLE_LIMIT_STATE id=%d model=%s wheelspin=%s slip=%.3f risk=%.3f oversteer=%.3f body_slip_deg=%.1f rear_slip_deg=%.1f front_slip_deg=%.1f",
+      H.log("VEHICLE_LIMIT_STATE id=%d model=%s drive=%d wheelspin=%s slip=%.3f front=%.3f rear=%.3f risk=%.3f oversteer=%.3f body_slip_deg=%.1f rear_slip_deg=%.1f front_slip_deg=%.1f",
         math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-        wheelspinState,wheelSlipNow,safeNumber(p.wheelspinRisk),
-        safeNumber(p.oversteerRisk),math.deg(bodySlipForRisk),
-        math.deg(rearSlipForRisk),math.deg(frontSlipForRisk))
+        math.floor(safeNumber(p.tractionType,-1)),wheelspinState,wheelSlipNow,
+        safeNumber(p.frontWheelSlipRatio),safeNumber(p.rearWheelSlipRatio),
+        safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk),
+        math.deg(bodySlipForRisk),math.deg(rearSlipForRisk),
+        math.deg(frontSlipForRisk))
     end
   end
   local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
@@ -2358,10 +2360,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
 end
 
 local function readWheelSlip(car, p)
-  -- Prefer CSP's longitudinal tyre slip ratio. Wheel-to-body speed difference
-  -- is retained for diagnostics only: it also changes naturally between inner
-  -- and outer wheels in a corner and must not independently cut engine torque.
-  local maxRatio=0
+  -- Read the slip ratio from the driven axle, not the largest value on any
+  -- wheel. A non-driven tyre's speed variation must not be mistaken for engine
+  -- wheelspin; CSP tractionType is 0=RWD, 1=FWD, 2/3=AWD.
+  local frontRatio,rearRatio=0,0
   local maxNormalizedDifference=0
   local hasSlipRatio=false
   local wheels=car and car.wheels
@@ -2371,7 +2373,12 @@ local function readWheelSlip(car, p)
       if wheel then
         if type(wheel.slipRatio)=="number" then
           hasSlipRatio=true
-          maxRatio=math.max(maxRatio,safeNumber(wheel.slipRatio))
+          local ratio=math.max(0,safeNumber(wheel.slipRatio))
+          if i<2 then
+            frontRatio=math.max(frontRatio,ratio)
+          else
+            rearRatio=math.max(rearRatio,ratio)
+          end
         end
         local speedDiff=safeNumber(wheel.speedDifference)
         local normalizedDiff=speedDiff/math.max(3.0,safeNumber(car.speedMs))
@@ -2379,12 +2386,23 @@ local function readWheelSlip(car, p)
       end
     end
   end
-  p.wheelSlipRatio=math.max(0,maxRatio)
+  local tractionType=type(car and car.tractionType)=="number" and
+    car.tractionType or safeNumber(p.tractionType,-1)
+  p.tractionType=tractionType
+  p.frontWheelSlipRatio=frontRatio
+  p.rearWheelSlipRatio=rearRatio
+  local drivenRatio
+  if tractionType==0 then
+    drivenRatio=rearRatio
+  elseif tractionType==1 then
+    drivenRatio=frontRatio
+  else
+    drivenRatio=math.max(frontRatio,rearRatio)
+  end
+  p.wheelSlipRatio=math.max(0,drivenRatio)
   p.wheelSlipSpeedDifference=math.max(0,maxNormalizedDifference)
-  -- Wheel-to-body speed differences are not longitudinal tyre slip:
-  -- they also occur naturally between inner and outer wheels in a corner.
-  -- If CSP does not expose slipRatio, keep the diagnostic value but do not
-  -- let it cut engine torque.
+  -- If CSP does not expose slipRatio, retain the speed-difference diagnostic
+  -- but do not let it cut torque: it also changes naturally around corners.
   p.wheelSlip=hasSlipRatio and p.wheelSlipRatio or 0
   return p.wheelSlip
 end
