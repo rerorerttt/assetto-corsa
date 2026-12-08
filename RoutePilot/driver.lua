@@ -376,12 +376,22 @@ local function planTargetSpeed(p,speed)
   p.speedLimitCurveSpeed=-1
 
   if p.racingPlanBlockedDistance then
-    local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
+    -- blockedDistance is measured from the plan's origin. Convert it to the
+    -- car's current station before computing stopping room; otherwise a
+    -- retained local plan would keep reporting stale distance as the car moves.
+    local blockedDistance=math.max(0,safeNumber(p.racingPlanBlockedDistance))
+    if p.racingPlan and not p.racingPlanGlobal and
+        p.racingPlanStartProgress~=nil then
+      local planAdvance=math.max(0,routeGap(
+        p.racingPlanStartProgress,p.routeProgress))
+      blockedDistance=math.max(0,blockedDistance-planAdvance)
+    end
+    local stoppingRoom=math.max(0,blockedDistance-10.0)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
     if corridorSpeed<target then
       target=corridorSpeed
       p.speedLimitSource="BLOCKED_CORRIDOR"
-      p.speedLimitDistance=p.racingPlanBlockedDistance
+      p.speedLimitDistance=blockedDistance
     end
   end
 
@@ -1203,10 +1213,6 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanTrafficBlockedDistance=nil
   p.racingPlanBlockedDistance=p.racingPlan and
     p.racingPlan.blockedDistance or nil
-  if reusedPreviousPlan and p.racingPlanBlockedDistance~=nil then
-    p.racingPlanBlockedDistance=math.max(0,
-      p.racingPlanBlockedDistance-previousAdvance)
-  end
   if reusedPreviousPlan and (not p.racingPlanReuseActive or
       p.racingPlanReuseReason~=originalFailure) then
     H.log("RACE_PLAN_REUSE id=%d reason=%s remaining=%.1f blocked_room=%.1f",
