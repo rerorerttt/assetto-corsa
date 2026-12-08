@@ -209,6 +209,20 @@ local function refreshRouteMetrics()
      state.routeMetricLoop == state.loopRoute then return end
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
+  local previousTrackKey=state.performanceTrackKey
+  state.performanceTrackKey=buildLearningTrackKey()
+  if previousTrackKey~=state.performanceTrackKey then
+    if H and H.log then
+      H.log("MODEL_PROFILE_TRACK_CHANGED previous=%s current=%s",
+        tostring(previousTrackKey),tostring(state.performanceTrackKey))
+    end
+    for _,p in pairs(state.p or {}) do
+      p.performanceTrialActive=false
+      p.learningStore=nil
+      p.learningProfileKey=nil
+      p.learningTrackKey=nil
+    end
+  end
   buildTrackAnalysis()
   state.racingLineTrackPlansByModel = {}
   state.routeMetricCount = #state.nodes
@@ -1252,6 +1266,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
   local wheelspinStart=clamp(
     safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+  local previousWheelspinStart=wheelspinStart
   -- Learn how much driven-wheel slip this particular vehicle can sustain.
   -- Clean, stable acceleration raises the tolerated window; slip combined
   -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
@@ -1265,6 +1280,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
   end
   p.wheelspinSlipStart=wheelspinStart
+  if math.abs(wheelspinStart-previousWheelspinStart)>=0.004 then
+    p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
+  end
   -- Wheel-slip tolerance depends on tyres, temperature and surface.
   -- Learn it during this session only; do not carry a single session's value
   -- into the next launch.
@@ -1365,6 +1383,7 @@ local function filterSteering(p, target, dt)
   local steerRate=clamp(
     safeNumber(p.steerRateCapability,CFG.STEER_RATE),
     CFG.STEER_RATE,math.min(12.0,CFG.STEER_RATE*2.5))
+  local previousSteerRate=steerRate
   local trackingDemand=math.abs(safeNumber(p.headingError))>0.025 or
     math.abs(safeNumber(p.crossTrackError))>0.35 or
     math.abs(safeNumber(p.rawSteer))>0.55
@@ -1384,6 +1403,9 @@ local function filterSteering(p, target, dt)
     steerRate=math.max(CFG.STEER_RATE,steerRate-dt*3.0)
   end
   p.steerRateCapability=steerRate
+  if math.abs(steerRate-previousSteerRate)>=0.04 then
+    p.steerRateLearningSamples=safeNumber(p.steerRateLearningSamples)+1
+  end
   local maxChange=steerRate*dt*
     ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
