@@ -115,7 +115,7 @@ local function createRacePerfLogger()
   if ok then
     racePerfLogger=result
     pcall(racePerfLogger.log,racePerfLogger,
-      "RACE_PERF_PROBE_BEGIN build=1.17 base=1.16 controls=OBSERVE_ONLY")
+      "RACE_PERF_PROBE_BEGIN build=1.18 base=1.17-PROBE controls=ACTIVE_CONTROL")
     pcall(racePerfLogger.flush,racePerfLogger)
   end
   return racePerfLogger~=nil
