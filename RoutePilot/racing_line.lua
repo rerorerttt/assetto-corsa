@@ -274,7 +274,11 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
             math.sqrt(lateralGrip/math.max(math.abs(k),0.00045)),8.0,90.0)
           local segmentTime=segmentLength/estimatedCornerSpeed
           local extraLength=math.max(0,segmentLength-step)
-          local cost=node.cost+segmentTime*14.0+k*k*80.0+
+          -- A small local bend should not be followed just because the
+          -- reference spline wiggles. Make sustained radius improvement
+          -- materially cheaper than tracing those tiny direction changes.
+          -- Road/body clearance remains a hard constraint in bodyFitsAt().
+          local cost=node.cost+segmentTime*14.0+k*k*2500.0+
             second*second*0.65+slope*slope*0.12+extraLength*0.20+
             0.00008/math.max(0.12,clearance+0.12)+
             stabilityCost(station+1,offC)
@@ -351,9 +355,17 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     end
     return true
   end
-  for _=1,2 do
+  -- Repeatedly relax small lateral kinks into a longer-radius chord. Each
+  -- pass is still checked against the complete swept vehicle footprint;
+  -- stop immediately when another smoothing step would leave the road.
+  local smoothingPasses=5
+  for _=1,smoothingPasses do
     local candidate=relaxedOffsets(offsets)
-    if relaxedPathFits(candidate) then offsets=candidate else break end
+    if relaxedPathFits(candidate) then
+      offsets=candidate
+    else
+      break
+    end
   end
 
   local points = {}
