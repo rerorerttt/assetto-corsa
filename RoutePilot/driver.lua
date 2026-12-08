@@ -261,13 +261,15 @@ local function newPersonality(carIndex, car)
     segIdx = 1, cruiseSpeed = math.huge,
     -- Begin with the configured nominal braking value, not an optimistic
     -- common 1.20x guess. The first valid brake event learns this car's limit.
-    brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5)*0.70,4.5,8.5),
+    brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5)*0.82,5.0,9.5),
     brakeConfidence = 0.0, brakeLearningSamples = 0,
     brakeLearningWindow = nil, brakeWindowLatched = false,
     accelEstimate = 4.0, accelBands = {}, accelBandSamples = {},
     accelLearningWindow = nil,
     steerCurvaturePerInput = 1.0 / math.max(1.0,safeNumber(CFG.CURVATURE_STEER_GAIN,4.5)),
     steerResponseSamples = 0, steerResponseConfidence = 0.0,
+    steerRateCapability = safeNumber(CFG.STEER_RATE,4.5),
+    steerRateLearningSamples = 0,
     oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     wheelspinSlipStart = RACE_PACE.TC_SLIP_START,
     wheelspinLearningSamples = 0,
@@ -312,12 +314,13 @@ local function newPersonality(carIndex, car)
     if attachOK then
       local accelSamples=0
       for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples[i]) end
-      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d wheelspin_start=%.3f",
+      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
         carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey or "NO_STORAGE"),
         loaded and 1 or 0,math.floor(accelSamples),
         math.floor(safeNumber(p.brakeLearningSamples)),
         math.floor(safeNumber(p.steerResponseSamples)),
         math.floor(safeNumber(p.lateralGripSamples)),
+        safeNumber(p.steerRateCapability,CFG.STEER_RATE),
         safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START))
     else
       H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s",
@@ -406,9 +409,14 @@ local function readVehicleDynamics(car, p, dt)
   local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
   local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
   local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
-  -- Learn each vehicle’s usable lateral limit from actual tyre loading.
-  -- A clean, settled corner raises the estimate; sustained tyre/body slip
-  -- identifies a real limit and lowers an over-optimistic prior.
+  -- Calibrate the vehicle in clean operating windows. Each accepted sample is
+  -- tied to the actual control command and measured vehicle response; a single
+  -- noisy frame can never redefine a performance limit.
+  local previousSpeed=p.previousSpeed
+  local brakeCommand=clamp(safeNumber(p.brake),0,1)
+
+  -- Lateral envelope: raise the estimate from stable loaded corners, lower it
+  -- only after sustained tyre/body slip proves the previous limit was too high.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local lateralSlipActive=combinedSlip>math.rad(10.0)
   if lateralSlipActive then
@@ -419,32 +427,48 @@ local function readVehicleDynamics(car, p, dt)
   end
 
   local cleanCorner=speed>10.0 and math.abs(safeNumber(p.steer))>0.06 and
-    safeNumber(p.brake)<0.15 and p.lateralAccel>3.0 and
+    brakeCommand<0.15 and p.lateralAccel>4.0 and
     combinedSlip<math.rad(8.0) and
     math.abs(safeNumber(p.wheelSlip))<0.22 and
-    safeNumber(p.oversteerRisk)<0.18
+    safeNumber(p.oversteerRisk)<0.20
+  local gripSample=false
   if cleanCorner then
-    p.lateralGripSamples=safeNumber(p.lateralGripSamples)+1
-    local observedLimit=clamp(p.lateralAccel*1.14,7.5,20.0)
-    if observedLimit>grip then
-      grip=lerp(grip,observedLimit,clamp(dt*0.75,0.005,0.04))
+    p.lateralGripSampleTimer=safeNumber(p.lateralGripSampleTimer)+dt
+    if p.lateralGripSampleTimer>=0.10 then
+      p.lateralGripSampleTimer=p.lateralGripSampleTimer-0.10
+      p.lateralGripSamples=safeNumber(p.lateralGripSamples)+1
+      gripSample=true
+      -- The planner normally uses about 95% of the capability. Recover the
+      -- inferred limit from the force actually achieved, with a small margin.
+      local observedLimit=clamp(p.lateralAccel/0.93,7.5,20.0)
+      if observedLimit>grip then
+        grip=lerp(grip,observedLimit,clamp(dt*1.0,0.01,0.05))
+      end
     end
   elseif speed>10.0 and lateralSlipActive and
-      p.lateralGripSlipTime>=0.18 and p.lateralAccel>4.0 then
+      p.lateralGripSlipTime>=0.20 and p.lateralAccel>4.0 then
+    p.lateralGripSampleTimer=0
     p.lateralGripSamples=safeNumber(p.lateralGripSamples)+1
-    local observedLimit=clamp(p.lateralAccel*1.08,7.5,grip)
+    gripSample=true
+    -- A confirmed stability loss is a stronger signal than a clean corner:
+    -- set the usable operating boundary below the observed breakaway load.
+    local observedLimit=clamp(p.lateralAccel/1.06,7.5,grip)
     if observedLimit<grip then
-      grip=lerp(grip,observedLimit,clamp(dt*1.8,0.01,0.08))
+      grip=lerp(grip,observedLimit,clamp(dt*2.2,0.02,0.10))
     end
+  else
+    p.lateralGripSampleTimer=0
   end
-  if VehicleLearning and p.learningStore and p.lateralGripSamples>0 and
-      math.abs(grip-safeNumber(p.lateralGripPersisted))>=0.25 then
+
+  if VehicleLearning and p.learningStore and gripSample and
+      p.lateralGripSamples>=8 and
+      math.abs(grip-safeNumber(p.lateralGripPersisted,grip))>=0.20 then
     local saved=VehicleLearning.save(p,"grip",grip)
     if saved then
       p.lateralGripPersisted=grip
       VehicleLearning.save(p,"grip_n",p.lateralGripSamples)
       if H and H.log then
-        H.log("LATERAL_CAPABILITY_LEARNED id=%d model=%s limit=%.2f slip_deg=%.1f stable_samples=%d",
+        H.log("RACE_LIMIT_LEARNED channel=LATERAL id=%d model=%s limit=%.2f slip_deg=%.1f samples=%d",
           math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
           grip,math.deg(combinedSlip),
           math.floor(safeNumber(p.lateralGripSamples)))
@@ -452,19 +476,15 @@ local function readVehicleDynamics(car, p, dt)
     end
   end
 
-  -- Learn braking capability on the first usable brake event. A short window
-  -- suppresses frame-to-frame speed noise and estimates the full-pedal limit
-  -- from the actual deceleration divided by the average brake command.
-  local previousSpeed=p.previousSpeed
-  local brakeCommand=clamp(safeNumber(p.brake),0,1)
   if previousSpeed~=nil and dt>0.002 then
-    -- A brake sample is a time window, not a single-frame speed delta. Only
-    -- clean, mostly straight braking at meaningful pedal pressure is eligible.
+    -- Brake capability is estimated from a multi-frame pressure/deceleration
+    -- window on a nearly straight section. The estimate is normalized to
+    -- full pedal, then used by the complete-lap backward braking pass.
     if brakeCommand<0.08 then
       p.brakeWindowLatched=false
       p.brakeLearningWindow=nil
     elseif not p.brakeWindowLatched and
-        (brakeCommand>=0.35 or p.brakeLearningWindow~=nil) then
+        (brakeCommand>=0.30 or p.brakeLearningWindow~=nil) then
       local window=p.brakeLearningWindow
       if not window then
         window={startSpeed=previousSpeed,elapsed=0,brakeIntegral=0,
@@ -482,47 +502,46 @@ local function readVehicleDynamics(car, p, dt)
       end
       window.samples=window.samples+1
 
-      if window.elapsed>=0.16 and window.samples>=6 then
+      if window.elapsed>=0.14 and window.samples>=6 then
         local averageCommand=window.brakeIntegral/window.elapsed
         local averageLateral=window.lateralIntegral/window.elapsed
         local measuredDecel=(window.startSpeed-speed)/window.elapsed
         local averageLongitudinal=window.longitudinalIntegral/window.elapsed
-        if averageLateral<4.5 and averageCommand>=0.40 and
+        if averageLateral<4.5 and averageCommand>=0.30 and
             measuredDecel>=0.80 and measuredDecel<=20.0 then
           local deceleration=measuredDecel
           if averageLongitudinal>0.3 and
               math.abs(averageLongitudinal-measuredDecel)<
-                math.max(2.0,measuredDecel*0.45) then
+                math.max(1.5,measuredDecel*0.40) then
             deceleration=(measuredDecel+averageLongitudinal)*0.5
           end
           local estimate=clamp(
-            (deceleration-0.20)/math.max(0.35,averageCommand),4.0,18.0)
+            (deceleration-0.20)/math.max(0.30,averageCommand),3.5,20.0)
           local previous=clamp(
-            safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),4.0,18.0)
+            safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,20.0)
           local firstSample=safeNumber(p.brakeLearningSamples)==0
-          local alpha=firstSample and 0.60 or
-            (estimate<previous and 0.25 or 0.12)
+          local alpha=firstSample and 0.65 or
+            (estimate<previous and 0.28 or 0.12)
           p.brakeAccelEstimate=lerp(previous,estimate,alpha)
           p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
           p.brakeConfidence=math.min(1.0,
             safeNumber(p.brakeConfidence)+(firstSample and 0.35 or 0.15))
-          if VehicleLearning then
+          if VehicleLearning and p.learningStore then
             VehicleLearning.save(p,"brake",p.brakeAccelEstimate)
             VehicleLearning.save(p,"brake_n",p.brakeLearningSamples)
           end
           if H and H.log then
-            H.log("BRAKE_CAPABILITY_LEARNED id=%d model=%s command=%.3f decel=%.2f accel_g=%.2f lateral=%.2f estimate=%.2f confidence=%.2f sample=%d",
+            H.log("RACE_LIMIT_LEARNED channel=BRAKE id=%d model=%s pedal=%.3f measured=%.2f full_pedal=%.2f confidence=%.2f samples=%d",
               math.floor(safeNumber(p.carIndex,-1)),
               tostring(p.modelId or "UNKNOWN"),averageCommand,
-              measuredDecel,averageLongitudinal,averageLateral,
-              p.brakeAccelEstimate,p.brakeConfidence,
+              measuredDecel,p.brakeAccelEstimate,p.brakeConfidence,
               math.floor(safeNumber(p.brakeLearningSamples)))
           end
         elseif H and H.log then
           local reason=averageLateral>=4.5 and "LATERAL_LOAD" or
-            (averageCommand<0.40 and "BRAKE_COMMAND_TOO_LOW" or
+            (averageCommand<0.30 and "BRAKE_PRESSURE_LOW" or
             (measuredDecel<0.80 and "WEAK_DECEL" or "INVALID_DECEL"))
-          H.log("BRAKE_CAPABILITY_REJECTED id=%d model=%s reason=%s command=%.3f decel=%.2f lateral=%.2f",
+          H.log("BRAKE_CAPABILITY_REJECTED id=%d model=%s reason=%s pedal=%.3f decel=%.2f lateral=%.2f",
             math.floor(safeNumber(p.carIndex,-1)),
             tostring(p.modelId or "UNKNOWN"),reason,averageCommand,
             measuredDecel,averageLateral)
@@ -537,53 +556,70 @@ local function readVehicleDynamics(car, p, dt)
       end
     end
 
-    -- Learn a speed-dependent full-throttle acceleration curve. A sample is
-    -- accepted only on a stable straight with no brake, no TC intervention,
-    -- low tyre slip and no sustained yaw/body instability.
-    local band=VehicleLearning and VehicleLearning.speedBand(speed) or nil
-    local accelEligible=band~=nil and speed>2.0 and
-      safeNumber(p.gas)>=0.88 and safeNumber(p.gasDemand)>=0.90 and
-      safeNumber(p.tractionScale,1.0)>=0.95 and brakeCommand<0.08 and
-      p.lateralAccel<3.0 and combinedSlip<math.rad(7.0) and
-      safeNumber(p.wheelSlip)<0.20 and
-      safeNumber(p.oversteerRisk)<0.18 and
-      math.abs(safeNumber(p.steer))<0.16
+    -- Measure maximum straight-line acceleration under full throttle. A
+    -- window can cross a speed-band boundary; it is assigned by mean speed
+    -- after measurement, so bins cannot silently reset the first test.
+    local accelEligible=speed>2.0 and
+      safeNumber(p.gas)>=0.94 and safeNumber(p.gasDemand)>=0.96 and
+      safeNumber(p.tractionScale,1.0)>=0.96 and brakeCommand<0.06 and
+      p.lateralAccel<2.8 and combinedSlip<math.rad(7.0) and
+      safeNumber(p.wheelSlip)<0.18 and
+      safeNumber(p.oversteerRisk)<0.16 and
+      math.abs(safeNumber(p.steer))<0.14 and
+      math.abs(safeNumber(p.pathCurvature))<0.0018
     if accelEligible then
       local window=p.accelLearningWindow
-      if not window or window.band~=band then
-        window={band=band,startSpeed=previousSpeed,elapsed=0,samples=0}
+      if not window then
+        window={startSpeed=previousSpeed,elapsed=0,
+          longitudinalIntegral=0,samples=0}
       end
       window.elapsed=window.elapsed+dt
       window.samples=window.samples+1
-      if window.elapsed>=0.24 and window.samples>=7 then
+      local longitudinalG=acceleration and acceleration.z
+      if type(longitudinalG)=="number" and longitudinalG==longitudinalG and
+          longitudinalG~=math.huge and longitudinalG~=-math.huge then
+        window.longitudinalIntegral=window.longitudinalIntegral+
+          math.max(0,longitudinalG*9.80665)*dt
+      end
+      if window.elapsed>=0.30 and window.samples>=7 then
         local measured=(speed-window.startSpeed)/window.elapsed
+        local averageLongitudinal=window.longitudinalIntegral/window.elapsed
+        if averageLongitudinal>0.25 and
+            math.abs(averageLongitudinal-measured)<
+              math.max(1.5,measured*0.45) then
+          measured=(measured+averageLongitudinal)*0.5
+        end
         if measured>=0.25 and measured<=12.0 then
+          local meanSpeed=(window.startSpeed+speed)*0.5
+          local band=VehicleLearning and VehicleLearning.speedBand(meanSpeed) or 1
           local old=safeNumber(p.accelBands[band])
           local samples=safeNumber(p.accelBandSamples[band])
-          local alpha=old<=0 and 0.55 or
-            (measured<old and 0.30 or 0.16)
-          local estimate=old<=0 and measured or lerp(old,measured,alpha)
+          -- Full-throttle observations approach the measured maximum. A
+          -- capability that falls is corrected faster than one that rises.
+          local estimate=measured*0.98
+          local alpha=old<=0 and 0.60 or
+            (estimate<old and 0.28 or 0.12)
+          estimate=old<=0 and estimate or lerp(old,estimate,alpha)
           p.accelBands[band]=estimate
           p.accelBandSamples[band]=samples+1
           p.accelEstimate=estimate
-          if VehicleLearning then
+          if VehicleLearning and p.learningStore then
             VehicleLearning.save(p,"accel_"..band,estimate)
             VehicleLearning.save(p,"accel_n_"..band,samples+1)
           end
           if H and H.log then
-            H.log("ACCEL_CAPABILITY_LEARNED id=%d model=%s band=%d speed=%.1f command=%.2f measured=%.2f estimate=%.2f confidence=%.2f sample=%d",
+            H.log("RACE_LIMIT_LEARNED channel=ACCEL id=%d model=%s band=%d mean_speed=%.1f measured=%.2f usable=%.2f samples=%d",
               math.floor(safeNumber(p.carIndex,-1)),
-              tostring(p.modelId or "UNKNOWN"),band,speed,
-              safeNumber(p.gas),measured,estimate,
-              math.min(1.0,(samples+1)/4.0),math.floor(samples+1))
+              tostring(p.modelId or "UNKNOWN"),band,meanSpeed,
+              measured,estimate,math.floor(samples+1))
           end
         elseif H and H.log then
-          H.log("ACCEL_CAPABILITY_REJECTED id=%d model=%s band=%d measured=%.2f",
+          H.log("ACCEL_CAPABILITY_REJECTED id=%d model=%s measured=%.2f",
             math.floor(safeNumber(p.carIndex,-1)),
-            tostring(p.modelId or "UNKNOWN"),band,measured)
+            tostring(p.modelId or "UNKNOWN"),measured)
         end
         p.accelLearningWindow=nil
-      elseif window.elapsed>0.55 then
+      elseif window.elapsed>0.65 then
         p.accelLearningWindow=nil
       else
         p.accelLearningWindow=window
@@ -592,8 +628,33 @@ local function readVehicleDynamics(car, p, dt)
       p.accelLearningWindow=nil
     end
   end
+
   if VehicleLearning then
     p.accelEstimate=VehicleLearning.accelerationFor(p,speed)
+  end
+
+  -- A compact live report makes it possible to distinguish a loaded profile
+  -- from a vehicle which has not yet produced valid samples.
+  p.learningStatusTimer=safeNumber(p.learningStatusTimer)+math.max(0,dt)
+  if p.learningStatusTimer>=2.0 then
+    p.learningStatusTimer=p.learningStatusTimer-2.0
+    if H and H.log then
+      H.log("VEHICLE_PERFORMANCE_ENVELOPE id=%d model=%s accel=%.2f/%.2f/%.2f/%.2f/%.2f/%.2f brake=%.2f grip=%.2f steer_gain=%.4f steer_rate=%.2f slip_limit=%.3f accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d",
+        math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+        safeNumber(p.accelBands[1]),safeNumber(p.accelBands[2]),
+        safeNumber(p.accelBands[3]),safeNumber(p.accelBands[4]),
+        safeNumber(p.accelBands[5]),safeNumber(p.accelBands[6]),
+        safeNumber(p.brakeAccelEstimate),safeNumber(grip),
+        safeNumber(p.steerCurvaturePerInput),
+        safeNumber(p.steerRateCapability,CFG.STEER_RATE),
+        safeNumber(p.wheelspinSlipStart),
+        math.floor((safeNumber(p.accelBandSamples[1])+safeNumber(p.accelBandSamples[2])+
+          safeNumber(p.accelBandSamples[3])+safeNumber(p.accelBandSamples[4])+
+          safeNumber(p.accelBandSamples[5])+safeNumber(p.accelBandSamples[6]))),
+        math.floor(safeNumber(p.brakeLearningSamples)),
+        math.floor(safeNumber(p.steerResponseSamples)),
+        math.floor(safeNumber(p.lateralGripSamples)))
+    end
   end
 
   -- Identify each car's steering authority from clean, settled cornering.
@@ -606,8 +667,10 @@ local function readVehicleDynamics(car, p, dt)
   local bodySlipForSteer=math.abs(safeNumber(p.slipAngle))
   local tireSlipForSteer=math.max(frontSlipForSteer,rearSlipForSteer)
   local steerCommand=math.abs(safeNumber(p.steer))
+  local steerLearningGripCeiling=math.max(14.0,
+    safeNumber(p.lateralAccelLimit,14.0)*0.92)
   if speed>12.0 and steerCommand>0.07 and brakeCommand<0.15 and
-      p.lateralAccel>1.0 and p.lateralAccel<14.0 and
+      p.lateralAccel>1.0 and p.lateralAccel<steerLearningGripCeiling and
       bodySlipForSteer<0.13 and tireSlipForSteer<math.rad(12.0) and
       safeNumber(p.wheelSlip)<0.30 then
     local response=math.abs(measuredYaw)/math.max(8.0,speed)/steerCommand
@@ -630,7 +693,7 @@ local function readVehicleDynamics(car, p, dt)
         end
       end
       if H and H.log and (samples==1 or samples%30==0) then
-        H.log("STEER_RESPONSE_LEARNED id=%d model=%s response=%.4f samples=%d confidence=%.2f slip=%.2f speed=%.1f",
+        H.log("RACE_LIMIT_LEARNED channel=STEER id=%d model=%s response=%.4f samples=%d confidence=%.2f body_slip_deg=%.2f speed=%.1f",
           math.floor(safeNumber(p.carIndex,-1)),
           tostring(p.modelId or "UNKNOWN"),p.steerCurvaturePerInput,
           samples,p.steerResponseConfidence,math.deg(bodySlipForSteer),speed)
@@ -705,8 +768,10 @@ local function planTargetSpeed(p,speed)
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
+  -- Use a small reserve below the observed full-pedal limit so braking
+  -- starts from the actual measured capability without planning at the cliff.
   local brakeAccel=clamp(
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)*0.94,3.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   p.speedLimitSource="NONE"
   p.speedLimitDistance=-1
@@ -1247,9 +1312,38 @@ local function filterSteering(p, target, dt)
   if emergencyActive then
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
-  local maxChange=CFG.STEER_RATE*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
   local requestedChange=p.steerFiltered-p.steer
+  local steerRate=clamp(
+    safeNumber(p.steerRateCapability,CFG.STEER_RATE),
+    CFG.STEER_RATE,math.min(12.0,CFG.STEER_RATE*2.5))
+  local trackingDemand=math.abs(safeNumber(p.headingError))>0.025 or
+    math.abs(safeNumber(p.crossTrackError))>0.35 or
+    math.abs(safeNumber(p.rawSteer))>0.55
+  local grip=math.max(7.5,safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL))
+  local stableHeadroom=safeNumber(p.lateralAccel)<grip*0.92 and
+    safeNumber(p.oversteerRisk)<0.20
+  if math.abs(requestedChange)>steerRate*dt*0.92 and
+      trackingDemand and stableHeadroom then
+    -- Steering slew was the limiting factor while the tyres still had grip.
+    steerRate=math.min(12.0,steerRate+dt*1.8)
+  elseif safeNumber(p.oversteerRisk)>0.32 or
+      safeNumber(p.lateralAccel)>grip*0.97 then
+    -- Back away from an aggressive steering slew when the car approaches
+    -- breakaway; this does not reduce the absolute steering range.
+    steerRate=math.max(CFG.STEER_RATE,steerRate-dt*2.5)
+  end
+  p.steerRateCapability=steerRate
+  if VehicleLearning and p.learningStore and
+      math.abs(steerRate-safeNumber(p.steerRatePersisted,CFG.STEER_RATE))>=0.20 then
+    local saved=VehicleLearning.save(p,"steer_rate",steerRate)
+    if saved then
+      p.steerRatePersisted=steerRate
+      p.steerRateLearningSamples=safeNumber(p.steerRateLearningSamples)+1
+      VehicleLearning.save(p,"steer_rate_n",p.steerRateLearningSamples)
+    end
+  end
+  local maxChange=steerRate*dt*
+    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
   p.steerRateLimitDemand=requestedChange
@@ -2561,18 +2655,36 @@ end
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
   p.throttleHeadroom=error
-  -- Target speed is a hard ceiling, not a cruise setpoint. Keep full engine
-  -- torque until the car is within 0.20 m/s of the planned envelope; only
-  -- taper in that very narrow final band to avoid a speed-governor crawl.
-  local accelResponse=clamp(safeNumber(p.accelEstimate,4.0)/4.0,0.90,1.25)
+  -- The learned engine envelope is combined with the tyre friction circle.
+  -- On straights the available longitudinal force is ample and the engine
+  -- receives full throttle; near the lateral limit the pedal is proportioned
+  -- so engine acceleration does not demand more grip than the tyres can give.
+  local accelCapability=clamp(
+    safeNumber(p.accelEstimate,4.0),0.5,14.0)
+  local grip=clamp(
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local pathCurvature=math.abs(safeNumber(p.pathCurvature,
+    safeNumber(p.steerCurvature)))
+  local lateralDemand=speed*speed*pathCurvature
+  local safeGrip=grip*0.96
+  local longitudinalHeadroom=math.sqrt(math.max(0,
+    safeGrip*safeGrip-math.min(safeGrip,lateralDemand)^2))
+  local cornerTorqueLimit=clamp(
+    longitudinalHeadroom/math.max(0.5,accelCapability),0,1.0)
+  p.cornerLateralDemand=lateralDemand
+  p.longitudinalGripHeadroom=longitudinalHeadroom
+  p.cornerTorqueLimit=cornerTorqueLimit
+
+  local accelResponse=clamp(accelCapability/4.0,0.85,1.35)
   local brakeResponse=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)/
-      math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.20)
+      math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.25)
   local gas
   if error>0.20 then
-    gas=CFG.MAX_GAS
+    gas=CFG.MAX_GAS*cornerTorqueLimit
   else
     gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
+    gas=math.min(gas,CFG.MAX_GAS*cornerTorqueLimit)
   end
   -- The full-lap profile already schedules braking before a corner.
   -- Small speed-tracking errors should be handled by coasting, not by a

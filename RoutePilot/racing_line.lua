@@ -594,7 +594,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
   local spacing=math.max(0.1,safe(plan.spacing,6.0))
   local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
   local lateralLimit=totalGrip*0.95
-  local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
+  -- Do not plan at the absolute measured brake limit: hold a small reserve
+  -- for load transfer, surface changes and measurement noise.
+  local braking=clamp(safe(brakeAccel,8.5)*0.94,3.5,22.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
     speed={},curvature={},rawCurvature={},section={},sectionId={},localCurveSpeed={},
