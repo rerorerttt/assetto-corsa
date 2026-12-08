@@ -1978,8 +1978,12 @@ local function coordinatorLaneFree(owner,targetLane,records,window)
         local closing
         if sameDirection then
           closing=gap>=0 and owner.speed-other.speed or other.speed-owner.speed
-        else
+        elseif gap>0.0 then
+          -- Opposite-direction traffic is a conflict only when it is ahead
+          -- in this car's travel direction. A car behind is moving away.
           closing=owner.speed+other.speed
+        else
+          closing=0.0
         end
         local distance=math.abs(gap)
         local physicalGap=ownHalf+otherHalf
@@ -2033,8 +2037,12 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
           local sameDirection=coordinatorSameDirection(owner,other)
           if sameDirection then
             closing=gap>=0 and owner.speed-other.speed or other.speed-owner.speed
-          else
+          elseif gap>0.0 then
+            -- Opposite-direction traffic is a conflict only when it is ahead
+            -- in this car's travel direction. A car behind is moving away.
             closing=owner.speed+other.speed
+          else
+            closing=0.0
           end
           local distance=math.abs(gap)
           local physicalGap=ownHalf+otherHalf
@@ -2335,9 +2343,14 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local b=records[j]
       local gap=coordinatorGap(a,b)
       if gap~=nil then
-        local follower,leader,distance
-        if gap>=0 then follower,leader,distance=a,b,gap
-        else follower,leader,distance=b,a,-gap end
+        local follower,leader
+        if gap>=0 then follower,leader=a,b
+        else follower,leader=b,a end
+        -- Re-evaluate the leader from the selected follower's direction.
+        -- For a head-on pair this is positive only when they are approaching;
+        -- a car behind the follower and travelling away produces a negative gap.
+        local approachGap=coordinatorGap(follower,leader)
+        local distance=math.abs(safeNumber(approachGap,gap))
         local closing=follower.speed-leader.speed+
           math.max(0.0,follower.accel-leader.accel)*0.35
         local followerHalf=math.max(1.5,
@@ -2384,9 +2397,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
+        local headOnRange=math.max(5.0,
+          (follower.speed+leader.speed)*1.5+5.0)
         local conflictDistance=sameDirection and distance<trigger or
-          (not sameDirection and math.abs(gap)<math.max(5.0,
-            (follower.speed+leader.speed)*1.5+5.0))
+          (not sameDirection and approachGap~=nil and
+            approachGap>0.0 and approachGap<headOnRange)
         if sameLane and conflictDistance and
             not handled[follower.index..":"..leader.index] then
           handled[follower.index..":"..leader.index]=true
