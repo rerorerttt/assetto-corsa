@@ -1245,17 +1245,22 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
   local wheelspinStart=clamp(
     safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
-  -- Learn how much driven-wheel slip this particular vehicle can sustain.
-  -- Clean, stable acceleration raises the tolerated window; slip combined
-  -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
-  if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
-      bodySlipRisk<0.12 and yawRisk<0.25 then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
-  elseif wheelSlipNow>wheelspinStart and
-      (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
+  -- Keep the validated model slip threshold fixed during a multi-bot
+  -- session. Transient group spins must not change even the in-memory TC
+  -- response that the other cars of this model are using.
+  if p.learningTracked then
+    -- Learn how much driven-wheel slip this particular vehicle can sustain.
+    -- Clean, stable acceleration raises the tolerated window; slip combined
+    -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
+    if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
+        bodySlipRisk<0.12 and yawRisk<0.25 then
+      wheelspinStart=lerp(wheelspinStart,
+        clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
+    elseif wheelSlipNow>wheelspinStart and
+        (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
+      wheelspinStart=lerp(wheelspinStart,
+        clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
+    end
   end
   p.wheelspinSlipStart=wheelspinStart
   if p.learningTracked and VehicleLearning and p.learningStore and
