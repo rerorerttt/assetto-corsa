@@ -37,6 +37,12 @@ local RACE_PACE = {
   INITIAL_LATERAL_ACCEL = 13.5,
   CURVE_GRIP_UTILIZATION = 0.97,
   PLANNER_GRIP_SCALE = 1.08,
+  -- Longer preview suppresses small path-node zigzags at racing speed and
+  -- naturally opens the line before a corner instead of chasing each bend.
+  LOOKAHEAD_BASE = 14.0,
+  LOOKAHEAD_SPEED = 0.85,
+  LOOKAHEAD_MIN = 14.0,
+  LOOKAHEAD_MAX = 105.0,
   STABLE_GRIP_LEARN_RATE = 0.014,
   SLIP_GRIP_DROP_RATE = 0.06,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
@@ -546,8 +552,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
-  local ahead=clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
-    CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
+  local ahead=clamp(RACE_PACE.LOOKAHEAD_BASE+
+    speed*RACE_PACE.LOOKAHEAD_SPEED,
+    RACE_PACE.LOOKAHEAD_MIN,RACE_PACE.LOOKAHEAD_MAX)
   local current=Geometry.sample(route,projection.s)
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
