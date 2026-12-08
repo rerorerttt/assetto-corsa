@@ -69,10 +69,12 @@ local RACE_PACE = {
   SLIP_GRIP_CONFIRM_TIME = 0.25,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
   -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.35,
-  TC_SLIP_FULL = 1.00,
-  TC_MAX_CUT = 0.28,
-  TC_RECOVERY_RATE = 6.00,
+  -- Driven-wheel slip is controlled directly, not only after the chassis
+  -- starts yawing. The learned onset is capped below excessive wheelspin.
+  TC_SLIP_START = 0.18,
+  TC_SLIP_FULL = 0.58,
+  TC_MAX_CUT = 0.85,
+  TC_RECOVERY_RATE = 2.50,
   TC_CORNER_CUT = 0.0,
 }
 
@@ -1239,19 +1241,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.oversteerRisk=clamp(
     rearDominance*0.45+bodySlipRisk*0.35+yawRisk*0.20,0,1)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
+  -- A vehicle can remain pointed straight while its driven tyres are spinning.
+  -- Stable body motion must never teach the controller to accept a higher
+  -- wheel-slip threshold. Existing low-sample values are capped.
   local wheelspinStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
-  -- Learn how much driven-wheel slip this particular vehicle can sustain.
-  -- Clean, stable acceleration raises the tolerated window; slip combined
-  -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
-  if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
-      bodySlipRisk<0.12 and yawRisk<0.25 then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
-  elseif wheelSlipNow>wheelspinStart and
+    math.min(safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.22),
+    0.12,0.22)
+  -- Only lower the threshold after wheelspin is accompanied by confirmed
+  -- rear-axle, body-slip or yaw instability; never raise it from wheelspin.
+  if wheelSlipNow>wheelspinStart and
       (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
     wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
+      clamp(wheelSlipNow*0.62,0.12,wheelspinStart),0.035)
   end
   p.wheelspinSlipStart=wheelspinStart
   if VehicleLearning and p.learningStore and
@@ -2795,19 +2796,21 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+    math.min(safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.22),
+    0.12,0.22)
   local slipAmount=clamp((slip-slipStart)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-slipStart),0,1)
-  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
-  -- when the car is tracking cleanly; apply the full traction cut only when
-  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
-  local instabilityAuthority=0.25+
-    0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
+  -- Apply torque reduction from driven-wheel slip itself. Yaw/body instability
+  -- can strengthen the response, but is no longer required to make TC act.
+  local instabilityAuthority=0.85+
+    0.15*clamp(safeNumber(p.wheelspinRisk),0,1)
   local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
+    -- Cut immediately when driven-wheel slip rises.
     p.tractionScale=desiredScale
   else
+    -- Restore torque progressively to avoid repeated spin/re-grip oscillation.
     p.tractionScale=math.min(desiredScale,
       p.tractionScale+math.max(0,dt or 0)*RACE_PACE.TC_RECOVERY_RATE)
   end
@@ -2832,7 +2835,7 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local cornerLimited=safeNumber(p.cornerTorqueLimit,1.0)<0.95
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited and not cornerLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f slip_start=%.3f slip_risk=%.2f oversteer=%.2f front_ratio=%.2f rear_ratio=%.2f drive=%d escape=%d mode=%s road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
@@ -2851,6 +2854,11 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
     safeNumber(p.wheelSlipRatio),safeNumber(p.wheelSlipSpeedDifference),
+    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),
+    safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk),
+    safeNumber(p.frontWheelSlipRatio),safeNumber(p.rearWheelSlipRatio),
+    math.floor(safeNumber(p.tractionType,-1)),p.emergencyEscape and 1 or 0,
+    tostring(p.racingPlanMode or "NONE"),
     safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
     tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
 end
