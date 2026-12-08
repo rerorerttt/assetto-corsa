@@ -35,7 +35,7 @@ local RACE_PACE = {
   AI_GRIP_MULTIPLIER = 1.50,
   AI_GRIP_RESET = 1.20,
   INITIAL_LATERAL_ACCEL = 13.5,
-  CURVE_GRIP_UTILIZATION = 0.97,
+  CURVE_GRIP_UTILIZATION = 0.95,
   PLANNER_GRIP_SCALE = 1.00,
   -- Longer preview suppresses small path-node zigzags at racing speed and
   -- naturally opens the line before a corner instead of chasing each bend.
@@ -196,9 +196,8 @@ local function newPersonality(carIndex)
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge,
-    -- The AI receives extra grip in the physics layer. Start its planner at
-    -- a conservative 1.20x baseline instead of making it brake with the
-    -- unboosted player's nominal tyre limits until enough samples are learned.
+    -- Braking starts from a measured-friendly 1.20x baseline. Lateral grip
+    -- starts at the same 1.50x value applied to AI-controlled cars in CSP.
     brakeAccelEstimate = CFG.BRAKE_ACCEL * 1.20,
     accelEstimate = 4.0,
     lateralAccelLimit = math.min(20.0,
