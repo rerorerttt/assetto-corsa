@@ -327,7 +327,8 @@ local function planTargetSpeed(p,speed)
     local planAdvance=p.racingPlanGlobal and p.routeProgress or
       (p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0)
     local planDistance=distance+math.max(0,planAdvance)
-    local planned=p.racingPlan and planDistance<=p.racingPlan.horizon and
+    local planned=p.racingPlan and
+      (p.racingPlanGlobal or planDistance<=p.racingPlan.horizon) and
       RacingLine.sample(p.racingPlan,planDistance) or nil
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
     local sample=planned or roadSample
@@ -481,7 +482,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     (p.racingPlanGlobal or planAdvance<=p.racingPlan.horizon) and
     RacingLine.sample(p.racingPlan,math.max(0,planAdvance)) or nil
   local targetPlanDistance=ahead+math.max(0,planAdvance)
-  local raceTarget=p.racingPlan and targetPlanDistance<=p.racingPlan.horizon and
+  local raceTarget=p.racingPlan and
+    (p.racingPlanGlobal or targetPlanDistance<=p.racingPlan.horizon) and
     RacingLine.sample(p.racingPlan,targetPlanDistance) or nil
   if raceTarget then
     p.raceOffsetRaw=raceTarget.offset
@@ -751,7 +753,7 @@ end
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
   if p.passTargetIndex~=nil or p.yieldingFor~=nil or
       p.emergencyEscape or p.coordinatorReturn or
-      safeNumber(p.coordinatorChangeT)>0.15 or p.defendingFor~=nil then
+      safeNumber(p.coordinatorChangeT)>0.15 then
     return true
   end
   local sim=ac.getSim()
@@ -788,6 +790,7 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
       end
     end
   end
+  p.defendingFor=nil
   return false
 end
 
@@ -836,6 +839,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
   if p.offTrackRecovering then
     p.racingPlan=nil
+    p.racingPlanGlobal=false
     p.racingPlanBlocked=false
     p.racingPlanTrafficBlocked=false
     p.racingPlanBlockedDistance=nil
@@ -844,6 +848,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   if p.emergencyEscape then
     p.racingPlan=nil
+    p.racingPlanGlobal=false
     p.racingPlanBlocked=false
     p.racingPlanTrafficBlocked=false
     p.racingPlanBlockedDistance=nil
@@ -1710,15 +1715,18 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
               end
             end
           elseif leader.managed then
-            -- A non-managed faster vehicle behind: RoutePilot's car yields
-            -- into any available adjacent slot, never by controlling the player.
-            if leader.p.coordinatorChangeT<=0 then
-              if lane>1 then
-                moved=coordinatorMove(leader,lane-1,records,"YIELD",follower.index)
-              elseif lane<leader.lanes.count then
-                moved=coordinatorMove(leader,lane+1,records,"YIELD",follower.index)
-              end
+            -- A human driver behind must not make a Race opponent surrender
+            -- its racing lane. Hold the reserved line and let pace/defence
+            -- decide the pass; never steer into the human's occupied space.
+            leader.p.defendingFor=follower.index
+            leader.p.yieldingFor=nil
+            leader.p.coordinatorReturn=false
+            if leader.p.lastDefendingFor~=follower.index then
+              leader.p.lastDefendingFor=follower.index
+              H.log("RACE_DEFEND id=%d opponent=%d lane=%d",
+                leader.index,follower.index,lane)
             end
+            moved=true
           end
           if not moved and sameDirection and follower.managed then
             -- A failed lane reservation is a mandatory braking decision,
