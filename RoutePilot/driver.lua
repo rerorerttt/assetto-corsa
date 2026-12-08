@@ -704,11 +704,11 @@ local function readVehicleDynamics(car, p, dt)
     end
   end
 
+  p.lateralAccelLimit=grip
   end -- p.learningTracked
 
   p.previousSpeed=speed
   p.previousFx,p.previousFz=fx,fz
-  p.lateralAccelLimit=grip
   return speed, fx, fz
 end
 
