@@ -110,13 +110,16 @@ end
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
     fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,
-    straightAnchor)
+    straightAnchor,designSpeed)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
   local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
+  -- The line search must value lateral-load reduction at a realistic race pace,
+  -- not only at the 90 m/s safety ceiling used by the speed profile.
+  local lineDesignSpeed=clamp(safe(designSpeed,50.0),25.0,75.0)
   local length = math.min(30000.0, math.max(35.0, horizon or 95.0))
   local requestedStep = math.max(6.0, spacing or 6.0)
   local divisions=clamp(math.floor(safe(candidateDivisions,6)),3,6)
@@ -281,6 +284,36 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       end
     end
 
+    local chordOffsetsAt={}
+    local chordCandidateCount=0
+    local chordMaxOffset=0
+    for i=1,n do
+      local d=(i-1)*step
+      local sample=samples[i]
+      local candidates={}
+      for _,halfSpan in ipairs({24.0,48.0}) do
+        local before=sampleFn(route,progress+d-halfSpan)
+        local after=sampleFn(route,progress+d+halfSpan)
+        if before and after then
+          -- A point on the longer-range secant is a direct shortcut candidate.
+          -- It is projected back into the current route-normal frame; the full
+          -- swept vehicle footprint is still validated before accepting a path.
+          local chordX=(before.x+after.x)*0.5
+          local chordZ=(before.z+after.z)*0.5
+          local nx,nz=-sample.tz,sample.tx
+          local offset=(chordX-sample.x)*nx+(chordZ-sample.z)*nz
+          if math.abs(offset)>0.06 then
+            addCandidate(candidates,offset,bounds[i][1],bounds[i][2])
+          end
+        end
+      end
+      chordOffsetsAt[i]=candidates
+      chordCandidateCount=chordCandidateCount+#candidates
+      for _,value in ipairs(candidates) do
+        chordMaxOffset=math.max(chordMaxOffset,math.abs(value))
+      end
+    end
+
     for i=2,n do
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
@@ -289,9 +322,13 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         -- A full-lap line must meet itself at the start/finish seam.
         addCandidate(list,candidateSets[1][1],lo,hi)
       elseif straightAnchorAt[i] then
-        -- On a real straight, the recorded centreline is already the shortest
-        -- safe path. Do not let the optimizer weave between boundary candidates.
+        -- Keep real straights anchored, but allow a physically checked secant
+        -- through a shallow bend whose curvature alone is below the straight
+        -- classification threshold.
         addCandidate(list,preferred,lo,hi)
+        for _,value in ipairs(chordOffsetsAt[i] or {}) do
+          addCandidate(list,value,lo,hi)
+        end
       else
         for c=0,divisions do
           local value=lo+(hi-lo)*c/divisions
@@ -311,6 +348,9 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         local curvatureCandidate=clamp(
           preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
         addCandidate(list,curvatureCandidate,lo,hi)
+        for _,value in ipairs(chordOffsetsAt[i] or {}) do
+          addCandidate(list,value,lo,hi)
+        end
       end
       candidateSets[i]=list
     end
@@ -366,13 +406,22 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           local estimatedCornerSpeed=clamp(
             math.sqrt(lateralGrip/math.max(math.abs(k),0.00045)),8.0,90.0)
           local segmentTime=segmentLength/estimatedCornerSpeed
+          -- Integrate squared lateral-load utilisation at race design speed.
+          -- Unlike the capped local speed estimate, this remains informative
+          -- on fast, shallow bends and favours a long-radius path through
+          -- linked corners. The hard swept-body/road-boundary checks remain
+          -- authoritative; this term cannot make an unsafe shortcut valid.
+          local lateralDemand=lineDesignSpeed*lineDesignSpeed*math.abs(k)
+          local loadRatio=lateralDemand/math.max(1.0,lateralGrip)
+          local lateralLoadCost=math.min(4.0,loadRatio*loadRatio)*segmentLength
           local extraLength=math.max(0,segmentLength-step)
           -- A small local bend should not be followed just because the
           -- reference spline wiggles. Make sustained radius improvement
           -- materially cheaper than tracing those tiny direction changes.
           -- Road/body clearance remains a hard constraint in bodyFitsAt().
-          local cost=node.cost+segmentTime*14.0+k*k*2500.0+
-            second*second*0.65+slope*slope*0.12+extraLength*0.20+
+          local cost=node.cost+segmentTime*14.0+lateralLoadCost+
+            k*k*2500.0+second*second*0.65+slope*slope*0.12+
+            extraLength*0.20+
             0.00008/math.max(0.12,clearance+0.12)+
             stabilityCost(station+1,offC)
           local key=node.b*100+c
@@ -554,7 +603,10 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     loop = loopPlan == true,
     loopDistance = loopPlan == true and length or nil,
     blockedDistance = blockedDistance,
-    straightAnchorCount = straightAnchorCount or 0
+    straightAnchorCount = straightAnchorCount or 0,
+    chordCandidateCount = chordCandidateCount or 0,
+    chordMaxOffset = chordMaxOffset or 0,
+    lineDesignSpeed = lineDesignSpeed
   }
 end
 
