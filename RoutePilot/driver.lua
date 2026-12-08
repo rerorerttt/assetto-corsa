@@ -523,7 +523,7 @@ local function readVehicleDynamics(car, p, dt)
           local previous=clamp(
             safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,20.0)
           local firstSample=safeNumber(p.brakeLearningSamples)==0
-          local alpha=firstSample and 0.65 or
+          local alpha=firstSample and 0.75 or
             (estimate<previous and 0.28 or 0.12)
           p.brakeAccelEstimate=lerp(previous,estimate,alpha)
           p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
@@ -2743,12 +2743,15 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local targetDelta=targetSpeed-speed
   local underAcceleration=targetDelta>2.0 and safeNumber(p.gas)<0.80
   local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
+  local cornerLimited=safeNumber(p.cornerTorqueLimit,1.0)<0.95
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
-      not underAcceleration and not tractionLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+      not underAcceleration and not tractionLimited and not cornerLimited then return end
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
+     safeNumber(p.cornerTorqueLimit,1.0),
+     safeNumber(p.cornerLateralDemand),safeNumber(p.longitudinalGripHeadroom),
     tostring(p.speedLimitSource or "UNKNOWN"),
     tostring(p.speedLimitSection or "UNKNOWN"),
     tostring(p.speedLimitTargetSection or "UNKNOWN"),
