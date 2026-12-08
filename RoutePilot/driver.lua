@@ -1154,7 +1154,11 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- Keep the coordinator's lane reservation, but allow a bounded lateral
   -- band inside that lane. This avoids brittle exact-centre paths that often
   -- returned NO_PATH as soon as the route bent under the vehicle footprint.
-  local laneBand=0.55
+  local roadLeft,roadRight=H.boundsAt(p.segIdx)
+  local laneCount=clamp(math.floor(safeNumber(p.coordinatorLaneCount,1)),1,4)
+  local slotWidth=math.max(0.1,roadRight-roadLeft)/laneCount
+  local carWidth=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.x,2.0))
+  local laneBand=clamp(slotWidth*0.5-carWidth*0.5-0.12,0,0.55)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
