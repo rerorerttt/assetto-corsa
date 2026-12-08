@@ -42,16 +42,17 @@ end
 -- follows the reserved passing corridor instead.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
-    fixedTransitionDistance,lateralAccelLimit)
+    fixedTransitionDistance,lateralAccelLimit,loopPlan)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
   local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
-  local step = math.max(6.0, spacing or 7.5)
-  local length = math.min(135.0, math.max(35.0, horizon or 95.0))
-  local count = math.floor(length / step) + 1
+  local length = math.min(12000.0, math.max(35.0, horizon or 95.0))
+  local requestedStep = math.max(6.0, spacing or 7.5)
+  local count = math.max(3, math.floor(length / requestedStep + 0.5))
+  local step = length / count
   local samples, bounds, offsets = {}, {}, {}
   local blockedDistance=nil
   local initial = safe(startOffset, safe(baseOffset, 0))
@@ -194,24 +195,29 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
       local d=(i-1)*step
-      for c=0,6 do
-        local value=lo+(hi-lo)*c/6
-        addCandidate(list,value,lo,hi)
+      if loopPlan==true and i==n then
+        -- A full-lap line must meet itself at the start/finish seam.
+        addCandidate(list,candidateSets[1][1],lo,hi)
+      else
+        for c=0,6 do
+          local value=lo+(hi-lo)*c/6
+          addCandidate(list,value,lo,hi)
+        end
+        addCandidate(list,preferred,lo,hi)
+        -- Keep the exact previous lateral position available. Without this
+        -- candidate, temporal cost alone cannot prevent hopping between grid slots.
+        local previousOffset=previousOffsets[i]
+        if previousOffset~=nil then addCandidate(list,previousOffset,lo,hi) end
+        local previous=sampleFn(route,progress+math.max(0,d-step))
+        local following=sampleFn(route,progress+d+step)
+        local kp=safe(previous and previous.k)
+        local kc=safe(samples[i].k)
+        local kn=safe(following and following.k,kc)
+        local smoothCurvature=(kp+2.0*kc+kn)*0.25
+        local curvatureCandidate=clamp(
+          preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
+        addCandidate(list,curvatureCandidate,lo,hi)
       end
-      addCandidate(list,preferred,lo,hi)
-      -- Keep the exact previous lateral position available. Without this
-      -- candidate, temporal cost alone cannot prevent hopping between grid slots.
-      local previousOffset=previousOffsets[i]
-      if previousOffset~=nil then addCandidate(list,previousOffset,lo,hi) end
-      local previous=sampleFn(route,progress+math.max(0,d-step))
-      local following=sampleFn(route,progress+d+step)
-      local kp=safe(previous and previous.k)
-      local kc=safe(samples[i].k)
-      local kn=safe(following and following.k,kc)
-      local smoothCurvature=(kp+2.0*kc+kn)*0.25
-      local curvatureCandidate=clamp(
-        preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
-      addCandidate(list,curvatureCandidate,lo,hi)
       candidateSets[i]=list
     end
 
@@ -349,6 +355,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     count = n,
     horizon = (n - 1) * step,
     fixed = fixedOffset ~= nil,
+    loop = loopPlan == true,
+    loopDistance = loopPlan == true and length or nil,
     blockedDistance = blockedDistance
   }
 end
@@ -356,7 +364,12 @@ end
 function RacingLine.sample(plan, distance)
   if not plan or not plan.points or plan.count < 2 then return nil end
   distance=safe(distance)
-  if distance<0 or distance>plan.horizon then return nil end
+  if plan.loop==true then
+    local total=math.max(1e-6,safe(plan.loopDistance,plan.horizon))
+    distance=((distance%total)+total)%total
+  elseif distance<0 or distance>plan.horizon then
+    return nil
+  end
   local usableDistance=plan.blockedDistance and
     math.max(0,plan.blockedDistance-10.0) or distance
   local position = clamp(usableDistance / plan.spacing, 0, plan.count - 1)
