@@ -1492,10 +1492,22 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
   if p.emergencyEscape then return true end
   local ownProgress=p.routeProgress
   if ownProgress==nil then return false end
+  -- Use the car's facing direction, not velocity: lateral tyre slip can
+  -- momentarily project velocity backwards and invert route progress.
   local travelSign=safeNumber(p.routeTravelSign,1)<0 and -1 or 1
+  local routeSample=Geometry.sample(state.routeGeometry,ownProgress)
+  if routeSample and car and car.look then
+    local facingAlong=safeNumber(car.look.x)*routeSample.tx+
+      safeNumber(car.look.z)*routeSample.tz
+    if math.abs(facingAlong)>0.25 then
+      travelSign=facingAlong>0 and 1 or -1
+    end
+  end
   local range=math.max(65.0,math.max(0,safeNumber(car and car.speedMs))*2.5+25.0)
   local function targetIsRelevant(targetIndex,expectedDirection)
     if targetIndex==nil then return false end
+    local otherCar=ac.getCar(targetIndex)
+    if not otherCar or not otherCar.isActive then return false end
     local other=state.p[targetIndex]
     if not other or other.routeProgress==nil then return false end
     local gap=routeGap(ownProgress,other.routeProgress)
