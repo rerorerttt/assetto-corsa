@@ -186,8 +186,15 @@ local function newPersonality(carIndex)
   -- No artificial cruise-speed ceiling: the route planner and vehicle physics
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
-    segIdx = 1, cruiseSpeed = math.huge, brakeAccelEstimate = CFG.BRAKE_ACCEL,
-    accelEstimate = 4.0, lateralAccelLimit = math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
+    segIdx = 1, cruiseSpeed = math.huge,
+    -- The AI receives extra grip in the physics layer. Start its planner at
+    -- a conservative 1.20x baseline instead of making it brake with the
+    -- unboosted player's nominal tyre limits until enough samples are learned.
+    brakeAccelEstimate = CFG.BRAKE_ACCEL * 1.20,
+    accelEstimate = 4.0,
+    lateralAccelLimit = math.min(20.0,
+      math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL) * 1.20),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -337,27 +344,39 @@ local function ensureRaceSpeedProfile(p,plan)
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local brakeAccel=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
-  local stale=p.raceSpeedProfile==nil or
-    p.raceSpeedProfilePlan~=plan or
-    safeNumber(p.raceSpeedProfileAge,math.huge)>=0.75 or
-    math.abs(lateralGrip-safeNumber(p.raceSpeedProfileGrip,-100))>=0.20 or
-    math.abs(brakeAccel-safeNumber(p.raceSpeedProfileBrake,-100))>=0.50
-  if stale then
-    p.raceSpeedProfile=RacingLine.buildSpeedProfile(
-      plan,lateralGrip*RACE_PACE.PLANNER_GRIP_SCALE,brakeAccel,90.0)
-    p.raceSpeedProfilePlan=plan
-    p.raceSpeedProfileGrip=lateralGrip
-    p.raceSpeedProfileBrake=brakeAccel
-    p.raceSpeedProfileAge=0
-    if p.raceSpeedProfile and H and H.log and not p.raceSpeedProfileLogged then
-      p.raceSpeedProfileLogged=true
-      H.log("RACE_SPEED_PROFILE_READY points=%d spacing=%.2f loop=%s grip=%.2f brake=%.2f estimated_lap=%.2f",
-        p.raceSpeedProfile.count,p.raceSpeedProfile.spacing,
-        tostring(p.raceSpeedProfile.loop),lateralGrip,brakeAccel,
-        safeNumber(p.raceSpeedProfile.estimatedLapTime))
+  -- Full-track geometry is shared by the field. Cache its speed envelope on
+  -- that shared plan, using conservative 0.5 m/s² buckets so every car with
+  -- similar learned grip reuses the same backward braking solution.
+  local gripBucket=math.floor(lateralGrip*2.0)/2.0
+  local brakeBucket=math.floor(brakeAccel*2.0)/2.0
+  local key=string.format("%.1f:%.1f",gripBucket,brakeBucket)
+  plan.speedProfileCache=plan.speedProfileCache or {}
+  local profile=plan.speedProfileCache[key]
+  if not profile then
+    profile=RacingLine.buildSpeedProfile(
+      plan,gripBucket*RACE_PACE.PLANNER_GRIP_SCALE,brakeBucket,90.0)
+    if profile then
+      plan.speedProfileCache[key]=profile
+      plan.speedProfileCacheOrder=plan.speedProfileCacheOrder or {}
+      plan.speedProfileCacheOrder[#plan.speedProfileCacheOrder+1]=key
+      -- Bound memory if a large mixed-class field produces many grip buckets.
+      while #plan.speedProfileCacheOrder>12 do
+        local expired=table.remove(plan.speedProfileCacheOrder,1)
+        plan.speedProfileCache[expired]=nil
+      end
+      if H and H.log then
+        H.log("RACE_SPEED_PROFILE_READY points=%d spacing=%.2f loop=%s grip=%.2f brake=%.2f estimated_lap=%.2f cache=%s",
+          profile.count,profile.spacing,tostring(profile.loop),
+          gripBucket,brakeBucket,safeNumber(profile.estimatedLapTime),key)
+      end
     end
   end
-  return p.raceSpeedProfile
+  p.raceSpeedProfile=profile
+  p.raceSpeedProfilePlan=plan
+  p.raceSpeedProfileGrip=gripBucket
+  p.raceSpeedProfileBrake=brakeBucket
+  p.raceSpeedProfileAge=0
+  return profile
 end
 
 local function planTargetSpeed(p,speed)
@@ -868,20 +887,23 @@ local function getFullTrackRacingLine(car,p)
   state.racingLineTrackCache=state.racingLineTrackCache or {}
   local width=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.x,2.0))
   local length=math.max(3.0,safeNumber(car.aabbSize and car.aabbSize.z,4.5))
-  local plannerGrip=clamp(
+  local rawPlannerGrip=clamp(
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
       RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
+  -- Quantize grip for path geometry: tiny per-car learning differences must
+  -- not trigger another expensive full-lap dynamic-programming search.
+  local plannerGrip=math.floor(rawPlannerGrip/2.0)*2.0
   for _,entry in ipairs(state.racingLineTrackCache) do
-    if math.abs(entry.width-width)<0.05 and
-       math.abs(entry.length-length)<0.05 and
-       math.abs(safeNumber(entry.grip,plannerGrip)-plannerGrip)<0.75 then
+    if math.abs(entry.width-width)<0.15 and
+       math.abs(entry.length-length)<0.15 and
+       math.abs(safeNumber(entry.grip,plannerGrip)-plannerGrip)<0.01 then
       return entry.plan,entry.failure
     end
   end
-  -- Keep the full-lap search dense enough to represent the actual road shape.
-  -- The planner enforces a 6 m minimum station interval; the hard cap keeps
-  -- very long circuits computationally bounded.
-  local intervals=clamp(math.floor(route.total/6.0+0.5),80,2400)
+  -- Use an 8 m target station interval and a hard point cap. The previous
+  -- 6 m / 2400-point full-lap search caused long synchronous spikes on large
+  -- circuits; the swept-body checks still validate every accepted segment.
+  local intervals=clamp(math.floor(route.total/8.0+0.5),80,1800)
   local spacing=route.total/intervals
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,car,routeBoundsAtSample,
@@ -894,16 +916,23 @@ local function getFullTrackRacingLine(car,p)
     state.racingLineTrackCache[#state.racingLineTrackCache+1]={
       width=width,length=length,grip=plannerGrip,plan=plan
     }
-    H.log("RACE_TRACK_LINE_READY length=%.1f points=%d spacing=%.2f loop=%s",
-      route.total,plan.count,plan.spacing,tostring(route.loop==true))
+    while #state.racingLineTrackCache>12 do
+      table.remove(state.racingLineTrackCache,1)
+    end
+    H.log("RACE_TRACK_LINE_READY length=%.1f points=%d spacing=%.2f loop=%s grip_bucket=%.1f cache=%d",
+      route.total,plan.count,plan.spacing,tostring(route.loop==true),
+      plannerGrip,#state.racingLineTrackCache)
     return plan
   end
   local reason=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
   state.racingLineTrackCache[#state.racingLineTrackCache+1]={
     width=width,length=length,grip=plannerGrip,plan=nil,failure=reason
   }
-  H.log("RACE_TRACK_LINE_FALLBACK reason=%s length=%.1f",
-    tostring(reason),route.total)
+  while #state.racingLineTrackCache>12 do
+    table.remove(state.racingLineTrackCache,1)
+  end
+  H.log("RACE_TRACK_LINE_FALLBACK reason=%s length=%.1f grip_bucket=%.1f",
+    tostring(reason),route.total,plannerGrip)
   return nil,reason
 end
 
@@ -2041,38 +2070,16 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   if p.speedPlanLogTimer<0.50 then return end
   p.speedPlanLogTimer=0
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 then return end
-  H.log("RACE_SPEED_PLAN id=%d speed=%.2f target=%.2f gas=%.2f brake=%.2f source=%s limit_dist=%.1f curve_k=%.5f curve_v=%.2f brake_acc=%.2f lateral_grip=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d speed=%.2f target=%.2f gas=%.2f brake=%.2f source=%s limit_dist=%.1f curve_k=%.5f curve_v=%.2f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,safeNumber(speed),safeNumber(targetSpeed),safeNumber(p.gas),
     safeNumber(p.brake),tostring(p.speedLimitSource or "UNKNOWN"),
     safeNumber(p.speedLimitDistance,-1),safeNumber(p.speedLimitCurvature),
     safeNumber(p.speedLimitCurveSpeed,-1),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
     safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
     tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
-end
-
--- One-second pace sample makes it possible to distinguish a planner speed
--- limit from a vehicle that simply cannot accelerate beyond its current speed.
-local function logRacePaceSample(carIndex,p,speed,targetSpeed,dt)
-  if not state.logsEnabled or not H or not H.log then return end
-  p.racePaceStatusTimer=safeNumber(p.racePaceStatusTimer)+
-    math.max(0,safeNumber(dt))
-  if p.racePaceStatusTimer<1.0 then return end
-  p.racePaceStatusTimer=p.racePaceStatusTimer-1.0
-  local target=targetSpeed==math.huge and (999.0/3.6) or safeNumber(targetSpeed)
-  local curveSpeed=safeNumber(p.speedLimitCurveSpeed,-1)
-  if curveSpeed>=0 then curveSpeed=curveSpeed*3.6 end
-  H.log("RACE_PACE_SAMPLE id=%d speed_kmh=%.1f target_kmh=%.1f gas=%.2f brake=%.2f source=%s limit_m=%.1f curve_k=%.5f curve_v_kmh=%.1f grip=%.2f brake_acc=%.2f accel_est=%.2f wheel_slip=%.2f traffic=%s gap_m=%.1f plan_global=%d",
-    carIndex,safeNumber(speed)*3.6,target*3.6,safeNumber(p.gas),
-    safeNumber(p.brake),tostring(p.speedLimitSource or "UNKNOWN"),
-    safeNumber(p.speedLimitDistance,-1),safeNumber(p.speedLimitCurvature),
-    curveSpeed,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
-    safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
-    tostring(p.trafficAction or "UNKNOWN"),safeNumber(p.trafficGap,-1),
-    p.racingPlanGlobal and 1 or 0)
 end
 
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
@@ -2355,9 +2362,9 @@ function Driver.update(carIndex, car, dt)
   end
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
-  -- Overtake state can change in this frame; rebuild the steering path before
-  -- issuing controls so the first lateral movement follows the reserved side.
-  if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
+  -- The traffic coordinator reserves lanes before this update. The path was
+  -- already rebuilt above; traffic control changes only the speed target, so
+  -- a second full plan update in the same frame is redundant.
   p.targetSpeed = targetSpeed
 
   p.boundaryEmergency=false
@@ -2374,7 +2381,6 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
-  logRacePaceSample(carIndex,p,speed,targetSpeed,dt)
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
