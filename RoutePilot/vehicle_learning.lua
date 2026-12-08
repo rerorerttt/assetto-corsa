@@ -51,10 +51,13 @@ local function appDirectory()
 end
 
 local function carSpecsDirectory()
-  if type(io) ~= "table" or type(io.createDir) ~= "function" or
-      type(io.dirExists) ~= "function" or type(io.load) ~= "function" or
-      type(io.save) ~= "function" then
-    return nil, "CSP_FILE_API_UNAVAILABLE"
+  if type(io) ~= "table" then
+    return nil, "CSP_FILE_API_UNAVAILABLE namespace=io"
+  end
+  for _, name in ipairs({"createDir", "dirExists", "load", "save", "fileExists"}) do
+    if type(io[name]) ~= "function" then
+      return nil, "CSP_FILE_API_UNAVAILABLE api=io." .. name
+    end
   end
   local root, err = appDirectory()
   if not root then return nil, err end
