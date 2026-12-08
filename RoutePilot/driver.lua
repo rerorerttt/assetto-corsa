@@ -574,9 +574,9 @@ local function readVehicleDynamics(car, p, dt)
               math.floor(safeNumber(p.brakeLearningSamples)))
           end
         elseif H and H.log then
-          local reason=averageLateral>=4.5 and "LATERAL_LOAD" or
-            (averageCommand<0.30 and "BRAKE_PRESSURE_LOW" or
-            (measuredDecel<0.80 and "WEAK_DECEL" or "INVALID_DECEL"))
+          local reason=averageLateral>=3.0 and "LATERAL_LOAD" or
+            (averageCommand<0.70 and "BRAKE_PRESSURE_LOW" or
+            (measuredDecel<1.00 and "WEAK_DECEL" or "INVALID_DECEL"))
           H.log("BRAKE_CAPABILITY_REJECTED id=%d model=%s reason=%s pedal=%.3f decel=%.2f lateral=%.2f",
             math.floor(safeNumber(p.carIndex,-1)),
             tostring(p.modelId or "UNKNOWN"),reason,averageCommand,
