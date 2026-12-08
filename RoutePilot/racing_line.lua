@@ -627,12 +627,12 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
     if loop then
       local queue={}
       local queued={}
-      local head=1
+      local head,tail=1,count
       for i=1,count do
-        queue[#queue+1]=i
+        queue[i]=i
         queued[i]=true
       end
-      while head<=#queue do
+      while head<=tail do
         local nextIndex=queue[head]
         queue[head]=nil
         head=head+1
@@ -645,7 +645,8 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
           profile.limitSourceIndex[previousIndex]=
             profile.limitSourceIndex[nextIndex] or nextIndex
           if not queued[previousIndex] then
-            queue[#queue+1]=previousIndex
+            tail=tail+1
+            queue[tail]=previousIndex
             queued[previousIndex]=true
           end
         end
