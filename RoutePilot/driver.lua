@@ -32,10 +32,10 @@ local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for st
 -- Race-only pace envelope; geometry and full-car boundary checks stay intact.
 -- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
 local RACE_PACE = {
-  AI_GRIP_MULTIPLIER = 1.35,
+  AI_GRIP_MULTIPLIER = 1.50,
   AI_GRIP_RESET = 1.20,
   INITIAL_LATERAL_ACCEL = 13.5,
-  CURVE_GRIP_UTILIZATION = 0.90,
+  CURVE_GRIP_UTILIZATION = 0.97,
   PLANNER_GRIP_SCALE = 1.00,
   -- Longer preview suppresses small path-node zigzags at racing speed and
   -- naturally opens the line before a corner instead of chasing each bend.
@@ -47,10 +47,10 @@ local RACE_PACE = {
   SLIP_GRIP_DROP_RATE = 0.06,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
   -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.18,
-  TC_SLIP_FULL = 0.48,
-  TC_MAX_CUT = 0.55,
-  TC_RECOVERY_RATE = 3.50,
+  TC_SLIP_START = 0.35,
+  TC_SLIP_FULL = 1.00,
+  TC_MAX_CUT = 0.28,
+  TC_RECOVERY_RATE = 6.00,
   TC_CORNER_CUT = 0.0,
 }
 
@@ -76,7 +76,8 @@ local function carRand(i, s)
 end
 
 local function applyRaceAIGrip(carIndex, p, resetCounter)
-  if carIndex <= 0 or not physics or type(physics.setExtraAIGrip) ~= "function" then
+  if carIndex < 0 or (carIndex==0 and p and p.player==true) or
+      not physics or type(physics.setExtraAIGrip) ~= "function" then
     return false
   end
   local ok, err = pcall(physics.setExtraAIGrip, carIndex, RACE_PACE.AI_GRIP_MULTIPLIER)
@@ -202,7 +203,7 @@ local function newPersonality(carIndex)
     accelEstimate = 4.0,
     lateralAccelLimit = math.min(20.0,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL) * 1.20),
+        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_MULTIPLIER),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -335,10 +336,10 @@ local function readVehicleDynamics(car, p, dt)
   elseif speed>12.0 and
      (combinedSlip>0.25 or safeNumber(p.wheelSlip)>0.45) and
      p.lateralAccel>3.0 then
-    local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
-      RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
-    local lowerBound=math.min(grip,nominalGrip)
-    local measuredLimit=clamp(p.lateralAccel*0.95,lowerBound,grip)
+    -- Do not clamp the estimate back up to its optimistic initial value.
+    -- When tyre slip is excessive, measured lateral G is evidence that the
+    -- current grip ceiling was too high for this car/condition.
+    local measuredLimit=clamp(p.lateralAccel*1.08,7.5,grip)
     grip=lerp(grip,measuredLimit,RACE_PACE.SLIP_GRIP_DROP_RATE)
   end
   p.lateralAccelLimit=grip
@@ -474,10 +475,10 @@ local function planTargetSpeed(p,speed)
       -- The AI receives extra physics grip. Keep speed planning above the
       -- nominal AI baseline even when a noisy slip sample temporarily lowers
       -- this car's adaptive handling estimate.
-      local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
-        RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
-      local plannerGrip=math.max(
-        safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)
+      local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
+        RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
+      local plannerGrip=clamp(
+        safeNumber(p.lateralAccelLimit,nominalGrip),7.5,20.0)
       local lateralLimit=clamp(plannerGrip,7.5,20.0)*
         RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
@@ -1007,8 +1008,8 @@ local function getFullTrackRacingLine(car,p)
   -- The model's plan must not inherit a temporarily depressed estimate from
   -- whichever grid slot happened to request it first. All same-model cars
   -- therefore start from the same nominal AI grip/braking envelope.
-  local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
-    RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
+  local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
+    RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
   local plannerGrip=clamp(
     math.max(safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)*
       RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
@@ -2154,24 +2155,24 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
-  -- Adapt pedal response to the acceleration and braking actually measured
-  -- for this car, then favour decisive response for the Race opponents.
+  p.throttleHeadroom=error
+  -- Target speed is a hard ceiling, not a cruise setpoint. Keep full engine
+  -- torque until the car is within 0.20 m/s of the planned envelope; only
+  -- taper in that very narrow final band to avoid a speed-governor crawl.
   local accelResponse=clamp(safeNumber(p.accelEstimate,4.0)/4.0,0.90,1.25)
   local brakeResponse=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)/
       math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.20)
-  -- targetSpeed is a speed ceiling, not a cruise-control setpoint.
-  -- While there is meaningful headroom, demand full engine torque; taper only
-  -- inside the final 1.25 m/s band so the car does not crawl toward the cap.
   local gas
-  if error>1.25 then
+  if error>0.20 then
     gas=CFG.MAX_GAS
   else
     gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
   end
   local brake=clamp(-error*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
-  -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
+  -- Let the tyres use a wider traction window before intervening. The old
+  -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipAmount=clamp((slip-RACE_PACE.TC_SLIP_START)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-RACE_PACE.TC_SLIP_START),0,1)
@@ -2184,12 +2185,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       p.tractionScale+math.max(0,dt or 0)*RACE_PACE.TC_RECOVERY_RATE)
   end
 
-  -- Keep useful drive torque on corner exit; measured wheel slip still cuts
-  -- torque when the driven tyres actually begin to spin.
-  -- Do not pre-emptively cut engine torque merely because the car is cornering.
-  -- Wheel-slip feedback above remains the authority for traction intervention.
+  p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
   gas=gas*p.tractionScale
-
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
@@ -2373,8 +2370,9 @@ function Driver.update(carIndex, car, dt)
     end
   end
 
-  if carIndex>0 and (not p.raceGripApplied or
-      p.raceGripResetCounter~=safeNumber(car.resetCounter)) then
+  if (carIndex>0 or p.playerAutopilot) and
+      (not p.raceGripApplied or
+       p.raceGripResetCounter~=safeNumber(car.resetCounter)) then
     applyRaceAIGrip(carIndex,p,car.resetCounter)
   end
 
@@ -2545,7 +2543,7 @@ function Driver.update(carIndex, car, dt)
       local lv=car.localVelocity
       local acc=car.acceleration
       H.racePerfLog(
-        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s",
+        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f gasDemand=%.4f tc=%.3f headroom=%.3f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s",
         carIndex,safeNumber(dt),
         safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
         speed,safeNumber(acc and acc.x),safeNumber(acc and acc.y),safeNumber(acc and acc.z),
@@ -2556,7 +2554,9 @@ function Driver.update(carIndex, car, dt)
         safeNumber(p.pathCurvature),safeNumber(p.pursuitCurvature),safeNumber(p.lookahead),
         safeNumber(p.steeringTargetX),safeNumber(p.steeringTargetZ),
         safeNumber(p.steeringTargetDistance),safeNumber(p.steerTarget),safeNumber(steer),
-        safeNumber(p.gas),safeNumber(p.brake),safeNumber(targetSpeed),
+        safeNumber(p.gas),safeNumber(p.gasDemand,p.gas),
+        safeNumber(p.tractionScale,1.0),safeNumber(p.throttleHeadroom),
+        safeNumber(p.brake),safeNumber(targetSpeed),
         tostring(p.speedLimitSource or "NONE"),safeNumber(p.speedLimitDistance),
         safeNumber(p.speedLimitCurvature),safeNumber(p.slipAngle),safeNumber(p.yawRate),
         safeNumber(p.measuredYawRate),safeNumber(p.lateralAccel),
@@ -2678,15 +2678,19 @@ function Driver.observePlayer(car, dt, steerInput)
 end
 
 function Driver.releaseCar(index)
-  if index<=0 then return end
+  if index<0 then return end
+  local p=state and state.p and state.p[index]
+  if not p or not p.raceGripApplied then return end
   if physics and type(physics.setExtraAIGrip)=="function" then
-    local ok,err=pcall(physics.setExtraAIGrip,index,RACE_PACE.AI_GRIP_RESET)
+    -- Restore normal user-car grip when the player slot leaves AI autopilot;
+    -- NPC opponents retain CSP's default 120% AI grip after release.
+    local resetValue=index==0 and 1.0 or RACE_PACE.AI_GRIP_RESET
+    local ok,err=pcall(physics.setExtraAIGrip,index,resetValue)
     if not ok and H and H.log then
       H.log("RACE_AI_GRIP_RESET_FAILED id=%d err=%s",index,tostring(err))
     end
   end
-  local p=state and state.p and state.p[index]
-  if p then p.raceGripApplied=false end
+  p.raceGripApplied=false
 end
 
 function Driver.releaseAll()
