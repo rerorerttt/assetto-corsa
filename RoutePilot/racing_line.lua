@@ -546,7 +546,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
   -- Use the measured/boosted grip envelope with a small reserve. Braking
   -- constraints are propagated by the backward pass, not by broad smoothing.
-  local lateralLimit=totalGrip*0.97
+  local lateralLimit=totalGrip*0.95
   local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
@@ -569,7 +569,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   end
 
   -- A combined tyre-force envelope leaves braking authority while cornering.
-  -- The 0.97 utilisation cap matches the controller's race grip envelope.
+  -- The 0.95 utilisation cap matches the controller's race grip envelope.
   local function availableBrake(index)
     local speed=profile.speed[index]
     local lateralDemand=speed*speed*profile.curvature[index]
