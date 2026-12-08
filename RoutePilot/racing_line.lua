@@ -484,6 +484,15 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       if allowed<profile.speed[i] then profile.speed[i]=allowed end
     end
   end
+  local lapTime=0
+  local segmentCount=loop and count or count-1
+  for i=1,segmentCount do
+    local nextIndex=i==count and 1 or i+1
+    local averageSpeed=math.max(1.0,
+      (profile.speed[i]+profile.speed[nextIndex])*0.5)
+    lapTime=lapTime+spacing/averageSpeed
+  end
+  profile.estimatedLapTime=lapTime
   return profile
 end
 
