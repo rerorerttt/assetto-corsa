@@ -406,7 +406,8 @@ local function readVehicleDynamics(car, p, dt)
     if brakeCommand<0.08 then
       p.brakeWindowLatched=false
       p.brakeLearningWindow=nil
-    elseif brakeCommand>=0.18 and not p.brakeWindowLatched then
+    elseif not p.brakeWindowLatched and
+        (brakeCommand>=0.18 or p.brakeLearningWindow~=nil) then
       local window=p.brakeLearningWindow
       if not window then
         window={startSpeed=previousSpeed,elapsed=0,brakeIntegral=0,
@@ -430,7 +431,7 @@ local function readVehicleDynamics(car, p, dt)
         local averageLateral=window.lateralIntegral/window.elapsed
         local measuredDecel=(window.startSpeed-speed)/window.elapsed
         local averageLongitudinal=window.longitudinalIntegral/window.elapsed
-        if averageLateral<6.0 and averageCommand>=0.30 and
+        if averageLateral<6.0 and averageCommand>=0.22 and
             measuredDecel>=0.70 then
           -- Use longitudinal physics acceleration as a cross-check when it
           -- agrees with the speed-derived deceleration. This prevents a road
@@ -466,7 +467,7 @@ local function readVehicleDynamics(car, p, dt)
           end
         elseif H and H.log then
           local reason=averageLateral>=6.0 and "LATERAL_LOAD" or
-            (averageCommand<0.30 and "BRAKE_COMMAND_TOO_LOW" or "WEAK_DECEL")
+            (averageCommand<0.22 and "BRAKE_COMMAND_TOO_LOW" or "WEAK_DECEL")
           H.log("BRAKE_CAPABILITY_REJECTED id=%d model=%s reason=%s command=%.3f decel=%.2f lateral=%.2f",
             math.floor(safeNumber(p.carIndex,-1)),
             tostring(p.modelId or "UNKNOWN"),reason,averageCommand,
