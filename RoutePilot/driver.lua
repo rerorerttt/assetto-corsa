@@ -2271,7 +2271,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     local activeCar=ac.getCar(index)
     if activeCar and activeCar.isActive then managedCount=managedCount+1 end
   end
-  state.groupTrafficActive=managedCount>1
+  local groupTrafficActive=managedCount>1
+  if state.groupTrafficActive~=groupTrafficActive and H and H.log then
+    H.log("RACE_GROUP_MODE bots=%d active=%d model_learning=%s path=SHARED_FULL_TRACK",
+      managedCount,groupTrafficActive and 1 or 0,
+      groupTrafficActive and "FROZEN" or "SOLO_ADAPTIVE")
+  end
+  state.groupTrafficActive=groupTrafficActive
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
@@ -2281,6 +2287,14 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       -- group-session slips, braking or steering transients back into that
       -- shared model profile; solo learning remains exactly as in 1.38.
       p.learningTracked=state.groupTrafficActive~=true
+      if p.groupLearningMode~=state.groupTrafficActive then
+        p.groupLearningMode=state.groupTrafficActive
+        if H and H.log then
+          H.log("RACE_MODEL_LEARNING id=%d enabled=%d reason=%s",
+            index,p.learningTracked and 1 or 0,
+            p.learningTracked and "SINGLE_CAR" or "SHARED_GROUP_PROFILE")
+        end
+      end
       local speed=math.max(0,safeNumber(car.speedMs))
       local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
@@ -2466,7 +2480,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           local laneChangeDistance=math.max(22.0,
             math.max(8.0,follower.speed)*maneuverTime)
           trigger=followerHalf+leaderHalf+laneChangeDistance+5.0
-          passDemand=closing>1.5
+          passDemand=follower.speed>12.0 and closing>2.0
         else
           trigger=followerHalf+leaderHalf+
             math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
@@ -2501,7 +2515,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local conflictDistance=(sameDirection and distance<trigger and passDemand) or
+        local emergencyConflict=sameDirection and distance>0.0 and
+          distance<math.max(14.0,follower.speed*0.95+5.0) and
+          leader.speed<=EMERGENCY_TARGET_MAX_SPEED
+        local conflictDistance=(sameDirection and
+          ((distance<trigger and passDemand) or emergencyConflict)) or
           (not sameDirection and math.abs(gap)<math.max(5.0,
             (follower.speed+leader.speed)*1.5+5.0))
         if sameLane and conflictDistance and
