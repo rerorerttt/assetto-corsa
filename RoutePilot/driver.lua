@@ -256,7 +256,7 @@ local function newPersonality(carIndex, car)
     segIdx = 1, cruiseSpeed = math.huge,
     -- Begin with the configured nominal braking value, not an optimistic
     -- common 1.20x guess. The first valid brake event learns this car's limit.
-    brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5),6.0,12.0),
+    brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5)*0.70,4.5,8.5),
     brakeConfidence = 0.0, brakeLearningSamples = 0,
     brakeLearningWindow = nil, brakeWindowLatched = false,
     accelEstimate = 4.0,
@@ -456,7 +456,10 @@ local function readVehicleDynamics(car, p, dt)
           local firstSample=safeNumber(p.brakeLearningSamples)==0
           local alpha
           if firstSample then
-            alpha=estimate<previous and 0.65 or 0.22
+            -- The first clean brake event is the vehicle's initial
+            -- calibration. Move decisively toward the measured capability
+            -- in either direction instead of requiring several corners.
+            alpha=0.75
           else
             alpha=estimate<previous and 0.32 or 0.10
           end
