@@ -579,7 +579,8 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     limitSourceIndex={},
     count=count,spacing=spacing,loop=loop,
     loopDistance=loop and safe(plan.loopDistance,plan.horizon) or nil,
-    horizon=safe(plan.horizon),grip=totalGrip,braking=braking
+    horizon=safe(plan.horizon),grip=totalGrip,braking=braking,
+    sectionCount=trackAnalysis and #(trackAnalysis.sections or {}) or 0
   }
 
   -- Classify the road from a multi-sample curvature window, not from one
