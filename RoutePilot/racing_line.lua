@@ -570,10 +570,26 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
     -- cornering demand and needlessly lowers the speed target. Opposite
     -- micro-curvature cancels, while a sustained corner keeps its sign and
     -- therefore retains its full speed constraint.
-    local k0=safe(plan.curvature[previous])
-    local k1=safe(plan.curvature[i])
-    local k2=safe(plan.curvature[following])
-    local k=math.abs((k0+2.0*k1+k2)*0.25)
+    -- Estimate the sustained curvature over a 24 m neighbourhood
+    -- (the plan stations are normally 6 m apart). A point derivative at a
+    -- Hermite knot can spike even when the path on either side is almost
+    -- straight; a short signed window rejects that knot noise without
+    -- cancelling a real, sustained corner.
+    local function curvatureAt(offset)
+      local index=i+offset
+      if loop then
+        index=((index-1)%count)+1
+      else
+        index=clamp(index,1,count)
+      end
+      return safe(plan.curvature[index])
+    end
+    local k=-0.0
+    local weights={1,2,3,2,1}
+    for offset=-2,2 do
+      k=k+curvatureAt(offset)*weights[offset+3]
+    end
+    k=math.abs(k/9.0)
     profile.curvature[i]=k
     local curveSpeed=k>0.00025 and math.sqrt(lateralLimit/k) or top
     profile.speed[i]=math.min(top,curveSpeed)
