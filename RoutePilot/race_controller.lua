@@ -254,6 +254,9 @@ function Race.updateAll(sim, dt, helpers)
         local ok, err = pcall(Driver.update, index, car, dt)
         if not ok then
           if helpers.log then helpers.log("DRIVER_ERROR id=%d err=%s", index, tostring(err)) end
+          if type(Driver.releaseCar)=="function" then
+            pcall(Driver.releaseCar,index)
+          end
           if helpers.releaseCar then helpers.releaseCar(index) end
         end
       end
