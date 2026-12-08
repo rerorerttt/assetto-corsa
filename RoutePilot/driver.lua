@@ -991,6 +991,35 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
   local yawTarget=desiredCurvature*math.max(0,speed)
   local yawError=yawTarget-p.yawRateFiltered
+  local frontSlipForRisk=math.abs(math.rad(safeNumber(p.frontTireSlipDeg)))
+  local rearSlipForRisk=math.abs(math.rad(safeNumber(p.rearTireSlipDeg)))
+  local bodySlipForRisk=math.abs(safeNumber(p.slipAngle))
+  local rearDominance=clamp(
+    (rearSlipForRisk-frontSlipForRisk-math.rad(3.0))/math.rad(20.0),0,1)
+  local bodySlipRisk=clamp(
+    (bodySlipForRisk-math.rad(10.0))/math.rad(22.0),0,1)
+  local yawRisk=clamp(math.abs(yawError)/
+    (0.8+math.abs(yawTarget)*0.75),0,1)
+  p.oversteerRisk=clamp(
+    rearDominance*0.45+bodySlipRisk*0.35+yawRisk*0.20,0,1)
+  local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
+  local wheelSlipAmount=clamp(
+    (wheelSlipNow-RACE_PACE.TC_SLIP_START)/
+      math.max(0.01,RACE_PACE.TC_SLIP_FULL-RACE_PACE.TC_SLIP_START),0,1)
+  p.wheelspinRisk=clamp(wheelSlipAmount*
+    math.max(rearDominance,bodySlipRisk,yawRisk),0,1)
+  local wheelspinState=wheelSlipAmount<0.05 and "NONE" or
+    (p.wheelspinRisk<0.25 and "MANAGEABLE" or "UNSTABLE")
+  if wheelspinState~=p.wheelspinState then
+    p.wheelspinState=wheelspinState
+    if H and H.log then
+      H.log("VEHICLE_LIMIT_STATE id=%d model=%s wheelspin=%s slip=%.3f risk=%.3f oversteer=%.3f body_slip_deg=%.1f rear_slip_deg=%.1f front_slip_deg=%.1f",
+        math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+        wheelspinState,wheelSlipNow,safeNumber(p.wheelspinRisk),
+        safeNumber(p.oversteerRisk),math.deg(bodySlipForRisk),
+        math.deg(rearSlipForRisk),math.deg(frontSlipForRisk))
+    end
+  end
   local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
@@ -1001,10 +1030,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- pose correction and the preview term already combined in desiredCurvature.
   -- Boundary curvature is included there once; yaw feedback and the separate
   -- near-edge damping term remain additive stabilizers.
-  local pathSteer=desiredCurvature*CFG.CURVATURE_STEER_GAIN
-  local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
-  local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
-  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
+  local steerResponse=clamp(
+    safeNumber(p.steerCurvaturePerInput,
+      1.0/math.max(1.0,CFG.CURVATURE_STEER_GAIN)),0.04,0.70)
+  p.steerResponseUsed=steerResponse
+  local pathSteer=desiredCurvature/steerResponse
+  local pursuitSteer=pursuitCurvature/steerResponse
+  local boundaryCurvatureSteer=boundaryCurvature/steerResponse
+  local yawStabilitySteer=yawFeedbackCurvature/steerResponse
   local rawSteer=pathSteer+yawStabilitySteer+boundarySteer
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
@@ -2386,7 +2419,12 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipAmount=clamp((slip-RACE_PACE.TC_SLIP_START)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-RACE_PACE.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT
+  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
+  -- when the car is tracking cleanly; apply the full traction cut only when
+  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
+  local instabilityAuthority=0.25+
+    0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
+  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
