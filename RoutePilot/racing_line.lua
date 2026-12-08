@@ -535,7 +535,7 @@ end
 -- racing path that the steering controller follows. The backward pass carries
 -- each corner's braking constraint upstream instead of reacting independently
 -- to every small local bend.
-function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,accelLimit)
+function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   if not plan or not plan.curvature or not plan.count or plan.count<2 then
     return nil
   end
@@ -546,14 +546,12 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,accel
   local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
   local lateralLimit=totalGrip*0.95
   local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
-  local acceleration=clamp(safe(accelLimit,4.5),2.0,12.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
     speed={},curvature={},rawCurvature={},section={},localCurveSpeed={},
     count=count,spacing=spacing,loop=loop,
     loopDistance=loop and safe(plan.loopDistance,plan.horizon) or nil,
-    horizon=safe(plan.horizon),grip=totalGrip,braking=braking,
-    acceleration=acceleration
+    horizon=safe(plan.horizon),grip=totalGrip,braking=braking
   }
 
   -- Classify the road from a multi-sample curvature window, not from one
@@ -586,9 +584,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,accel
   end
 
   -- Braking is propagated backward from the actual corner speed limit.
-  -- Acceleration is propagated forward from corner exits. Together these
-  -- passes produce a feasible speed envelope: brake late, then apply full
-  -- throttle immediately when the exit geometry permits it.
+  -- Acceleration is not part of this speed ceiling: the throttle controller
+  -- requests full power below the ceiling and the car's physics determines
+  -- the actual acceleration rate.
   local function availableBrake(index)
     local speed=profile.speed[index]
     local lateralDemand=speed*speed*profile.curvature[index]
