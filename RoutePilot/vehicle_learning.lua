@@ -13,17 +13,16 @@ local fileState = {}
 local nextFlushAt = 0.0
 local SAVE_INTERVAL = 0.75
 
+local function finite(value)
+  return type(value)=="number" and value==value and
+    value~=math.huge and value~=-math.huge
+end
 local function clockNow()
   if type(os)=="table" and type(os.clock)=="function" then
     local ok,value=pcall(os.clock)
     if ok and finite(value) then return value end
   end
   return nil
-end
-
-local function finite(value)
-  return type(value)=="number" and value==value and
-    value~=math.huge and value~=-math.huge
 end
 local function number(value,fallback)
   return finite(value) and value or fallback
