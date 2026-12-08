@@ -922,9 +922,9 @@ local function getFullTrackRacingLine(car,p)
     math.max(observedGrip,nominalGrip)*
       RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
   local nominalBrake=CFG.BRAKE_ACCEL*1.20
+  local observedBrake=safeNumber(p.brakeAccelEstimate,nominalBrake)
   local plannerBrake=clamp(
-    math.max(safeNumber(p.brakeAccelEstimate,nominalBrake),nominalBrake),
-    3.5,22.0)
+    math.max(observedBrake,nominalBrake),3.5,22.0)
 
   -- Eight-metre stations bound the one-time full-lap planning cost per model.
   local intervals=clamp(math.floor(route.total/8.0+0.5),80,1800)
@@ -955,9 +955,9 @@ local function getFullTrackRacingLine(car,p)
     entry.failure="SPEED_PROFILE_BUILD_FAILED"
   end
 
-  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f observed_grip=%.2f planner_grip=%.2f planner_brake=%.2f spline=%s tension=%.2f",
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f observed_grip=%.2f planner_grip=%.2f observed_brake=%.2f planner_brake=%.2f spline=%s tension=%.2f",
     entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
-    width,length,observedGrip,plannerGrip,plannerBrake,
+    width,length,observedGrip,plannerGrip,observedBrake,plannerBrake,
     plan.tangents and "HERMITE" or "LINEAR",safeNumber(plan.splineTension))
   if plan.speedProfile then
     local profileMin,profileMax,profileMaxK=math.huge,0,0
