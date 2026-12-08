@@ -105,8 +105,9 @@ local function curvature(a, b, c)
 end
 
 -- boundsAt(sample) returns left/right offsets in the spline's local frame.
--- fixedOffset is used while passing: it disables racing-line optimization and
--- follows the reserved passing corridor instead.
+-- fixedOffset defines a coordinator-reserved lane centre. With laneBandMeters,
+-- the optimizer may search a bounded corridor around that centre without
+-- crossing into a different logical lane.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
     fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,laneBandMeters)
@@ -574,11 +575,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   }
 
   for i=1,count do
-    -- Smooth signed curvature over a 48 m neighbourhood (eight-metre
-    -- full-lap stations). This removes isolated Hermite-knot and waypoint wiggles,
-    -- while a bend sustained across the window still sets the speed limit.
-    -- Averaging signed values lets rapid left-right micro-corrections cancel
-    -- instead of treating every tiny direction change as a braking event.
+    -- Use a short neighbourhood around each full-lap station. The profile
+    -- must retain curvature magnitude on both sides of an S-bend: signed
+    -- averaging over a wide window cancels real left/right cornering demand.
     local function curvatureAt(offset)
       local index=i+offset
       if loop then
