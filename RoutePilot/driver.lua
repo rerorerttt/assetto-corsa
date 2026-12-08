@@ -391,20 +391,23 @@ local function ensureRaceSpeedProfile(p,plan)
   -- every frame while the adaptive estimates converge.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+  local acceleration=clamp(safeNumber(p.accelEstimate,4.5),2.0,12.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
     math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=2.0 or
-    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=2.0
+    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=2.0 or
+    math.abs(acceleration-safeNumber(p.raceSpeedProfileAccel,-100.0))>=1.0
   if rebuild then
-    local profile=RacingLine.buildSpeedProfile(plan,grip,braking,90.0)
+    local profile=RacingLine.buildSpeedProfile(plan,grip,braking,90.0,acceleration)
     p.raceSpeedProfile=profile
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=grip
     p.raceSpeedProfileBrake=braking
+    p.raceSpeedProfileAccel=acceleration
     if profile and H and H.log then
-      H.log("RACE_SPEED_PROFILE_BUILT_PER_CAR id=%d model=%s points=%d spacing=%.2f grip=%.2f brake=%.2f lap=%.2f",
+      H.log("RACE_SPEED_PROFILE_BUILT_PER_CAR id=%d model=%s points=%d spacing=%.2f grip=%.2f brake=%.2f accel=%.2f lap=%.2f",
         math.floor(safeNumber(p.carIndex,-1)),
         tostring(plan.modelId or "UNKNOWN"),profile.count,profile.spacing,
-        grip,braking,safeNumber(profile.estimatedLapTime))
+        grip,braking,acceleration,safeNumber(profile.estimatedLapTime))
     elseif not profile and H and H.log then
       H.log("RACE_SPEED_PROFILE_BUILD_FAILED_PER_CAR id=%d model=%s",
         math.floor(safeNumber(p.carIndex,-1)),tostring(plan.modelId or "UNKNOWN"))
@@ -425,6 +428,8 @@ local function planTargetSpeed(p,speed)
   p.speedLimitDistance=-1
   p.speedLimitCurvature=0
   p.speedLimitCurveSpeed=-1
+  p.speedLimitSection="UNKNOWN"
+  p.profileTargetSpeed=-1
 
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
@@ -442,7 +447,7 @@ local function planTargetSpeed(p,speed)
   if p.racingPlanGlobal and p.racingPlan and
      p.racingPlan.fullTrack==true then
     local profile=ensureRaceSpeedProfile(p,p.racingPlan)
-    local profileSpeed,profileCurvature,index=
+    local profileSpeed,profileCurvature,index,profileSection,localCurveSpeed=
       RacingLine.sampleSpeed(profile,p.routeProgress)
     if profileSpeed then
       if profileSpeed<target then
@@ -450,10 +455,9 @@ local function planTargetSpeed(p,speed)
         p.speedLimitSource="FULL_LAP_PROFILE"
         p.speedLimitDistance=0
         p.speedLimitCurvature=safeNumber(profileCurvature)
-        p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
-          math.sqrt(clamp(safeNumber(p.raceSpeedProfileGrip,
-            p.racingPlan.plannerGrip or CFG.MAX_LATERAL_ACCEL)*
-            RACE_PACE.CURVE_GRIP_UTILIZATION,5.0,19.5)/profileCurvature) or 90.0
+        p.speedLimitCurveSpeed=safeNumber(localCurveSpeed,90.0)
+        p.speedLimitSection=profileSection or "UNKNOWN"
+        p.profileTargetSpeed=profileSpeed
         p.speedLimitProfileIndex=index or -1
       end
       return math.max(0,target)
@@ -2227,13 +2231,14 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s limit_dist=%.1f curve_k=%.5f curve_v=%.2f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s section=%s profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
     tostring(p.speedLimitSource or "UNKNOWN"),
-    safeNumber(p.speedLimitDistance,-1),safeNumber(p.speedLimitCurvature),
-    safeNumber(p.speedLimitCurveSpeed,-1),
+    tostring(p.speedLimitSection or "UNKNOWN"),safeNumber(p.profileTargetSpeed,-1),
+    safeNumber(p.speedLimitCurveSpeed,-1),safeNumber(p.speedLimitDistance,-1),
+    safeNumber(p.speedLimitCurvature),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
