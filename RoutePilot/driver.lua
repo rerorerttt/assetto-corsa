@@ -2911,6 +2911,12 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
 end
 
 function Driver.update(carIndex, car, dt)
+  if VehicleLearning and type(VehicleLearning.flushPending)=="function" then
+    local failures=VehicleLearning.flushPending()
+    if failures>0 and H and H.log then
+      H.log("VEHICLE_LEARNING_FLUSH_FAILED count=%d",math.floor(failures))
+    end
+  end
   local p = state.p[carIndex]
   if not p then
     newPersonality(carIndex,car)
