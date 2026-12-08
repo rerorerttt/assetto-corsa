@@ -818,8 +818,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- another counter-command; resume path tracking only after the slide settles.
   local stabilitySpeed=clamp((speed-16.0)/9.0,0,1)
   local bodySlip=math.abs(safeNumber(p.slipAngle))
-  local frontSlip=math.abs(math.rad(safeNumber(p.frontTireSlipDeg)))
-  local rearSlip=math.abs(math.rad(safeNumber(p.rearTireSlipDeg)))
+  local axleTelemetry=p.vehicleDynamicsValid==true
+  local frontSlip=axleTelemetry and
+    math.abs(math.rad(safeNumber(p.frontTireSlipDeg))) or 0
+  local rearSlip=axleTelemetry and
+    math.abs(math.rad(safeNumber(p.rearTireSlipDeg))) or 0
   local rearExcess=math.max(0,rearSlip-frontSlip)
   local bodySeverity=clamp((bodySlip-0.13)/(0.34-0.13),0,1)
   local rearSeverity=clamp((rearSlip-0.17)/(0.38-0.17),0,1)
