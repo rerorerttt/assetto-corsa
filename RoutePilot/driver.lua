@@ -303,7 +303,9 @@ local function nominalRaceGrip()
 end
 
 local function effectiveRaceGrip(p)
-  if p and safeNumber(p.lateralGripSamples)>0 then
+  -- A few observations must not lower the speed planner's grip envelope.
+  -- Require the same minimum calibration count used by the persistent profile.
+  if p and safeNumber(p.lateralGripSamples)>=8 then
     return clamp(safeNumber(p.lateralAccelLimit,nominalRaceGrip()),7.5,20.0)
   end
   return nominalRaceGrip()
@@ -489,7 +491,14 @@ local function readVehicleDynamics(car, p, dt)
   -- only after sustained tyre/body slip proves the previous limit was too high.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local lateralSlipActive=combinedSlip>math.rad(10.0)
-  if lateralSlipActive then
+  -- Do not learn tyre capability from a spin, recovery, off-track event or
+  -- large body rotation: those are controller/path failures, not grip tests.
+  local controlledGripSlip=lateralSlipActive and speed>10.0 and
+    math.abs(safeNumber(p.slipAngle))<math.rad(12.0) and
+    safeNumber(p.oversteerRisk)<0.25 and
+    safeNumber(p.wheelSlip)<0.45 and
+    not p.offTrackRecovering and safeNumber(p.offTrackT)<=0.05
+  if controlledGripSlip then
     p.lateralGripSlipTime=safeNumber(p.lateralGripSlipTime)+math.max(0,dt)
     p.lateralGripSlipPeak=math.max(
       safeNumber(p.lateralGripSlipPeak),safeNumber(p.lateralAccel))
