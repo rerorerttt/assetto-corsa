@@ -426,6 +426,7 @@ local function readVehicleDynamics(car, p, dt)
     end
   elseif speed>10.0 and lateralSlipActive and
       p.lateralGripSlipTime>=0.18 and p.lateralAccel>4.0 then
+    p.lateralGripSamples=safeNumber(p.lateralGripSamples)+1
     local observedLimit=clamp(p.lateralAccel*1.08,7.5,grip)
     if observedLimit<grip then
       grip=lerp(grip,observedLimit,clamp(dt*1.8,0.01,0.08))
@@ -614,12 +615,14 @@ local function readVehicleDynamics(car, p, dt)
       p.steerResponseConfidence=math.min(1.0,
         safeNumber(p.steerResponseSamples)/60.0)
       local samples=math.floor(p.steerResponseSamples)
-      if VehicleLearning and
+      if VehicleLearning and p.learningStore and
           (samples==1 or samples%30==0 or
            math.abs(p.steerCurvaturePerInput-safeNumber(p.steerResponsePersisted))>0.015) then
-        p.steerResponsePersisted=p.steerCurvaturePerInput
-        VehicleLearning.save(p,"steer",p.steerCurvaturePerInput)
-        VehicleLearning.save(p,"steer_n",samples)
+        local saved=VehicleLearning.save(p,"steer",p.steerCurvaturePerInput)
+        if saved then
+          p.steerResponsePersisted=p.steerCurvaturePerInput
+          VehicleLearning.save(p,"steer_n",samples)
+        end
       end
       if H and H.log and (samples==1 or samples%30==0) then
         H.log("STEER_RESPONSE_LEARNED id=%d model=%s response=%.4f samples=%d confidence=%.2f slip=%.2f speed=%.1f",
@@ -1131,17 +1134,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
   end
   p.wheelspinSlipStart=wheelspinStart
-  if VehicleLearning and
+  if VehicleLearning and p.learningStore and
       math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
         RACE_PACE.TC_SLIP_START))>=0.015 then
-    p.wheelspinSlipPersisted=wheelspinStart
-    p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
-    VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
-    VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
-    if H and H.log then
-      H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
-        math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-        wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
+    local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
+    if saved then
+      p.wheelspinSlipPersisted=wheelspinStart
+      p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
+      VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
+      if H and H.log then
+        H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
+          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+          wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
+      end
     end
   end
   local wheelSlipAmount=clamp(
