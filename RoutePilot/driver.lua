@@ -401,7 +401,7 @@ local function planTargetSpeed(p,speed)
         p.speedLimitCurvature=safeNumber(profileCurvature)
         p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
           math.sqrt(clamp(safeNumber(p.racingPlan.plannerGrip,CFG.MAX_LATERAL_ACCEL)*
-            0.92,5.0,19.5)/profileCurvature) or 90.0
+            RACE_PACE.CURVE_GRIP_UTILIZATION,5.0,19.5)/profileCurvature) or 90.0
         p.speedLimitProfileIndex=index or -1
       end
       return math.max(0,target)
@@ -2056,8 +2056,11 @@ local function readWheelSlip(car, p)
   end
   p.wheelSlipRatio=math.max(0,maxRatio)
   p.wheelSlipSpeedDifference=math.max(0,maxNormalizedDifference)
-  p.wheelSlip=hasSlipRatio and p.wheelSlipRatio or
-    p.wheelSlipSpeedDifference
+  -- Wheel-to-body speed differences are not longitudinal tyre slip:
+  -- they also occur naturally between inner and outer wheels in a corner.
+  -- If CSP does not expose slipRatio, keep the diagnostic value but do not
+  -- let it cut engine torque.
+  p.wheelSlip=hasSlipRatio and p.wheelSlipRatio or 0
   return p.wheelSlip
 end
 
@@ -2069,7 +2072,15 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local brakeResponse=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)/
       math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.20)
-  local gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
+  -- targetSpeed is a speed ceiling, not a cruise-control setpoint.
+  -- While there is meaningful headroom, demand full engine torque; taper only
+  -- inside the final 1.25 m/s band so the car does not crawl toward the cap.
+  local gas
+  if error>1.25 then
+    gas=CFG.MAX_GAS
+  else
+    gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
+  end
   local brake=clamp(-error*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
