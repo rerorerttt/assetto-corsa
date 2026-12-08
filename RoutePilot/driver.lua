@@ -849,56 +849,16 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  local sim=ac.getSim()
-  local frameTime=sim and safeNumber(sim.time,-1) or -1
-  if frameTime>=0 and p.raceTrafficCheckTime==frameTime then
-    return p.raceTrafficCheckResult==true
-  end
-  local function finish(result)
-    if frameTime>=0 then
-      p.raceTrafficCheckTime=frameTime
-      p.raceTrafficCheckResult=result==true
-    end
-    if not result then p.defendingFor=nil end
-    return result==true
-  end
-  if p.passTargetIndex~=nil or p.yieldingFor~=nil or
-      p.emergencyEscape or p.coordinatorReturn or
-      safeNumber(p.coordinatorChangeT)>0.15 then
-    return finish(true)
-  end
-  local route=state.routeGeometry
-  if not sim or not route or p.routeProgress==nil then
-    return finish(false)
-  end
-  local speed=math.max(0,safeNumber(car.speedMs))
-  local range=clamp(speed*2.5+35.0,85.0,145.0)
-  local rangeSq=range*range
-  for otherIndex=0,sim.carsCount-1 do
-    if otherIndex~=carIndex then
-      local other=ac.getCar(otherIndex)
-      if other and other.isActive then
-        local dx=safeNumber(other.position.x)-safeNumber(car.position.x)
-        local dz=safeNumber(other.position.z)-safeNumber(car.position.z)
-        local distanceSq=dx*dx+dz*dz
-        if distanceSq<=rangeSq then
-          if distanceSq<=45.0*45.0 then return finish(true) end
-          local otherState=state.p[otherIndex] or
-            (otherIndex==0 and state.playerTelemetry or nil)
-          local locked=otherState and otherState.routeLocked==true and
-            otherState.routeProgress~=nil
-          local projection=Geometry.project(route,other.position,
-            locked and otherState.routeProgress or nil,other.look,
-            math.max(0,safeNumber(other.speedMs)),dt,locked)
-          if projection then
-            local gap=routeGap(p.routeProgress,projection.s)
-            if math.abs(gap)<=range then return finish(true) end
-          end
-        end
-      end
-    end
-  end
-  return finish(false)
+  -- A distant or laterally separated car does not invalidate the racing line.
+  -- The traffic coordinator below has already checked route progress, physical
+  -- lateral overlap, relative speed and lane availability. Stay on the
+  -- full-width optimized path unless it has reserved a real manoeuvre or
+  -- issued an explicit conflict hold.
+  return p.passTargetIndex~=nil or p.yieldingFor~=nil or
+    p.emergencyEscape or p.coordinatorReturn or
+    safeNumber(p.coordinatorChangeT)>0.15 or
+    p.coordinatorConflictSpeed~=nil or
+    p.trafficAction=="EMERGENCY_WAIT"
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -1134,6 +1094,14 @@ end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
   local laneOffset=safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
+  -- When running freely, follow and collision checks must use the optimized
+  -- path actually being driven, not the coordinator's dormant home-lane slot.
+  if p.racingPlanGlobal and p.racingPlan and p.routeProgress~=nil then
+    local pathNow=RacingLine.sample(p.racingPlan,p.routeProgress)
+    if pathNow and type(pathNow.offset)=="number" then
+      laneOffset=pathNow.offset
+    end
+  end
   p.trafficTargetOffset=laneOffset
   local gap,leaderSpeed,leaderIndex,leaderLateral=
     carAheadInLane(carIndex,car,laneOffset)
@@ -1696,10 +1664,18 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         -- Distinct reserved lanes remain authoritative while two cars settle
         -- into their lane centres after a pass. A temporary swept-body
         -- overlap must not revoke lane ownership or stop the trailing car.
+        local activeLaneReservation =
+          follower.p.passTargetIndex~=nil or follower.p.yieldingFor~=nil or
+          follower.p.emergencyEscape or follower.p.coordinatorReturn or
+          safeNumber(follower.p.coordinatorChangeT)>0.15 or
+          leader.p.passTargetIndex~=nil or leader.p.yieldingFor~=nil or
+          leader.p.emergencyEscape or leader.p.coordinatorReturn or
+          safeNumber(leader.p.coordinatorChangeT)>0.15
         local distinctReservedLanes=sameDirection and
           follower.managed and leader.managed and
           follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
-          follower.p.coordinatedLane~=leader.p.coordinatedLane
+          follower.p.coordinatedLane~=leader.p.coordinatedLane and
+          activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
         local conflictDistance=sameDirection and distance<trigger or
           (not sameDirection and math.abs(gap)<math.max(5.0,
