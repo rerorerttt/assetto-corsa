@@ -269,6 +269,13 @@ function VehicleLearning.saveMany(p,values)
       return false,"INVALID_PROFILE_VALUE"
     end
     backup[key]=storage[key]
+    local isSampleCount=string.match(key,"_n$")~=nil or
+      string.match(key,"^accel_n_%d+$")~=nil
+    if isSampleCount then
+      local stored=math.max(0,read(storage,key,0))
+      if value<=stored then value=stored+1 end
+      values[key]=value
+    end
     if not finite(storage[key]) or math.abs(storage[key]-value)>=0.000001 then
       storage[key]=value
       changed=true
