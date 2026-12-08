@@ -751,8 +751,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local targetX,targetZ
   if raceTarget then
     local deltaOffset=targetOffset-raceTarget.offset
-    targetX=raceTarget.x-future.tz*deltaOffset
-    targetZ=raceTarget.z+future.tx*deltaOffset
+    local targetTx,targetTz=future.tx,future.tz
+    local beforeTarget=RacingLine.sample(p.racingPlan,
+      math.max(0,targetPlanDistance-2.0))
+    local afterTarget=RacingLine.sample(p.racingPlan,targetPlanDistance+2.0)
+    if beforeTarget and afterTarget then
+      local tangentX,tangentZ=afterTarget.x-beforeTarget.x,
+        afterTarget.z-beforeTarget.z
+      if tangentX*tangentX+tangentZ*tangentZ>0.01 then
+        targetTx,targetTz=normalize2(tangentX,tangentZ)
+      end
+    end
+    targetX=raceTarget.x-targetTz*deltaOffset
+    targetZ=raceTarget.z+targetTx*deltaOffset
   else
     targetX=future.x-future.tz*targetOffset
     targetZ=future.z+future.tx*targetOffset
@@ -773,25 +784,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Track the actual direction of travel when tyre slip separates it from
   -- the body heading. This prevents the controller from steering against
   -- lateral motion as though the car were still travelling along its nose.
-  local controllerFx,controllerFz=fx,fz
-  local velocitySpeed=math.sqrt(
-    safeNumber(velocity and velocity.x)^2+
-    safeNumber(velocity and velocity.z)^2)
-  if speed>8.0 and velocitySpeed>6.0 then
-    local courseFx,courseFz=normalize2(
-      safeNumber(velocity.x),safeNumber(velocity.z))
-    local courseAlignment=fx*courseFx+fz*courseFz
-    local courseSlip=math.abs(signedAngle(fx,fz,courseFx,courseFz))
-    local courseBlend=clamp(
-      (courseSlip-math.rad(0.75))/math.rad(5.5),0,0.70)
-    if courseAlignment>0.20 and courseBlend>0 then
-      controllerFx,controllerFz=normalize2(
-        fx*(1.0-courseBlend)+courseFx*courseBlend,
-        fz*(1.0-courseBlend)+courseFz*courseBlend)
-    end
-  end
-
-  local alpha=signedAngle(controllerFx,controllerFz,dx/targetDist,dz/targetDist)
+  -- Keep the controller reference tied to the car body. Using the velocity
+  -- vector as a second heading source can reverse the steering correction as
+  -- lateral slip changes sign, feeding the very sway this controller must damp.
+  local alpha=signedAngle(fx,fz,dx/targetDist,dz/targetDist)
   local pursuitCurvature=2.0*math.sin(alpha)/targetDist
   p.steeringAlpha=alpha
 
