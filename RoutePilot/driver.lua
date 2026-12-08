@@ -677,7 +677,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- reaches the local curvature makes the controller enter the bend late.
   -- Preview the actual optimized path by the distance travelled during the
   -- controller's response interval, rather than increasing a generic gain.
-  local steeringLeadDistance=clamp(speed*0.25,5.0,18.0)
+  local steeringResponseTime=CFG.STEER_FILTER+
+    1.0/math.max(0.1,CFG.STEER_RATE)
+  local steeringLeadDistance=clamp(
+    speed*steeringResponseTime,4.0,30.0)
   local previewPathCurvature=pathCurvature
   if currentRace and p.racingPlan then
     local previewDistance=planAdvance+steeringLeadDistance
@@ -696,9 +699,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
         route,projection.s,steeringLeadDistance,previewSample)
     end
   end
-  local anticipationWeight=0.55
-  local anticipatedCurvature=lerp(
-    pathCurvature,previewPathCurvature,anticipationWeight)
+  -- Average current and response-time-ahead curvature: this is a
+  -- short-horizon estimate of the curvature the steering command must meet.
+  local anticipatedCurvature=
+    (pathCurvature+previewPathCurvature)*0.5
 
   local pathHeadingError=signedAngle(fx,fz,pathTx,pathTz)
   local pathLateralError=(car.position.x-pathX)*(-pathTz)+
