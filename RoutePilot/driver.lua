@@ -1854,21 +1854,10 @@ local function coordinatorLaneGeometry(seg,car)
   while count>1 and width/count<carWidth+0.55 do count=count-1 end
   local slotWidth=width/count
   local centers={}
-  if state.groupTrafficActive==true and count==2 then
-    -- Group passing needs a real side corridor beside the single-car racing
-    -- line. The old +/- half-slot centres were too close to the centre line:
-    -- two vehicle footprints still overlapped, so every pass was rejected.
-    -- Keep both centres inside the same predictive body/boundary envelope
-    -- used by the steering controller.
-    local middle=(left+right)*0.5
-    local maximumOffset=math.max(0,width*0.5-carWidth*0.5-BOUND_MARGIN)
-    local passOffset=math.min(maximumOffset,
-      math.max(slotWidth*0.5,carWidth+0.20))
-    centers[1]=middle-passOffset
-    centers[2]=middle+passOffset
-  else
-    for lane=1,count do centers[lane]=left+(lane-0.5)*slotWidth end
-  end
+  -- A 7 m road with two lanes has geometrically exact lane centres at
+  -- +/-1.75 m. Do not shift them outward to compensate for a coordinator
+  -- occupancy bug; lane clearance is resolved by longitudinal prediction.
+  for lane=1,count do centers[lane]=left+(lane-0.5)*slotWidth end
   return {left=left,right=right,count=count,slotWidth=slotWidth,centers=centers}
 end
 
