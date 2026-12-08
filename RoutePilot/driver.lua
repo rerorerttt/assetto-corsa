@@ -319,17 +319,21 @@ local function readVehicleDynamics(car, p, dt)
   -- Learn usable cornering grip from actual vehicle response. Ordinary tyre
   -- slip angles in a fast corner are not proof that the car has reached its
   -- limit; only clearly excessive slip is allowed to lower this estimate.
-  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
+    RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
+  -- Keep a physical lower floor, but permit genuinely low-grip cars to teach
+  -- the controller a lower safe envelope instead of forcing every model to
+  -- inherit the nominal AI grip as a minimum.
+  local gripFloor=clamp(nominalGrip*0.45,7.5,10.0)
+  local grip=clamp(safeNumber(p.lateralAccelLimit,nominalGrip),
+    gripFloor,20.0)
   if speed>12.0 and combinedSlip<0.08 and
      safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
     grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),RACE_PACE.STABLE_GRIP_LEARN_RATE)
   elseif speed>12.0 and
      (combinedSlip>0.25 or safeNumber(p.wheelSlip)>0.45) and
      p.lateralAccel>3.0 then
-    local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
-      RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
-    local lowerBound=math.min(grip,nominalGrip)
-    local measuredLimit=clamp(p.lateralAccel*0.95,lowerBound,grip)
+    local measuredLimit=clamp(p.lateralAccel*0.95,gripFloor,grip)
     grip=lerp(grip,measuredLimit,RACE_PACE.SLIP_GRIP_DROP_RATE)
   end
   p.lateralAccelLimit=grip
@@ -358,14 +362,44 @@ local function smoothedPlanCurvature(plan, distance, centerSample)
   return math.abs(safeNumber(centerSample and centerSample.k))
 end
 
-local function ensureRaceSpeedProfile(p,plan)
-  -- The speed envelope belongs to the model-specific full-track plan.
-  -- Every car with the same model reuses this exact profile; learned per-car
-  -- grip values never trigger another full-lap profile build.
-  local profile=plan and plan.speedProfile or nil
-  p.raceSpeedProfile=profile
-  p.raceSpeedProfilePlan=plan
-  return profile
+local function ensureRaceSpeedProfile(p,plan,dt)
+  if not plan then
+    p.raceSpeedProfile=nil
+    p.raceSpeedProfilePlan=nil
+    return nil
+  end
+
+  -- Geometry is shared by model; the speed envelope is not. Tyres, downforce,
+  -- setup and measured brake response belong to this particular car instance.
+  local grip=clamp(safeNumber(p.lateralAccelLimit,
+    plan.plannerGrip or CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local brake=clamp(safeNumber(p.brakeAccelEstimate,
+    plan.plannerBrake or CFG.BRAKE_ACCEL),3.5,22.0)
+  local samePlan=p.raceSpeedProfilePlan==plan and p.raceSpeedProfile~=nil
+  if not samePlan then
+    p.raceSpeedProfileAge=0
+  else
+    p.raceSpeedProfileAge=safeNumber(p.raceSpeedProfileAge)+math.max(0,dt or 0)
+  end
+
+  local previousGrip=safeNumber(p.raceSpeedProfileGrip,grip)
+  local previousBrake=safeNumber(p.raceSpeedProfileBrake,brake)
+  local gripDrop=grip<previousGrip*0.90
+  local brakeDrop=brake<previousBrake*0.85
+  local gripRise=grip>previousGrip*1.12
+  local brakeRise=brake>previousBrake*1.15
+  local rebuild=not samePlan or
+    (p.raceSpeedProfileAge>=0.50 and (gripDrop or brakeDrop)) or
+    (p.raceSpeedProfileAge>=2.0 and (gripRise or brakeRise))
+
+  if rebuild then
+    p.raceSpeedProfile=RacingLine.buildSpeedProfile(plan,grip,brake,90.0)
+    p.raceSpeedProfilePlan=plan
+    p.raceSpeedProfileGrip=grip
+    p.raceSpeedProfileBrake=brake
+    p.raceSpeedProfileAge=0
+  end
+  return p.raceSpeedProfile
 end
 
 local function planTargetSpeed(p,speed)
@@ -403,7 +437,7 @@ local function planTargetSpeed(p,speed)
   -- approach before the car reaches it, including bends across start/finish.
   if p.racingPlanGlobal and p.racingPlan and
      p.racingPlan.fullTrack==true then
-    local profile=ensureRaceSpeedProfile(p,p.racingPlan)
+    local profile=ensureRaceSpeedProfile(p,p.racingPlan,dt)
     local profileSpeed,profileCurvature,index=
       RacingLine.sampleSpeed(profile,p.routeProgress)
     if profileSpeed then
@@ -413,8 +447,9 @@ local function planTargetSpeed(p,speed)
         p.speedLimitDistance=0
         p.speedLimitCurvature=safeNumber(profileCurvature)
         p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
-          math.sqrt(clamp(safeNumber(p.racingPlan.plannerGrip,CFG.MAX_LATERAL_ACCEL)*
-            RACE_PACE.CURVE_GRIP_UTILIZATION,5.0,19.5)/profileCurvature) or 90.0
+          math.sqrt(clamp(safeNumber(p.raceSpeedProfileGrip,
+            p.lateralAccelLimit)*RACE_PACE.CURVE_GRIP_UTILIZATION,
+            5.0,19.5)/profileCurvature) or 90.0
         p.speedLimitProfileIndex=index or -1
       end
       return math.max(0,target)
@@ -448,14 +483,12 @@ local function planTargetSpeed(p,speed)
     end
 
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      -- The AI receives extra physics grip. Keep speed planning above the
-      -- nominal AI baseline even when a noisy slip sample temporarily lowers
-      -- this car's adaptive handling estimate.
-      local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
-        RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
-      local plannerGrip=math.max(
-        safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)
-      local lateralLimit=clamp(plannerGrip,7.5,20.0)*
+      -- Use this car's measured grip envelope. Do not silently restore the
+      -- generic AI baseline after this vehicle has demonstrated less grip.
+      local plannerGrip=clamp(safeNumber(p.lateralAccelLimit,
+        math.max(CFG.MAX_LATERAL_ACCEL,RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20),
+        7.5,20.0)
+      local lateralLimit=plannerGrip*
         RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
@@ -2588,7 +2621,7 @@ function Driver.update(carIndex, car, dt)
   end
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
-  local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed,dt)
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end
