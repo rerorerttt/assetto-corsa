@@ -391,23 +391,20 @@ local function ensureRaceSpeedProfile(p,plan)
   -- every frame while the adaptive estimates converge.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
-  local acceleration=clamp(safeNumber(p.accelEstimate,4.5),2.0,12.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
     math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=2.0 or
-    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=2.0 or
-    math.abs(acceleration-safeNumber(p.raceSpeedProfileAccel,-100.0))>=1.0
+    math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=2.0
   if rebuild then
-    local profile=RacingLine.buildSpeedProfile(plan,grip,braking,90.0,acceleration)
+    local profile=RacingLine.buildSpeedProfile(plan,grip,braking,90.0)
     p.raceSpeedProfile=profile
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=grip
     p.raceSpeedProfileBrake=braking
-    p.raceSpeedProfileAccel=acceleration
     if profile and H and H.log then
-      H.log("RACE_SPEED_PROFILE_BUILT_PER_CAR id=%d model=%s points=%d spacing=%.2f grip=%.2f brake=%.2f accel=%.2f lap=%.2f",
+      H.log("RACE_SPEED_PROFILE_BUILT_PER_CAR id=%d model=%s points=%d spacing=%.2f grip=%.2f brake=%.2f lap=%.2f",
         math.floor(safeNumber(p.carIndex,-1)),
         tostring(plan.modelId or "UNKNOWN"),profile.count,profile.spacing,
-        grip,braking,acceleration,safeNumber(profile.estimatedLapTime))
+        grip,braking,safeNumber(profile.estimatedLapTime))
     elseif not profile and H and H.log then
       H.log("RACE_SPEED_PROFILE_BUILD_FAILED_PER_CAR id=%d model=%s",
         math.floor(safeNumber(p.carIndex,-1)),tostring(plan.modelId or "UNKNOWN"))
