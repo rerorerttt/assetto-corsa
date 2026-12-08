@@ -597,7 +597,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
   local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
-    speed={},curvature={},rawCurvature={},section={},localCurveSpeed={},
+    speed={},curvature={},rawCurvature={},section={},sectionId={},localCurveSpeed={},
     limitSourceIndex={},
     count=count,spacing=spacing,loop=loop,
     loopDistance=loop and safe(plan.loopDistance,plan.horizon) or nil,
@@ -640,6 +640,8 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     profile.rawCurvature[i]=math.abs(safe(plan.curvature[i]))
     profile.curvature[i]=k
     profile.section[i]=semantic
+    profile.sectionId[i]=trackAnalysis and trackAnalysis.sectionId and
+      trackAnalysis.sectionId[i] or i
     -- The optimized racing path supplies the actual lateral demand. The
     -- semantic route section explains the shape, but never overrides physics:
     -- a gentle bend only reduces speed when v²·curvature requires it.
@@ -756,7 +758,9 @@ function RacingLine.sampleSpeed(profile,distance)
     profile.section[index],profile.localCurveSpeed[index]+
       (profile.localCurveSpeed[nextIndex]-profile.localCurveSpeed[index])*t,
     limitDistance,profile.curvature[sourceIndex],
-    profile.localCurveSpeed[sourceIndex],sourceIndex
+    profile.localCurveSpeed[sourceIndex],sourceIndex,
+    profile.section[sourceIndex],profile.sectionId[index],
+    profile.sectionId[sourceIndex]
 end
 
 function RacingLine.sample(plan, distance)
