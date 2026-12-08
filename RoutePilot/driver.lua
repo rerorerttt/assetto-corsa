@@ -32,15 +32,18 @@ local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for st
 -- Race-only pace envelope; geometry and full-car boundary checks stay intact.
 -- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
 local RACE_PACE = {
+  AI_GRIP_MULTIPLIER = 1.35,
+  AI_GRIP_RESET = 1.20,
   INITIAL_LATERAL_ACCEL = 13.5,
-  CURVE_GRIP_UTILIZATION = 0.93,
-  STABLE_GRIP_LEARN_RATE = 0.018,
-  SLIP_GRIP_DROP_RATE = 0.12,
+  CURVE_GRIP_UTILIZATION = 0.97,
+  PLANNER_GRIP_SCALE = 1.08,
+  STABLE_GRIP_LEARN_RATE = 0.014,
+  SLIP_GRIP_DROP_RATE = 0.18,
   TC_SLIP_START = 0.11,
   TC_SLIP_FULL = 0.34,
   TC_MAX_CUT = 0.80,
   TC_RECOVERY_RATE = 1.80,
-  TC_CORNER_CUT = 0.14,
+  TC_CORNER_CUT = 0.0,
 }
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
@@ -64,8 +67,30 @@ local function carRand(i, s)
   return n - math.floor(n)
 end
 
+local function applyRaceAIGrip(carIndex, p, resetCounter)
+  if carIndex <= 0 or not physics or type(physics.setExtraAIGrip) ~= "function" then
+    return false
+  end
+  local ok, err = pcall(physics.setExtraAIGrip, carIndex, RACE_PACE.AI_GRIP_MULTIPLIER)
+  if ok then
+    p.raceGripApplied = true
+    p.raceGripResetCounter = safeNumber(resetCounter)
+    if H and H.log then
+      H.log("RACE_AI_GRIP id=%d multiplier=%.2f reset=%d",
+        carIndex,RACE_PACE.AI_GRIP_MULTIPLIER,
+        math.floor(safeNumber(resetCounter)))
+    end
+    return true
+  end
+  if H and H.log then
+    H.log("RACE_AI_GRIP_FAILED id=%d err=%s",carIndex,tostring(err))
+  end
+  return false
+end
+
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
+  state.racingLineTrackCache = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
   state.routeMetricCount = #state.nodes
@@ -85,12 +110,15 @@ local function refreshRouteMetrics()
      state.routeMetricLoop == state.loopRoute then return end
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
+  state.racingLineTrackCache = {}
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   for _, p in pairs(state.p) do
     p.routeLocked = false
     p.routeProgress = nil
+    p.racingPlan = nil
+    p.racingPlanGlobal = false
   end
 end
 
@@ -162,6 +190,7 @@ local function newPersonality(carIndex)
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
+    raceGripApplied = false, raceGripResetCounter = 0,
     slipAngle = 0, lateralAccel = 0, yawRate = 0,
     previousFx = nil, previousFz = nil,
     lateralVelocityFiltered = 0,
@@ -198,6 +227,7 @@ local function newPersonality(carIndex)
     state.spawnHints[carIndex]=nil
   end
   state.p[carIndex] = p
+  if carIndex > 0 then applyRaceAIGrip(carIndex,p,0) end
   H.log("CAR_INIT id=%d lane=LEFT cruise=PHYSICS_LIMITED",
     carIndex)
 end
@@ -254,15 +284,23 @@ local function readVehicleDynamics(car, p, dt)
   end
   p.previousSpeed = speed
   p.previousFx, p.previousFz = fx, fz
-  p.lateralAccel = math.abs(p.yawRate * speed)
+  local measuredYaw= p.vehicleDynamicsValid and
+    math.abs(safeNumber(p.measuredYawRate)) or math.abs(safeNumber(p.yawRate))
+  p.lateralAccel = measuredYaw * speed
+  -- Use measured axle tyre slip when CSP physics data is available; retain
+  -- the body-velocity estimate as a fallback for cars without wheel telemetry.
+  local frontSlipAngle=math.rad(safeNumber(p.frontTireSlipDeg))
+  local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
+  local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
+  local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
   -- Learn usable cornering grip from actual vehicle response. Increase the
-  -- limit only while the car is stable; reduce it when slip indicates loss.
+  -- limit only while the car is stable; reduce it promptly when the tyres slide.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
-  if speed>12.0 and math.abs(p.slipAngle)<0.08 and
+  if speed>12.0 and combinedSlip<0.08 and
      safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
     grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),RACE_PACE.STABLE_GRIP_LEARN_RATE)
   elseif speed>12.0 and
-     (math.abs(p.slipAngle)>0.15 or safeNumber(p.wheelSlip)>0.30) and
+     (combinedSlip>0.15 or safeNumber(p.wheelSlip)>0.30) and
      p.lateralAccel>3.0 then
     grip=lerp(grip,clamp(p.lateralAccel*0.95,7.5,grip),RACE_PACE.SLIP_GRIP_DROP_RATE)
   end
@@ -286,7 +324,8 @@ local function planTargetSpeed(p,speed)
   end
   local distance=0
   while distance<=horizon do
-    local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
+    local planAdvance=p.racingPlanGlobal and p.routeProgress or
+      (p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0)
     local planDistance=distance+math.max(0,planAdvance)
     local planned=p.racingPlan and planDistance<=p.racingPlan.horizon and
       RacingLine.sample(p.racingPlan,planDistance) or nil
@@ -436,8 +475,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
-  local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,projection.s) or 0
-  local currentRace=p.racingPlan and planAdvance<=p.racingPlan.horizon and
+  local planAdvance=p.racingPlanGlobal and projection.s or
+    (p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,projection.s) or 0)
+  local currentRace=p.racingPlan and
+    (p.racingPlanGlobal or planAdvance<=p.racingPlan.horizon) and
     RacingLine.sample(p.racingPlan,math.max(0,planAdvance)) or nil
   local targetPlanDistance=ahead+math.max(0,planAdvance)
   local raceTarget=p.racingPlan and targetPlanDistance<=p.racingPlan.horizon and
@@ -707,6 +748,90 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
   return bestGap,bestSpeed,bestIndex,bestLateral
 end
 
+local function hasNearbyRaceTraffic(carIndex,car,p,dt)
+  if p.passTargetIndex~=nil or p.yieldingFor~=nil or
+      p.emergencyEscape or p.coordinatorReturn or
+      safeNumber(p.coordinatorChangeT)>0.15 or p.defendingFor~=nil then
+    return true
+  end
+  local sim=ac.getSim()
+  local route=state.routeGeometry
+  if not sim or not route or p.routeProgress==nil then return false end
+  local speed=math.max(0,safeNumber(car.speedMs))
+  local range=clamp(speed*2.5+35.0,85.0,145.0)
+  local rangeSq=range*range
+  local ownLateral=safeNumber(p.latOff)
+  for otherIndex=0,sim.carsCount-1 do
+    if otherIndex~=carIndex then
+      local other=ac.getCar(otherIndex)
+      if other and other.isActive then
+        local dx=safeNumber(other.position.x)-safeNumber(car.position.x)
+        local dz=safeNumber(other.position.z)-safeNumber(car.position.z)
+        local distanceSq=dx*dx+dz*dz
+        if distanceSq<=rangeSq then
+          local otherState=state.p[otherIndex]
+          local locked=otherState and otherState.routeLocked==true and
+            otherState.routeProgress~=nil
+          local projection=Geometry.project(route,other.position,
+            locked and otherState.routeProgress or nil,other.look,
+            math.max(0,safeNumber(other.speedMs)),dt,locked)
+          if projection then
+            local gap=routeGap(p.routeProgress,projection.s)
+            if math.abs(gap)<=range and
+               math.abs(projection.lateral-ownLateral)<=12.0 then
+              return true
+            end
+          elseif distanceSq<=45.0*45.0 then
+            return true
+          end
+        end
+      end
+    end
+  end
+  return false
+end
+
+local function getFullTrackRacingLine(car,p)
+  local route=state.routeGeometry
+  if not route or route.total<35.0 or route.total>12000.0 then
+    return nil,"TRACK_LENGTH_UNSUPPORTED"
+  end
+  state.racingLineTrackCache=state.racingLineTrackCache or {}
+  local width=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.x,2.0))
+  local length=math.max(3.0,safeNumber(car.aabbSize and car.aabbSize.z,4.5))
+  for _,entry in ipairs(state.racingLineTrackCache) do
+    if math.abs(entry.width-width)<0.05 and
+       math.abs(entry.length-length)<0.05 then
+      return entry.plan,entry.failure
+    end
+  end
+  local intervals=clamp(math.floor(route.total/10.0+0.5),60,320)
+  local spacing=route.total/intervals
+  local plan,failure=RacingLine.plan(
+    route,Geometry.sample,0.0,car,routeBoundsAtSample,
+    0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+      RACE_PACE.PLANNER_GRIP_SCALE,route.loop==true)
+  if plan and plan.blockedDistance==nil then
+    plan.fullTrack=true
+    plan.loop=route.loop==true
+    plan.loopDistance=route.loop and route.total or nil
+    state.racingLineTrackCache[#state.racingLineTrackCache+1]={
+      width=width,length=length,plan=plan
+    }
+    H.log("RACE_TRACK_LINE_READY length=%.1f points=%d spacing=%.2f loop=%s",
+      route.total,plan.count,plan.spacing,tostring(route.loop==true))
+    return plan
+  end
+  local reason=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
+  state.racingLineTrackCache[#state.racingLineTrackCache+1]={
+    width=width,length=length,plan=nil,failure=reason
+  }
+  H.log("RACE_TRACK_LINE_FALLBACK reason=%s length=%.1f",
+    tostring(reason),route.total)
+  return nil,reason
+end
+
 local function updateRacingPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
   if p.offTrackRecovering then
@@ -727,12 +852,36 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   if not state.routeGeometry or p.routeProgress==nil then
     p.racingPlan=nil
+    p.racingPlanGlobal=false
     p.racingPlanBlocked=false
     p.racingPlanTrafficBlocked=false
     p.racingPlanTrafficBlockedDistance=nil
     p.racingPlanBlockedDistance=nil
     return
   end
+
+  -- In clear air, use a cached, full-lap optimized racing line. When any car
+  -- is close, return to the coordinator's reserved lane and local traffic plan.
+  local trafficNear=hasNearbyRaceTraffic(carIndex,car,p,dt)
+  if not trafficNear then
+    local fullTrackPlan=getFullTrackRacingLine(car,p)
+    if fullTrackPlan then
+      if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then
+        p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
+      end
+      p.racingPlan=fullTrackPlan
+      p.racingPlanStartProgress=0.0
+      p.racingPlanGlobal=true
+      p.racingPlanMode="OPEN_FULL_TRACK"
+      p.racingPlanTargetOffset=nil
+      p.racingPlanTimer=0.5
+      p.racingPlanBlocked=false
+      p.racingPlanBlockedDistance=nil
+      return
+    end
+  end
+  p.racingPlanGlobal=false
+
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
   -- The coordinator supplies a discrete lane centre for every managed car.
@@ -779,7 +928,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
-    previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
+    previousPlan,previousAdvance,fixedTransitionDistance,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+      RACE_PACE.PLANNER_GRIP_SCALE,false)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -799,6 +950,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   p.racingPlan=nextPlan
   p.racingPlanStartProgress=p.routeProgress
+  p.racingPlanGlobal=false
   -- Search failure falls back to the recorded route spline. Only NO_FIT means
   -- the vehicle physically cannot fit the immediate corridor and may stop.
   p.racingPlanBlocked=nextPlan==nil and planFailure=="NO_FIT"
@@ -1772,8 +1924,9 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-RACE_PACE.TC_CORNER_CUT*lateralUse*lateralUse
-  gas=gas*p.tractionScale*cornerScale
+  -- Do not pre-emptively cut engine torque merely because the car is cornering.
+  -- Wheel-slip feedback above remains the authority for traction intervention.
+  gas=gas*p.tractionScale
 
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
@@ -1931,6 +2084,11 @@ function Driver.update(carIndex, car, dt)
     if physics and physics.preventAIFromRetiring then
       pcall(physics.preventAIFromRetiring, carIndex)
     end
+  end
+
+  if carIndex>0 and (not p.raceGripApplied or
+      p.raceGripResetCounter~=safeNumber(car.resetCounter)) then
+    applyRaceAIGrip(carIndex,p,car.resetCounter)
   end
 
   local speed, fx, fz = readVehicleDynamics(car, p, dt)
@@ -2192,6 +2350,23 @@ function Driver.observePlayer(car, dt, steerInput)
     end
   end
   return p
+end
+
+function Driver.releaseCar(index)
+  if index<=0 then return end
+  if physics and type(physics.setExtraAIGrip)=="function" then
+    local ok,err=pcall(physics.setExtraAIGrip,index,RACE_PACE.AI_GRIP_RESET)
+    if not ok and H and H.log then
+      H.log("RACE_AI_GRIP_RESET_FAILED id=%d err=%s",index,tostring(err))
+    end
+  end
+  local p=state and state.p and state.p[index]
+  if p then p.raceGripApplied=false end
+end
+
+function Driver.releaseAll()
+  if not state or not state.p then return end
+  for index in pairs(state.p) do Driver.releaseCar(index) end
 end
 
 function Driver.telemetryLine(i, car, p)
