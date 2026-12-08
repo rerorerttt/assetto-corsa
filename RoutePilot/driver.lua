@@ -2716,7 +2716,9 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   p.longitudinalGripHeadroom=longitudinalHeadroom
   p.cornerTorqueLimit=cornerTorqueLimit
 
-  local accelResponse=clamp(accelCapability/4.0,0.85,1.35)
+  -- Per-model acceleration is used by the speed planner, not as a reason to
+  -- soften the pedal response when the car is below its planned target.
+  local accelResponse=1.0
   local brakeResponse=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)/
       math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.25)
