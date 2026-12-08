@@ -34,6 +34,7 @@ local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for st
 local RACE_PACE = {
   AI_GRIP_MULTIPLIER = 1.35,
   AI_GRIP_RESET = 1.20,
+  STRAIGHT_ACCEL_BOOST = 0.15,
   INITIAL_LATERAL_ACCEL = 13.5,
   CURVE_GRIP_UTILIZATION = 0.97,
   PLANNER_GRIP_SCALE = 1.08,
@@ -2083,6 +2084,56 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
   p.diagPreviousPlanGeneration=p.racingPlanGeneration or 0
 end
 
+local function applyStraightRaceBoost(carIndex,car,p,dt,speed)
+  if carIndex<=0 or not physics or
+      type(physics.addForce)~="function" then return false end
+  if not state.raceBoostPhysicsChecked then
+    state.raceBoostPhysicsChecked=true
+    if type(physics.allowed)=="function" then
+      local ok,allowed=pcall(physics.allowed)
+      state.raceBoostPhysicsAllowed=ok and allowed==true
+    else
+      state.raceBoostPhysicsAllowed=true
+    end
+    H.log("RACE_STRAIGHT_BOOST_API available=%s",
+      tostring(state.raceBoostPhysicsAllowed))
+  end
+  if not state.raceBoostPhysicsAllowed then return false end
+
+  -- A small longitudinal impulse is used only when the road ahead is straight,
+  -- the tyres are settled and the AI is already asking for full throttle.
+  if not p.roadStraight or safeNumber(p.gas)<0.98 or
+      safeNumber(p.brake)>0.01 or math.abs(safeNumber(p.steer))>0.055 or
+      math.abs(safeNumber(p.slipAngle))>0.045 or
+      safeNumber(p.wheelSlip)>0.10 or
+      safeNumber(p.lateralAccel)>3.0 or safeNumber(speed)<22.0 then
+    return false
+  end
+  local mass=safeNumber(car.mass)
+  if mass<100.0 then return false end
+  local frameDt=clamp(safeNumber(dt),0.0,0.05)
+  if frameDt<=0.0001 then return false end
+
+  -- CSP documents addForce() as lap-invalidating and asks callers to scale
+  -- the force by dt. Keep this assist small and AI-only.
+  local impulse=mass*RACE_PACE.STRAIGHT_ACCEL_BOOST*frameDt
+  local ok,err=pcall(physics.addForce,carIndex,
+    vec3(0,0,0),true,vec3(0,0,impulse),true)
+  if ok then
+    if not p.straightBoostLogged then
+      p.straightBoostLogged=true
+      H.log("RACE_STRAIGHT_BOOST id=%d accel=%.2f speed=%.1f",
+        carIndex,RACE_PACE.STRAIGHT_ACCEL_BOOST,speed)
+    end
+    return true
+  end
+  if not p.straightBoostErrorLogged then
+    p.straightBoostErrorLogged=true
+    H.log("RACE_STRAIGHT_BOOST_FAILED id=%d err=%s",carIndex,tostring(err))
+  end
+  return false
+end
+
 function Driver.update(carIndex, car, dt)
   local p = state.p[carIndex]
   if not p then
@@ -2255,6 +2306,12 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
+  if p.controlWriteOk then
+    p.straightBoostActive=applyStraightRaceBoost(
+      carIndex,car,p,dt,speed)==true
+  else
+    p.straightBoostActive=false
+  end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
 end
