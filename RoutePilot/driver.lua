@@ -211,6 +211,12 @@ local function newPersonality(carIndex)
     previousFx = nil, previousFz = nil,
     lateralVelocityFiltered = 0,
     yawRateFiltered = 0,
+    steerCurvatureGain = 1.0 / math.max(1.0,CFG.CURVATURE_STEER_GAIN),
+    steerModelInitialized = false,
+    steerModelLastInput = nil, steerModelStableTime = 0,
+    steerModelSamples = 0,
+    steerOscillationRisk = 0,
+    previousRawSteer = nil, previousReferenceCurvature = nil,
     raceOffsetRaw = 0, raceOffsetCurrent = 0,
     pursuitCurvature = 0, boundarySteer = 0, lookahead = 0,
     stuck = 0, blockedT = 0,
@@ -490,7 +496,7 @@ local function routeBoundsAtSample(sample)
   return math.min(leftOffset,rightOffset),math.max(leftOffset,rightOffset)
 end
 
-local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
+local function safeCorridorForPreview(route, progress, ahead, car, plan, planAdvance)
   local size=car and car.aabbSize
   local halfWidth=math.max(0.75,safeNumber(size and size.x,2.0)*0.5)
   local halfLength=math.max(1.5,safeNumber(size and size.z,4.5)*0.5)
@@ -502,7 +508,22 @@ local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
   while distance<=last+0.001 do
     local sample=Geometry.sample(route,progress+distance)
     if sample then
-      local angle=signedAngle(fx,fz,sample.tx,sample.tz)
+      -- Use the future path tangent when a validated plan exists. The body
+      -- envelope is evaluated against the actual direction the car is meant
+      -- to travel at each station, not its current heading for the whole bend.
+      local pathTx,pathTz=sample.tx,sample.tz
+      if plan then
+        local planDistance=math.max(0,safeNumber(planAdvance)+distance)
+        local before=RacingLine.sample(plan,planDistance-2.0)
+        local after=RacingLine.sample(plan,planDistance+2.0)
+        if before and after then
+          local dx,dz=after.x-before.x,after.z-before.z
+          if dx*dx+dz*dz>0.01 then
+            pathTx,pathTz=normalize2(dx,dz)
+          end
+        end
+      end
+      local angle=signedAngle(pathTx,pathTz,sample.tx,sample.tz)
       local envelope=halfWidth*math.abs(math.cos(angle))+
         halfLength*math.abs(math.sin(angle))+BOUND_MARGIN
       local bl,br=routeBoundsAtSample(sample)
@@ -514,12 +535,62 @@ local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
   end
   local deficit=math.max(0,safeMin-safeMax)
   if deficit>0 then
-    -- No single offset fits the complete preview corridor. The midpoint
-    -- minimizes the worst-case boundary violation; speed control handles it.
     local center=(safeMin+safeMax)*0.5
     safeMin,safeMax=center,center
   end
   return safeMin,safeMax,maxEnvelope,deficit
+end
+
+local function updateSteeringResponseModel(p,speed,dt)
+  local wheelbase=clamp(safeNumber(p.measuredWheelbase,2.7),1.8,3.8)
+  if not p.steerModelInitialized then
+    -- Geometric wheelbase scaling is only the initial estimate. The model
+    -- then learns the actual yaw response of this individual car from physics.
+    p.steerCurvatureGain=clamp(
+      (2.7/wheelbase)/math.max(1.0,CFG.CURVATURE_STEER_GAIN),0.06,0.65)
+    p.steerModelInitialized=true
+  end
+
+  local yawActual=p.vehicleDynamicsValid and
+    -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
+  local yawAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
+  p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
+
+  local input=safeNumber(p.steer)
+  if p.steerModelLastInput~=nil and
+      math.abs(input-p.steerModelLastInput)<0.004 then
+    p.steerModelStableTime=safeNumber(p.steerModelStableTime)+math.max(0,dt)
+  else
+    p.steerModelStableTime=0
+  end
+  p.steerModelLastInput=input
+
+  if p.vehicleDynamicsValid and speed>9.0 and
+      p.steerModelStableTime>=0.16 and math.abs(input)>0.035 and
+      yawActual*input>0 and not p.offTrackRecovering and
+      not p.emergencyEscape then
+    local tyreSlip=math.rad(math.max(
+      math.abs(safeNumber(p.frontTireSlipDeg)),
+      math.abs(safeNumber(p.rearTireSlipDeg))))
+    local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),tyreSlip)
+    if combinedSlip<0.14 and safeNumber(p.wheelSlip)<0.40 then
+      local measuredGain=math.abs(yawActual)/
+        (math.max(8.0,speed)*math.abs(input))
+      local currentGain=clamp(safeNumber(p.steerCurvatureGain,0.222),0.06,0.65)
+      if measuredGain>=0.05 and measuredGain<=0.75 then
+        -- Limit each update so one transient yaw sample cannot change the
+        -- steering scale abruptly and create a new oscillation.
+        measuredGain=clamp(measuredGain,currentGain*0.85,currentGain*1.15)
+        local learnAlpha=clamp(math.max(0,dt)*0.35,0,0.012)
+        p.steerCurvatureGain=lerp(currentGain,measuredGain,learnAlpha)
+        p.steerModelSamples=safeNumber(p.steerModelSamples)+1
+      end
+    end
+  end
+
+  p.steerCurvatureGain=clamp(
+    safeNumber(p.steerCurvatureGain,1.0/CFG.CURVATURE_STEER_GAIN),0.06,0.65)
+  return p.steerCurvatureGain,p.yawRateFiltered
 end
 
 local function calculateSteering(car, p, speed, fx, fz, dt)
@@ -531,8 +602,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     return 0
   end
 
-  -- Project onto the continuous spline, then aim at a point measured by
-  -- arc distance. The controller never aims at the next raw recorded node.
   local locked=p.routeLocked and p.routeProgress~=nil
   local recovery=p.offTrackRecovering==true
   local recoveryHint=p.routeProgress
@@ -540,7 +609,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   if recoveryHint==nil then allowGlobal=true end
   local ps,pl,pg,pt,pd,tx,tz=routeProjection(
     car,p.segIdx,allowGlobal,recoveryHint,speed,dt,recovery)
-  local projection=ps and {s=ps,lateral=pl,seg=pg,t=pt,distance=pd,tx=tx,tz=tz} or nil
+  local projection=ps and
+    {s=ps,lateral=pl,seg=pg,t=pt,distance=pd,tx=tx,tz=tz} or nil
   if not projection or (p.spawnSeeded and projection.distance>8.0) then
     p.projectionLost=true; p.targetSpeed=0; p.gas=0; p.brake=1; p.lineDist=999
     return 0
@@ -549,24 +619,24 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.routeProgress=projection.s; p.segIdx=projection.seg
   p.lineDist=projection.distance; p.latOff=projection.lateral
 
-  -- A fixed speed-only preview aims too far through tight linked bends:
-  -- the car then sees a distant point beyond the corner and snaps its heading
-  -- toward it. Start with a speed-based preview, then shorten it only when
-  -- sustained curvature is actually present on the path being driven.
+  local oscillationRisk=clamp(safeNumber(p.steerOscillationRisk),0,1)
   local baseAhead=clamp(RACE_PACE.LOOKAHEAD_BASE+
     speed*RACE_PACE.LOOKAHEAD_SPEED,
     RACE_PACE.LOOKAHEAD_MIN,RACE_PACE.LOOKAHEAD_MAX)
+  baseAhead=math.min(RACE_PACE.LOOKAHEAD_MAX,
+    baseAhead*(1.0+0.25*oscillationRisk))
+
   local planAdvance=p.racingPlanGlobal and projection.s or
     (p.racingPlanStartProgress and
       routeGap(p.racingPlanStartProgress,projection.s) or 0)
   local currentRace=p.racingPlan and
     (p.racingPlanGlobal or planAdvance<=p.racingPlan.horizon) and
     RacingLine.sample(p.racingPlan,math.max(0,planAdvance)) or nil
+
   local previewCurvature=0
   for _,fraction in ipairs({0.15,0.30,0.45,0.60,0.75}) do
     local distance=baseAhead*fraction
-    local sample
-    local curvature
+    local sample,curvature
     if p.racingPlan and
         (p.racingPlanGlobal or planAdvance+distance<=p.racingPlan.horizon) then
       sample=RacingLine.sample(p.racingPlan,planAdvance+distance)
@@ -585,7 +655,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local future=Geometry.sample(route,projection.s+ahead)
   if not current or not future then return 0 end
 
-  local halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
+  local halfWidth=math.max(0.75,
+    safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
   local bl,br=routeBoundsAtSample(current)
   local safeMin,safeMax=bl+halfWidth+BOUND_MARGIN,br-halfWidth-BOUND_MARGIN
   local boundaryDeficit=math.max(0,safeMin-safeMax)
@@ -594,20 +665,20 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     safeMin,safeMax=center,center
   end
   local bodyEnvelope=halfWidth+BOUND_MARGIN
+
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
-  -- Ordinary driving and the post-pass return target the racing corridor,
-  -- not the legacy left-lane slot. A discrete lane offset is active only
-  -- while a pass or an explicit yield reservation is in progress.
   p.baseLaneOffset=safeNumber(p.coordinatorOffset,
     p.baseLaneOffset or roadCenter)
   p.laneOffset=p.baseLaneOffset
   local laneTarget=p.laneOffset or roadCenter
-  local corridorMin,corridorMax=safeCorridorForPreview(
-    route,projection.s,ahead,car,fx,fz)
+  local corridorMin,corridorMax,corridorEnvelope,previewDeficit=
+    safeCorridorForPreview(route,projection.s,ahead,car,
+      p.racingPlan,planAdvance)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
+
   local targetPlanDistance=ahead+math.max(0,planAdvance)
   local raceTarget=p.racingPlan and
     (p.racingPlanGlobal or targetPlanDistance<=p.racingPlan.horizon) and
@@ -623,110 +694,173 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       clamp(laneTarget-previousOffset,-maxStep,maxStep)
   end
 
-  local targetX=raceTarget and raceTarget.x or
-    (future.x-future.tz*p.laneOffsetCurrent)
-  local targetZ=raceTarget and raceTarget.z or
-    (future.z+future.tx*p.laneOffsetCurrent)
+  -- A single boundary-aware target is used by the same pursuit controller.
+  -- No second boundary steering signal is allowed to fight the path follower.
+  local velocity=car.velocity
+  local lateralVelocity=safeNumber(velocity and velocity.x)*(-current.tz)+
+    safeNumber(velocity and velocity.z)*current.tx
+  local previewTime=clamp(ahead/math.max(7.0,speed),0.25,0.90)
+  local previewMin=corridorMin or safeMin
+  local previewMax=corridorMax or safeMax
+  local predictedLateral=projection.lateral+lateralVelocity*previewTime
+  local safePredicted=clamp(predictedLateral,previewMin,previewMax)
+  local predictedClearance=math.min(
+    predictedLateral-previewMin,previewMax-predictedLateral)
+  local boundaryRisk=clamp((1.25-predictedClearance)/1.25,0,1)
+  local boundarySide=predictedLateral>=((previewMin+previewMax)*0.5) and 1 or -1
+  local outwardVelocity=lateralVelocity*boundarySide
+  local boundaryBias=0
+  if predictedClearance<1.25 and outwardVelocity>0.10 then
+    boundaryBias=-boundarySide*clamp(
+      (1.25-math.max(0,predictedClearance))*0.36+
+      math.max(0,outwardVelocity)*0.05,0,0.45)
+  elseif math.abs(predictedLateral-safePredicted)>0.05 then
+    boundaryBias=clamp(
+      (safePredicted-predictedLateral)*0.55,-0.45,0.45)
+  end
+
+  local targetOffset=raceTarget and raceTarget.offset or p.laneOffsetCurrent
+  local targetMinimum=corridorMin or safeMin
+  local targetMaximum=corridorMax or safeMax
+
+  -- During normal lane following, keep the small predictive correction inside
+  -- the coordinator's current physical lane. A lane change is instead governed
+  -- by the coordinator's own transition plan and the swept-body planner.
+  if not p.racingPlanGlobal and p.coordinatorOffset~=nil and
+      safeNumber(p.coordinatorChangeT)<=0.15 then
+    local roadWidth=math.max(0.1,laneRight-laneLeft)
+    local laneCount=clamp(math.floor(safeNumber(p.coordinatorLaneCount,1)),1,4)
+    local slotWidth=roadWidth/laneCount
+    local laneHalf=math.max(0,slotWidth*0.5-halfWidth-0.12)
+    targetMinimum=math.max(targetMinimum,p.coordinatorOffset-laneHalf)
+    targetMaximum=math.min(targetMaximum,p.coordinatorOffset+laneHalf)
+  end
+  if targetMinimum>targetMaximum then
+    local center=(targetMinimum+targetMaximum)*0.5
+    targetMinimum,targetMaximum=center,center
+  end
+  targetOffset=clamp(targetOffset+boundaryBias,targetMinimum,targetMaximum)
+
+  local targetX,targetZ
+  if raceTarget then
+    local deltaOffset=targetOffset-raceTarget.offset
+    targetX=raceTarget.x-future.tz*deltaOffset
+    targetZ=raceTarget.z+future.tx*deltaOffset
+  else
+    targetX=future.x-future.tz*targetOffset
+    targetZ=future.z+future.tx*targetOffset
+  end
   local dx,dz=targetX-car.position.x,targetZ-car.position.z
   local targetDist=math.sqrt(dx*dx+dz*dz)
   p.steeringTargetX,p.steeringTargetZ=targetX,targetZ
   p.steeringTargetDistance=targetDist
   p.steeringTargetSource=raceTarget and "RACING_PLAN" or "ROUTE_SPLINE"
   p.steeringTargetPlanDistance=targetPlanDistance
-  p.steeringTargetOffset=raceTarget and raceTarget.offset or p.laneOffsetCurrent
+  p.steeringTargetOffset=targetOffset
   if targetDist<0.5 then
-    p.pursuitSteer=0; p.boundaryCurvatureSteer=0; p.rawSteer=0
-    p.steeringAlpha=0
+    p.pursuitSteer=0; p.boundaryCurvatureSteer=0
+    p.boundarySteer=0; p.rawSteer=0; p.steeringAlpha=0
     return 0
   end
 
-  -- Pure pursuit remains a stabilizing preview term, but it is no longer
-  -- the entire steering command. Track the continuous racing spline itself:
-  -- local path curvature supplies the turn radius, while heading and lateral
-  -- errors correct the car's pose relative to that curve. This avoids treating
-  -- every sampled route station as a separate steering destination.
-  local alpha=signedAngle(fx,fz,dx/targetDist,dz/targetDist)
+  -- Track the actual direction of travel when tyre slip separates it from
+  -- the body heading. This prevents the controller from steering against
+  -- lateral motion as though the car were still travelling along its nose.
+  local controllerFx,controllerFz=fx,fz
+  local velocitySpeed=math.sqrt(
+    safeNumber(velocity and velocity.x)^2+
+    safeNumber(velocity and velocity.z)^2)
+  if speed>8.0 and velocitySpeed>6.0 then
+    local courseFx,courseFz=normalize2(
+      safeNumber(velocity.x),safeNumber(velocity.z))
+    local courseAlignment=fx*courseFx+fz*courseFz
+    local courseSlip=math.abs(signedAngle(fx,fz,courseFx,courseFz))
+    local courseBlend=clamp(
+      (courseSlip-math.rad(0.75))/math.rad(5.5),0,0.70)
+    if courseAlignment>0.20 and courseBlend>0 then
+      controllerFx,controllerFz=normalize2(
+        fx*(1.0-courseBlend)+courseFx*courseBlend,
+        fz*(1.0-courseBlend)+courseFz*courseBlend)
+    end
+  end
+
+  local alpha=signedAngle(controllerFx,controllerFz,dx/targetDist,dz/targetDist)
   local pursuitCurvature=2.0*math.sin(alpha)/targetDist
   p.steeringAlpha=alpha
 
-  local pathX,pathZ,pathTx,pathTz,pathCurvature
-  if currentRace then
-    pathX,pathZ=currentRace.x,currentRace.z
-    local tangentSample=RacingLine.sample(p.racingPlan,
-      math.max(0,planAdvance+2.0))
-    if tangentSample then
-      pathTx,pathTz=normalize2(tangentSample.x-currentRace.x,
-        tangentSample.z-currentRace.z)
-    end
-    local before=RacingLine.sample(p.racingPlan,math.max(0,planAdvance-4.0))
-    local after=RacingLine.sample(p.racingPlan,planAdvance+4.0)
-    if before and after then
-      pathCurvature=(safeNumber(before.k)+2.0*safeNumber(currentRace.k)+
-        safeNumber(after.k))*0.25
-    else
-      pathCurvature=safeNumber(currentRace.k)
-    end
-  end
-  if not pathTx or not pathTz or pathTx*pathTx+pathTz*pathTz<0.5 then
-    pathX=current.x-current.tz*p.laneOffsetCurrent
-    pathZ=current.z+current.tx*p.laneOffsetCurrent
-    pathTx,pathTz=current.tx,current.tz
-    pathCurvature=safeNumber(current.k)
-  end
-  local pathHeadingError=signedAngle(fx,fz,pathTx,pathTz)
-  local pathLateralError=(car.position.x-pathX)*(-pathTz)+
-    (car.position.z-pathZ)*pathTx
-  local trackingDistance=math.max(12.0,ahead*0.72)
-  local pathCorrection=2.0*math.sin(pathHeadingError)/trackingDistance-
-    2.0*pathLateralError/(trackingDistance*trackingDistance)
-  local continuousCurvature=pathCurvature+pathCorrection
-  local desiredCurvature=continuousCurvature*0.65+
-    pursuitCurvature*0.35
-  p.pathHeadingError=pathHeadingError
-  p.pathLateralError=pathLateralError
-  p.pathFeedForwardCurvature=pathCurvature
-  p.continuousPathCurvature=continuousCurvature
+  local steerModelGain,yawActual=updateSteeringResponseModel(p,speed,dt)
+  local yawTarget=pursuitCurvature*math.max(0,speed)
+  local yawError=yawTarget-yawActual
+  local yawSpeedFade=clamp((speed-7.0)/9.0,0,1)
+  local yawDamping=0.24+0.12*oscillationRisk
+  if not p.vehicleDynamicsValid then yawDamping=yawDamping*0.40 end
+  local yawFeedbackCurvature=clamp(
+    yawError/math.max(8.0,speed)*yawDamping*yawSpeedFade,
+    -0.035,0.035)
 
-  -- Predict lateral drift over the preview time and steer back before the
-  -- vehicle footprint reaches a saved boundary.
-  local velocity=car.velocity
-  local lateralVelocity=safeNumber(velocity.x)*(-current.tz)+
-    safeNumber(velocity.z)*current.tx
-  local previewTime=clamp(ahead/math.max(5.0,speed),0.35,1.25)
-  local predictedLateral=projection.lateral+lateralVelocity*previewTime
-  local safePredicted=clamp(predictedLateral,safeMin,safeMax)
-  local boundaryError=safePredicted-predictedLateral
-  local boundaryDistance=math.max(6.0,ahead*0.50)
-  -- Boundary recovery is deliberately a low-authority damping term.
-  -- The previous high-gain prediction feedback changed sign every time the
-  -- lateral velocity crossed zero, producing full-lock left/right oscillation
-  -- on straights. Main path tracking remains responsible for normal steering.
-  local boundaryCurvature=clamp(1.2*boundaryError/
-    (boundaryDistance*boundaryDistance),-0.06,0.06)
-  desiredCurvature=desiredCurvature+boundaryCurvature
-  local velocityAlpha=clamp(dt/(0.12+math.max(0,dt)),0,1)
-  p.lateralVelocityFiltered=lerp(
-    safeNumber(p.lateralVelocityFiltered),lateralVelocity,velocityAlpha)
-  -- Lateral-velocity damping is boundary protection, not a permanent
-  -- straight-line steering input. Fade it in only as the predicted vehicle
-  -- footprint approaches either safe corridor edge.
-  local predictedClearance=math.min(
-    safePredicted-safeMin,safeMax-safePredicted)
-  local boundaryRisk=clamp((1.5-predictedClearance)/1.5,0,1)
-  local lateralDamping=p.lateralVelocityFiltered*0.035*boundaryRisk
-  local boundarySteer=clamp(
-    boundaryError*0.075-lateralDamping,-0.22,0.22)
+  -- Curvature feed-forward and yaw feedback share one target and one
+  -- vehicle-specific steering map. There is no independent path-curvature
+  -- or boundary controller adding a competing steering command.
+  local pursuitSteer=pursuitCurvature/steerModelGain
+  local yawStabilitySteer=yawFeedbackCurvature/steerModelGain
+  local rawSteer=pursuitSteer+yawStabilitySteer
+
+  local referenceCurvature=safeNumber(currentRace and currentRace.k or current.k)
+  local previousRaw=p.previousRawSteer
+  local previousReference=p.previousReferenceCurvature
+  local signReversal=previousRaw~=nil and
+    previousRaw*rawSteer<0 and
+    math.abs(previousRaw)>0.025 and math.abs(rawSteer)>0.025
+  local referenceUnchanged=previousReference==nil or
+    previousReference*referenceCurvature>0 or
+    (math.abs(previousReference)<0.0015 and
+     math.abs(referenceCurvature)<0.0015)
+  local nextOscillationRisk=oscillationRisk
+  if signReversal and referenceUnchanged and
+      not p.emergencyEscape and not p.offTrackRecovering then
+    nextOscillationRisk=clamp(oscillationRisk+0.18,0,1)
+  else
+    nextOscillationRisk=math.max(0,oscillationRisk-math.max(0,dt)*0.45)
+  end
+  p.steerOscillationRisk=nextOscillationRisk
+  p.previousRawSteer=rawSteer
+  p.previousReferenceCurvature=referenceCurvature
+
+  p.pathHeadingError=signedAngle(fx,fz,current.tx,current.tz)
+  p.pathLateralError=(car.position.x-current.x)*(-current.tz)+
+    (car.position.z-current.z)*current.tx
+  p.headingError=signedAngle(controllerFx,controllerFz,future.tx,future.tz)
+  p.crossTrackError=p.laneOffsetCurrent-projection.lateral
+  p.pathCurvature=referenceCurvature
+  p.steerCurvature=pursuitCurvature+yawFeedbackCurvature
+  p.projectionProgressDelta=projection.delta or 0
+  p.boundaryError=safePredicted-predictedLateral
+  p.boundarySafeMin=previewMin
+  p.boundarySafeMax=previewMax
+  p.boundaryEnvelope=math.max(bodyEnvelope,corridorEnvelope)
+  p.boundaryDeficit=math.max(boundaryDeficit,previewDeficit)
   p.boundaryRisk=boundaryRisk
-  p.boundarySteer=boundarySteer
-  p.boundaryCurvature=boundaryCurvature
+  p.boundaryPredictedLateral=predictedLateral
+  p.boundaryPredictedClearance=predictedClearance
+  p.boundaryBias=boundaryBias
+  p.boundaryEmergency=predictedClearance<0.20 or
+    p.boundaryDeficit>0.15
+  p.boundaryCurvature=0
+  p.boundarySteer=0
+  p.boundaryCurvatureSteer=0
   p.lookahead=ahead
   p.pursuitCurvature=pursuitCurvature
+  p.pursuitSteer=pursuitSteer
+  p.yawStabilitySteer=yawStabilitySteer
+  p.yawRateTarget=yawTarget
+  p.yawRateFeedbackError=yawError
+  p.yawRateError=yawError
   p.lateralVelocity=lateralVelocity
   p.previewTime=previewTime
+  p.roadCurvature0=safeNumber(current.k)
   local k15=Geometry.sample(route,projection.s+15.0)
   local k30=Geometry.sample(route,projection.s+30.0)
   local k50=Geometry.sample(route,projection.s+50.0)
-  p.roadCurvature0=safeNumber(current.k)
   p.roadCurvature15=safeNumber(k15 and k15.k)
   p.roadCurvature30=safeNumber(k30 and k30.k)
   p.roadCurvature50=safeNumber(k50 and k50.k)
@@ -734,63 +868,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     math.abs(p.roadCurvature15),math.abs(p.roadCurvature30),
     math.abs(p.roadCurvature50))<0.0012
 
-  p.headingError=signedAngle(fx,fz,future.tx,future.tz)
-  p.crossTrackError=p.laneOffsetCurrent-projection.lateral
-  p.pathCurvature=safeNumber(currentRace and currentRace.k or current.k)
-  p.steerCurvature=desiredCurvature
-  p.projectionProgressDelta=projection.delta or 0
-  p.boundaryError=boundaryError
-  p.boundarySafeMin=safeMin
-  p.boundarySafeMax=safeMax
-  p.boundaryEnvelope=bodyEnvelope
-  p.boundaryDeficit=boundaryDeficit
-  p.boundaryEmergency=math.abs(boundaryError)>0.45 or boundaryDeficit>0.15
-
-  -- Body slip angle is deliberately not fed directly into steering:
-  -- its sign depends on the velocity convention and can reinforce a slide.
-  -- Yaw-rate feedback below uses the explicitly aligned physical yaw signal.
-  -- Close the yaw-rate feedback loop around the path-following controller.
-  -- route curvature and signedAngle use the X/Z convention; CSP's measured
-  -- localAngularVelocity.y has the opposite sign, so convert it once here.
-  -- When axle telemetry is unavailable, use the heading-derived estimate,
-  -- which already uses the route convention.
-  local yawActual=p.vehicleDynamicsValid and
-    -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
-  local yawAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
-  p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
-  local yawTarget=desiredCurvature*math.max(0,speed)
-  local yawError=yawTarget-p.yawRateFiltered
-  local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
-  local yawFeedbackCurvature=0
-  if yawSpeedFade>0 then
-    yawFeedbackCurvature=clamp(
-      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
-  end
-  local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
-  local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
-  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  local rawSteer=pursuitSteer+boundaryCurvatureSteer+
-    yawStabilitySteer+boundarySteer
-  local deadbandActive=false
-  if math.abs(rawSteer)<STEER_DEAD and
-     math.abs(p.crossTrackError or 0)<0.03 and
-     math.abs(p.headingError or 0)<0.001 and
-     math.abs(p.lateralVelocityFiltered or 0)<0.03 then
-    rawSteer=0
-    deadbandActive=true
-  end
-  p.pursuitSteer=pursuitSteer
-  p.boundaryCurvatureSteer=boundaryCurvatureSteer
-  p.yawStabilitySteer=yawStabilitySteer
-  p.yawRateTarget=yawTarget
-  p.yawRateFeedbackError=yawError
   if p.emergencyEscape and p.emergencyTargetOffset~=nil then
     local escapeTarget=clamp(p.emergencyTargetOffset,
       corridorMin or safeMin,corridorMax or safeMax)
     p.emergencyTargetOffset=escapeTarget
     local escapeError=escapeTarget-projection.lateral
-    local escapeDirection=escapeError>=0 and 1 or -1
-    local towardSpeed=lateralVelocity*escapeDirection
     if math.abs(escapeError)<=0.45 then
       p.emergencyEscape=false
       p.emergencyTargetOffset=nil
@@ -800,19 +882,23 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       p.racingPlan=nil
       p.racingPlanTimer=0
     else
-      -- Continuous lateral position/velocity controller. The previous
-      -- 1.0 m/s hard switch alternated between full lock and normal steering
-      -- whenever lateral speed crossed the threshold, causing steering kicks.
-      -- Proportional position demand plus velocity damping gives one smooth,
-      -- progressively reducing steering command throughout the escape.
       rawSteer=clamp(escapeError*0.55-lateralVelocity*0.18,-0.85,0.85)
       p.emergencySteerFullLock=false
     end
   else
     p.emergencySteerFullLock=false
   end
+
   p.rawSteer=rawSteer
-  p.deadbandActive=deadbandActive
+  p.deadbandActive=false
+  if math.abs(rawSteer)<STEER_DEAD and
+     math.abs(p.crossTrackError or 0)<0.03 and
+     math.abs(p.headingError or 0)<0.001 and
+     math.abs(lateralVelocity)<0.03 then
+    rawSteer=0
+    p.rawSteer=0
+    p.deadbandActive=true
+  end
   return clamp(rawSteer,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
 end
 
