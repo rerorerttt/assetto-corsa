@@ -3194,12 +3194,24 @@ local function updateBestStablePerformance(carIndex,car,p,dt,speed)
       applyModelBestProfile(profileKey,snapshot,newPace,lapTime,distance,countOrReason)
     else
       local reason=tostring(oldPace)
-      H.log("MODEL_PROFILE_NOT_UPDATED id=%d model=%s profile=%s reason=%s time=%.3f distance=%.1f pace=%.6f best_pace=%.6f",
-        carIndex,tostring(p.learningModelKey),profileKey,reason,lapTime,
-        distance,lapTime/math.max(1.0,distance),bestPace)
-      local champion=state.vehicleLearningBestProfiles[profileKey]
-      if champion then applyModelBestProfile(profileKey,champion,bestPace,
-        p.bestStableLapTime,p.bestStableDistance,p.bestStableLapCount) end
+      local stillLearning=reason=="BRAKE_NOT_LEARNED" or
+        reason=="STEER_NOT_LEARNED" or reason=="GRIP_NOT_LEARNED" or
+        reason=="ACCEL_NOT_LEARNED" or reason=="STORAGE_WRITE_FAILED"
+      if stillLearning then
+        H.log("MODEL_PROFILE_CANDIDATE_CONTINUE id=%d model=%s profile=%s reason=%s time=%.3f distance=%.1f pace=%.6f best_pace=%.6f",
+          carIndex,tostring(p.learningModelKey),profileKey,reason,lapTime,
+          distance,lapTime/math.max(1.0,distance),bestPace)
+        -- Keep uncommitted observations in memory so multiple clean laps can
+        -- complete the profile. They still cannot reach storage until a faster
+        -- stable lap passes the full validation gate.
+      else
+        H.log("MODEL_PROFILE_NOT_UPDATED id=%d model=%s profile=%s reason=%s time=%.3f distance=%.1f pace=%.6f best_pace=%.6f",
+          carIndex,tostring(p.learningModelKey),profileKey,reason,lapTime,
+          distance,lapTime/math.max(1.0,distance),bestPace)
+        local champion=state.vehicleLearningBestProfiles[profileKey]
+        if champion then applyModelBestProfile(profileKey,champion,bestPace,
+          p.bestStableLapTime,p.bestStableDistance,p.bestStableLapCount) end
+      end
     end
   else
     H.log("MODEL_PROFILE_REJECTED id=%d model=%s profile=%s reason=%s time=%.3f distance=%.1f",
