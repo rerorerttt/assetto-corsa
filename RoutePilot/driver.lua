@@ -38,11 +38,13 @@ local RACE_PACE = {
   CURVE_GRIP_UTILIZATION = 0.97,
   PLANNER_GRIP_SCALE = 1.08,
   STABLE_GRIP_LEARN_RATE = 0.014,
-  SLIP_GRIP_DROP_RATE = 0.18,
-  TC_SLIP_START = 0.11,
-  TC_SLIP_FULL = 0.34,
-  TC_MAX_CUT = 0.80,
-  TC_RECOVERY_RATE = 1.80,
+  SLIP_GRIP_DROP_RATE = 0.06,
+  -- Do not choke corner exits on normal tyre slip. Cut torque only when
+  -- longitudinal slip is clearly beyond the useful traction window.
+  TC_SLIP_START = 0.18,
+  TC_SLIP_FULL = 0.48,
+  TC_MAX_CUT = 0.55,
+  TC_RECOVERY_RATE = 3.50,
   TC_CORNER_CUT = 0.0,
 }
 
@@ -302,16 +304,21 @@ local function readVehicleDynamics(car, p, dt)
   local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
   local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
   local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
-  -- Learn usable cornering grip from actual vehicle response. Increase the
-  -- limit only while the car is stable; reduce it promptly when the tyres slide.
+  -- Learn usable cornering grip from actual vehicle response. Ordinary tyre
+  -- slip angles in a fast corner are not proof that the car has reached its
+  -- limit; only clearly excessive slip is allowed to lower this estimate.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   if speed>12.0 and combinedSlip<0.08 and
      safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
     grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),RACE_PACE.STABLE_GRIP_LEARN_RATE)
   elseif speed>12.0 and
-     (combinedSlip>0.15 or safeNumber(p.wheelSlip)>0.30) and
+     (combinedSlip>0.25 or safeNumber(p.wheelSlip)>0.45) and
      p.lateralAccel>3.0 then
-    grip=lerp(grip,clamp(p.lateralAccel*0.95,7.5,grip),RACE_PACE.SLIP_GRIP_DROP_RATE)
+    local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
+      RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
+    local lowerBound=math.min(grip,nominalGrip)
+    local measuredLimit=clamp(p.lateralAccel*0.95,lowerBound,grip)
+    grip=lerp(grip,measuredLimit,RACE_PACE.SLIP_GRIP_DROP_RATE)
   end
   p.lateralAccelLimit=grip
   return speed, fx, fz
@@ -422,8 +429,14 @@ local function planTargetSpeed(p,speed)
     end
 
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(
-        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*
+      -- The AI receives extra physics grip. Keep speed planning above the
+      -- nominal AI baseline even when a noisy slip sample temporarily lowers
+      -- this car's adaptive handling estimate.
+      local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
+        RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
+      local plannerGrip=math.max(
+        safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)
+      local lateralLimit=clamp(plannerGrip,7.5,20.0)*
         RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
@@ -886,11 +899,18 @@ local function getFullTrackRacingLine(car,p)
   local modelCar={aabbSize={x=width,z=length}}
   -- Freeze planner limits at this model's first build. Subsequent learning
   -- in an individual car cannot cause the shared model plan to be rebuilt.
+  -- The model's plan must not inherit a temporarily depressed estimate from
+  -- whichever grid slot happened to request it first. All same-model cars
+  -- therefore start from the same nominal AI grip/braking envelope.
+  local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
+    RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
   local plannerGrip=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+    math.max(safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)*
       RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
+  local nominalBrake=CFG.BRAKE_ACCEL*1.20
   local plannerBrake=clamp(
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+    math.max(safeNumber(p.brakeAccelEstimate,nominalBrake),nominalBrake),
+    3.5,22.0)
 
   -- Eight-metre stations bound the one-time full-lap planning cost per model.
   local intervals=clamp(math.floor(route.total/8.0+0.5),80,1800)
@@ -2005,22 +2025,31 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
 end
 
 local function readWheelSlip(car, p)
-  -- Documented CSP StateCar.wheels[0..3] fields. Positive longitudinal
-  -- slip is wheelspin; negative braking slip does not trigger torque cut.
-  local maxSlip=0
+  -- Prefer CSP's longitudinal tyre slip ratio. Wheel-to-body speed difference
+  -- is retained for diagnostics only: it also changes naturally between inner
+  -- and outer wheels in a corner and must not independently cut engine torque.
+  local maxRatio=0
+  local maxNormalizedDifference=0
+  local hasSlipRatio=false
   local wheels=car and car.wheels
   if wheels then
     for i=0,3 do
       local wheel=wheels[i]
       if wheel then
-        local ratio=safeNumber(wheel.slipRatio)
+        if type(wheel.slipRatio)=="number" then
+          hasSlipRatio=true
+          maxRatio=math.max(maxRatio,safeNumber(wheel.slipRatio))
+        end
         local speedDiff=safeNumber(wheel.speedDifference)
         local normalizedDiff=speedDiff/math.max(3.0,safeNumber(car.speedMs))
-        maxSlip=math.max(maxSlip,ratio,normalizedDiff)
+        maxNormalizedDifference=math.max(maxNormalizedDifference,normalizedDiff)
       end
     end
   end
-  p.wheelSlip=math.max(0,maxSlip)
+  p.wheelSlipRatio=math.max(0,maxRatio)
+  p.wheelSlipSpeedDifference=math.max(0,maxNormalizedDifference)
+  p.wheelSlip=hasSlipRatio and p.wheelSlipRatio or
+    p.wheelSlipSpeedDifference
   return p.wheelSlip
 end
 
@@ -2067,15 +2096,22 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   p.speedPlanLogTimer=safeNumber(p.speedPlanLogTimer)+math.max(0,safeNumber(dt))
   if p.speedPlanLogTimer<0.50 then return end
   p.speedPlanLogTimer=0
-  if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 then return end
-  H.log("RACE_SPEED_PLAN id=%d speed=%.2f target=%.2f gas=%.2f brake=%.2f source=%s limit_dist=%.1f curve_k=%.5f curve_v=%.2f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
-    carIndex,safeNumber(speed),safeNumber(targetSpeed),safeNumber(p.gas),
-    safeNumber(p.brake),tostring(p.speedLimitSource or "UNKNOWN"),
+  local targetDelta=targetSpeed-speed
+  local underAcceleration=targetDelta>2.0 and safeNumber(p.gas)<0.80
+  local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
+  if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
+      not underAcceleration and not tractionLimited then return end
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s limit_dist=%.1f curve_k=%.5f curve_v=%.2f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+    carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
+    safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
+    safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
+    tostring(p.speedLimitSource or "UNKNOWN"),
     safeNumber(p.speedLimitDistance,-1),safeNumber(p.speedLimitCurvature),
     safeNumber(p.speedLimitCurveSpeed,-1),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
+    safeNumber(p.wheelSlipRatio),safeNumber(p.wheelSlipSpeedDifference),
     safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
     tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
 end
