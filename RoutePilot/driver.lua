@@ -311,21 +311,22 @@ local function newPersonality(carIndex, car)
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
   if VehicleLearning then
-    local attachOK,profileKey,loaded=pcall(VehicleLearning.attach,p,car)
-    if attachOK then
+    local attachOK,profileKey,loaded,attachError=pcall(VehicleLearning.attach,p,car)
+    if attachOK and type(profileKey)=="string" then
       local accelSamples=0
       for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples[i]) end
-      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey or "NO_STORAGE"),
-        loaded and 1 or 0,math.floor(accelSamples),
-        math.floor(safeNumber(p.brakeLearningSamples)),
+      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
+        carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
+        tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
+        math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
         math.floor(safeNumber(p.steerResponseSamples)),
         math.floor(safeNumber(p.lateralGripSamples)),
         safeNumber(p.steerRateCapability,CFG.STEER_RATE),
         safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START))
     else
       H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey))
+        carIndex,tostring(p.modelId or "UNKNOWN"),
+        tostring(attachOK and attachError or profileKey))
     end
   end
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
