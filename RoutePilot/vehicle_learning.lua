@@ -256,22 +256,35 @@ function VehicleLearning.attach(p,car)
   return token,loaded
 end
 
-function VehicleLearning.save(p,key,value)
+function VehicleLearning.saveMany(p,values)
   local storage=p and p.learningStore
-  if type(storage)~="table" or type(key)~="string" or
-      not finite(value) or type(p.learningFileData)~="table" or
-      not p.learningFilePath then
+  if type(storage)~="table" or type(values)~="table" or
+      type(p.learningFileData)~="table" or not p.learningFilePath then
     return false,"NO_PROFILE"
   end
-  local previous=storage[key]
-  if finite(previous) and math.abs(previous-value)<0.000001 then return true end
-  storage[key]=value
+  local backup={}
+  local changed=false
+  for key,value in pairs(values) do
+    if type(key)~="string" or not finite(value) then
+      return false,"INVALID_PROFILE_VALUE"
+    end
+    backup[key]=storage[key]
+    if not finite(storage[key]) or math.abs(storage[key]-value)>=0.000001 then
+      storage[key]=value
+      changed=true
+    end
+  end
+  if not changed then return true end
   local saved,err=persistModelFile(p.learningFileData,p.learningFilePath)
   if not saved then
-    storage[key]=previous
+    for key,value in pairs(backup) do storage[key]=value end
     return false,err
   end
   return true
+end
+
+function VehicleLearning.save(p,key,value)
+  return VehicleLearning.saveMany(p,{[key]=value})
 end
 
 function VehicleLearning.speedBand(speed)
