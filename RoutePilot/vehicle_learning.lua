@@ -8,6 +8,7 @@ local BAND_LIMITS = {8.0, 16.0, 26.0, 38.0, 52.0}
 local BAND_CENTERS = {4.0, 12.0, 21.0, 32.0, 45.0, 66.0}
 local ACCEL_PRIOR = {5.0, 4.2, 3.5, 2.8, 2.1, 1.45}
 local fileCache = {}
+local resolvedCarSpecsDirectory
 
 local function finite(v)
   return type(v) == "number" and v == v and v ~= math.huge and v ~= -math.huge
@@ -38,45 +39,99 @@ local function modelToken(identity)
   return string.sub(clean, 1, 38) .. "_" .. tostring(math.floor(hash))
 end
 
-local function appDirectory()
-  if type(ac) ~= "table" or type(ac.getFolder) ~= "function" or
-      type(ac.FolderID) ~= "table" or ac.FolderID.ScriptOrigin == nil then
-    return nil, "SCRIPT_ORIGIN_API_UNAVAILABLE"
+local function addCandidate(dirs, dir)
+  if type(dir) == "string" and #dir > 0 then
+    dirs[#dirs + 1] = dir
   end
-  local ok, path = pcall(ac.getFolder, ac.FolderID.ScriptOrigin)
-  if not ok or type(path) ~= "string" or path == "" then
-    return nil, "SCRIPT_ORIGIN_PATH_UNAVAILABLE"
+end
+
+-- Deliberately mirrors logger.lua: use exactly the same ordered folder
+-- candidates instead of relying on ScriptOrigin, which can resolve
+-- differently for a required module than for the main app script.
+local function appDirectoryCandidates()
+  local dirs = {}
+  local okDn, dn = pcall(function() return __dirname end)
+  if okDn then addCandidate(dirs, dn) end
+
+  local okAd, ad = pcall(ac.dirname)
+  if okAd then addCandidate(dirs, ad) end
+
+  local okRt, rt = pcall(ac.getFolder, ac.FolderID.Root)
+  if okRt and type(rt) == "string" and #rt > 0 then
+    addCandidate(dirs, rt .. "/apps/lua/RoutePilot")
   end
-  return path
+
+  addCandidate(dirs, ".")
+  return dirs
 end
 
 local function carSpecsDirectory()
+  if resolvedCarSpecsDirectory then
+    local ok, exists = pcall(io.dirExists, resolvedCarSpecsDirectory)
+    if ok and exists == true then return resolvedCarSpecsDirectory end
+    resolvedCarSpecsDirectory = nil
+  end
+
   if type(io) ~= "table" then
     return nil, "CSP_FILE_API_UNAVAILABLE namespace=io"
   end
-  for _, name in ipairs({"createDir", "dirExists", "load", "save", "fileExists"}) do
+  for _, name in ipairs({"createDir", "dirExists", "load", "save", "fileExists", "deleteFile"}) do
     if type(io[name]) ~= "function" then
       return nil, "CSP_FILE_API_UNAVAILABLE api=io." .. name
     end
   end
-  local root, err = appDirectory()
-  if not root then return nil, err end
-  local directory = root .. "/CarSpecs"
-  local existsOK, exists = pcall(io.dirExists, directory)
-  if not existsOK then
-    return nil, "CARSPECS_DIRECTORY_CHECK_FAILED path=" .. directory ..
-      " error=" .. tostring(exists)
+  if type(ac) ~= "table" or type(ac.dirname) ~= "function" or
+      type(ac.getFolder) ~= "function" or type(ac.FolderID) ~= "table" or
+      ac.FolderID.Root == nil then
+    return nil, "CSP_APP_PATH_API_UNAVAILABLE"
   end
-  if exists ~= true then
-    local createOK, created = pcall(io.createDir, directory)
-    local verifyOK, verified = pcall(io.dirExists, directory)
-    if not ((createOK and created == true) or (verifyOK and verified == true)) then
-      return nil, "CARSPECS_DIRECTORY_CREATE_FAILED path=" .. directory ..
-        " create_ok=" .. tostring(createOK) .. " created=" .. tostring(created) ..
-        " verify_ok=" .. tostring(verifyOK) .. " exists=" .. tostring(verified)
+
+  local firstError
+  local candidates = appDirectoryCandidates()
+  for i = 1, #candidates do
+    local root = string.gsub(candidates[i], "\\", "/")
+    if root:sub(-1) == "/" then root = root:sub(1, -2) end
+    local directory = root .. "/CarSpecs"
+
+    local checkOK, exists = pcall(io.dirExists, directory)
+    if checkOK and exists ~= true then
+      pcall(io.createDir, directory)
+      checkOK, exists = pcall(io.dirExists, directory)
+    end
+
+    if checkOK and exists == true then
+      -- Probe the actual target folder, using the same io.save call as
+      -- Logger:init(). This catches cases where the app log path exists
+      -- but the nested CarSpecs folder was resolved somewhere else.
+      local probePath = directory .. "/.routepilot_write_probe.tmp"
+      local probeData = "RoutePilot CarSpecs write test"
+      local saveOK, saveResult = pcall(io.save, probePath, probeData, true)
+      if saveOK then
+        local readOK, readBack = pcall(io.load, probePath, nil)
+        if readOK and readBack == probeData then
+          pcall(io.deleteFile, probePath)
+          resolvedCarSpecsDirectory = directory
+          return directory
+        end
+        if not firstError then
+          firstError = "PROBE_READBACK_FAILED path=" .. probePath ..
+            " read_ok=" .. tostring(readOK) ..
+            " result=" .. tostring(readBack) ..
+            " save_result=" .. tostring(saveResult)
+        end
+      elseif not firstError then
+        firstError = "PROBE_WRITE_EXCEPTION path=" .. probePath ..
+          " error=" .. tostring(saveResult)
+      end
+      pcall(io.deleteFile, probePath)
+    elseif not firstError then
+      firstError = "DIRECTORY_UNAVAILABLE path=" .. directory ..
+        " check_ok=" .. tostring(checkOK) ..
+        " exists=" .. tostring(exists)
     end
   end
-  return directory
+
+  return nil, "CARSPECS_NO_LOGGER_COMPATIBLE_PATH " .. tostring(firstError or "no candidates")
 end
 
 local function makeLayout()
@@ -158,14 +213,13 @@ end
 local function persist(data, filename)
   if not data or not filename then return false, "NO_FILE_TARGET" end
   local serialized = serializeFile(data)
+  -- Same write call and durability flag as logger.lua: io.save(path, data, true).
+  -- Verify the result by reading the bytes back rather than depending only
+  -- on the function return value.
   local ok, result = pcall(io.save, filename, serialized, true)
   if not ok then
     return false, "CARSPECS_WRITE_EXCEPTION path=" .. filename ..
       " error=" .. tostring(result)
-  end
-  if result ~= true then
-    return false, "CARSPECS_WRITE_FAILED path=" .. filename ..
-      " result=" .. tostring(result)
   end
   local existsOK, exists = pcall(io.fileExists, filename)
   if not existsOK or exists ~= true then
