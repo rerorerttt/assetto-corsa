@@ -862,6 +862,8 @@ local function getFullTrackRacingLine(car,p)
   local modelKey
   if type(modelId)=="string" and modelId~="" then
     modelKey="model:"..modelId
+  elseif car and type(car.name)=="string" and car.name~="" then
+    modelKey=string.format("name:%s:%.3f:%.3f",car.name,width,length)
   else
     modelKey=string.format("dimensions:%.3f:%.3f",width,length)
   end
