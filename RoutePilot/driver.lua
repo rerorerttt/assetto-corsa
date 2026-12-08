@@ -76,8 +76,8 @@ local function carRand(i, s)
 end
 
 local function applyRaceAIGrip(carIndex, p, resetCounter)
-  if carIndex < 0 or (carIndex==0 and p and p.player==true) or
-      not physics or type(physics.setExtraAIGrip) ~= "function" then
+  if carIndex < 0 or not physics or
+      type(physics.setExtraAIGrip) ~= "function" then
     return false
   end
   local ok, err = pcall(physics.setExtraAIGrip, carIndex, RACE_PACE.AI_GRIP_MULTIPLIER)
