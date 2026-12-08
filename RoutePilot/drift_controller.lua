@@ -8,6 +8,8 @@ local activeRoute = nil
 local cars = {}
 local heartbeatTimer = 0
 local modeElapsed = 0
+local buildAttempted = false
+local lastBuildError = nil
 
 -- Shared Drift Mode profile. Only documented per-car CSP controls are used:
 -- per-car TC is disabled while drifting and returned to the car's factory
@@ -140,10 +142,21 @@ function Drift.getRoute()
   return activeRoute
 end
 
+function Drift.prepare(nodes, leftBounds, rightBounds, loopRoute, sim)
+  if activeRoute then return activeRoute, nil, false end
+  if buildAttempted then return nil, lastBuildError, false end
+  buildAttempted = true
+  local route, reason = Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
+  lastBuildError = reason
+  return route, reason, true
+end
+
 function Drift.invalidateRoute()
   Drift.releaseAll()
   activeRoute = nil
   cars = {}
+  buildAttempted = false
+  lastBuildError = nil
 end
 
 local function restoreCarProfile(index, p)
