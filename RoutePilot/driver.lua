@@ -259,6 +259,7 @@ local function newPersonality(carIndex, car)
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge,
+    learningTracked = true,
     -- Begin with the configured nominal braking value, not an optimistic
     -- common 1.20x guess. The first valid brake event learns this car's limit.
     brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5)*0.82,5.0,9.5),
@@ -409,6 +410,7 @@ local function readVehicleDynamics(car, p, dt)
   local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
   local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
   local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
+  if p.learningTracked then
   -- Calibrate the vehicle in clean operating windows. Each accepted sample is
   -- tied to the actual control command and measured vehicle response; a single
   -- noisy frame can never redefine a performance limit.
@@ -445,8 +447,9 @@ local function readVehicleDynamics(car, p, dt)
         grip=lerp(grip,observedLimit,clamp(dt*1.0,0.01,0.05))
       end
     end
-  elseif speed>10.0 and lateralSlipActive and
-      p.lateralGripSlipTime>=0.20 and p.lateralAccel>4.0 then
+  elseif speed>10.0 and math.abs(safeNumber(p.steer))>0.06 and
+      lateralSlipActive and p.lateralGripSlipTime>=0.20 and
+      p.lateralAccel>4.0 then
     p.lateralGripSampleTimer=0
     p.lateralGripSamples=safeNumber(p.lateralGripSamples)+1
     gripSample=true
@@ -700,6 +703,8 @@ local function readVehicleDynamics(car, p, dt)
       end
     end
   end
+
+  end -- p.learningTracked
 
   p.previousSpeed=speed
   p.previousFx,p.previousFz=fx,fz
@@ -1320,7 +1325,7 @@ local function filterSteering(p, target, dt)
     math.abs(safeNumber(p.crossTrackError))>0.35 or
     math.abs(safeNumber(p.rawSteer))>0.55
   local grip=math.max(7.5,safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL))
-  local stableHeadroom=safeNumber(p.lateralAccel)<grip*0.92 and
+  local stableHeadroom=safeNumber(p.lateralAccel)<grip*0.98 and
     safeNumber(p.oversteerRisk)<0.20
   if math.abs(requestedChange)>steerRate*dt*0.92 and
       trackingDemand and stableHeadroom then
@@ -1340,6 +1345,11 @@ local function filterSteering(p, target, dt)
       p.steerRatePersisted=steerRate
       p.steerRateLearningSamples=safeNumber(p.steerRateLearningSamples)+1
       VehicleLearning.save(p,"steer_rate_n",p.steerRateLearningSamples)
+      if H and H.log then
+        H.log("RACE_LIMIT_LEARNED channel=STEER_RATE id=%d model=%s rate=%.2f samples=%d",
+          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+          steerRate,math.floor(p.steerRateLearningSamples))
+      end
     end
   end
   local maxChange=steerRate*dt*
@@ -2666,7 +2676,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local pathCurvature=math.abs(safeNumber(p.pathCurvature,
     safeNumber(p.steerCurvature)))
   local lateralDemand=speed*speed*pathCurvature
-  local safeGrip=grip*0.96
+  local safeGrip=grip*0.99
   local longitudinalHeadroom=math.sqrt(math.max(0,
     safeGrip*safeGrip-math.min(safeGrip,lateralDemand)^2))
   local cornerTorqueLimit=clamp(
