@@ -1641,6 +1641,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
+  local groupLaneTransition=state.groupTrafficActive==true and
+    (p.passTargetIndex~=nil or p.yieldingFor~=nil or
+     p.coordinatorReturn==true or safeNumber(p.coordinatorChangeT)>0.15)
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
   local mode="LANE_OPTIMIZED"
   -- Traffic reservations select a lane, not a point-by-point path. Keep the
@@ -1653,9 +1656,15 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   local function reservedLaneBounds(sample)
     local roadLeft,roadRight=routeBoundsAtSample(sample)
+    if state.groupTrafficActive==true then
+      -- A pass is a continuous movement into the adjacent corridor, not a
+      -- second race whose entire vehicle must fit inside half the roadway.
+      -- Keep the physical whole-road bounds and let the fixed-offset
+      -- transition below place the full car body in the neighbouring lane.
+      return roadLeft,roadRight
+    end
     local width=math.max(0.1,roadRight-roadLeft)
-    -- Match coordinatorLaneGeometry() exactly when choosing the reserved slot;
-    -- its lane index is based on the recorded road bounds, not spline width.
+    -- Keep the original single-car lane bounds from 1.38 unchanged.
     local rawLeft,rawRight=H.boundsAt(sample and sample.seg or p.segIdx)
     local rawWidth=math.max(0.1,rawRight-rawLeft)
     local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
@@ -1684,13 +1693,24 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- The lane centre is the preferred starting point; the optimizer may use
-  -- the full safe width of this reserved slot to connect linked corners.
   local preferredOffset=base
+  local fixedOffset=nil
+  local fixedTransitionDistance=22.0
+  if groupLaneTransition then
+    -- RacingLine.plan's fixedOffset mode produces a smooth cubic lane shift.
+    -- The open-track optimizer remains the authority for all ordinary driving;
+    -- only a committed group pass/yield uses this short transition path.
+    fixedOffset=base
+    local lateralDelta=math.abs(base-safeNumber(p.latOff,base))
+    local lateralAccel=clamp(
+      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
+    fixedTransitionDistance=math.max(22.0,
+      math.max(0,speed)*math.sqrt(2.0*lateralDelta/lateralAccel))
+  end
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
-    safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
-    previousPlan,previousAdvance,22.0,
+    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
+    previousPlan,previousAdvance,fixedTransitionDistance,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
       RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
 
@@ -1699,6 +1719,34 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- is clamped to the full-body safe corridor in calculateSteering().
   local originalFailure=planFailure or (not nextPlan and "NO_PLAN" or nil)
   local fallbackKind=nil
+  if not nextPlan and groupLaneTransition then
+    -- Never let a failed lane-change search replace the proven full-track
+    -- controller with raw-spline steering. Cancel the manoeuvre and follow
+    -- the same cached racing line as a clean-air single car.
+    p.passTargetIndex=nil
+    p.yieldingFor=nil
+    p.coordinatorReturn=false
+    p.coordinatorChangeT=0
+    p.overtakeSide=0
+    if p.homeLane then
+      p.coordinatedLane=p.homeLane
+      p.coordinatorTargetLane=p.homeLane
+    end
+    local fullTrackPlan=getFullTrackRacingLine(car,p)
+    if fullTrackPlan then
+      p.racingPlan=fullTrackPlan
+      p.racingPlanStartProgress=0.0
+      p.racingPlanGlobal=true
+      p.racingPlanMode="OPEN_FULL_TRACK"
+      p.racingPlanTargetOffset=nil
+      p.racingPlanTimer=0.5
+      p.racingPlanBlocked=false
+      p.racingPlanBlockedDistance=nil
+      H.log("RACE_GROUP_LANE_CHANGE_ABORTED id=%d cause=%s action=RESUME_FULL_TRACK",
+        carIndex,tostring(originalFailure or "NO_PATH"))
+      return
+    end
+  end
   if not nextPlan then
     -- The spline follower below is the deterministic fallback. An optimiser
     -- search failure is not evidence that the road is blocked and must never
@@ -2402,8 +2450,20 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           return distance/math.max(8.0,rec.speed)
         end
         local maneuverTime=math.max(transitionTime(follower),transitionTime(leader))
-        local trigger=followerHalf+leaderHalf+
-          math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
+        local trigger
+        local passDemand=true
+        if state.groupTrafficActive==true then
+          -- A higher corner target on a different section is not proof that
+          -- one bot is faster. Pass only when measured relative speed shows
+          -- that the follower is actually closing on this leader.
+          local laneChangeDistance=math.max(22.0,
+            math.max(8.0,follower.speed)*maneuverTime)
+          trigger=followerHalf+leaderHalf+laneChangeDistance+5.0
+          passDemand=closing>1.5
+        else
+          trigger=followerHalf+leaderHalf+
+            math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
+        end
         local sameDirection=coordinatorSameDirection(follower,leader)
         local followerHalfWidth=math.max(0.75,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
@@ -2434,7 +2494,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local conflictDistance=sameDirection and distance<trigger or
+        local conflictDistance=(sameDirection and distance<trigger and passDemand) or
           (not sameDirection and math.abs(gap)<math.max(5.0,
             (follower.speed+leader.speed)*1.5+5.0))
         if sameLane and conflictDistance and
