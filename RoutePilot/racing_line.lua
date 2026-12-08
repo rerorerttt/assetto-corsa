@@ -284,36 +284,6 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       end
     end
 
-    local chordOffsetsAt={}
-    local chordCandidateCount=0
-    local chordMaxOffset=0
-    for i=1,n do
-      local d=(i-1)*step
-      local sample=samples[i]
-      local candidates={}
-      for _,halfSpan in ipairs({24.0,48.0}) do
-        local before=sampleFn(route,progress+d-halfSpan)
-        local after=sampleFn(route,progress+d+halfSpan)
-        if before and after then
-          -- A point on the longer-range secant is a direct shortcut candidate.
-          -- It is projected back into the current route-normal frame; the full
-          -- swept vehicle footprint is still validated before accepting a path.
-          local chordX=(before.x+after.x)*0.5
-          local chordZ=(before.z+after.z)*0.5
-          local nx,nz=-sample.tz,sample.tx
-          local offset=(chordX-sample.x)*nx+(chordZ-sample.z)*nz
-          if math.abs(offset)>0.06 then
-            addCandidate(candidates,offset,bounds[i][1],bounds[i][2])
-          end
-        end
-      end
-      chordOffsetsAt[i]=candidates
-      chordCandidateCount=chordCandidateCount+#candidates
-      for _,value in ipairs(candidates) do
-        chordMaxOffset=math.max(chordMaxOffset,math.abs(value))
-      end
-    end
-
     for i=2,n do
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
@@ -322,13 +292,9 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         -- A full-lap line must meet itself at the start/finish seam.
         addCandidate(list,candidateSets[1][1],lo,hi)
       elseif straightAnchorAt[i] then
-        -- Keep real straights anchored, but allow a physically checked secant
-        -- through a shallow bend whose curvature alone is below the straight
-        -- classification threshold.
+        -- Keep the candidate search centred on genuine straights. The separate
+        -- post-search chord pass can still shorten a shallow bend when safe.
         addCandidate(list,preferred,lo,hi)
-        for _,value in ipairs(chordOffsetsAt[i] or {}) do
-          addCandidate(list,value,lo,hi)
-        end
       else
         for c=0,divisions do
           local value=lo+(hi-lo)*c/divisions
@@ -348,9 +314,6 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         local curvatureCandidate=clamp(
           preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
         addCandidate(list,curvatureCandidate,lo,hi)
-        for _,value in ipairs(chordOffsetsAt[i] or {}) do
-          addCandidate(list,value,lo,hi)
-        end
       end
       candidateSets[i]=list
     end
@@ -451,6 +414,94 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       station=station-1
     end
     offsets[1]=candidateSets[1][1]
+  end
+
+  local chordShortcutCount=0
+  local chordShortcutMaxLength=0
+  if fixedOffset==nil then
+    local function linePoint(index)
+      return pointAt(samples[index],offsets[index])
+    end
+    local function directionAngle(ax,az,bx,bz)
+      local al=math.sqrt(ax*ax+az*az)
+      local bl=math.sqrt(bx*bx+bz*bz)
+      if al<0.05 or bl<0.05 then return math.pi end
+      ax,az=ax/al,az/al
+      bx,bz=bx/bl,bz/bl
+      return math.abs(math.atan2(ax*bz-az*bx,ax*bx+az*bz))
+    end
+    local function chordFits(first,last,a,b)
+      local dx,dz=b.x-a.x,b.z-a.z
+      local span=(last-first)*step
+      local chordLength=math.sqrt(dx*dx+dz*dz)
+      if chordLength<step*1.5 then return false end
+
+      local nextPoint=linePoint(first+1)
+      local previousPoint=linePoint(last-1)
+      if directionAngle(dx,dz,nextPoint.x-a.x,nextPoint.z-a.z)>0.22 or
+         directionAngle(dx,dz,b.x-previousPoint.x,b.z-previousPoint.z)>0.22 then
+        return false
+      end
+
+      local checkStep=math.min(2.0,step*0.25)
+      local distance=0.0
+      while distance<=span+0.001 do
+        local t=clamp(distance/math.max(0.001,span),0,1)
+        local point={x=a.x+dx*t,z=a.z+dz*t}
+        if not bodyFitsAt((first-1)*step+distance,point,dx,dz) then
+          return false
+        end
+        distance=distance+checkStep
+      end
+      return true
+    end
+
+    -- Fixed endpoints prevent a closed route from collapsing inward. The
+    -- shortcut length is bounded; adjacent segments are joined only when their
+    -- heading change is small and the complete swept car remains on the road.
+    local last=loopPlan==true and n-1 or n
+    local index=1
+    while index<last-1 do
+      local selected=nil
+      local finish=math.min(last,index+12)
+      local startPoint=linePoint(index)
+      for j=finish,index+2,-1 do
+        if chordFits(index,j,startPoint,linePoint(j)) then
+          selected=j
+          break
+        end
+      end
+      if selected then
+        local endPoint=linePoint(selected)
+        local dx,dz=endPoint.x-startPoint.x,endPoint.z-startPoint.z
+        local span=selected-index
+        local valid=true
+        local replacements={}
+        for k=index+1,selected-1 do
+          local t=(k-index)/span
+          local x=startPoint.x+dx*t
+          local z=startPoint.z+dz*t
+          local sample=samples[k]
+          local nx,nz=-sample.tz,sample.tx
+          local value=(x-sample.x)*nx+(z-sample.z)*nz
+          if value<bounds[k][1]-0.02 or value>bounds[k][2]+0.02 then
+            valid=false
+            break
+          end
+          replacements[k]=clamp(value,bounds[k][1],bounds[k][2])
+        end
+        if valid then
+          for k,value in pairs(replacements) do offsets[k]=value end
+          chordShortcutCount=chordShortcutCount+1
+          chordShortcutMaxLength=math.max(chordShortcutMaxLength,span*step)
+          index=selected
+        else
+          index=index+1
+        end
+      else
+        index=index+1
+      end
+    end
   end
 
   -- Relax the selected lateral path before deriving curvature. The
@@ -604,8 +655,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     loopDistance = loopPlan == true and length or nil,
     blockedDistance = blockedDistance,
     straightAnchorCount = straightAnchorCount or 0,
-    chordCandidateCount = chordCandidateCount or 0,
-    chordMaxOffset = chordMaxOffset or 0,
+    chordShortcutCount = chordShortcutCount or 0,
+    chordShortcutMaxLength = chordShortcutMaxLength or 0,
     lineDesignSpeed = lineDesignSpeed
   }
 end
