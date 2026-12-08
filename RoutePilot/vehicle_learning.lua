@@ -9,6 +9,17 @@ local BAND_LIMITS = {8.0,16.0,26.0,38.0,52.0}
 local BAND_CENTERS = {4.0,12.0,21.0,32.0,45.0,66.0}
 local ACCEL_PRIOR = {5.0,4.2,3.5,2.8,2.1,1.45}
 local fileCache = {}
+local fileState = {}
+local nextFlushAt = 0.0
+local SAVE_INTERVAL = 0.75
+
+local function clockNow()
+  if type(os)=="table" and type(os.clock)=="function" then
+    local ok,value=pcall(os.clock)
+    if ok and finite(value) then return value end
+  end
+  return nil
+end
 
 local function finite(value)
   return type(value)=="number" and value==value and
@@ -154,6 +165,9 @@ local function loadModelFile(identity)
     cached=parseModelFile(data)
     fileCache[filename]=cached
   end
+  if not fileState[filename] then
+    fileState[filename]={data=cached,lastSaved=0.0,dirty=false}
+  end
   return cached,filename,token
 end
 
@@ -162,6 +176,11 @@ local function persistModelFile(fileData,filename)
   local ok,result=pcall(io.save,filename,serializeModelFile(fileData),true)
   if not ok then return false,"CARSPECS_WRITE_EXCEPTION" end
   if result~=true then return false,"CARSPECS_WRITE_FAILED" end
+  local state=fileState[filename] or {}
+  state.data=fileData
+  state.lastSaved=clockNow() or 0.0
+  state.dirty=false
+  fileState[filename]=state
   return true
 end
 
@@ -282,12 +301,37 @@ function VehicleLearning.saveMany(p,values)
     end
   end
   if not changed then return true end
-  local saved,err=persistModelFile(p.learningFileData,p.learningFilePath)
-  if not saved then
-    for key,value in pairs(backup) do storage[key]=value end
-    return false,err
+  local filename=p.learningFilePath
+  local state=fileState[filename] or {
+    data=p.learningFileData,lastSaved=0.0,dirty=false
+  }
+  state.data=p.learningFileData
+  state.dirty=true
+  fileState[filename]=state
+  local now=clockNow()
+  if not now or now-state.lastSaved>=SAVE_INTERVAL then
+    local saved,err=persistModelFile(p.learningFileData,filename)
+    if not saved then
+      for key,value in pairs(backup) do storage[key]=value end
+      state.dirty=false
+      return false,err
+    end
   end
   return true
+end
+
+function VehicleLearning.flushPending()
+  local now=clockNow()
+  if not now or now<nextFlushAt then return 0 end
+  nextFlushAt=now+0.10
+  local failures=0
+  for filename,state in pairs(fileState) do
+    if state.dirty and now-state.lastSaved>=SAVE_INTERVAL then
+      local saved=persistModelFile(state.data,filename)
+      if not saved then failures=failures+1 end
+    end
+  end
+  return failures
 end
 
 function VehicleLearning.save(p,key,value)
