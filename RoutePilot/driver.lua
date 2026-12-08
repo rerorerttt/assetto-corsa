@@ -709,6 +709,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local continuousCurvature=anticipatedCurvature+pathCorrection
   local desiredCurvature=continuousCurvature*0.65+
     pursuitCurvature*0.35
+  local trackingCurvature=desiredCurvature
   p.pathHeadingError=pathHeadingError
   p.pathLateralError=pathLateralError
   p.pathFeedForwardCurvature=pathCurvature
@@ -794,7 +795,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
   end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
-  local pathFeedForwardSteer=desiredCurvature*CFG.CURVATURE_STEER_GAIN
+  local pathFeedForwardSteer=trackingCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
   -- Apply the continuous path curvature directly. Previously it was only
