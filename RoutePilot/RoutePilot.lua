@@ -40,8 +40,6 @@ local CFG = {
   CURVE_MIN=0.002, GAS_GAIN=0.45, BRAKE_GAIN=0.60, MAX_GAS=1.0, MAX_BRAKE=1.0,
   SLIP_START=0.09, SLIP_FULL=0.45, SLIP_DAMP_MIN_SPEED=8.0,
   SLIP_DAMP_MIN_ANGLE=4.0*math.pi/180,
-  TC_SLIP_START=0.10, TC_SLIP_FULL=0.28, TC_MAX_CUT=0.88,
-  TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.22,
   SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
   PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
@@ -2221,7 +2219,7 @@ local function ensureModeBannerAssets()
 
   for i=1,#MODE_BANNERS do
     local banner=MODE_BANNERS[i]
-    local relativePath="Banners/"..banner.file
+    local relativePath="images/"..banner.file
     local imageSource=nil
     if appRoot~="" and io and io.open and ui.decodeImage then
       local opened,file=pcall(io.open,appRoot.."/"..relativePath,"rb")

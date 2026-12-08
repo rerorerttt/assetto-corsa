@@ -29,6 +29,20 @@ local OFFTRACK_TIME = 10.0
 local STEER_DEAD   = 0.002  -- suppress only sub-resolution steering noise
 local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for stopped/crawling leaders
 
+-- Race-only pace envelope; geometry and full-car boundary checks stay intact.
+-- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
+local RACE_PACE = {
+  INITIAL_LATERAL_ACCEL = 13.5,
+  CURVE_GRIP_UTILIZATION = 0.93,
+  STABLE_GRIP_LEARN_RATE = 0.018,
+  SLIP_GRIP_DROP_RATE = 0.12,
+  TC_SLIP_START = 0.11,
+  TC_SLIP_FULL = 0.34,
+  TC_MAX_CUT = 0.80,
+  TC_RECOVERY_RATE = 1.80,
+  TC_CORNER_CUT = 0.14,
+}
+
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
 local function lerp(a, b, t) return a + (b - a) * t end
 local function normalize2(x, z)
@@ -57,6 +71,13 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
+  if H and H.log then
+    H.log("RACE_PACE_PROFILE base_lat=%.2f curve_util=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
+      math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
+      RACE_PACE.CURVE_GRIP_UTILIZATION,RACE_PACE.TC_SLIP_START,
+      RACE_PACE.TC_SLIP_FULL,RACE_PACE.TC_MAX_CUT,
+      RACE_PACE.TC_RECOVERY_RATE,RACE_PACE.TC_CORNER_CUT)
+  end
 end
 
 local function refreshRouteMetrics()
@@ -137,7 +158,7 @@ local function newPersonality(carIndex)
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge, brakeAccelEstimate = CFG.BRAKE_ACCEL,
-    accelEstimate = 4.0, lateralAccelLimit = CFG.MAX_LATERAL_ACCEL,
+    accelEstimate = 4.0, lateralAccelLimit = math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -239,11 +260,11 @@ local function readVehicleDynamics(car, p, dt)
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   if speed>12.0 and math.abs(p.slipAngle)<0.08 and
      safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
-    grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),0.015)
+    grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),RACE_PACE.STABLE_GRIP_LEARN_RATE)
   elseif speed>12.0 and
      (math.abs(p.slipAngle)>0.15 or safeNumber(p.wheelSlip)>0.30) and
      p.lateralAccel>3.0 then
-    grip=lerp(grip,clamp(p.lateralAccel*0.95,7.5,grip),0.08)
+    grip=lerp(grip,clamp(p.lateralAccel*0.95,7.5,grip),RACE_PACE.SLIP_GRIP_DROP_RATE)
   end
   p.lateralAccelLimit=grip
   return speed, fx, fz
@@ -281,7 +302,7 @@ local function planTargetSpeed(p,speed)
     -- Braking must use the same optimized path that steering follows.
     local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
+      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -1735,23 +1756,23 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
-    math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
+  local slipAmount=clamp((slip-RACE_PACE.TC_SLIP_START)/
+    math.max(0.01,RACE_PACE.TC_SLIP_FULL-RACE_PACE.TC_SLIP_START),0,1)
+  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
   else
     p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
+      p.tractionScale+math.max(0,dt or 0)*RACE_PACE.TC_RECOVERY_RATE)
   end
 
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
+  -- Keep useful drive torque on corner exit; measured wheel slip still cuts
+  -- torque when the driven tyres actually begin to spin.
   local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
+  local cornerScale=1.0-RACE_PACE.TC_CORNER_CUT*lateralUse*lateralUse
   gas=gas*p.tractionScale*cornerScale
 
   if speed<5 then gas=math.min(gas,0.6) end
