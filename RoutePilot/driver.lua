@@ -374,6 +374,9 @@ local function planTargetSpeed(p,speed)
   p.speedLimitDistance=-1
   p.speedLimitCurvature=0
   p.speedLimitCurveSpeed=-1
+  p.profileTargetSpeed=-1
+  p.profileTargetCurvature=0
+  p.speedLimitProfileIndex=-1
 
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
@@ -394,6 +397,9 @@ local function planTargetSpeed(p,speed)
     local profileSpeed,profileCurvature,index=
       RacingLine.sampleSpeed(profile,p.routeProgress)
     if profileSpeed then
+      p.profileTargetSpeed=profileSpeed
+      p.profileTargetCurvature=safeNumber(profileCurvature)
+      p.speedLimitProfileIndex=index or -1
       if profileSpeed<target then
         target=profileSpeed
         p.speedLimitSource="FULL_LAP_PROFILE"
@@ -911,8 +917,9 @@ local function getFullTrackRacingLine(car,p)
   -- therefore start from the same nominal AI grip/braking envelope.
   local nominalGrip=math.max(CFG.MAX_LATERAL_ACCEL,
     RACE_PACE.INITIAL_LATERAL_ACCEL)*1.20
+  local observedGrip=safeNumber(p.lateralAccelLimit,nominalGrip)
   local plannerGrip=clamp(
-    math.max(safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)*
+    math.max(observedGrip,nominalGrip)*
       RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
   local nominalBrake=CFG.BRAKE_ACCEL*1.20
   local plannerBrake=clamp(
@@ -948,14 +955,23 @@ local function getFullTrackRacingLine(car,p)
     entry.failure="SPEED_PROFILE_BUILD_FAILED"
   end
 
-  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f spline=%s tension=%.2f",
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f observed_grip=%.2f planner_grip=%.2f planner_brake=%.2f spline=%s tension=%.2f",
     entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
-    width,length,plannerGrip,plan.tangents and "HERMITE" or "LINEAR",
-    safeNumber(plan.splineTension))
+    width,length,observedGrip,plannerGrip,plannerBrake,
+    plan.tangents and "HERMITE" or "LINEAR",safeNumber(plan.splineTension))
   if plan.speedProfile then
-    H.log("RACE_SPEED_PROFILE_BUILT_ONCE model=%s points=%d spacing=%.2f estimated_lap=%.2f brake=%.2f",
+    local profileMin,profileMax,profileMaxK=math.huge,0,0
+    for i=1,plan.speedProfile.count do
+      local v=safeNumber(plan.speedProfile.speed[i])
+      local k=math.abs(safeNumber(plan.speedProfile.curvature[i]))
+      profileMin=math.min(profileMin,v)
+      profileMax=math.max(profileMax,v)
+      profileMaxK=math.max(profileMaxK,k)
+    end
+    H.log("RACE_SPEED_PROFILE_BUILT_ONCE model=%s points=%d spacing=%.2f estimated_lap=%.2f brake=%.2f min_speed=%.2f max_speed=%.2f max_k=%.6f",
       entry.modelId,plan.speedProfile.count,plan.speedProfile.spacing,
-      safeNumber(plan.speedProfile.estimatedLapTime),plannerBrake)
+      safeNumber(plan.speedProfile.estimatedLapTime),plannerBrake,
+      safeNumber(profileMin),safeNumber(profileMax),profileMaxK)
   else
     H.log("RACE_SPEED_PROFILE_BUILD_FAILED model=%s",entry.modelId)
   end
@@ -2102,26 +2118,34 @@ end
 local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   if not state.logsEnabled then return end
   p.speedPlanLogTimer=safeNumber(p.speedPlanLogTimer)+math.max(0,safeNumber(dt))
-  if p.speedPlanLogTimer<0.50 then return end
-  p.speedPlanLogTimer=0
-  local targetDelta=targetSpeed-speed
-  local underAcceleration=targetDelta>2.0 and safeNumber(p.gas)<0.80
-  local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
-  if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
-      not underAcceleration and not tractionLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s limit_dist=%.1f curve_k=%.5f curve_v=%.2f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
-    carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
-    safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
-    safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
+  if p.speedPlanLogTimer<1.0 then return end
+  p.speedPlanLogTimer=p.speedPlanLogTimer-1.0
+  if p.speedPlanLogTimer>1.0 then p.speedPlanLogTimer=0 end
+  local plan=p.racingPlan
+  local trafficCap=safeNumber(p.targetSpeedBeforeTraffic, targetSpeed)-
+    safeNumber(targetSpeed)
+  H.log("RACE_SPEED_STATE id=%d model=%s speed=%.2f target=%.2f base_target=%.2f traffic_cap=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s limit_dist=%.1f curve_k=%.6f curve_v=%.2f profile_v=%.2f profile_k=%.6f profile_i=%d brake_acc=%.2f planner_brake=%.2f lateral_grip=%.2f planner_grip=%.2f accel_est=%.2f wheel_slip=%.3f slip_ratio=%.3f wheel_diff=%.3f road_k=%.6f plan_k=%.6f offset=%.2f traffic=%s reason=%s gap=%.1f leader=%d leader_speed=%.2f conflict=%.2f plan_global=%d projection_lost=%d offtrack=%d",
+    carIndex,tostring(plan and plan.modelId or "LOCAL"),
+    safeNumber(speed),safeNumber(targetSpeed),
+    safeNumber(p.targetSpeedBeforeTraffic,targetSpeed),trafficCap,
+    safeNumber(p.gas),safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
     tostring(p.speedLimitSource or "UNKNOWN"),
     safeNumber(p.speedLimitDistance,-1),safeNumber(p.speedLimitCurvature),
-    safeNumber(p.speedLimitCurveSpeed,-1),
+    safeNumber(p.speedLimitCurveSpeed,-1),safeNumber(p.profileTargetSpeed,-1),
+    safeNumber(p.profileTargetCurvature),safeNumber(p.speedLimitProfileIndex,-1),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
+    safeNumber(plan and plan.plannerBrake,CFG.BRAKE_ACCEL),
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(plan and plan.plannerGrip,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
     safeNumber(p.wheelSlipRatio),safeNumber(p.wheelSlipSpeedDifference),
     safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
-    tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
+    safeNumber(p.raceOffsetRaw),tostring(p.trafficAction or "UNKNOWN"),
+    tostring(p.trafficReason or "unknown"),safeNumber(p.trafficGap,-1),
+    safeNumber(p.trafficLeaderIndex,-1),safeNumber(p.trafficLeaderSpeed),
+    safeNumber(p.coordinatorConflictSpeed,-1),
+    p.racingPlanGlobal and 1 or 0,p.projectionLost and 1 or 0,
+    p.offTrackRecovering and 1 or 0)
 end
 
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
@@ -2401,7 +2425,9 @@ function Driver.update(carIndex, car, dt)
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end
+  p.targetSpeedBeforeTraffic=targetSpeed
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
+  p.targetSpeedAfterTraffic=targetSpeed
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- The traffic coordinator reserves lanes before this update. The path was
   -- already rebuilt above; traffic control changes only the speed target, so
