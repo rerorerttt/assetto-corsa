@@ -25,6 +25,72 @@ local function pointAt(sample, offset)
   }
 end
 
+local function splineTangents(points, spacing, loop, tension)
+  local n=#points
+  local unique=loop and n-1 or n
+  local tangents={}
+  for i=1,unique do
+    local previous=i-1
+    local following=i+1
+    if loop then
+      if previous<1 then previous=unique end
+      if following>unique then following=1 end
+      tangents[i]={
+        x=(points[following].x-points[previous].x)*0.5*tension,
+        z=(points[following].z-points[previous].z)*0.5*tension
+      }
+    elseif i==1 then
+      tangents[i]={x=(points[2].x-points[1].x)*tension,
+        z=(points[2].z-points[1].z)*tension}
+    elseif i==n then
+      tangents[i]={x=(points[n].x-points[n-1].x)*tension,
+        z=(points[n].z-points[n-1].z)*tension}
+    else
+      tangents[i]={
+        x=(points[i+1].x-points[i-1].x)*0.5*tension,
+        z=(points[i+1].z-points[i-1].z)*0.5*tension
+      }
+    end
+  end
+  if loop then tangents[n]=tangents[1] end
+  return tangents
+end
+
+local function evaluateSpline(points, tangents, spacing, distance)
+  local position=math.max(0,distance)/math.max(0.001,spacing)
+  local index=math.floor(position)+1
+  local t=position-math.floor(position)
+  index=clamp(index,1,#points-1)
+  local a,b=points[index],points[index+1]
+  local ma,mb=tangents[index],tangents[index+1]
+  local t2,t3=t*t,t*t*t
+  local h00=2*t3-3*t2+1
+  local h10=t3-2*t2+t
+  local h01=-2*t3+3*t2
+  local h11=t3-t2
+  local x=h00*a.x+h10*ma.x+h01*b.x+h11*mb.x
+  local z=h00*a.z+h10*ma.z+h01*b.z+h11*mb.z
+  local dh00=6*t2-6*t
+  local dh10=3*t2-4*t+1
+  local dh01=-6*t2+6*t
+  local dh11=3*t2-2*t
+  local dx=dh00*a.x+dh10*ma.x+dh01*b.x+dh11*mb.x
+  local dz=dh00*a.z+dh10*ma.z+dh01*b.z+dh11*mb.z
+  local ddh00=12*t-6
+  local ddh10=6*t-4
+  local ddh01=-12*t+6
+  local ddh11=6*t-2
+  local ddx=ddh00*a.x+ddh10*ma.x+ddh01*b.x+ddh11*mb.x
+  local ddz=ddh00*a.z+ddh10*ma.z+ddh01*b.z+ddh11*mb.z
+  local speed2=dx*dx+dz*dz
+  local k=0
+  if speed2>1e-8 then
+    k=(dx*ddz-dz*ddx)/math.max(1e-6,speed2*math.sqrt(speed2))
+  end
+  local offset=a.offset+(b.offset-a.offset)*t
+  return {x=x,z=z,dx=dx,dz=dz,k=k,offset=offset}
+end
+
 local function curvature(a, b, c)
   local abx, abz = b.x - a.x, b.z - a.z
   local bcx, bcz = c.x - b.x, c.z - b.z
@@ -385,12 +451,48 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       end
     end
   end
-  local curvatures = {}
-  for i = 2, n - 1 do
-    curvatures[i] = curvature(points[i - 1], points[i], points[i + 1])
+
+  -- Convert the selected stations into a C1-continuous Hermite path. The
+  -- steering target and the speed envelope will both read this same curve,
+  -- rather than independently reacting to each straight segment's corner.
+  -- Validate the complete interpolated curve against the oriented car body;
+  -- reduce tangent strength if interpolation would leave the road. The
+  -- already-validated piecewise-linear path remains the final safe fallback.
+  local tangents=nil
+  local acceptedTension=0
+  for _,tension in ipairs({1.0,0.75,0.5,0.25}) do
+    local candidate=splineTangents(points,step,loopPlan==true,tension)
+    local fits=true
+    for i=1,n-1 do
+      for _,t in ipairs({0.2,0.4,0.6,0.8}) do
+        local distance=((i-1)+t)*step
+        local curve=evaluateSpline(points,candidate,step,distance)
+        if not bodyFitsAt(distance,{x=curve.x,z=curve.z},curve.dx,curve.dz) then
+          fits=false
+          break
+        end
+      end
+      if not fits then break end
+    end
+    if fits then
+      tangents=candidate
+      acceptedTension=tension
+      break
+    end
   end
-  curvatures[1] = curvatures[2] or 0
-  curvatures[n] = curvatures[n - 1] or 0
+
+  local curvatures = {}
+  for i=1,n do
+    if tangents then
+      curvatures[i]=evaluateSpline(points,tangents,step,(i-1)*step).k
+    elseif i>1 and i<n then
+      curvatures[i]=curvature(points[i-1],points[i],points[i+1])
+    end
+  end
+  if not tangents then
+    curvatures[1]=curvatures[2] or 0
+    curvatures[n]=curvatures[n-1] or 0
+  end
 
   -- Classify connected road features over the whole lookahead window. An
   -- S-section is detected as a sign reversal, not as two unrelated corners.
@@ -411,6 +513,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
 
   return {
     points = points,
+    tangents = tangents,
+    splineTension = acceptedTension,
     curvature = curvatures,
     feature = feature,
     spacing = step,
@@ -550,6 +654,11 @@ function RacingLine.sample(plan, distance)
   end
   local usableDistance=plan.blockedDistance and
     math.max(0,plan.blockedDistance-10.0) or distance
+  usableDistance=clamp(usableDistance,0,plan.horizon)
+  if plan.tangents then
+    local curve=evaluateSpline(plan.points,plan.tangents,plan.spacing,usableDistance)
+    return {x=curve.x,z=curve.z,offset=curve.offset,k=curve.k}
+  end
   local position = clamp(usableDistance / plan.spacing, 0, plan.count - 1)
   local index = math.floor(position) + 1
   local nextIndex = math.min(plan.count, index + 1)
