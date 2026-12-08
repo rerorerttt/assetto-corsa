@@ -2388,14 +2388,26 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           return distance/math.max(8.0,rec.speed)
         end
         local maneuverTime=math.max(transitionTime(follower),transitionTime(leader))
-        local laneChangeDistance=math.max(22.0,
-          math.max(8.0,follower.speed)*maneuverTime)
-        -- Start a pass while there is still room to move sideways. Previously
-        -- the trigger was only about 14 m for equal-speed cars, but
-        -- safeFollowingSpeed was already cutting throttle/braking at ~20–25 m.
-        -- That created a deadlock: the follower slowed before it could ever
-        -- reach the coordinator's pass trigger.
-        local trigger=followerHalf+leaderHalf+laneChangeDistance+5.0
+        local trigger
+        local passDemand=true
+        if state.groupTrafficActive==true then
+          local laneChangeDistance=math.max(22.0,
+            math.max(8.0,follower.speed)*maneuverTime)
+          -- Start a pass while there is still room to move sideways. In the
+          -- old group logic the trigger was only about 14 m for equal-speed
+          -- cars, but safeFollowingSpeed was already cutting speed at roughly
+          -- 20–25 m. That prevented the follower from ever reaching the pass
+          -- trigger. Solo-car coordination keeps the original trigger below.
+          trigger=followerHalf+leaderHalf+laneChangeDistance+5.0
+          local followerProfileSpeed=safeNumber(follower.p.profileTargetSpeed,-1)
+          local leaderProfileSpeed=safeNumber(leader.p.profileTargetSpeed,-1)
+          local profilePaceAdvantage=followerProfileSpeed>0 and
+            leaderProfileSpeed>0 and followerProfileSpeed>leaderProfileSpeed+1.0
+          passDemand=closing>0.75 or profilePaceAdvantage
+        else
+          trigger=followerHalf+leaderHalf+
+            math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
+        end
         local sameDirection=coordinatorSameDirection(follower,leader)
         local followerHalfWidth=math.max(0.75,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
@@ -2426,11 +2438,6 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local followerProfileSpeed=safeNumber(follower.p.profileTargetSpeed,-1)
-        local leaderProfileSpeed=safeNumber(leader.p.profileTargetSpeed,-1)
-        local profilePaceAdvantage=followerProfileSpeed>0 and
-          leaderProfileSpeed>0 and followerProfileSpeed>leaderProfileSpeed+1.0
-        local passDemand=closing>0.75 or profilePaceAdvantage
         local conflictDistance=(sameDirection and distance<trigger and passDemand) or
           (not sameDirection and math.abs(gap)<math.max(5.0,
             (follower.speed+leader.speed)*1.5+5.0))
