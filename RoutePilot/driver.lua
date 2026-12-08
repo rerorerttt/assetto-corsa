@@ -727,13 +727,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
         route,projection.s,steeringLeadDistance,previewSample)
     end
   end
-  -- The near-term curvature is weighted by the controller's response: most
-  -- demand remains anchored to the current path, with a smaller signed lead
-  -- term so the car starts turning before reaching the bend.
-  local previewWeight=clamp(
-    1.0-math.exp(-steeringResponseTime/
-      math.max(0.01,safeNumber(CFG.STEER_FILTER,0.08))),
-    0.35,0.65)
+  -- Keep the current bend authoritative. Increase the future-path share
+  -- only when the slew limiter accounts for a meaningful part of response
+  -- time; the preview can never outweigh the curvature under the car now.
+  local previewWeight=0.25+0.25*
+    (slewResponse/math.max(0.01,steeringResponseTime))
   local anticipatedPathCurvature=pathCurvature+
     (previewPathCurvature-pathCurvature)*previewWeight
 
