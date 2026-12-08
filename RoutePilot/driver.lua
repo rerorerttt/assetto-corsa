@@ -44,7 +44,8 @@ local RACE_PACE = {
   LOOKAHEAD_MIN = 14.0,
   LOOKAHEAD_MAX = 105.0,
   STABLE_GRIP_LEARN_RATE = 0.014,
-  SLIP_GRIP_DROP_RATE = 0.06,
+  SLIP_GRIP_DROP_PER_SECOND = 0.80,
+  SLIP_GRIP_CONFIRM_TIME = 0.25,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
   -- longitudinal slip is clearly beyond the useful traction window.
   TC_SLIP_START = 0.35,
@@ -329,17 +330,30 @@ local function readVehicleDynamics(car, p, dt)
   -- slip angles in a fast corner are not proof that the car has reached its
   -- limit; only clearly excessive slip is allowed to lower this estimate.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  -- Longitudinal wheel slip is handled by the traction controller. It is not
+  -- evidence that the tyres have lost lateral cornering capacity: the 1.19
+  -- trace showed grip falling from 20 to 8.7 while measured tyre slip angles
+  -- stayed around 2–9 degrees and wheel slip alone crossed 0.45.
+  -- Keep the grip estimate independent from drive-wheel spin.
+  local lateralSlipActive=combinedSlip>0.25
+  if lateralSlipActive then
+    p.lateralGripSlipTime=safeNumber(p.lateralGripSlipTime)+math.max(0,dt)
+  else
+    p.lateralGripSlipTime=math.max(0,
+      safeNumber(p.lateralGripSlipTime)-math.max(0,dt)*2.0)
+  end
   if speed>12.0 and combinedSlip<0.08 and
      safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
     grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),RACE_PACE.STABLE_GRIP_LEARN_RATE)
-  elseif speed>12.0 and
-     (combinedSlip>0.25 or safeNumber(p.wheelSlip)>0.45) and
-     p.lateralAccel>3.0 then
-    -- Do not clamp the estimate back up to its optimistic initial value.
-    -- When tyre slip is excessive, measured lateral G is evidence that the
-    -- current grip ceiling was too high for this car/condition.
+  elseif speed>12.0 and lateralSlipActive and
+      p.lateralGripSlipTime>=RACE_PACE.SLIP_GRIP_CONFIRM_TIME and
+      p.lateralAccel>3.0 then
+    -- Only sustained lateral slip can lower the cornering estimate. Use a
+    -- time-based response so the result is independent of graphics FPS.
     local measuredLimit=clamp(p.lateralAccel*1.08,7.5,grip)
-    grip=lerp(grip,measuredLimit,RACE_PACE.SLIP_GRIP_DROP_RATE)
+    local dropAlpha=1.0-math.exp(
+      -RACE_PACE.SLIP_GRIP_DROP_PER_SECOND*math.max(0,dt))
+    grip=lerp(grip,measuredLimit,dropAlpha)
   end
   p.lateralAccelLimit=grip
   return speed, fx, fz
