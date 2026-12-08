@@ -105,11 +105,12 @@ local function curvature(a, b, c)
 end
 
 -- boundsAt(sample) returns left/right offsets in the spline's local frame.
--- fixedOffset is used while passing: it disables racing-line optimization and
--- follows the reserved passing corridor instead.
+-- fixedOffset is the traffic coordinator's reserved lane centre. A positive
+-- laneBandMeters lets the optimizer smooth the route inside that lane without
+-- changing the reservation or taking space from an adjacent lane.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
-    fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions)
+    fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,laneBandMeters)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
@@ -125,6 +126,9 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local blockedDistance=nil
   local initial = safe(startOffset, safe(baseOffset, 0))
   local preferred = safe(baseOffset, initial)
+  local laneBand=math.max(0,safe(laneBandMeters,0.0))
+  local laneBandDP=fixedOffset~=nil and laneBand>0.01
+  local stationPreferred={}
 
   for i = 0, count do
     local d = i * step
@@ -158,8 +162,21 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local center=(left+right)*0.5
       lo,hi=center,center
     end
+    local stationIndex=#samples+1
+    local stationTarget=preferred
+    if fixedOffset~=nil then
+      local transition=clamp(d/math.max(22.0,safe(fixedTransitionDistance,22.0)),0,1)
+      transition=transition*transition*(3.0-2.0*transition)
+      stationTarget=initial+(safe(fixedOffset,initial)-initial)*transition
+    end
+    if laneBandDP then
+      lo=math.max(lo,stationTarget-laneBand)
+      hi=math.min(hi,stationTarget+laneBand)
+      if lo>hi then return nil,"NO_PATH",d end
+    end
     samples[#samples + 1] = sample
     bounds[#bounds + 1] = { lo, hi }
+    stationPreferred[stationIndex]=stationTarget
   end
 
   local n = #samples
@@ -229,7 +246,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   -- A previous line is a warm start, not a straight-line leash. Keep only
   -- enough temporal weight to avoid visible lateral chatter while allowing
   -- the optimizer to cut small reference-spline kinks.
-  local stabilityWeight=straightOpen and 0.08 or 0.22
+  local stabilityWeight=laneBandDP and 0.38 or (straightOpen and 0.08 or 0.22)
   local function stabilityCost(index,value)
     local previous=previousOffsets[index]
     if previous==nil then return 0 end
@@ -237,7 +254,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     return delta*delta*stabilityWeight
   end
 
-  if fixedOffset ~= nil then
+  if fixedOffset ~= nil and not laneBandDP then
     for i=1,n do
       local d=(i-1)*step
       local t=clamp(d/math.max(22.0,safe(fixedTransitionDistance,22.0)),0,1)
@@ -271,7 +288,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           local value=lo+(hi-lo)*c/divisions
           addCandidate(list,value,lo,hi)
         end
-        addCandidate(list,preferred,lo,hi)
+        local preferredHere=stationPreferred[i] or preferred
+        addCandidate(list,preferredHere,lo,hi)
         -- Keep the exact previous lateral position available. Without this
         -- candidate, temporal cost alone cannot prevent hopping between grid slots.
         local previousOffset=previousOffsets[i]
@@ -283,7 +301,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         local kn=safe(following and following.k,kc)
         local smoothCurvature=(kp+2.0*kc+kn)*0.25
         local curvatureCandidate=clamp(
-          preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
+          preferredHere+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
         addCandidate(list,curvatureCandidate,lo,hi)
       end
       candidateSets[i]=list
@@ -345,8 +363,10 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           -- reference spline wiggles. Make sustained radius improvement
           -- materially cheaper than tracing those tiny direction changes.
           -- Road/body clearance remains a hard constraint in bodyFitsAt().
+          local secondWeight=laneBandDP and 1.10 or 0.65
+          local slopeWeight=laneBandDP and 0.18 or 0.12
           local cost=node.cost+segmentTime*14.0+k*k*2500.0+
-            second*second*0.65+slope*slope*0.12+extraLength*0.20+
+            second*second*secondWeight+slope*slope*slopeWeight+extraLength*0.20+
             0.00008/math.max(0.12,clearance+0.12)+
             stabilityCost(station+1,offC)
           local key=node.b*100+c
@@ -527,7 +547,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     fixed = fixedOffset ~= nil,
     loop = loopPlan == true,
     loopDistance = loopPlan == true and length or nil,
-    blockedDistance = blockedDistance
+    blockedDistance = blockedDistance,
+    laneBand = laneBandDP and laneBand or 0.0
   }
 end
 
@@ -556,11 +577,10 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   }
 
   for i=1,count do
-    -- Smooth signed curvature over a 48 m neighbourhood (eight-metre
-    -- full-lap stations). This removes isolated Hermite-knot and waypoint wiggles,
-    -- while a bend sustained across the window still sets the speed limit.
-    -- Averaging signed values lets rapid left-right micro-corrections cancel
-    -- instead of treating every tiny direction change as a braking event.
+    -- Smooth the magnitude over the local 16 m neighbourhood. Averaging
+    -- signed curvature over 48 m can erase an S-bend entirely; taking the
+    -- short weighted magnitude average preserves real cornering load without
+    -- reacting to a single noisy knot.
     local function curvatureAt(offset)
       local index=i+offset
       if loop then
@@ -570,12 +590,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       end
       return safe(plan.curvature[index])
     end
-    local k=0.0
-    local weights={1,2,3,4,3,2,1}
-    for offset=-3,3 do
-      k=k+curvatureAt(offset)*weights[offset+4]
-    end
-    k=math.abs(k/16.0)
+    local k=(math.abs(curvatureAt(-1))+
+      2.0*math.abs(curvatureAt(0))+
+      math.abs(curvatureAt(1)))*0.25
     profile.curvature[i]=k
     local curveSpeed=k>0.00025 and math.sqrt(lateralLimit/k) or top
     profile.speed[i]=math.min(top,curveSpeed)
