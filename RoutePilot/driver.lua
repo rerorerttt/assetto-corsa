@@ -1150,10 +1150,14 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local function reservedLaneBounds(sample)
     local roadLeft,roadRight=routeBoundsAtSample(sample)
     local width=math.max(0.1,roadRight-roadLeft)
-    local laneCount=clamp(math.floor((width+1.0)/4.0),1,4)
+    -- Match coordinatorLaneGeometry() exactly when choosing the reserved slot;
+    -- its lane index is based on the recorded road bounds, not spline width.
+    local rawLeft,rawRight=H.boundsAt(sample and sample.seg or p.segIdx)
+    local rawWidth=math.max(0.1,rawRight-rawLeft)
+    local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
     local carWidth=math.max(1.5,
       safeNumber(car.aabbSize and car.aabbSize.x,2.0))
-    while laneCount>1 and width/laneCount<carWidth+0.55 do
+    while laneCount>1 and rawWidth/laneCount<carWidth+0.55 do
       laneCount=laneCount-1
     end
     local lane=clamp(math.floor(safeNumber(p.coordinatedLane,1)),
@@ -1176,8 +1180,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
+  -- The lane centre is the preferred starting point; the optimizer may use
+  -- the full safe width of this reserved slot to connect linked corners.
   local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
