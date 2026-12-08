@@ -1366,7 +1366,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       -- whenever lateral speed crossed the threshold, causing steering kicks.
       -- Proportional position demand plus velocity damping gives one smooth,
       -- progressively reducing steering command throughout the escape.
-      rawSteer=clamp(escapeError*0.32-lateralVelocity*0.12,-0.52,0.52)
+      local emergencySteerLimit=clamp(0.52-speed*0.0035,0.28,0.52)
+      rawSteer=clamp(escapeError*0.32-lateralVelocity*0.12,
+        -emergencySteerLimit,emergencySteerLimit)
       p.emergencySteerFullLock=false
     end
   else
@@ -2013,9 +2015,9 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
   local ownLatHalf=math.max(0.75,
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local lateralDelta=math.abs(center-safeNumber(owner.p.latOff,center))
-  local lateralAccel=2.2
+  -- Match the 2.2 m/s² smoothstep manoeuvre used by normal traffic moves.
   local transitionTime=clamp(
-    math.sqrt(2.0*math.max(0.15,lateralDelta)/lateralAccel),1.0,3.8)
+    math.sqrt(5.8*math.max(0.15,lateralDelta)/2.2),2.0,3.8)
   for _,other in ipairs(records) do
     if other.index~=owner.index and other.p.routeProgress~=nil then
       local gap=coordinatorGap(owner,other)
@@ -2088,8 +2090,8 @@ local function coordinatorEmergencyMove(record,targetLane,records,otherIndex)
   local fromOffset=safeNumber(p.latOff,record.lanes.centers[current])
   local targetOffset=record.lanes.centers[targetLane]
   local lateralDelta=math.abs(targetOffset-fromOffset)
-  local transitionTime=clamp(math.sqrt(2.0*math.max(0.15,lateralDelta)/2.2),
-    1.0,3.8)
+  local transitionTime=clamp(
+    math.sqrt(5.8*math.max(0.15,lateralDelta)/2.2),2.0,3.8)
   p.coordinatorFromLane=current
   p.coordinatorTargetLane=targetLane
   p.coordinatorTransitionStartProgress=safeNumber(p.routeProgress)
@@ -3095,6 +3097,9 @@ local function updateBestStablePerformance(carIndex,car,p,dt,speed)
     invalidateModelTrial(carIndex,p,"PROJECTION_JUMP")
   elseif delta>0 then
     p.performanceTrialDistance=safeNumber(p.performanceTrialDistance)+delta
+  elseif delta<0 then
+    p.performanceTrialDistance=math.max(0,
+      safeNumber(p.performanceTrialDistance)+delta)
   end
   p.performanceTrialPreviousProgress=progress
 
