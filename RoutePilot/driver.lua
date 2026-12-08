@@ -1051,7 +1051,7 @@ local function getFullTrackRacingLine(car,p)
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,modelCar,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
-    plannerGrip,route.loop==true,6,true)
+    plannerGrip,route.loop==true,6,true,50.0)
 
   if not plan or plan.blockedDistance~=nil then
     entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
@@ -1070,9 +1070,11 @@ local function getFullTrackRacingLine(car,p)
   -- each car in ensureRaceSpeedProfile(), using that car's measured limits.
   entry.plan=plan
 
-  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d spline=%s tension=%.2f",
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d chord_candidates=%d chord_max=%.2f design_speed=%.1f spline=%s tension=%.2f",
     entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
     width,length,plannerGrip,math.floor(safeNumber(plan.straightAnchorCount)),
+    math.floor(safeNumber(plan.chordCandidateCount)),
+    safeNumber(plan.chordMaxOffset),safeNumber(plan.lineDesignSpeed,50.0),
     plan.tangents and "HERMITE" or "LINEAR",safeNumber(plan.splineTension))
   H.log("RACE_SPEED_PROFILE_DEFERRED model=%s scope=PER_CAR",entry.modelId)
   return plan,entry.failure
