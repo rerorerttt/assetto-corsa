@@ -311,21 +311,22 @@ local function newPersonality(carIndex, car)
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
   if VehicleLearning then
-    local attachOK,profileKey,loaded=pcall(VehicleLearning.attach,p,car)
-    if attachOK then
+    local attachOK,profileKey,loaded,attachError=pcall(VehicleLearning.attach,p,car)
+    if attachOK and type(profileKey)=="string" and profileKey~="" then
       local accelSamples=0
       for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples[i]) end
-      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey or "NO_STORAGE"),
-        loaded and 1 or 0,math.floor(accelSamples),
-        math.floor(safeNumber(p.brakeLearningSamples)),
+      H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f",
+        carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
+        tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
+        math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
         math.floor(safeNumber(p.steerResponseSamples)),
         math.floor(safeNumber(p.lateralGripSamples)),
         safeNumber(p.steerRateCapability,CFG.STEER_RATE),
         safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START))
     else
       H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s",
-        carIndex,tostring(p.modelId or "UNKNOWN"),tostring(profileKey))
+        carIndex,tostring(p.modelId or "UNKNOWN"),
+        tostring(attachOK and attachError or profileKey))
     end
   end
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
@@ -707,6 +708,22 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccelLimit=grip
   end -- p.learningTracked
 
+  if VehicleLearning and p.learningStore and p.learningDirty then
+    p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
+    if p.learningFlushTimer>=1.0 then
+      p.learningFlushTimer=p.learningFlushTimer-1.0
+      local flushOK,flushError=VehicleLearning.flush(p)
+      if not flushOK then
+        p.learningWriteFailures=safeNumber(p.learningWriteFailures)+1
+        if p.learningWriteFailures==1 or p.learningWriteFailures%10==0 then
+          H.log("VEHICLE_LEARNING_WRITE_FAILED id=%d model=%s file=%s failures=%d err=%s",
+            math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+            tostring(p.learningFilePath or "NONE"),
+            math.floor(p.learningWriteFailures),tostring(flushError))
+        end
+      end
+    end
+  end
   p.previousSpeed=speed
   p.previousFx,p.previousFz=fx,fz
   return speed, fx, fz
@@ -2665,10 +2682,9 @@ end
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
   p.throttleHeadroom=error
-  -- The learned engine envelope is combined with the tyre friction circle.
-  -- On straights the available longitudinal force is ample and the engine
-  -- receives full throttle; near the lateral limit the pedal is proportioned
-  -- so engine acceleration does not demand more grip than the tyres can give.
+  -- The speed planner already constrains corner entry/exit speed. Keep the
+  -- friction-circle headroom as telemetry, but do not use it as a second
+  -- pedal limiter: that chokes acceleration while the car is below its target.
   local accelCapability=clamp(
     safeNumber(p.accelEstimate,4.0),0.5,14.0)
   local grip=clamp(
@@ -2691,10 +2707,9 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.25)
   local gas
   if error>0.20 then
-    gas=CFG.MAX_GAS*cornerTorqueLimit
+    gas=CFG.MAX_GAS
   else
     gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
-    gas=math.min(gas,CFG.MAX_GAS*cornerTorqueLimit)
   end
   -- The full-lap profile already schedules braking before a corner.
   -- Small speed-tracking errors should be handled by coasting, not by a
@@ -3231,7 +3246,16 @@ end
 function Driver.releaseCar(index)
   if index<0 then return end
   local p=state and state.p and state.p[index]
-  if not p or not p.raceGripApplied then return end
+  if not p then return end
+  if VehicleLearning and p.learningStore and p.learningDirty then
+    local flushOK,flushError=VehicleLearning.flush(p)
+    if not flushOK and H and H.log then
+      H.log("VEHICLE_LEARNING_SHUTDOWN_FLUSH_FAILED id=%d model=%s file=%s err=%s",
+        index,tostring(p.modelId or "UNKNOWN"),
+        tostring(p.learningFilePath or "NONE"),tostring(flushError))
+    end
+  end
+  if not p.raceGripApplied then return end
   if physics and type(physics.setExtraAIGrip)=="function" then
     -- Restore normal user-car grip when the player slot leaves AI autopilot;
     -- NPC opponents retain CSP's default 120% AI grip after release.
