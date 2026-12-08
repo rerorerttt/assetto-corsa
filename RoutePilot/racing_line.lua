@@ -110,7 +110,7 @@ end
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
     fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,
-    straightAnchor)
+    straightAnchor,trackAnalysis)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
@@ -276,7 +276,29 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           maxRoadCurvature=math.max(maxRoadCurvature,
             math.abs(safe(road and road.k)))
         end
-        straightAnchorAt[i]=maxRoadCurvature<0.0012
+        local semanticKind=nil
+        if trackAnalysis and trackAnalysis.kind and
+            trackAnalysis.spacing and trackAnalysis.count then
+          local routeDistance=progress+d
+          if route.loop==true then
+            routeDistance=((routeDistance%route.total)+route.total)%route.total
+          else
+            routeDistance=clamp(routeDistance,0,route.total)
+          end
+          local analysisIndex=math.floor(routeDistance/
+            math.max(0.1,trackAnalysis.spacing))+1
+          if trackAnalysis.loop then
+            analysisIndex=((analysisIndex-1)%trackAnalysis.count)+1
+          else
+            analysisIndex=clamp(analysisIndex,1,trackAnalysis.count)
+          end
+          semanticKind=trackAnalysis.kind[analysisIndex]
+        end
+        -- A semantically confirmed straight may contain harmless spline
+        -- undulations. Keep the centreline only while curvature remains mild;
+        -- linked turns and real sweeps stay fully optimisable across the seam.
+        straightAnchorAt[i]=maxRoadCurvature<0.0012 or
+          (semanticKind=="STRAIGHT" and maxRoadCurvature<0.0024)
         if straightAnchorAt[i] then straightAnchorCount=straightAnchorCount+1 end
       end
     end
