@@ -493,6 +493,9 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   if not tangents then
     curvatures[1]=curvatures[2] or 0
     curvatures[n]=curvatures[n-1] or 0
+  elseif loopPlan==true then
+    local seam=(safe(curvatures[1])+safe(curvatures[n]))*0.5
+    curvatures[1],curvatures[n]=seam,seam
   end
 
   -- Classify connected road features over the whole lookahead window. An
