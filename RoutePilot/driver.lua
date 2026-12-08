@@ -673,13 +673,40 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     pathTx,pathTz=current.tx,current.tz
     pathCurvature=safeNumber(current.k)
   end
+  -- The steering rack needs lead time: at speed, waiting until the car
+  -- reaches the local curvature makes the controller enter the bend late.
+  -- Preview the actual optimized path by the distance travelled during the
+  -- controller's response interval, rather than increasing a generic gain.
+  local steeringLeadDistance=clamp(speed*0.25,5.0,18.0)
+  local previewPathCurvature=pathCurvature
+  if currentRace and p.racingPlan then
+    local previewDistance=planAdvance+steeringLeadDistance
+    if p.racingPlanGlobal or previewDistance<=p.racingPlan.horizon then
+      local previewSample=RacingLine.sample(p.racingPlan,previewDistance)
+      if previewSample then
+        previewPathCurvature=smoothedPlanCurvature(
+          p.racingPlan,previewDistance,previewSample)
+      end
+    end
+  else
+    local previewSample=Geometry.sample(
+      route,projection.s+steeringLeadDistance)
+    if previewSample then
+      previewPathCurvature=smoothedRouteCurvature(
+        route,projection.s,steeringLeadDistance,previewSample)
+    end
+  end
+  local anticipationWeight=0.55
+  local anticipatedCurvature=lerp(
+    pathCurvature,previewPathCurvature,anticipationWeight)
+
   local pathHeadingError=signedAngle(fx,fz,pathTx,pathTz)
   local pathLateralError=(car.position.x-pathX)*(-pathTz)+
     (car.position.z-pathZ)*pathTx
   local trackingDistance=math.max(12.0,ahead*0.72)
   local pathCorrection=2.0*math.sin(pathHeadingError)/trackingDistance-
     2.0*pathLateralError/(trackingDistance*trackingDistance)
-  local continuousCurvature=pathCurvature+pathCorrection
+  local continuousCurvature=anticipatedCurvature+pathCorrection
   local desiredCurvature=continuousCurvature*0.65+
     pursuitCurvature*0.35
   p.pathHeadingError=pathHeadingError
@@ -767,9 +794,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
   end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
+  local pathFeedForwardSteer=desiredCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  local rawSteer=pursuitSteer+boundaryCurvatureSteer+
+  -- Apply the continuous path curvature directly. Previously it was only
+  -- calculated for yaw feedback while the actual steering command used
+  -- pure-pursuit curvature alone, discarding the path-tracking controller.
+  local rawSteer=pathFeedForwardSteer+boundaryCurvatureSteer+
     yawStabilitySteer+boundarySteer
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
@@ -780,6 +811,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     deadbandActive=true
   end
   p.pursuitSteer=pursuitSteer
+  p.pathFeedForwardSteer=pathFeedForwardSteer
+  p.steeringLeadDistance=steeringLeadDistance
+  p.previewPathCurvature=previewPathCurvature
   p.boundaryCurvatureSteer=boundaryCurvatureSteer
   p.yawStabilitySteer=yawStabilitySteer
   p.yawRateTarget=yawTarget
