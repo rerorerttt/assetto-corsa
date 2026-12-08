@@ -2,7 +2,7 @@
 -- A profile is promoted only after a faster full, stable run has been completed.
 local VehicleLearning = {}
 
-local VERSION = 4
+local VERSION = 5
 local BAND_LIMITS = {8.0,16.0,26.0,38.0,52.0}
 local BAND_CENTERS = {4.0,12.0,21.0,32.0,45.0,66.0}
 local ACCEL_PRIOR = {5.0,4.2,3.5,2.8,2.1,1.45}
@@ -179,11 +179,11 @@ function VehicleLearning.capture(p)
     steer=number(p.steerCurvaturePerInput,0),
     steer_n=math.max(0,number(p.steerResponseSamples,0)),
     steer_rate=number(p.steerRateCapability,4.5),
-    steer_rate_n=math.max(1,number(p.steerRateLearningSamples,1)),
+    steer_rate_n=math.max(0,number(p.steerRateLearningSamples,0)),
     grip=number(p.lateralAccelLimit,0),
     grip_n=math.max(0,number(p.lateralGripSamples,0)),
     wheelspin_start=number(p.wheelspinSlipStart,0),
-    wheelspin_n=math.max(1,number(p.wheelspinLearningSamples,1))
+    wheelspin_n=math.max(0,number(p.wheelspinLearningSamples,0))
   }
   for i=1,6 do
     snapshot.accelBands[i]=number(p.accelBands and p.accelBands[i],0)
@@ -249,33 +249,41 @@ function VehicleLearning.commitBest(p,snapshot,lapTime,distance,previousBestPace
   local best=math.max(storedBest,number(previousBestPace,0))
   if best>0 and pace>=best*0.9985 then return false,"NOT_BETTER" end
 
-  local valid=true
-  valid=valid and snapshot.brake>=5.0 and snapshot.brake<=20.0
-  valid=valid and snapshot.steer>=0.035 and snapshot.steer<=0.65
-  valid=valid and snapshot.grip>=7.5 and snapshot.grip<=20.0
-  valid=valid and snapshot.steer_rate>=4.5 and snapshot.steer_rate<=8.5
-  valid=valid and snapshot.wheelspin_start>=0.15 and snapshot.wheelspin_start<=0.55
+  -- A clean lap is not enough by itself: the important physical channels
+  -- must contain repeated valid measurements rather than just starting priors.
+  local accelBandsLearned=0
   for i=1,6 do
     local value=number(snapshot.accelBands and snapshot.accelBands[i],0)
     local samples=number(snapshot.accelBandSamples and snapshot.accelBandSamples[i],0)
-    if samples>=5 and (value<0.25 or value>14.0) then valid=false end
+    if samples>=5 and value>=0.25 and value<=14.0 then
+      accelBandsLearned=accelBandsLearned+1
+    end
   end
-  if not valid then return false,"INVALID_PROFILE" end
+  if number(snapshot.brake_n,0)<2 then return false,"BRAKE_NOT_LEARNED" end
+  if number(snapshot.steer_n,0)<30 then return false,"STEER_NOT_LEARNED" end
+  if number(snapshot.grip_n,0)<8 then return false,"GRIP_NOT_LEARNED" end
+  if accelBandsLearned<2 then return false,"ACCEL_NOT_LEARNED" end
+  if not (snapshot.brake>=5.0 and snapshot.brake<=20.0) then
+    return false,"INVALID_BRAKE"
+  end
+  if not (snapshot.steer>=0.035 and snapshot.steer<=0.65) then
+    return false,"INVALID_STEER"
+  end
+  if not (snapshot.grip>=7.5 and snapshot.grip<=20.0) then
+    return false,"INVALID_GRIP"
+  end
+  if not (snapshot.steer_rate>=4.5 and snapshot.steer_rate<=8.5) then
+    return false,"INVALID_STEER_RATE"
+  end
+  if not (snapshot.wheelspin_start>=0.15 and snapshot.wheelspin_start<=0.55) then
+    return false,"INVALID_WHEELSPIN_LIMIT"
+  end
 
-  local count=math.max(0,read(storage,"best_lap_count",0))+1
   local writes={
-    best_lap_time=lapTime,
-    best_lap_distance=distance,
-    best_lap_pace=pace,
-    best_lap_count=count,
-    brake=snapshot.brake,
-    brake_n=snapshot.brake_n,
-    steer=snapshot.steer,
-    steer_n=snapshot.steer_n,
-    steer_rate=snapshot.steer_rate,
-    steer_rate_n=snapshot.steer_rate_n,
-    grip=snapshot.grip,
-    grip_n=snapshot.grip_n,
+    brake=snapshot.brake,brake_n=snapshot.brake_n,
+    steer=snapshot.steer,steer_n=snapshot.steer_n,
+    steer_rate=snapshot.steer_rate,steer_rate_n=snapshot.steer_rate_n,
+    grip=snapshot.grip,grip_n=snapshot.grip_n,
     wheelspin_start=snapshot.wheelspin_start,
     wheelspin_n=snapshot.wheelspin_n
   }
@@ -284,9 +292,43 @@ function VehicleLearning.commitBest(p,snapshot,lapTime,distance,previousBestPace
     writes["accel_n_"..i]=number(snapshot.accelBandSamples[i],0)
   end
 
+  -- Stage the capability fields first; keep old values so a failed setter
+  -- cannot leave a mixed profile paired with the previous best lap time.
+  local backup={}
+  for key in pairs(writes) do backup[key]=read(storage,key,0) end
+  local written={}
   for key,value in pairs(writes) do
-    if not write(storage,key,value) then return false,"STORAGE_WRITE_FAILED" end
+    if not write(storage,key,value) then
+      for rollbackKey in pairs(written) do write(storage,rollbackKey,backup[rollbackKey]) end
+      return false,"STORAGE_WRITE_FAILED"
+    end
+    written[key]=true
   end
+
+  local count=math.max(0,read(storage,"best_lap_count",0))+1
+  local metadata={
+    best_lap_time=lapTime,
+    best_lap_distance=distance,
+    best_lap_count=count
+  }
+  local metadataBackup={}
+  for key in pairs(metadata) do metadataBackup[key]=read(storage,key,0) end
+  for key,value in pairs(metadata) do
+    if not write(storage,key,value) then
+      for rollbackKey in pairs(written) do write(storage,rollbackKey,backup[rollbackKey]) end
+      for rollbackKey,oldValue in pairs(metadataBackup) do write(storage,rollbackKey,oldValue) end
+      return false,"STORAGE_WRITE_FAILED"
+    end
+  end
+
+  -- The pace is the commit marker and is written last. A profile is never
+  -- advertised as the new best until all its data have been staged.
+  if not write(storage,"best_lap_pace",pace) then
+    for rollbackKey in pairs(written) do write(storage,rollbackKey,backup[rollbackKey]) end
+    for rollbackKey,oldValue in pairs(metadataBackup) do write(storage,rollbackKey,oldValue) end
+    return false,"STORAGE_WRITE_FAILED"
+  end
+
   p.bestStableLapTime=lapTime
   p.bestStableDistance=distance
   p.bestStablePace=pace
