@@ -598,10 +598,10 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       local weight=3-math.abs(delta)
       weighted=weighted+magnitude*weight
       weightSum=weightSum+weight
-      if magnitude>=0.0022 then votes=votes+1 end
+      if magnitude>=0.0045 then votes=votes+1 end
     end
     smooth[i]=weighted/math.max(1,weightSum)
-    local isCorner=(votes>=2 and smooth[i]>=0.0018) or smooth[i]>=0.0045
+    local isCorner=(votes>=2 and smooth[i]>=0.0045) or smooth[i]>=0.0065
     local k=isCorner and smooth[i] or 0
     profile.rawCurvature[i]=math.abs(safe(plan.curvature[i]))
     profile.curvature[i]=k
@@ -624,16 +624,30 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
     return math.max(1.0,math.min(braking,remaining))
   end
   local function backwardPass()
-    local largestChange=0
     if loop then
-      for i=count,1,-1 do
-        local nextIndex=i==count and 1 or i+1
+      local queue={}
+      local queued={}
+      local head=1
+      for i=1,count do
+        queue[#queue+1]=i
+        queued[i]=true
+      end
+      while head<=#queue do
+        local nextIndex=queue[head]
+        queue[head]=nil
+        head=head+1
+        queued[nextIndex]=nil
+        local previousIndex=nextIndex==1 and count or nextIndex-1
         local allowed=math.sqrt(profile.speed[nextIndex]^2+
-          2.0*availableBrake(i)*spacing)
-        if allowed<profile.speed[i] then
-          largestChange=math.max(largestChange,profile.speed[i]-allowed)
-          profile.speed[i]=allowed
-          profile.limitSourceIndex[i]=profile.limitSourceIndex[nextIndex] or nextIndex
+          2.0*availableBrake(previousIndex)*spacing)
+        if allowed+0.0001<profile.speed[previousIndex] then
+          profile.speed[previousIndex]=allowed
+          profile.limitSourceIndex[previousIndex]=
+            profile.limitSourceIndex[nextIndex] or nextIndex
+          if not queued[previousIndex] then
+            queue[#queue+1]=previousIndex
+            queued[previousIndex]=true
+          end
         end
       end
     else
@@ -641,26 +655,18 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
         local allowed=math.sqrt(profile.speed[i+1]^2+
           2.0*availableBrake(i)*spacing)
         if allowed<profile.speed[i] then
-          largestChange=math.max(largestChange,profile.speed[i]-allowed)
           profile.speed[i]=allowed
           profile.limitSourceIndex[i]=profile.limitSourceIndex[i+1] or i+1
         end
       end
     end
-    return largestChange
   end
   -- Do not impose an artificial acceleration ramp on the target speed.
   -- The vehicle physics already limits how quickly full throttle can raise
   -- actual speed. This profile is a ceiling: propagate only future braking
   -- constraints upstream, then let the throttle controller accelerate freely
   -- as soon as the corner-speed limit rises on exit.
-  if loop then
-    for _=1,12 do
-      if backwardPass()<0.02 then break end
-    end
-  else
-    backwardPass()
-  end
+  backwardPass()
 
   local lapTime=0
   local segmentCount=loop and count or count-1
