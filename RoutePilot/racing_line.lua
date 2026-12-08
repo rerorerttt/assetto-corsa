@@ -645,14 +645,10 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,accel
     return largestChange
   end
 
-  if loop then
-    for _=1,12 do
-      local change=math.max(backwardPass(),forwardPass())
-      if change<0.02 then break end
-    end
-  else
-    backwardPass()
-    forwardPass()
+  for _=1,12 do
+    local backwardChange=backwardPass()
+    local forwardChange=forwardPass()
+    if math.max(backwardChange,forwardChange)<0.02 then break end
   end
 
   local lapTime=0
