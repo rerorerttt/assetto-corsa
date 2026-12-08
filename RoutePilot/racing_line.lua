@@ -423,7 +423,10 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   local count=loop and plan.count-1 or plan.count
   if count<2 then return nil end
   local spacing=math.max(0.1,safe(plan.spacing,6.0))
-  local lateral=clamp(safe(lateralGrip,12.0)*0.97,5.0,19.5)
+  local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
+  -- Reserve longitudinal tyre force instead of planning every corner at the
+  -- absolute lateral limit, where the model would leave no braking capacity.
+  local lateralLimit=totalGrip*0.92
   local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
@@ -447,7 +450,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
     local k2=math.abs(safe(plan.curvature[following]))
     local k=(k0+2.0*k1+k2)*0.25
     profile.curvature[i]=k
-    local curveSpeed=k>0.00025 and math.sqrt(lateral/k) or top
+    local curveSpeed=k>0.00025 and math.sqrt(lateralLimit/k) or top
     profile.speed[i]=math.min(top,curveSpeed)
   end
 
@@ -457,7 +460,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
     local speed=profile.speed[index]
     local lateralDemand=speed*speed*profile.curvature[index]
     local remaining=math.sqrt(math.max(0,
-      lateral*lateral-lateralDemand*lateralDemand))
+      totalGrip*totalGrip-lateralDemand*lateralDemand))
     return math.max(1.0,math.min(braking,remaining))
   end
 
