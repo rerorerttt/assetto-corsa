@@ -129,6 +129,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local laneBand=math.max(0,safe(laneBandMeters,0.0))
   local laneBandDP=fixedOffset~=nil and laneBand>0.01
   local stationPreferred={}
+  local secondWeight=laneBandDP and 1.10 or 0.65
+  local slopeWeight=laneBandDP and 0.18 or 0.12
 
   for i = 0, count do
     local d = i * step
@@ -363,8 +365,6 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           -- reference spline wiggles. Make sustained radius improvement
           -- materially cheaper than tracing those tiny direction changes.
           -- Road/body clearance remains a hard constraint in bodyFitsAt().
-          local secondWeight=laneBandDP and 1.10 or 0.65
-          local slopeWeight=laneBandDP and 0.18 or 0.12
           local cost=node.cost+segmentTime*14.0+k*k*2500.0+
             second*second*secondWeight+slope*slope*slopeWeight+extraLength*0.20+
             0.00008/math.max(0.12,clearance+0.12)+
