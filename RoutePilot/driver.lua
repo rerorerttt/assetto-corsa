@@ -1155,6 +1155,24 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
   -- is clamped to the full-body safe corridor in calculateSteering().
+  -- Retain the previous swept-body-validated trajectory only while the same
+  -- lane reservation is active and enough verified path remains ahead. Do not
+  -- discard a safe plan and jump immediately to the raw route spline because
+  -- one local search had no feasible DP state.
+  local reusedPreviousPlan=false
+  local remainingPlan=previousPlan and
+    safeNumber(previousPlan.horizon)-safeNumber(previousAdvance) or 0
+  local requiredPlanRoom=math.max(18.0,math.max(0,speed)*0.75)
+  local previousLaneStillReserved=p.racingPlanTargetOffset~=nil and
+    math.abs(safeNumber(p.racingPlanTargetOffset)-safeNumber(fixedOffset))<0.05
+  local previousBlockRoom=previousPlan and previousPlan.blockedDistance and
+    (safeNumber(previousPlan.blockedDistance)-safeNumber(previousAdvance)) or math.huge
+  if not nextPlan and previousPlan and previousLaneStillReserved and
+      remainingPlan>requiredPlanRoom and previousBlockRoom>requiredPlanRoom then
+    nextPlan=previousPlan
+    reusedPreviousPlan=true
+  end
+
   local originalFailure=planFailure or (not nextPlan and "NO_PLAN" or nil)
   local fallbackKind=nil
   if not nextPlan then
@@ -1171,7 +1189,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlan=nextPlan
   p.racingPlanAlgorithm=fixedOffset~=nil and "LANE_BANDED_DP" or "FULL_WIDTH_DP"
   p.racingPlanLaneBand=fixedOffset~=nil and laneBand or 0.0
-  p.racingPlanStartProgress=p.routeProgress
+  if not reusedPreviousPlan then
+    p.racingPlanStartProgress=p.routeProgress
+  end
   p.racingPlanGlobal=false
   -- Search failure falls back to the recorded route spline. Only NO_FIT means
   -- the vehicle physically cannot fit the immediate corridor and may stop.
@@ -1183,6 +1203,17 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanTrafficBlockedDistance=nil
   p.racingPlanBlockedDistance=p.racingPlan and
     p.racingPlan.blockedDistance or nil
+  if reusedPreviousPlan and p.racingPlanBlockedDistance~=nil then
+    p.racingPlanBlockedDistance=math.max(0,
+      p.racingPlanBlockedDistance-previousAdvance)
+  end
+  if reusedPreviousPlan and (not p.racingPlanReuseActive or
+      p.racingPlanReuseReason~=originalFailure) then
+    H.log("RACE_PLAN_REUSE id=%d reason=%s remaining=%.1f blocked_room=%.1f",
+      carIndex,tostring(originalFailure),remainingPlan,previousBlockRoom)
+  end
+  p.racingPlanReuseActive=reusedPreviousPlan
+  p.racingPlanReuseReason=reusedPreviousPlan and originalFailure or nil
   if fallbackKind and (p.racingPlanLastFallback~=fallbackKind or
       p.racingPlanLastFallbackReason~=originalFailure) then
     H.log("RACE_LINE_FALLBACK id=%d mode=%s type=%s cause=%s",
