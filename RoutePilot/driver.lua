@@ -450,7 +450,8 @@ local function planTargetSpeed(p,speed)
   if p.racingPlanGlobal and p.racingPlan and
      p.racingPlan.fullTrack==true then
     local profile=ensureRaceSpeedProfile(p,p.racingPlan)
-    local profileSpeed,profileCurvature,index,profileSection,localCurveSpeed=
+    local profileSpeed,profileCurvature,index,profileSection,localCurveSpeed,
+      profileLimitDistance,profileCornerCurvature,profileCornerSpeed,profileCornerIndex=
       RacingLine.sampleSpeed(profile,p.routeProgress)
     if profileSpeed then
       p.speedLimitCurvature=safeNumber(profileCurvature)
@@ -458,10 +459,14 @@ local function planTargetSpeed(p,speed)
       p.speedLimitSection=profileSection or "UNKNOWN"
       p.profileTargetSpeed=profileSpeed
       p.speedLimitProfileIndex=index or -1
+      p.profileLimitDistance=safeNumber(profileLimitDistance,-1)
+      p.profileCornerCurvature=safeNumber(profileCornerCurvature)
+      p.profileCornerSpeed=safeNumber(profileCornerSpeed,90.0)
+      p.profileCornerIndex=profileCornerIndex or -1
       if profileSpeed<target then
         target=profileSpeed
         p.speedLimitSource="FULL_LAP_PROFILE"
-        p.speedLimitDistance=0
+        p.speedLimitDistance=p.profileLimitDistance
       end
       return math.max(0,target)
     end
@@ -1046,7 +1051,7 @@ local function getFullTrackRacingLine(car,p)
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,modelCar,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
-    plannerGrip,route.loop==true,6)
+    plannerGrip,route.loop==true,6,true)
 
   if not plan or plan.blockedDistance~=nil then
     entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
@@ -1065,10 +1070,10 @@ local function getFullTrackRacingLine(car,p)
   -- each car in ensureRaceSpeedProfile(), using that car's measured limits.
   entry.plan=plan
 
-  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f spline=%s tension=%.2f",
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d spline=%s tension=%.2f",
     entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
-    width,length,plannerGrip,plan.tangents and "HERMITE" or "LINEAR",
-    safeNumber(plan.splineTension))
+    width,length,plannerGrip,math.floor(safeNumber(plan.straightAnchorCount)),
+    plan.tangents and "HERMITE" or "LINEAR",safeNumber(plan.splineTension))
   H.log("RACE_SPEED_PROFILE_DEFERRED model=%s scope=PER_CAR",entry.modelId)
   return plan,entry.failure
 end
@@ -2233,14 +2238,15 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s section=%s profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s section=%s profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
     tostring(p.speedLimitSource or "UNKNOWN"),
     tostring(p.speedLimitSection or "UNKNOWN"),safeNumber(p.profileTargetSpeed,-1),
     safeNumber(p.speedLimitCurveSpeed,-1),safeNumber(p.speedLimitDistance,-1),
-    safeNumber(p.speedLimitCurvature),
+    safeNumber(p.profileCornerCurvature),safeNumber(p.profileCornerSpeed,90.0),
+    math.floor(safeNumber(p.profileCornerIndex,-1)),safeNumber(p.speedLimitCurvature),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
