@@ -36,6 +36,8 @@ local RACE_PACE = {
   AI_GRIP_RESET = 1.20,
   INITIAL_LATERAL_ACCEL = 13.5,
   CURVE_GRIP_UTILIZATION = 0.95,
+  -- Allow up to 1.2 m/s (4.3 km/h) overspeed as coast margin.
+  BRAKE_COAST_BAND = 1.20,
   PLANNER_GRIP_SCALE = 1.00,
   -- Longer preview suppresses small path-node zigzags at racing speed and
   -- naturally opens the line before a corner instead of chasing each bend.
@@ -2182,7 +2184,14 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   else
     gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
   end
-  local brake=clamp(-error*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
+  -- The full-lap profile already schedules braking before a corner.
+  -- Small speed-tracking errors should be handled by coasting, not by a
+  -- sharp brake pulse that throws away speed on otherwise fast sections.
+  local overspeed=math.max(0,-error)
+  local brakeError=math.max(0,
+    overspeed-RACE_PACE.BRAKE_COAST_BAND)
+  local brake=clamp(
+    brakeError*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
   -- Let the tyres use a wider traction window before intervening. The old
   -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
