@@ -1,22 +1,22 @@
--- Per-vehicle performance-envelope learning for RoutePilot.
--- Learns usable longitudinal, braking, lateral and steering capabilities
--- from real control/physics samples; persists the profile through CSP Storage.
+-- RoutePilot/vehicle_learning.lua
+-- Per-model persistent vehicle capability profiles in RoutePilot/CarSpecs.
+-- Measurements are committed as soon as the existing stable-sample filters
+-- accept them; no full-lap or lap-time improvement gate is required.
 local VehicleLearning = {}
 
-local VERSION = 2
+local VERSION = 3
 local BAND_LIMITS = {8.0,16.0,26.0,38.0,52.0}
 local BAND_CENTERS = {4.0,12.0,21.0,32.0,45.0,66.0}
 local ACCEL_PRIOR = {5.0,4.2,3.5,2.8,2.1,1.45}
+local fileCache = {}
 
 local function finite(value)
   return type(value)=="number" and value==value and
     value~=math.huge and value~=-math.huge
 end
-
 local function number(value,fallback)
   return finite(value) and value or fallback
 end
-
 local function invokeString(car,key)
   if not car then return nil end
   local value=car[key]
@@ -27,6 +27,17 @@ local function invokeString(car,key)
     return value
   end
   return nil
+end
+local function sanitize(value)
+  return string.gsub(string.lower(tostring(value or "")),"[^%w_%-]","_")
+end
+local function modelToken(identity)
+  local clean=sanitize(identity)
+  if clean=="" then return nil end
+  if #clean<=56 then return clean end
+  local hash=5381
+  for i=1,#clean do hash=(hash*33+string.byte(clean,i))%2147483647 end
+  return string.sub(clean,1,38).."_"..tostring(math.floor(hash))
 end
 
 local function makeLayout()
@@ -44,46 +55,149 @@ local function makeLayout()
   end
   return values
 end
-
 local function read(storage,key,fallback)
-  local ok,value=pcall(function() return storage[key] end)
-  if not ok then return fallback end
-  value=tonumber(value)
+  local value=storage and tonumber(storage[key]) or nil
   return finite(value) and value or fallback
 end
 
-function VehicleLearning.attach(p,car)
-  if type(ac)~="table" or type(ac.storage)~="function" then
-    return nil,false
+local function appCarSpecsDirectory()
+  if type(io)~="table" or type(io.available)~="function" or
+      not io.available() then
+    return nil,"IO_ACCESS_REQUIRED"
   end
-  local identity=p.modelId or invokeString(car,"name") or "unknown_vehicle"
-  local drive=math.floor(number(p.tractionType,-1))
-  local mass=number(p.vehicleMass,1200)
-  if mass<100 then mass=1200 end
-  local massClass=math.floor(mass/250.0+0.5)
-  local token=string.lower(tostring(identity).."_d"..drive.."_m"..massClass)
-  token=string.gsub(token,"[^%w_%-]","_")
-  token=string.sub(token,1,72)
-  local layout=makeLayout()
-  local ok,storage=pcall(ac.storage,layout,"RP_RACECRAFT_"..token)
-  if not ok or not storage then return nil,false end
+  if type(io.createDir)~="function" or type(io.dirExists)~="function" or
+      type(io.load)~="function" or type(io.save)~="function" then
+    return nil,"CSP_FILE_API_UNAVAILABLE"
+  end
 
-  -- Earlier experimental profiles were passive/under-trained. Do not treat
-  -- their values as measured capabilities: schema 2 starts a clean profile.
-  if read(storage,"schema",0)~=VERSION then
-    for key,value in pairs(layout) do
-      pcall(function() storage[key]=value end)
+  local appDirectory=nil
+  if type(ac)=="table" and type(ac.getFolder)=="function" and
+      type(ac.FolderID)=="table" and ac.FolderID.ScriptOrigin~=nil then
+    local ok,path=pcall(ac.getFolder,ac.FolderID.ScriptOrigin)
+    if ok and type(path)=="string" and path~="" then appDirectory=path end
+  end
+  if not appDirectory and type(ac)=="table" and
+      type(ac.findFile)=="function" and type(io.getParentPath)=="function" then
+    local ok,manifest=pcall(ac.findFile,"manifest.ini")
+    if ok and type(manifest)=="string" and manifest~="" and
+        manifest~="manifest.ini" then
+      local parentOK,parent=pcall(io.getParentPath,manifest)
+      if parentOK and type(parent)=="string" and parent~="" then
+        appDirectory=parent
+      end
+    end
+  end
+  if not appDirectory then return nil,"APP_DIRECTORY_NOT_FOUND" end
+
+  local directory=appDirectory.."/CarSpecs"
+  local createdOK,created=pcall(io.createDir,directory)
+  local existsOK,exists=pcall(io.dirExists,directory)
+  if not (createdOK and created==true) and not (existsOK and exists==true) then
+    return nil,"CARSPECS_DIRECTORY_CREATE_FAILED"
+  end
+  return directory
+end
+
+local function parseModelFile(data)
+  local result={sections={}}
+  local current=nil
+  for line in string.gmatch((data or "").."\n","([^\r\n]*)\n") do
+    local section=string.match(line,"^%s*%[([^%]]+)%]%s*$")
+    if section then
+      current=section
+      result.sections[current]=result.sections[current] or {}
+    elseif current then
+      local key,value=string.match(line,"^%s*([%w_]+)%s*=%s*([^;]+)")
+      if key then
+        local parsed=tonumber(string.match(value,"^%s*([%+%-%.%deE]+)"))
+        if finite(parsed) then result.sections[current][key]=parsed end
+      end
+    end
+  end
+  return result
+end
+
+local function serializeModelFile(fileData)
+  local sectionNames={}
+  for name in pairs(fileData.sections) do sectionNames[#sectionNames+1]=name end
+  table.sort(sectionNames)
+  local out={"[CAR_SPECS]","format="..VERSION}
+  for _,name in ipairs(sectionNames) do
+    out[#out+1]=""
+    out[#out+1]="["..name.."]"
+    local values=fileData.sections[name]
+    local keys={}
+    for key in pairs(values) do keys[#keys+1]=key end
+    table.sort(keys)
+    for _,key in ipairs(keys) do
+      local value=values[key]
+      if finite(value) then
+        out[#out+1]=key.."="..string.format("%.9g",value)
+      end
+    end
+  end
+  return table.concat(out,"\n").."\n"
+end
+
+local function loadModelFile(identity)
+  local directory,err=appCarSpecsDirectory()
+  if not directory then return nil,nil,nil,err end
+  local token=modelToken(identity)
+  if not token then return nil,nil,nil,"INVALID_MODEL_ID" end
+  local filename=directory.."/"..token..".ini"
+  local cached=fileCache[filename]
+  if not cached then
+    local ok,data=pcall(io.load,filename,"")
+    if not ok or type(data)~="string" then
+      return nil,nil,nil,"CARSPECS_READ_FAILED"
+    end
+    cached=parseModelFile(data)
+    fileCache[filename]=cached
+  end
+  return cached,filename,token
+end
+
+local function persistModelFile(fileData,filename)
+  if not fileData or not filename then return false,"NO_FILE_TARGET" end
+  local ok,result=pcall(io.save,filename,serializeModelFile(fileData),true)
+  if not ok then return false,"CARSPECS_WRITE_EXCEPTION" end
+  if result~=true then return false,"CARSPECS_WRITE_FAILED" end
+  return true
+end
+
+function VehicleLearning.attach(p,car)
+  local identity=p and p.modelId or invokeString(car,"id") or
+    invokeString(car,"name")
+  if not identity or identity=="" or identity=="unknown_vehicle" then
+    return nil,false,"NO_MODEL_ID"
+  end
+  local fileData,filename,token,err=loadModelFile(identity)
+  if not fileData then return nil,false,err end
+
+  local storage=fileData.sections.VEHICLE
+  if type(storage)~="table" or read(storage,"schema",0)~=VERSION then
+    storage=makeLayout()
+    fileData.sections.VEHICLE=storage
+  else
+    local defaults=makeLayout()
+    for key,value in pairs(defaults) do
+      if not finite(tonumber(storage[key])) then storage[key]=value end
     end
   end
 
   p.learningStore=storage
+  p.learningFileData=fileData
+  p.learningFilePath=filename
+  p.learningModelKey=tostring(identity)
+  p.learningFileToken=token
+
   p.accelBands=p.accelBands or {}
   p.accelBandSamples=p.accelBandSamples or {}
   local loaded=false
   for i=1,6 do
     local samples=math.max(0,read(storage,"accel_n_"..i,0))
     local value=read(storage,"accel_"..i,0)
-    if samples>0 and value>=0.25 and value<=14.0 then
+    if samples>=5 and value>=0.25 and value<=14.0 then
       p.accelBands[i]=value
       p.accelBandSamples[i]=samples
       loaded=true
@@ -92,7 +206,7 @@ function VehicleLearning.attach(p,car)
 
   local brakeSamples=math.max(0,read(storage,"brake_n",0))
   local brake=read(storage,"brake",0)
-  if brakeSamples>0 and brake>=3.5 and brake<=20.0 then
+  if brakeSamples>=2 and brake>=3.5 and brake<=20.0 then
     p.brakeAccelEstimate=brake
     p.brakeLearningSamples=brakeSamples
     p.brakeConfidence=math.min(1.0,brakeSamples/5.0)
@@ -102,6 +216,7 @@ function VehicleLearning.attach(p,car)
   local steerSamples=math.max(0,read(storage,"steer_n",0))
   local steer=read(storage,"steer",0)
   if steerSamples>=3 and steer>=0.035 and steer<=0.65 then
+    p.steerCurvaturePrior=steer
     p.steerCurvaturePerInput=steer
     p.steerResponseSamples=steerSamples
     p.steerResponseConfidence=math.min(1.0,steerSamples/60.0)
@@ -111,7 +226,7 @@ function VehicleLearning.attach(p,car)
 
   local steerRateSamples=math.max(0,read(storage,"steer_rate_n",0))
   local steerRate=read(storage,"steer_rate",4.5)
-  if steerRateSamples>=3 and steerRate>=4.5 and steerRate<=12.0 then
+  if steerRateSamples>=1 and steerRate>=4.5 and steerRate<=12.0 then
     p.steerRateCapability=steerRate
     p.steerRateLearningSamples=steerRateSamples
     p.steerRatePersisted=steerRate
@@ -129,21 +244,34 @@ function VehicleLearning.attach(p,car)
 
   local wheelspinSamples=math.max(0,read(storage,"wheelspin_n",0))
   local wheelspin=read(storage,"wheelspin_start",0)
-  if wheelspinSamples>=3 and wheelspin>=0.15 and wheelspin<=0.55 then
+  if wheelspinSamples>=1 and wheelspin>=0.15 and wheelspin<=0.55 then
     p.wheelspinSlipStart=wheelspin
     p.wheelspinSlipPersisted=wheelspin
     p.wheelspinLearningSamples=wheelspinSamples
     loaded=true
   end
 
+  local created,createError=persistModelFile(fileData,filename)
+  if not created then return nil,false,createError end
   return token,loaded
 end
 
 function VehicleLearning.save(p,key,value)
   local storage=p and p.learningStore
-  if not storage or type(key)~="string" or not finite(value) then return false end
-  local ok=pcall(function() storage[key]=value end)
-  return ok
+  if type(storage)~="table" or type(key)~="string" or
+      not finite(value) or type(p.learningFileData)~="table" or
+      not p.learningFilePath then
+    return false,"NO_PROFILE"
+  end
+  local previous=storage[key]
+  if finite(previous) and math.abs(previous-value)<0.000001 then return true end
+  storage[key]=value
+  local saved,err=persistModelFile(p.learningFileData,p.learningFilePath)
+  if not saved then
+    storage[key]=previous
+    return false,err
+  end
+  return true
 end
 
 function VehicleLearning.speedBand(speed)
@@ -161,23 +289,20 @@ function VehicleLearning.accelerationFor(p,speed)
       (speed>26.0 and 2.8 or (speed>16.0 and 3.5 or
       (speed>8.0 and 4.2 or 5.0))))
   end
-
   local target=math.max(0,number(speed,0))
-  -- Use measured values only in their own speed band and neutral priors in
-  -- bands that have not yet produced a valid full-throttle sample. A launch
-  -- measurement must never become the high-speed acceleration limit.
+  local samplesByBand=p and p.accelBandSamples or {}
   local values={}
   for i=1,6 do
     local measured=bands[i]
-    values[i]=finite(measured) and measured>=0.25 and measured<=14.0
-      and measured or ACCEL_PRIOR[i]
+    local samples=math.max(0,number(samplesByBand[i],0))
+    values[i]=samples>=5 and finite(measured) and measured>=0.25 and
+      measured<=14.0 and measured or ACCEL_PRIOR[i]
   end
   if target<=BAND_CENTERS[1] then return values[1] end
   if target>=BAND_CENTERS[6] then return values[6] end
   for i=1,5 do
     if target>=BAND_CENTERS[i] and target<=BAND_CENTERS[i+1] then
-      local t=(target-BAND_CENTERS[i])/
-        (BAND_CENTERS[i+1]-BAND_CENTERS[i])
+      local t=(target-BAND_CENTERS[i])/(BAND_CENTERS[i+1]-BAND_CENTERS[i])
       return values[i]+(values[i+1]-values[i])*t
     end
   end
