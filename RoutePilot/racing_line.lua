@@ -620,35 +620,17 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,accel
     end
     return largestChange
   end
-  local function forwardPass()
-    local largestChange=0
-    if loop then
-      for i=1,count do
-        local previous=i==1 and count or i-1
-        local allowed=math.sqrt(profile.speed[previous]^2+
-          2.0*acceleration*spacing)
-        if allowed<profile.speed[i] then
-          largestChange=math.max(largestChange,profile.speed[i]-allowed)
-          profile.speed[i]=allowed
-        end
-      end
-    else
-      for i=2,count do
-        local allowed=math.sqrt(profile.speed[i-1]^2+
-          2.0*acceleration*spacing)
-        if allowed<profile.speed[i] then
-          largestChange=math.max(largestChange,profile.speed[i]-allowed)
-          profile.speed[i]=allowed
-        end
-      end
+  -- Do not impose an artificial acceleration ramp on the target speed.
+  -- The vehicle physics already limits how quickly full throttle can raise
+  -- actual speed. This profile is a ceiling: propagate only future braking
+  -- constraints upstream, then let the throttle controller accelerate freely
+  -- as soon as the corner-speed limit rises on exit.
+  if loop then
+    for _=1,12 do
+      if backwardPass()<0.02 then break end
     end
-    return largestChange
-  end
-
-  for _=1,12 do
-    local backwardChange=backwardPass()
-    local forwardChange=forwardPass()
-    if math.max(backwardChange,forwardChange)<0.02 then break end
+  else
+    backwardPass()
   end
 
   local lapTime=0
