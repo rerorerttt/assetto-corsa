@@ -544,9 +544,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   if count<2 then return nil end
   local spacing=math.max(0.1,safe(plan.spacing,6.0))
   local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
-  -- Use the same 0.97 lateral utilisation as the race controller. The
-  -- backward pass still reserves braking distance before each sustained bend.
-  local lateralLimit=totalGrip*0.97
+  -- Keep a real reserve for direction changes, tyre variation and small
+  -- telemetry/control delays instead of planning at almost the full tyre limit.
+  local lateralLimit=totalGrip*0.90
   local braking=clamp(safe(brakeAccel,8.5),3.5,22.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
@@ -556,11 +556,11 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
   }
 
   for i=1,count do
-    -- Smooth signed curvature over a 48 m neighbourhood (eight-metre
-    -- full-lap stations). This removes isolated Hermite-knot and waypoint wiggles,
-    -- while a bend sustained across the window still sets the speed limit.
-    -- Averaging signed values lets rapid left-right micro-corrections cancel
-    -- instead of treating every tiny direction change as a braking event.
+    -- Smooth curvature magnitude over the same 48 m neighbourhood, not
+    -- signed curvature. Left/right halves of an S-bend must not cancel.
+    -- Weighted RMS filters isolated spline noise while retaining real lateral
+    -- demand; a local peak guard prevents a short, genuine bend being averaged
+    -- almost entirely away.
     local function curvatureAt(offset)
       local index=i+offset
       if loop then
@@ -570,12 +570,17 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       end
       return safe(plan.curvature[index])
     end
-    local k=0.0
+    local weightedSquare=0.0
+    local peakMagnitude=0.0
     local weights={1,2,3,4,3,2,1}
     for offset=-3,3 do
-      k=k+curvatureAt(offset)*weights[offset+4]
+      local magnitude=math.abs(curvatureAt(offset))
+      local weight=weights[offset+4]
+      weightedSquare=weightedSquare+magnitude*magnitude*weight
+      peakMagnitude=math.max(peakMagnitude,magnitude)
     end
-    k=math.abs(k/16.0)
+    local rms=math.sqrt(weightedSquare/16.0)
+    local k=math.max(rms,peakMagnitude*0.65)
     profile.curvature[i]=k
     local curveSpeed=k>0.00025 and math.sqrt(lateralLimit/k) or top
     profile.speed[i]=math.min(top,curveSpeed)
