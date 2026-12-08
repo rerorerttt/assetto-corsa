@@ -42,15 +42,16 @@ end
 -- follows the reserved passing corridor instead.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
-    fixedTransitionDistance,lateralAccelLimit,loopPlan)
+    fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
   local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
-  local length = math.min(12000.0, math.max(35.0, horizon or 95.0))
+  local length = math.min(30000.0, math.max(35.0, horizon or 95.0))
   local requestedStep = math.max(6.0, spacing or 7.5)
+  local divisions=clamp(math.floor(safe(candidateDivisions,6)),3,6)
   local count = math.max(3, math.floor(length / requestedStep + 0.5))
   local step = length / count
   local samples, bounds, offsets = {}, {}, {}
@@ -199,8 +200,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         -- A full-lap line must meet itself at the start/finish seam.
         addCandidate(list,candidateSets[1][1],lo,hi)
       else
-        for c=0,6 do
-          local value=lo+(hi-lo)*c/6
+        for c=0,divisions do
+          local value=lo+(hi-lo)*c/divisions
           addCandidate(list,value,lo,hi)
         end
         addCandidate(list,preferred,lo,hi)
