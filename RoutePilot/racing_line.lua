@@ -282,8 +282,15 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         local kc=safe(samples[i].k)
         local kn=safe(following and following.k,kc)
         local smoothCurvature=(kp+2.0*kc+kn)*0.25
-        local curvatureCandidate=clamp(
-          preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
+        -- The local frame's positive offset points to the left. Positive
+        -- signed curvature therefore places the inside of a left bend on the
+        -- positive side. Use the geometric sagitta of the chord spanning the
+        -- two neighbouring stations (2 * step), not an arbitrary curvature
+        -- gain: sagitta ~= k * (2 * step)^2 / 8.
+        -- Keep this as a modest extra candidate; the full corridor grid and
+        -- the swept-body checks remain the authority for larger line changes.
+        local chordSagitta=clamp(smoothCurvature*step*step*0.5,-0.75,0.75)
+        local curvatureCandidate=clamp(preferred+chordSagitta,lo,hi)
         addCandidate(list,curvatureCandidate,lo,hi)
       end
       candidateSets[i]=list
@@ -497,6 +504,10 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     local seam=(safe(curvatures[1])+safe(curvatures[n]))*0.5
     curvatures[1],curvatures[n]=seam,seam
   end
+  local maxAbsCurvature=0
+  for i=1,n do
+    maxAbsCurvature=math.max(maxAbsCurvature,math.abs(safe(curvatures[i])))
+  end
 
   -- Classify connected road features over the whole lookahead window. An
   -- S-section is detected as a sign reversal, not as two unrelated corners.
@@ -520,6 +531,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     tangents = tangents,
     splineTension = acceptedTension,
     curvature = curvatures,
+    maxAbsCurvature = maxAbsCurvature,
     feature = feature,
     spacing = step,
     count = n,
@@ -609,6 +621,12 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
       if allowed<profile.speed[i] then profile.speed[i]=allowed end
     end
   end
+  local minimumSpeed=top
+  local maximumCurvature=0
+  for i=1,count do
+    minimumSpeed=math.min(minimumSpeed,profile.speed[i])
+    maximumCurvature=math.max(maximumCurvature,profile.curvature[i])
+  end
   local lapTime=0
   local segmentCount=loop and count or count-1
   for i=1,segmentCount do
@@ -618,6 +636,8 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed)
     lapTime=lapTime+spacing/averageSpeed
   end
   profile.estimatedLapTime=lapTime
+  profile.minimumSpeed=minimumSpeed
+  profile.maximumCurvature=maximumCurvature
   return profile
 end
 
