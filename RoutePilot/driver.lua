@@ -520,7 +520,11 @@ local function safeCorridorForPreview(route, progress, ahead, car, plan, planAdv
         local before=RacingLine.sample(plan,math.max(0,safeNumber(planAdvance)+distance-2.0))
         local after=RacingLine.sample(plan,math.max(0,safeNumber(planAdvance)+distance+2.0))
         if before and after then
-          pathTx,pathTz=normalize2(after.x-before.x,after.z-before.z)
+          local plannedTx,plannedTz=normalize2(
+            after.x-before.x,after.z-before.z)
+          if plannedTx*plannedTx+plannedTz*plannedTz>0.5 then
+            pathTx,pathTz=plannedTx,plannedTz
+          end
         end
       end
       local angle=signedAngle(pathTx,pathTz,sample.tx,sample.tz)
@@ -1178,7 +1182,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     safeNumber(previousPlan.horizon)-safeNumber(previousAdvance) or 0
   local requiredPlanRoom=math.max(18.0,math.max(0,speed)*0.75)
   local previousLaneStillReserved=p.racingPlanTargetOffset~=nil and
-    math.abs(safeNumber(p.racingPlanTargetOffset)-safeNumber(fixedOffset))<0.05
+    math.abs(safeNumber(p.racingPlanTargetOffset)-safeNumber(fixedOffset))<0.05 and
+    p.racingPlanLaneIndex==p.coordinatedLane and
+    p.racingPlanLaneCount==laneCount
   local previousBlockRoom=previousPlan and previousPlan.blockedDistance and
     (safeNumber(previousPlan.blockedDistance)-safeNumber(previousAdvance)) or math.huge
   if not nextPlan and previousPlan and previousLaneStillReserved and
@@ -1203,6 +1209,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlan=nextPlan
   p.racingPlanAlgorithm=fixedOffset~=nil and "LANE_BANDED_DP" or "FULL_WIDTH_DP"
   p.racingPlanLaneBand=fixedOffset~=nil and laneBand or 0.0
+  p.racingPlanLaneIndex=p.coordinatedLane
+  p.racingPlanLaneCount=laneCount
   if not reusedPreviousPlan then
     p.racingPlanStartProgress=p.routeProgress
   end
