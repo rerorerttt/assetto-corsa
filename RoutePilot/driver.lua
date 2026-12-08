@@ -1241,31 +1241,33 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
   local wheelspinStart=clamp(
     safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
-  -- Learn how much driven-wheel slip this particular vehicle can sustain.
-  -- Clean, stable acceleration raises the tolerated window; slip combined
-  -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
-  if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
-      bodySlipRisk<0.12 and yawRisk<0.25 then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
-  elseif wheelSlipNow>wheelspinStart and
-      (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
-  end
-  p.wheelspinSlipStart=wheelspinStart
-  if VehicleLearning and p.learningStore and
-      math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
-        RACE_PACE.TC_SLIP_START))>=0.015 then
-    local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
-    if saved then
-      p.wheelspinSlipPersisted=wheelspinStart
-      p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
-      VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
-      if H and H.log then
-        H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
+  if p.learningTracked then
+    -- Learn the wheelspin threshold only from individually calibrated runs.
+    -- Multiple bots share one model profile, so their group-session slips
+    -- must never overwrite the profile that drives a stable single car.
+    if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
+        bodySlipRisk<0.12 and yawRisk<0.25 then
+      wheelspinStart=lerp(wheelspinStart,
+        clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
+    elseif wheelSlipNow>wheelspinStart and
+        (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
+      wheelspinStart=lerp(wheelspinStart,
+        clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
+    end
+    p.wheelspinSlipStart=wheelspinStart
+    if VehicleLearning and p.learningStore and
+        math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
+          RACE_PACE.TC_SLIP_START))>=0.015 then
+      local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
+      if saved then
+        p.wheelspinSlipPersisted=wheelspinStart
+        p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
+        VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
+        if H and H.log then
+          H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
+            math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+            wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
+        end
       end
     end
   end
@@ -1383,7 +1385,7 @@ local function filterSteering(p, target, dt)
     steerRate=math.max(CFG.STEER_RATE,steerRate-dt*2.5)
   end
   p.steerRateCapability=steerRate
-  if VehicleLearning and p.learningStore and
+  if p.learningTracked and VehicleLearning and p.learningStore and
       math.abs(steerRate-safeNumber(p.steerRatePersisted,CFG.STEER_RATE))>=0.20 then
     local saved=VehicleLearning.save(p,"steer_rate",steerRate)
     if saved then
@@ -1491,10 +1493,11 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
   -- lateral overlap, relative speed and lane availability. Stay on the
   -- full-width optimized path unless it has reserved a real manoeuvre or
   -- issued an explicit conflict hold.
+  local conflictHold=p.coordinatorConflictSpeed~=nil and
+    state.groupTrafficActive~=true
   return p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
-    safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil
+    safeNumber(p.coordinatorChangeT)>0.15 or conflictHold
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -1862,11 +1865,24 @@ local function coordinatorTravelSign(record)
   if not record or not record.p or record.p.routeProgress==nil then return 1 end
   local sample=Geometry.sample(state.routeGeometry,record.p.routeProgress)
   if not sample then return 1 end
-  -- Direction is a property of the car's orientation relative to the route,
-  -- not its instantaneous velocity. In a tight bend, lateral slip can make
-  -- velocity project backwards onto the local tangent even while the car is
-  -- facing and driving along the route. That false sign change classifies two
-  -- same-direction cars as head-on and makes the coordinator stop both.
+  if state.groupTrafficActive==true then
+    -- A bot that spins can face backwards while still sliding forward along
+    -- the route. Heading is therefore not a traffic-direction signal: using
+    -- it creates a false head-on pair and both cars are then hard-held.
+    local stored=record.p.routeTravelSign
+    if stored==1 or stored==-1 then return stored end
+    local velocity=record.car and record.car.velocity
+    if velocity then
+      local along=safeNumber(velocity.x)*sample.tx+
+        safeNumber(velocity.z)*sample.tz
+      local speed=math.max(0,safeNumber(record.car.speedMs))
+      if math.abs(along)>math.max(1.0,speed*0.25) then
+        return along>0 and 1 or -1
+      end
+    end
+    return 1
+  end
+  -- Preserve the original single-car and one-bot direction test.
   local look=record.car and record.car.look
   if look then
     local along=safeNumber(look.x)*sample.tx+safeNumber(look.z)*sample.tz
@@ -1909,6 +1925,45 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local otherHalf=math.max(0.75,
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
+
+  if state.groupTrafficActive==true then
+    -- In a group, a bot on the full-track racing plan does not occupy its
+    -- dormant coordinator/home lane. Check its current path and its near
+    -- future path instead, so a phantom slot cannot block a real pass.
+    local p=other.p or {}
+    local current=safeNumber(p.latOff,targetCenter)
+    local occupiedMin=current-otherHalf
+    local occupiedMax=current+otherHalf
+    local sampledPath=false
+    if other.managed and p.racingPlan and p.routeProgress~=nil then
+      local planOrigin=p.racingPlanGlobal and p.routeProgress or
+        (p.racingPlanStartProgress~=nil and
+          routeGap(p.racingPlanStartProgress,p.routeProgress) or 0)
+      local preview=clamp(safeNumber(other.speed)*1.5,6.0,24.0)
+      for _,distance in ipairs({0.0,preview*0.5,preview}) do
+        local sample=RacingLine.sample(p.racingPlan,planOrigin+distance)
+        if sample and type(sample.offset)=="number" then
+          occupiedMin=math.min(occupiedMin,sample.offset-otherHalf)
+          occupiedMax=math.max(occupiedMax,sample.offset+otherHalf)
+          sampledPath=true
+        end
+      end
+    end
+    if other.managed and not sampledPath and
+        (p.passTargetIndex~=nil or p.yieldingFor~=nil or
+         p.coordinatorReturn==true or safeNumber(p.coordinatorChangeT)>0.15) and
+        other.lanes then
+      local targetLane=p.coordinatorTargetLane or p.coordinatedLane
+      local target=safeNumber(other.lanes.centers[targetLane],current)
+      occupiedMin=math.min(occupiedMin,target-otherHalf)
+      occupiedMax=math.max(occupiedMax,target+otherHalf)
+    end
+    local clearance=0.10
+    return targetCenter+ownHalf+clearance>occupiedMin and
+      targetCenter-ownHalf-clearance<occupiedMax
+  end
+
+  -- Preserve the 1.38 single-car occupancy calculation unchanged.
   local current=safeNumber(other.p.latOff,targetCenter)
   local target=current
   if other.managed and other.lanes then
@@ -2155,14 +2210,22 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   if not sim or not state.routeGeometry then return end
   local records={}
   local managedSet={}
+  local managedCount=0
   for _,index in ipairs(driveOrder or {}) do
     managedSet[index]=true
+    local activeCar=ac.getCar(index)
+    if activeCar and activeCar.isActive then managedCount=managedCount+1 end
   end
+  state.groupTrafficActive=managedCount>1
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
       local p=state.p[index]
       if not p then newPersonality(index,car);p=state.p[index] end
+      -- Every bot of the same model shares one CarSpecs file. Do not feed
+      -- group-session slips, braking or steering transients back into that
+      -- shared model profile; solo learning remains exactly as in 1.38.
+      p.learningTracked=state.groupTrafficActive~=true
       local speed=math.max(0,safeNumber(car.speedMs))
       local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
@@ -2173,12 +2236,25 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         if routeSample and velocity then
           local along=safeNumber(velocity.x)*routeSample.tx+
             safeNumber(velocity.z)*routeSample.tz
-          if math.abs(along)>1.0 then
-            p.routeTravelSign=along>0 and 1 or -1
-          elseif previousProgress~=nil then
-            local delta=routeGap(previousProgress,progress)
-            if math.abs(delta)>0.08 then
-              p.routeTravelSign=delta>0 and 1 or -1
+          if state.groupTrafficActive==true then
+            -- Use route displacement as the fallback when the car's forward
+            -- velocity is dominated by lateral sliding during a spin.
+            if math.abs(along)>math.max(1.0,speed*0.25) then
+              p.routeTravelSign=along>0 and 1 or -1
+            elseif previousProgress~=nil then
+              local delta=routeGap(previousProgress,progress)
+              if math.abs(delta)>0.08 then
+                p.routeTravelSign=delta>0 and 1 or -1
+              end
+            end
+          else
+            if math.abs(along)>1.0 then
+              p.routeTravelSign=along>0 and 1 or -1
+            elseif previousProgress~=nil then
+              local delta=routeGap(previousProgress,progress)
+              if math.abs(delta)>0.08 then
+                p.routeTravelSign=delta>0 and 1 or -1
+              end
             end
           end
         end
