@@ -50,7 +50,8 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
-  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true, widthPreset=2,
+  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true,
+  racePerfProbeEnabled=true, widthPreset=2,
   boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
 }
 local uiPreferences = uiPreferenceDefaults
@@ -91,7 +92,9 @@ local state = {
   nodes={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
   logsEnabled=uiPreferences.logsEnabled==true,
+  racePerfProbeEnabled=uiPreferences.racePerfProbeEnabled~=false,
   activeTrackTag=nil, endTeleportCooldown={},
+
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
@@ -121,6 +124,7 @@ local function createRacePerfLogger()
   return racePerfLogger~=nil
 end
 local function writeRacePerfLog(fmt,...)
+  if not state.racePerfProbeEnabled then return end
   if not racePerfLogger and not createRacePerfLogger() then return end
   pcall(racePerfLogger.log,racePerfLogger,fmt,...)
   local now=0
@@ -130,6 +134,24 @@ local function writeRacePerfLog(fmt,...)
     racePerfFlushAt=now
     pcall(racePerfLogger.flush,racePerfLogger)
   end
+end
+local function setRacePerfProbeEnabled(enabled)
+  enabled=enabled==true
+  if state.racePerfProbeEnabled==enabled then return end
+  state.racePerfProbeEnabled=enabled
+  uiPreferences.racePerfProbeEnabled=enabled
+  racePerfFlushAt=0
+  if not enabled then
+    -- Discard pending probe lines and release the logger. The existing file is
+    -- left untouched; no further writes occur until the probe is re-enabled.
+    if racePerfLogger then
+      racePerfLogger.lines={}
+      racePerfLogger.dirty=false
+      racePerfLogger=nil
+    end
+    return
+  end
+  writeRacePerfLog("RACE_PERF_PROBE_RESUMED")
 end
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
@@ -2597,6 +2619,16 @@ function windowMain(dt)
           "Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика." or
           "Логирование отключено: запись в файл, снимки телеметрии и расчёты подробной диагностики остановлены.")
         ui.separator()
+        local probeLabel=state.racePerfProbeEnabled and
+          "Отключить race_perf_probe.txt" or "Включить race_perf_probe.txt"
+        if stateButton(probeLabel,vec2(ui.availableSpaceX(),28),
+            not state.racePerfProbeEnabled) then
+          setRacePerfProbeEnabled(not state.racePerfProbeEnabled)
+        end
+        ui.text(state.racePerfProbeEnabled and
+          "Отдельный высокочастотный файл race_perf_probe.txt включён. Общие логи управляются независимо." or
+          "Запись race_perf_probe.txt остановлена. routepilot_trace.txt и остальные логи не затронуты.")
+        ui.separator()
         ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
         if stateButton("Логи руля",vec2(ui.availableSpaceX(),28),state.steeringDiagnostics) then
           state.steeringDiagnostics=not state.steeringDiagnostics
@@ -2652,7 +2684,7 @@ if ac.onRelease then
     if state.logsEnabled and logger and logger.shutdown then
       pcall(logger.shutdown,logger,"RoutePilot released")
     end
-    if racePerfLogger and racePerfLogger.shutdown then
+    if state.racePerfProbeEnabled and racePerfLogger and racePerfLogger.shutdown then
       pcall(racePerfLogger.shutdown,racePerfLogger,"RoutePilot released")
     end
   end)
