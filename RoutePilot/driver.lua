@@ -2502,6 +2502,41 @@ function Driver.update(carIndex, car, dt)
   p.controlWriteOk=ok and controls~=nil
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
+
+  -- 10 Hz diagnostic snapshot after the existing controller has written its
+  -- controls. This callback is telemetry-only and cannot alter those controls.
+  if H and H.racePerfLog then
+    p.racePerfTimer=safeNumber(p.racePerfTimer)+math.max(0,safeNumber(dt))
+    if p.racePerfTimer>=0.10 then
+      p.racePerfTimer=p.racePerfTimer-0.10
+      if p.racePerfTimer>0.10 then p.racePerfTimer=0 end
+      local pos=car.position
+      local lv=car.localVelocity
+      local acc=car.acceleration
+      H.racePerfLog(
+        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s",
+        carIndex,safeNumber(dt),
+        safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
+        speed,safeNumber(acc and acc.x),safeNumber(acc and acc.y),safeNumber(acc and acc.z),
+        safeNumber(lv and lv.x),safeNumber(lv and lv.y),safeNumber(lv and lv.z),
+        safeNumber(p.routeProgress),math.floor(safeNumber(p.segIdx)),
+        p.projectionLost and 1 or 0,safeNumber(p.lineDist),
+        safeNumber(p.latOff),safeNumber(p.crossTrackError),safeNumber(p.headingError),
+        safeNumber(p.pathCurvature),safeNumber(p.pursuitCurvature),safeNumber(p.lookahead),
+        safeNumber(p.steeringTargetX),safeNumber(p.steeringTargetZ),
+        safeNumber(p.steeringTargetDistance),safeNumber(p.steerTarget),safeNumber(steer),
+        safeNumber(p.gas),safeNumber(p.brake),safeNumber(targetSpeed),
+        tostring(p.speedLimitSource or "NONE"),safeNumber(p.speedLimitDistance),
+        safeNumber(p.speedLimitCurvature),safeNumber(p.slipAngle),safeNumber(p.yawRate),
+        safeNumber(p.measuredYawRate),safeNumber(p.lateralAccel),
+        safeNumber(p.lateralAccelLimit),safeNumber(p.frontAxleSlip),
+        safeNumber(p.rearAxleSlip),safeNumber(p.frontTireSlipDeg),
+        safeNumber(p.rearTireSlipDeg),safeNumber(p.wheelSlip),
+        safeNumber(p.brakeAccelEstimate),safeNumber(p.accelEstimate),
+        p.controlWriteOk and 1 or 0,tostring(p.trafficAction or "NONE"),
+        tostring(p.trafficReason or "NONE"),tostring(p.racingPlanMode or "NONE"))
+    end
+  end
 end
 
 -- Observe the human-driven car without touching its controls.
