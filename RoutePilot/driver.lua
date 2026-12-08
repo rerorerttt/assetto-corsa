@@ -490,7 +490,7 @@ local function routeBoundsAtSample(sample)
   return math.min(leftOffset,rightOffset),math.max(leftOffset,rightOffset)
 end
 
-local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
+local function safeCorridorForPreview(route, progress, ahead, car, plan, planAdvance)
   local size=car and car.aabbSize
   local halfWidth=math.max(0.75,safeNumber(size and size.x,2.0)*0.5)
   local halfLength=math.max(1.5,safeNumber(size and size.z,4.5)*0.5)
@@ -502,7 +502,18 @@ local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
   while distance<=last+0.001 do
     local sample=Geometry.sample(route,progress+distance)
     if sample then
-      local angle=signedAngle(fx,fz,sample.tx,sample.tz)
+      -- Predict the body's orientation from the trajectory the controller
+      -- will actually follow, not from its current heading. This evaluates
+      -- the swept vehicle footprint through the upcoming bend.
+      local pathTx,pathTz=sample.tx,sample.tz
+      if plan then
+        local before=RacingLine.sample(plan,math.max(0,safeNumber(planAdvance)+distance-2.0))
+        local after=RacingLine.sample(plan,math.max(0,safeNumber(planAdvance)+distance+2.0))
+        if before and after then
+          pathTx,pathTz=normalize2(after.x-before.x,after.z-before.z)
+        end
+      end
+      local angle=signedAngle(pathTx,pathTz,sample.tx,sample.tz)
       local envelope=halfWidth*math.abs(math.cos(angle))+
         halfLength*math.abs(math.sin(angle))+BOUND_MARGIN
       local bl,br=routeBoundsAtSample(sample)
@@ -604,7 +615,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.laneOffset=p.baseLaneOffset
   local laneTarget=p.laneOffset or roadCenter
   local corridorMin,corridorMax=safeCorridorForPreview(
-    route,projection.s,ahead,car,fx,fz)
+    route,projection.s,ahead,car,p.racingPlan,planAdvance)
   if corridorMin and corridorMax then
     laneTarget=clamp(laneTarget,corridorMin,corridorMax)
   end
@@ -682,6 +693,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local continuousCurvature=pathCurvature+pathCorrection
   local desiredCurvature=continuousCurvature*0.65+
     pursuitCurvature*0.35
+  -- Align measured yaw with the route's signed-curvature convention. Reuse
+  -- this filtered physical response for both preview prediction and damping.
+  local yawActual=p.vehicleDynamicsValid and
+    -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
+  local yawAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
+  p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
   p.pathHeadingError=pathHeadingError
   p.pathLateralError=pathLateralError
   p.pathFeedForwardCurvature=pathCurvature
@@ -693,8 +710,18 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local lateralVelocity=safeNumber(velocity.x)*(-current.tz)+
     safeNumber(velocity.z)*current.tx
   local previewTime=clamp(ahead/math.max(5.0,speed),0.35,1.25)
-  local predictedLateral=projection.lateral+lateralVelocity*previewTime
+  -- Include the lateral acceleration implied by yaw tracking error. When
+  -- actual yaw is below path demand, the car keeps moving toward the outside
+  -- of the bend even before its lateral position error becomes large.
+  local previewYawError=desiredCurvature*math.max(0,speed)-
+    safeNumber(p.yawRateFiltered)
+  local predictedLateralAccel=clamp(
+    -math.max(0,speed)*previewYawError,-8.0,8.0)
+  local predictedLateral=projection.lateral+lateralVelocity*previewTime+
+    0.5*predictedLateralAccel*previewTime*previewTime
   local safePredicted=clamp(predictedLateral,safeMin,safeMax)
+  p.boundaryPredictedLateral=predictedLateral
+  p.boundaryPredictedAccel=predictedLateralAccel
   local boundaryError=safePredicted-predictedLateral
   local boundaryDistance=math.max(6.0,ahead*0.50)
   -- Boundary recovery is deliberately a low-authority damping term.
@@ -754,10 +781,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- localAngularVelocity.y has the opposite sign, so convert it once here.
   -- When axle telemetry is unavailable, use the heading-derived estimate,
   -- which already uses the route convention.
-  local yawActual=p.vehicleDynamicsValid and
-    -safeNumber(p.measuredYawRate) or safeNumber(p.yawRate)
-  local yawAlpha=clamp(dt/(0.08+math.max(0,dt)),0,1)
-  p.yawRateFiltered=lerp(safeNumber(p.yawRateFiltered),yawActual,yawAlpha)
   local yawTarget=desiredCurvature*math.max(0,speed)
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
@@ -767,10 +790,13 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
   end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
+  local pathTrackingSteer=desiredCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  local rawSteer=pursuitSteer+boundaryCurvatureSteer+
-    yawStabilitySteer+boundarySteer
+  -- desiredCurvature already includes path feed-forward, pose correction and
+  -- predictive boundary curvature. Add yaw damping and lateral damping once;
+  -- never replace the path command with lookahead-only steering.
+  local rawSteer=pathTrackingSteer+yawStabilitySteer+boundarySteer
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -780,6 +806,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     deadbandActive=true
   end
   p.pursuitSteer=pursuitSteer
+  p.pathTrackingSteer=pathTrackingSteer
   p.boundaryCurvatureSteer=boundaryCurvatureSteer
   p.yawStabilitySteer=yawStabilitySteer
   p.yawRateTarget=yawTarget
@@ -1114,12 +1141,16 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- Fixed lane offset is the preferred path; the optimiser may smooth its
   -- geometry but cannot move the car into another logical lane.
   local preferredOffset=base
+  -- Keep the coordinator's lane reservation, but allow a bounded lateral
+  -- band inside that lane. This avoids brittle exact-centre paths that often
+  -- returned NO_PATH as soon as the route bent under the vehicle footprint.
+  local laneBand=0.55
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
     previousPlan,previousAdvance,fixedTransitionDistance,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,false)
+      RACE_PACE.PLANNER_GRIP_SCALE,false,nil,laneBand)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -1138,6 +1169,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     p.racingPlanGeneration = (p.racingPlanGeneration or 0) + 1
   end
   p.racingPlan=nextPlan
+  p.racingPlanAlgorithm=fixedOffset~=nil and "LANE_BANDED_DP" or "FULL_WIDTH_DP"
+  p.racingPlanLaneBand=fixedOffset~=nil and laneBand or 0.0
   p.racingPlanStartProgress=p.routeProgress
   p.racingPlanGlobal=false
   -- Search failure falls back to the recorded route spline. Only NO_FIT means
@@ -1162,8 +1195,10 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       carIndex,tostring(p.racingPlanFailure))
   end
   if p.racingPlanMode~=mode then
-    H.log("RACE_LINE id=%d mode=%s base=%.2f target=%.2f curve=%.4f horizon=%.1f",
-      carIndex,mode,base,safeNumber(p.racingPlan and p.racingPlan.points[2] and
+    H.log("RACE_LINE id=%d mode=%s planner=%s band=%.2f base=%.2f target=%.2f curve=%.4f horizon=%.1f",
+      carIndex,mode,tostring(p.racingPlanAlgorithm or "ROUTE_SPLINE"),
+      safeNumber(p.racingPlanLaneBand),base,
+      safeNumber(p.racingPlan and p.racingPlan.points[2] and
       p.racingPlan.points[2].offset,base),
       safeNumber(p.racingPlan and p.racingPlan.curvature[2]),horizon)
   end
