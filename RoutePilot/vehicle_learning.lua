@@ -1,9 +1,8 @@
--- Per-vehicle performance-envelope learning for RoutePilot.
--- Learns usable longitudinal, braking, lateral and steering capabilities
--- from real control/physics samples; persists the profile through CSP Storage.
+-- Shared best-stable performance profiles, keyed by vehicle model and route.
+-- A profile is promoted only after a faster full, stable run has been completed.
 local VehicleLearning = {}
 
-local VERSION = 3
+local VERSION = 4
 local BAND_LIMITS = {8.0,16.0,26.0,38.0,52.0}
 local BAND_CENTERS = {4.0,12.0,21.0,32.0,45.0,66.0}
 local ACCEL_PRIOR = {5.0,4.2,3.5,2.8,2.1,1.45}
@@ -29,12 +28,19 @@ local function invokeString(car,key)
   return nil
 end
 
+local function sanitize(value)
+  return string.gsub(string.lower(tostring(value or "")),"[^%w_%-]","_")
+end
+
 local function makeLayout()
   local values={
     schema=VERSION,
+    best_lap_time=0,best_lap_distance=0,best_lap_pace=0,best_lap_count=0,
     brake=0,brake_n=0,
     steer=0,steer_n=0,
-    grip=0,grip_n=0
+    steer_rate=4.5,steer_rate_n=0,
+    grip=0,grip_n=0,
+    wheelspin_start=0,wheelspin_n=0
   }
   for i=1,6 do
     values["accel_"..i]=0
@@ -50,24 +56,39 @@ local function read(storage,key,fallback)
   return finite(value) and value or fallback
 end
 
-function VehicleLearning.attach(p,car)
-  if type(ac)~="table" or type(ac.storage)~="function" then
-    return nil,false
+local function write(storage,key,value)
+  if not storage or not finite(value) then return false end
+  return pcall(function() storage[key]=value end)
+end
+
+local function modelToken(identity)
+  local clean=sanitize(identity)
+  if #clean<=38 then return clean end
+  local hash=5381
+  for i=1,#clean do
+    hash=(hash*33+string.byte(clean,i))%2147483647
   end
-  local identity=p.modelId or invokeString(car,"name") or "unknown_vehicle"
-  local drive=math.floor(number(p.tractionType,-1))
-  local mass=number(p.vehicleMass,1200)
-  if mass<100 then mass=1200 end
-  local massClass=math.floor(mass/250.0+0.5)
-  local token=string.lower(tostring(identity).."_d"..drive.."_m"..massClass)
-  token=string.gsub(token,"[^%w_%-]","_")
+  return string.sub(clean,1,24).."_"..tostring(math.floor(hash))
+end
+
+function VehicleLearning.attach(p,car,trackKey)
+  if type(ac)~="table" or type(ac.storage)~="function" then
+    return nil,false,"NO_CSP_STORAGE"
+  end
+  local identity=p.modelId or invokeString(car,"id") or invokeString(car,"name")
+  if not identity or identity=="" or identity=="unknown_vehicle" then
+    return nil,false,"NO_MODEL_ID"
+  end
+  local drive=math.floor(number(p.tractionType,
+    number(car and car.tractionType,-1)))
+  local token=modelToken(identity).."_d"..drive.."_t"..sanitize(trackKey or "route")
   token=string.sub(token,1,72)
   local layout=makeLayout()
-  local ok,storage=pcall(ac.storage,layout,"RP_RACECRAFT_"..token)
-  if not ok or not storage then return nil,false end
+  local ok,storage=pcall(ac.storage,layout,"RP_BEST_RACECRAFT_"..token)
+  if not ok or not storage then return nil,false,"STORAGE_ATTACH_FAILED" end
 
-  -- Earlier experimental profiles were passive/under-trained. Do not treat
-  -- their values as measured capabilities: schema 3 starts a clean profile.
+  -- Profiles made by earlier experimental learners are intentionally not
+  -- promoted: the new schema stores only validated best stable runs.
   if read(storage,"schema",0)~=VERSION then
     for key,value in pairs(layout) do
       pcall(function() storage[key]=value end)
@@ -75,6 +96,13 @@ function VehicleLearning.attach(p,car)
   end
 
   p.learningStore=storage
+  p.learningProfileKey=token
+  p.learningModelKey=tostring(identity)
+  p.bestStableLapTime=read(storage,"best_lap_time",0)
+  p.bestStableDistance=read(storage,"best_lap_distance",0)
+  p.bestStablePace=read(storage,"best_lap_pace",0)
+  p.bestStableLapCount=math.max(0,read(storage,"best_lap_count",0))
+
   p.accelBands=p.accelBands or {}
   p.accelBandSamples=p.accelBandSamples or {}
   local loaded=false
@@ -93,7 +121,7 @@ function VehicleLearning.attach(p,car)
   if brakeSamples>=5 and brake>=5.0 and brake<=20.0 then
     p.brakeAccelEstimate=brake
     p.brakeLearningSamples=brakeSamples
-    p.brakeConfidence=math.min(1.0,brakeSamples/5.0)
+    p.brakeConfidence=math.min(1.0,brakeSamples/8.0)
     loaded=true
   end
 
@@ -112,6 +140,15 @@ function VehicleLearning.attach(p,car)
     loaded=true
   end
 
+  local steerRateSamples=math.max(0,read(storage,"steer_rate_n",0))
+  local steerRate=read(storage,"steer_rate",4.5)
+  if steerRateSamples>=1 and steerRate>=4.5 and steerRate<=8.5 then
+    p.steerRateCapability=steerRate
+    p.steerRateLearningSamples=steerRateSamples
+    p.steerRatePersisted=steerRate
+    loaded=true
+  end
+
   local gripSamples=math.max(0,read(storage,"grip_n",0))
   local grip=read(storage,"grip",0)
   if gripSamples>=8 and grip>=7.5 and grip<=20.0 then
@@ -121,14 +158,140 @@ function VehicleLearning.attach(p,car)
     loaded=true
   end
 
+  local wheelspinSamples=math.max(0,read(storage,"wheelspin_n",0))
+  local wheelspin=read(storage,"wheelspin_start",0)
+  if wheelspinSamples>=1 and wheelspin>=0.15 and wheelspin<=0.55 then
+    p.wheelspinSlipStart=wheelspin
+    p.wheelspinSlipPersisted=wheelspin
+    p.wheelspinLearningSamples=wheelspinSamples
+    loaded=true
+  end
+
   return token,loaded
 end
 
-function VehicleLearning.save(p,key,value)
+function VehicleLearning.capture(p)
+  if not p then return nil end
+  local snapshot={
+    accelBands={},accelBandSamples={},
+    brake=number(p.brakeAccelEstimate,0),
+    brake_n=math.max(0,number(p.brakeLearningSamples,0)),
+    steer=number(p.steerCurvaturePerInput,0),
+    steer_n=math.max(0,number(p.steerResponseSamples,0)),
+    steer_rate=number(p.steerRateCapability,4.5),
+    steer_rate_n=math.max(1,number(p.steerRateLearningSamples,1)),
+    grip=number(p.lateralAccelLimit,0),
+    grip_n=math.max(0,number(p.lateralGripSamples,0)),
+    wheelspin_start=number(p.wheelspinSlipStart,0),
+    wheelspin_n=math.max(1,number(p.wheelspinLearningSamples,1))
+  }
+  for i=1,6 do
+    snapshot.accelBands[i]=number(p.accelBands and p.accelBands[i],0)
+    snapshot.accelBandSamples[i]=math.max(0,
+      number(p.accelBandSamples and p.accelBandSamples[i],0))
+  end
+  return snapshot
+end
+
+function VehicleLearning.apply(p,snapshot)
+  if not p or type(snapshot)~="table" then return false end
+  p.accelBands=p.accelBands or {}
+  p.accelBandSamples=p.accelBandSamples or {}
+  for i=1,6 do
+    p.accelBands[i]=number(snapshot.accelBands and snapshot.accelBands[i],0)
+    p.accelBandSamples[i]=math.max(0,
+      number(snapshot.accelBandSamples and snapshot.accelBandSamples[i],0))
+  end
+  if snapshot.brake>=5.0 and snapshot.brake<=20.0 then
+    p.brakeAccelEstimate=snapshot.brake
+    p.brakeLearningSamples=snapshot.brake_n
+    p.brakeConfidence=math.min(1.0,snapshot.brake_n/8.0)
+  end
+  if snapshot.steer>=0.035 and snapshot.steer<=0.65 then
+    p.steerCurvaturePerInput=snapshot.steer
+    p.steerResponseSamples=snapshot.steer_n
+    p.steerResponseConfidence=math.min(1.0,snapshot.steer_n/60.0)
+    p.steerResponsePersisted=snapshot.steer
+  end
+  if snapshot.steer_rate>=4.5 and snapshot.steer_rate<=8.5 then
+    p.steerRateCapability=snapshot.steer_rate
+    p.steerRateLearningSamples=snapshot.steer_rate_n
+    p.steerRatePersisted=snapshot.steer_rate
+  end
+  if snapshot.grip>=7.5 and snapshot.grip<=20.0 then
+    p.lateralAccelLimit=snapshot.grip
+    p.lateralGripSamples=snapshot.grip_n
+    p.lateralGripPersisted=snapshot.grip
+  end
+  if snapshot.wheelspin_start>=0.15 and snapshot.wheelspin_start<=0.55 then
+    p.wheelspinSlipStart=snapshot.wheelspin_start
+    p.wheelspinSlipPersisted=snapshot.wheelspin_start
+    p.wheelspinLearningSamples=snapshot.wheelspin_n
+  end
+  p.raceSpeedProfile=nil
+  p.raceSpeedProfilePlan=nil
+  p.raceSpeedProfileGrip=nil
+  p.raceSpeedProfileBrake=nil
+  return true
+end
+
+-- Commit is the only persistent write path. The caller must first qualify a
+-- completed run as stable; this function then enforces a strict improvement.
+function VehicleLearning.commitBest(p,snapshot,lapTime,distance,previousBestPace)
   local storage=p and p.learningStore
-  if not storage or type(key)~="string" or not finite(value) then return false end
-  local ok=pcall(function() storage[key]=value end)
-  return ok
+  if not storage or type(snapshot)~="table" then return false,"NO_PROFILE" end
+  lapTime=number(lapTime,0)
+  distance=number(distance,0)
+  if lapTime<5.0 or distance<50.0 then return false,"INVALID_RUN" end
+  local pace=lapTime/distance
+  if not finite(pace) or pace<=0 then return false,"INVALID_PACE" end
+  local storedBest=read(storage,"best_lap_pace",0)
+  local best=math.max(storedBest,number(previousBestPace,0))
+  if best>0 and pace>=best*0.9985 then return false,"NOT_BETTER" end
+
+  local valid=true
+  valid=valid and snapshot.brake>=5.0 and snapshot.brake<=20.0
+  valid=valid and snapshot.steer>=0.035 and snapshot.steer<=0.65
+  valid=valid and snapshot.grip>=7.5 and snapshot.grip<=20.0
+  valid=valid and snapshot.steer_rate>=4.5 and snapshot.steer_rate<=8.5
+  valid=valid and snapshot.wheelspin_start>=0.15 and snapshot.wheelspin_start<=0.55
+  for i=1,6 do
+    local value=number(snapshot.accelBands and snapshot.accelBands[i],0)
+    local samples=number(snapshot.accelBandSamples and snapshot.accelBandSamples[i],0)
+    if samples>=5 and (value<0.25 or value>14.0) then valid=false end
+  end
+  if not valid then return false,"INVALID_PROFILE" end
+
+  local count=math.max(0,read(storage,"best_lap_count",0))+1
+  local writes={
+    best_lap_time=lapTime,
+    best_lap_distance=distance,
+    best_lap_pace=pace,
+    best_lap_count=count,
+    brake=snapshot.brake,
+    brake_n=snapshot.brake_n,
+    steer=snapshot.steer,
+    steer_n=snapshot.steer_n,
+    steer_rate=snapshot.steer_rate,
+    steer_rate_n=snapshot.steer_rate_n,
+    grip=snapshot.grip,
+    grip_n=snapshot.grip_n,
+    wheelspin_start=snapshot.wheelspin_start,
+    wheelspin_n=snapshot.wheelspin_n
+  }
+  for i=1,6 do
+    writes["accel_"..i]=number(snapshot.accelBands[i],0)
+    writes["accel_n_"..i]=number(snapshot.accelBandSamples[i],0)
+  end
+
+  for key,value in pairs(writes) do
+    if not write(storage,key,value) then return false,"STORAGE_WRITE_FAILED" end
+  end
+  p.bestStableLapTime=lapTime
+  p.bestStableDistance=distance
+  p.bestStablePace=pace
+  p.bestStableLapCount=count
+  return true,best,pace,count
 end
 
 function VehicleLearning.speedBand(speed)
@@ -148,11 +311,8 @@ function VehicleLearning.accelerationFor(p,speed)
   end
 
   local target=math.max(0,number(speed,0))
-  -- Use measured values only in their own speed band and neutral priors in
-  -- bands that have not yet produced a valid full-throttle sample. A launch
-  -- measurement must never become the high-speed acceleration limit.
-  local values={}
   local samplesByBand=p and p.accelBandSamples or {}
+  local values={}
   for i=1,6 do
     local measured=bands[i]
     local samples=math.max(0,number(samplesByBand[i],0))
