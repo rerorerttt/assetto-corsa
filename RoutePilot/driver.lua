@@ -332,19 +332,46 @@ local function smoothedPlanCurvature(plan, distance, centerSample)
   return math.abs(safeNumber(centerSample and centerSample.k))
 end
 
+local function ensureRaceSpeedProfile(p,plan)
+  local lateralGrip=clamp(
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local brakeAccel=clamp(
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+  local stale=p.raceSpeedProfile==nil or
+    p.raceSpeedProfilePlan~=plan or
+    safeNumber(p.raceSpeedProfileAge,math.huge)>=0.75 or
+    math.abs(lateralGrip-safeNumber(p.raceSpeedProfileGrip,-100))>=0.20 or
+    math.abs(brakeAccel-safeNumber(p.raceSpeedProfileBrake,-100))>=0.50
+  if stale then
+    p.raceSpeedProfile=RacingLine.buildSpeedProfile(
+      plan,lateralGrip,brakeAccel,90.0)
+    p.raceSpeedProfilePlan=plan
+    p.raceSpeedProfileGrip=lateralGrip
+    p.raceSpeedProfileBrake=brakeAccel
+    p.raceSpeedProfileAge=0
+    if p.raceSpeedProfile and H and H.log and not p.raceSpeedProfileLogged then
+      p.raceSpeedProfileLogged=true
+      H.log("RACE_SPEED_PROFILE_READY points=%d spacing=%.2f loop=%s grip=%.2f brake=%.2f",
+        p.raceSpeedProfile.count,p.raceSpeedProfile.spacing,
+        tostring(p.raceSpeedProfile.loop),lateralGrip,brakeAccel)
+    end
+  end
+  return p.raceSpeedProfile
+end
+
 local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+  local brakeAccel=clamp(
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
-  local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
-  local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
   p.speedLimitSource="NONE"
   p.speedLimitDistance=-1
   p.speedLimitCurvature=0
   p.speedLimitCurveSpeed=-1
+
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
@@ -354,18 +381,38 @@ local function planTargetSpeed(p,speed)
       p.speedLimitDistance=p.racingPlanBlockedDistance
     end
   end
-  -- The open-track optimiser is sampled more coarsely than the recorded road
-  -- spline. Its interpolated curvature can contain local geometric kinks that
-  -- are not real bends. Use the high-resolution road geometry for normal
-  -- driving; use the actual planned path only while a pass/lane manoeuvre is
-  -- explicitly active.
-  local manoeuvreActive=p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.coordinatorReturn==true or p.emergencyEscape==true or
-    safeNumber(p.coordinatorChangeT)>0.15
+
+  -- A full-lap line and its speed envelope are one plan. The braking pass is
+  -- computed over the complete closed path, so every bend constrains the
+  -- approach before the car reaches it, including bends across start/finish.
+  if p.racingPlanGlobal and p.racingPlan and
+     p.racingPlan.fullTrack==true then
+    local profile=ensureRaceSpeedProfile(p,p.racingPlan)
+    local profileSpeed,profileCurvature,index=
+      RacingLine.sampleSpeed(profile,p.routeProgress)
+    if profileSpeed then
+      target=math.min(target,profileSpeed)
+      p.speedLimitSource="FULL_LAP_PROFILE"
+      p.speedLimitDistance=0
+      p.speedLimitCurvature=safeNumber(profileCurvature)
+      p.speedLimitCurveSpeed=profileCurvature and profileCurvature>0.00025 and
+        math.sqrt(clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+          RACE_PACE.CURVE_GRIP_UTILIZATION,5.0,19.5)/profileCurvature) or 90.0
+      p.speedLimitProfileIndex=index or -1
+      return math.max(0,target)
+    end
+  end
+
+  -- Passing and local corridor plans must be evaluated using the path that
+  -- steering actually follows. Only when no optimized sample exists do we
+  -- fall back to the recorded road spline.
+  local horizon=math.max(CFG.PLAN_HORIZON,
+    currentSpeed*currentSpeed/(2*brakeAccel)+currentSpeed*1.5+35.0)
   local distance=0
   while distance<=horizon do
     local planAdvance=p.racingPlanGlobal and p.routeProgress or
-      (p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0)
+      (p.racingPlanStartProgress and
+        routeGap(p.racingPlanStartProgress,p.routeProgress) or 0)
     local planDistance=distance+math.max(0,planAdvance)
     local planned=p.racingPlan and
       (p.racingPlanGlobal or planDistance<=p.racingPlan.horizon) and
@@ -374,12 +421,12 @@ local function planTargetSpeed(p,speed)
     if not roadSample then break end
 
     local curvature,curvatureSource
-    if manoeuvreActive and planned then
+    if planned then
       curvature=smoothedPlanCurvature(p.racingPlan,planDistance,planned)
-      curvatureSource="MANOEUVRE_LINE"
+      curvatureSource="PLANNED_LINE"
     else
       curvature=smoothedRouteCurvature(route,p.routeProgress,distance,roadSample)
-      curvatureSource="ROAD"
+      curvatureSource="ROAD_FALLBACK"
     end
 
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
@@ -865,13 +912,16 @@ local function getFullTrackRacingLine(car,p)
       return entry.plan,entry.failure
     end
   end
-  local intervals=clamp(math.floor(route.total/10.0+0.5),60,1200)
+  -- Keep the full-lap search dense enough to represent the actual road shape.
+  -- The planner enforces a 6 m minimum station interval; the hard cap keeps
+  -- very long circuits computationally bounded.
+  local intervals=clamp(math.floor(route.total/6.0+0.5),80,2400)
   local spacing=route.total/intervals
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,car,routeBoundsAtSample,
     0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,route.loop==true,4)
+      RACE_PACE.PLANNER_GRIP_SCALE,route.loop==true,6)
   if plan and plan.blockedDistance==nil then
     plan.fullTrack=true
     plan.loop=route.loop==true
@@ -2164,6 +2214,7 @@ function Driver.update(carIndex, car, dt)
   end
 
   p.retireT = p.retireT + dt
+  p.raceSpeedProfileAge=safeNumber(p.raceSpeedProfileAge)+math.max(0,dt or 0)
   if p.retireT >= 2.0 then
     p.retireT = 0
     if physics and physics.preventAIFromRetiring then
