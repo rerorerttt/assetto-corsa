@@ -615,17 +615,16 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
   local smooth={}
   for i=1,count do
     local weighted,weightSum=0,0
-    -- Smooth signed curvature before taking its magnitude. This removes
-    -- isolated station noise without cancelling an actual S-bend as an
-    -- absolute-curvature average would.
+    -- Smooth curvature magnitude, not signed curvature. Signed averaging
+    -- would let an S-bend cancel itself and erase the very pair of corners
+    -- whose combined braking demand must be planned as one linked section.
     for delta=-3,3 do
       local j=sampleIndex(i+delta)
       local weight=4-math.abs(delta)
-      weighted=weighted+safe(plan.curvature[j])*weight
+      weighted=weighted+math.abs(safe(plan.curvature[j]))*weight
       weightSum=weightSum+weight
     end
-    local signed=weighted/math.max(1,weightSum)
-    local k=math.abs(signed)
+    local k=weighted/math.max(1,weightSum)
     if k<0.0015 then k=0 end
 
     local semantic=trackAnalysis and trackAnalysis.kind and
