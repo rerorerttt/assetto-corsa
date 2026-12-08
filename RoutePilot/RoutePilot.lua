@@ -98,6 +98,39 @@ local state = {
   armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
+-- Independent race-performance probe. It never writes to routepilot_trace.txt
+-- and never participates in control calculations.
+local racePerfLogger=nil
+local racePerfFlushAt=0
+local function createRacePerfLogger()
+  if racePerfLogger or not Logger or type(Logger.new)~="function" then
+    return racePerfLogger~=nil
+  end
+  local ok,result=pcall(function()
+    local l=Logger.new("race_perf_probe.txt",40000)
+    local path=l:init()
+    if not path then error("probe log path unavailable") end
+    return l
+  end)
+  if ok then
+    racePerfLogger=result
+    pcall(racePerfLogger.log,racePerfLogger,
+      "RACE_PERF_PROBE_BEGIN build=1.17 base=1.16 controls=OBSERVE_ONLY")
+    pcall(racePerfLogger.flush,racePerfLogger)
+  end
+  return racePerfLogger~=nil
+end
+local function writeRacePerfLog(fmt,...)
+  if not racePerfLogger and not createRacePerfLogger() then return end
+  pcall(racePerfLogger.log,racePerfLogger,fmt,...)
+  local now=0
+  local ok,sim=pcall(ac.getSim)
+  if ok and sim then now=safeNumber(sim.gameTime) end
+  if now-racePerfFlushAt>=1.0 then
+    racePerfFlushAt=now
+    pcall(racePerfLogger.flush,racePerfLogger)
+  end
+end
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
   state.arrowCornerGroupsMetrics=nil
@@ -1117,6 +1150,7 @@ local function ensureDriver()
     findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
     getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
     teleportHome=teleportHomeRace, log=writeLog,
+    racePerfLog=writeRacePerfLog,
   }
   if not RaceController.isReady() then
     local ok,reason=RaceController.start(CFG,raceContext(),helpers)
@@ -2618,6 +2652,9 @@ if ac.onRelease then
     if state.logsEnabled and logger and logger.shutdown then
       pcall(logger.shutdown,logger,"RoutePilot released")
     end
+    if racePerfLogger and racePerfLogger.shutdown then
+      pcall(racePerfLogger.shutdown,racePerfLogger,"RoutePilot released")
+    end
   end)
 end
 state.activeTrackTag=getTrackTag()
@@ -2625,4 +2662,6 @@ loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
 writeLog("ROUTEPILOT 1.0.0 MODULAR_MODES INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+createRacePerfLogger()
+writeRacePerfLog("SESSION track=%s points=%d loop=%s cars_expected=single_car_first",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
