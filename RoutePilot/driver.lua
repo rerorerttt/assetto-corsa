@@ -145,24 +145,46 @@ local function buildTrackAnalysis()
   return analysis
 end
 
-local function applyRaceAIGrip(carIndex, p, resetCounter)
-  if carIndex < 0 or not physics or
-      type(physics.setExtraAIGrip) ~= "function" then
-    return false
+local function writeRaceAIGrip(carIndex,multiplier)
+  if carIndex<0 or type(physics)~="table" then
+    return false,nil,"PHYSICS_API_UNAVAILABLE"
   end
-  local ok, err = pcall(physics.setExtraAIGrip, carIndex, RACE_PACE.AI_GRIP_MULTIPLIER)
+  -- Current CSP SDK documents setTyresAIMultiplier(), not setExtraAIGrip().
+  -- Keep the legacy call only as a compatibility fallback for older/custom CSP builds.
+  if type(physics.setTyresAIMultiplier)=="function" then
+    local wheels=type(ac)=="table" and ac.Wheel and ac.Wheel.All or nil
+    local ok,err=pcall(physics.setTyresAIMultiplier,carIndex,wheels,multiplier)
+    if ok then return true,"setTyresAIMultiplier",nil end
+    if type(physics.setExtraAIGrip)~="function" then
+      return false,"setTyresAIMultiplier",tostring(err)
+    end
+  end
+  if type(physics.setExtraAIGrip)=="function" then
+    local ok,err=pcall(physics.setExtraAIGrip,carIndex,multiplier)
+    if ok then return true,"setExtraAIGrip",nil end
+    return false,"setExtraAIGrip",tostring(err)
+  end
+  return false,nil,"NO_SUPPORTED_AI_GRIP_API"
+end
+
+local function applyRaceAIGrip(carIndex,p,resetCounter)
+  if carIndex<0 or p.raceGripApiUnavailable then return false end
+  local ok,api,err=writeRaceAIGrip(carIndex,RACE_PACE.AI_GRIP_MULTIPLIER)
   if ok then
-    p.raceGripApplied = true
-    p.raceGripResetCounter = safeNumber(resetCounter)
+    p.raceGripApplied=true
+    p.raceGripApi=api
+    p.raceGripResetCounter=safeNumber(resetCounter)
     if H and H.log then
-      H.log("RACE_AI_GRIP id=%d multiplier=%.2f reset=%d",
+      H.log("RACE_AI_GRIP id=%d multiplier=%.2f reset=%d api=%s",
         carIndex,RACE_PACE.AI_GRIP_MULTIPLIER,
-        math.floor(safeNumber(resetCounter)))
+        math.floor(safeNumber(resetCounter)),tostring(api))
     end
     return true
   end
+  p.raceGripApiUnavailable=true
   if H and H.log then
-    H.log("RACE_AI_GRIP_FAILED id=%d err=%s",carIndex,tostring(err))
+    H.log("RACE_AI_GRIP_UNAVAILABLE id=%d api=%s err=%s",
+      carIndex,tostring(api or "NONE"),tostring(err or "UNKNOWN"))
   end
   return false
 end
@@ -1497,13 +1519,12 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
     p.coordinatorConflictSpeed~=nil
 end
 
-local function getFullTrackRacingLine(car,p)
+local function getFullTrackRacingLine(car,p,laneIndex)
   local route=state.routeGeometry
   state.racingLineTrackPlansByModel=state.racingLineTrackPlansByModel or {}
 
-  -- StateCar.id is the CSP car-model ID (skin and driver are deliberately
-  -- excluded), so identical models share one plan even across different
-  -- grid slots. Dimensions are used only as a fallback if the ID is absent.
+  -- StateCar.id is the CSP model ID: cars of one model share the same
+  -- geometry, but a pack must have one independent geometry per reserved lane.
   local modelId=carStringMethod(car,"id")
   local modelName=carStringMethod(car,"name")
   local width=math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.x,2.0))
@@ -1516,28 +1537,22 @@ local function getFullTrackRacingLine(car,p)
   else
     modelKey=string.format("dimensions:%.3f:%.3f",width,length)
   end
+  local lane=laneIndex and math.max(1,math.floor(safeNumber(laneIndex,1))) or nil
+  local cacheKey=modelKey..(lane and (":lane:"..tostring(lane)) or ":open")
 
-  -- A model is attempted once per route. Cache failures too, otherwise a
-  -- failed plan would be rebuilt every time another same-model car updates.
-  local cached=state.racingLineTrackPlansByModel[modelKey]
+  -- Cache successful plans and failures once per route/model/lane.
+  local cached=state.racingLineTrackPlansByModel[cacheKey]
   if cached then return cached.plan,cached.failure end
   local entry={built=true,modelId=tostring(modelId or modelName or modelKey),
-    width=width,length=length}
-  state.racingLineTrackPlansByModel[modelKey]=entry
+    width=width,length=length,lane=lane}
+  state.racingLineTrackPlansByModel[cacheKey]=entry
 
   if not route or route.total<35.0 or route.total>30000.0 then
     entry.failure="TRACK_LENGTH_UNSUPPORTED"
     return nil,entry.failure
   end
 
-  -- RacingLine.plan reads only the vehicle footprint from the car object.
-  -- Use an immutable model reference instead of retaining a live car handle.
   local modelCar={aabbSize={x=width,z=length}}
-  -- Freeze planner limits at this model's first build. Subsequent learning
-  -- in an individual car cannot cause the shared model plan to be rebuilt.
-  -- The model's plan must not inherit a temporarily depressed estimate from
-  -- whichever grid slot happened to request it first. All same-model cars
-  -- therefore start from the same nominal AI grip/braking envelope.
   local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
     RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
   local plannerGrip=clamp(
@@ -1546,18 +1561,46 @@ local function getFullTrackRacingLine(car,p)
   local nominalBrake=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),6.0,18.0)
   local plannerBrake=nominalBrake
 
-  -- Eight-metre stations bound the one-time full-lap planning cost per model.
+  local planBoundsAt=routeBoundsAtSample
+  local startOffset=0.0
+  if lane then
+    -- Apply exactly the coordinator's lane-count rule along the entire lap.
+    -- The optimiser gets only this lane's road corridor, with full-body checks.
+    planBoundsAt=function(sample)
+      local roadLeft,roadRight=routeBoundsAtSample(sample)
+      local rawLeft,rawRight=H.boundsAt(sample and sample.seg or 1)
+      local rawWidth=math.max(0.1,safeNumber(rawRight)-safeNumber(rawLeft))
+      local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
+      while laneCount>1 and rawWidth/laneCount<width+0.55 do
+        laneCount=laneCount-1
+      end
+      local selected=clamp(lane,1,laneCount)
+      local slotWidth=math.max(0.1,roadRight-roadLeft)/laneCount
+      local slotLeft=roadLeft+(selected-1)*slotWidth
+      local slotRight=slotLeft+slotWidth
+      return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
+    end
+    local startSample=Geometry.sample(route,0.0)
+    if not startSample then
+      entry.failure="START_SAMPLE_UNAVAILABLE"
+      return nil,entry.failure
+    end
+    local left,right=planBoundsAt(startSample)
+    startOffset=(left+right)*0.5
+  end
+
+  -- One complete-lap plan per model in solo running, or per model/lane in a pack.
   local intervals=clamp(math.floor(route.total/8.0+0.5),80,1800)
   local spacing=route.total/intervals
   local plan,failure=RacingLine.plan(
-    route,Geometry.sample,0.0,modelCar,routeBoundsAtSample,
-    0.0,0.0,nil,route.total,spacing,nil,0.0,0.0,
+    route,Geometry.sample,0.0,modelCar,planBoundsAt,
+    startOffset,startOffset,nil,route.total,spacing,nil,0.0,0.0,
     plannerGrip,route.loop==true,6,true,state.trackAnalysis)
 
   if not plan or plan.blockedDistance~=nil then
     entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
-    H.log("RACE_TRACK_LINE_BUILD_FAILED model=%s reason=%s length=%.1f",
-      entry.modelId,tostring(entry.failure),route.total)
+    H.log("RACE_TRACK_LINE_BUILD_FAILED model=%s lane=%s reason=%s length=%.1f",
+      entry.modelId,tostring(lane or "OPEN"),tostring(entry.failure),route.total)
     return nil,entry.failure
   end
 
@@ -1567,18 +1610,18 @@ local function getFullTrackRacingLine(car,p)
   plan.modelId=entry.modelId
   plan.plannerGrip=plannerGrip
   plan.plannerBrake=plannerBrake
-  -- Only geometry is shared by model. A speed envelope is built lazily for
-  -- each car in ensureRaceSpeedProfile(), using that car's measured limits.
-  entry.plan=plan
+  plan.fullTrackLane=lane
 
-  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d spline=%s tension=%.2f",
-    entry.modelId,route.total,plan.count,plan.spacing,tostring(route.loop==true),
-    width,length,plannerGrip,math.floor(safeNumber(plan.straightAnchorCount)),
+  entry.plan=plan
+  H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s lane=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d spline=%s tension=%.2f",
+    entry.modelId,tostring(lane or "OPEN"),route.total,plan.count,plan.spacing,
+    tostring(route.loop==true),width,length,plannerGrip,
+    math.floor(safeNumber(plan.straightAnchorCount)),
     plan.tangents and "HERMITE" or "LINEAR",safeNumber(plan.splineTension))
-  H.log("RACE_SPEED_PROFILE_DEFERRED model=%s scope=PER_CAR",entry.modelId)
+  H.log("RACE_SPEED_PROFILE_DEFERRED model=%s lane=%s scope=PER_CAR",
+    entry.modelId,tostring(lane or "OPEN"))
   return plan,entry.failure
 end
-
 local function updateRacingPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
   if p.offTrackRecovering then
@@ -1609,11 +1652,16 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
 
-  -- In clear air, use a cached, full-lap optimized racing line. When any car
-  -- is close, return to the coordinator's reserved lane and local traffic plan.
+  -- A multi-car race keeps every opponent on its coordinator-reserved lane
+  -- for the complete lap. Only a genuinely single-car session may use the
+  -- unrestricted shared racing line. A live pass/yield still switches to the
+  -- existing local manoeuvre planner below.
   local trafficNear=hasNearbyRaceTraffic(carIndex,car,p,dt)
+  local packMode=safeNumber(state.raceTrafficVehicleCount,1)>1
+  local fullTrackLane=packMode and
+    clamp(math.floor(safeNumber(p.coordinatedLane,1)),1,4) or nil
   if not trafficNear then
-    local fullTrackPlan=getFullTrackRacingLine(car,p)
+    local fullTrackPlan=getFullTrackRacingLine(car,p,fullTrackLane)
     if fullTrackPlan then
       if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then
         p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
@@ -1621,7 +1669,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       p.racingPlan=fullTrackPlan
       p.racingPlanStartProgress=0.0
       p.racingPlanGlobal=true
-      p.racingPlanMode="OPEN_FULL_TRACK"
+      p.racingPlanMode=packMode and
+        ("PACK_FULL_TRACK_LANE_"..tostring(fullTrackLane)) or "OPEN_FULL_TRACK"
       p.racingPlanTargetOffset=nil
       p.racingPlanTimer=0.5
       p.racingPlanBlocked=false
@@ -2239,6 +2288,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         end
       end
     end
+  end
+  state.raceTrafficVehicleCount=#records
+  if state.raceTrafficVehicleCount~=state.lastRaceTrafficVehicleCount then
+    state.lastRaceTrafficVehicleCount=state.raceTrafficVehicleCount
+    H.log("RACE_GROUP_SIZE vehicles=%d mode=%s",
+      state.raceTrafficVehicleCount,
+      state.raceTrafficVehicleCount>1 and "LANE_SEPARATED_FULL_LAP" or "SOLO_FULL_WIDTH")
   end
   if #records==0 then return end
   -- Clear the per-frame coordinator safety cap before resolving this frame.
@@ -3297,14 +3353,13 @@ function Driver.releaseCar(index)
     end
   end
   if not p.raceGripApplied then return end
-  if physics and type(physics.setExtraAIGrip)=="function" then
-    -- Restore normal user-car grip when the player slot leaves AI autopilot;
-    -- NPC opponents retain CSP's default 120% AI grip after release.
-    local resetValue=index==0 and 1.0 or RACE_PACE.AI_GRIP_RESET
-    local ok,err=pcall(physics.setExtraAIGrip,index,resetValue)
-    if not ok and H and H.log then
-      H.log("RACE_AI_GRIP_RESET_FAILED id=%d err=%s",index,tostring(err))
-    end
+  -- Restore normal user-car grip when the player slot leaves AI autopilot;
+  -- NPC opponents retain CSP's default 120% AI grip after release.
+  local resetValue=index==0 and 1.0 or RACE_PACE.AI_GRIP_RESET
+  local ok,api,err=writeRaceAIGrip(index,resetValue)
+  if not ok and H and H.log then
+    H.log("RACE_AI_GRIP_RESET_FAILED id=%d api=%s err=%s",
+      index,tostring(api or p.raceGripApi or "NONE"),tostring(err or "UNKNOWN"))
   end
   p.raceGripApplied=false
 end
