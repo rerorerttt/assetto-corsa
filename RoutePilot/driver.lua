@@ -1644,14 +1644,18 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   if not trafficNear then
     local fullTrackPlan=getFullTrackRacingLine(car,p)
     if fullTrackPlan then
-      if previousWasGlobal or not p.racingPlan then
+      if previousWasGlobal then
         activateFullTrackPlan(fullTrackPlan)
         return
       end
 
       local globalNow=RacingLine.sample(fullTrackPlan,p.routeProgress)
       if not globalNow then
-        activateFullTrackPlan(fullTrackPlan)
+        -- A missing local plan is not proof that the car is already on the
+        -- global line. Continue through the physical merge path below.
+        p.racingPlanExitActive=true
+        p.racingPlanExitStartProgress=p.routeProgress
+        p.racingPlanExitDistance=22.0
         return
       end
 
