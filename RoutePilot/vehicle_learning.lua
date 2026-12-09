@@ -386,6 +386,14 @@ function VehicleLearning.saveMany(p, updates)
         end
       else
         if counter then
+          local pending = p.learningPendingMetrics[counter]
+          if pending ~= nil then
+            -- Before the minimum sample count is reached, retain the strongest
+            -- clean capability candidate instead of letting the next weaker
+            -- observation replace it.
+            if key == "steer" then value = pending
+            else value = math.max(pending, value) end
+          end
           p.learningCounterGate[counter] = "accept"
           p.learningPendingMetrics[counter] = value
         end
