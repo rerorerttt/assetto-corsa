@@ -71,7 +71,10 @@ local RACE_PACE = {
   -- longitudinal slip is clearly beyond the useful traction window.
   TC_SLIP_START = 0.35,
   TC_SLIP_FULL = 1.00,
-  TC_MAX_CUT = 0.28,
+  -- The trace showed sustained full-risk wheelspin with 72% of requested
+  -- throttle still being delivered. Preserve useful drive when stable, but
+  -- allow a decisive cut when driven-wheel slip and vehicle instability agree.
+  TC_MAX_CUT = 0.72,
   TC_RECOVERY_RATE = 6.00,
   TC_CORNER_CUT = 0.0,
 }
@@ -1315,12 +1318,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
         math.deg(frontSlipForRisk))
     end
   end
-  local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
-  local yawFeedbackCurvature=0
-  if yawSpeedFade>0 then
-    yawFeedbackCurvature=clamp(
-      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
-  end
+  local yawSpeedFade=clamp((speed-1.5)/8.0,0.25,1.0)
+  local yawFeedbackCurvature=clamp(
+    yawError*1.8/math.max(7.0,speed)*yawSpeedFade,-0.075,0.075)
   -- One steering command follows the continuous planned curvature, with
   -- pose correction and the preview term already combined in desiredCurvature.
   -- Boundary curvature is included there once; yaw feedback and the separate
@@ -1568,30 +1568,26 @@ local function getFullTrackRacingLine(car,p,laneIndex)
 
   local planBoundsAt=routeBoundsAtSample
   local startOffset=0.0
+  local lanePreferenceHalfWidth=nil
   if lane then
-    -- Apply exactly the coordinator's lane-count rule along the entire lap.
-    -- The optimiser gets only this lane's road corridor, with full-body checks.
-    planBoundsAt=function(sample)
-      local roadLeft,roadRight=routeBoundsAtSample(sample)
-      local rawLeft,rawRight=H.boundsAt(sample and sample.seg or 1)
-      local rawWidth=math.max(0.1,safeNumber(rawRight)-safeNumber(rawLeft))
-      local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
-      while laneCount>1 and rawWidth/laneCount<width+0.55 do
-        laneCount=laneCount-1
-      end
-      local selected=clamp(lane,1,laneCount)
-      local slotWidth=math.max(0.1,roadRight-roadLeft)/laneCount
-      local slotLeft=roadLeft+(selected-1)*slotWidth
-      local slotRight=slotLeft+slotWidth
-      return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
-    end
     local startSample=Geometry.sample(route,0.0)
     if not startSample then
       entry.failure="START_SAMPLE_UNAVAILABLE"
       return nil,entry.failure
     end
-    local left,right=planBoundsAt(startSample)
-    startOffset=(left+right)*0.5
+    local left,right=routeBoundsAtSample(startSample)
+    local rawLeft,rawRight=H.boundsAt(startSample.seg or 1)
+    local rawWidth=math.max(0.1,safeNumber(rawRight)-safeNumber(rawLeft))
+    local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
+    while laneCount>1 and rawWidth/laneCount<width+0.55 do
+      laneCount=laneCount-1
+    end
+    local selected=clamp(lane,1,laneCount)
+    local slotWidth=math.max(0.1,right-left)/laneCount
+    local slotLeft=left+(selected-1)*slotWidth
+    local slotRight=slotLeft+slotWidth
+    startOffset=(slotLeft+slotRight)*0.5
+    lanePreferenceHalfWidth=slotWidth*0.40
   end
 
   -- One complete-lap plan per model in solo running, or per model/lane in a pack.
@@ -1600,7 +1596,8 @@ local function getFullTrackRacingLine(car,p,laneIndex)
   local plan,failure=RacingLine.plan(
     route,Geometry.sample,0.0,modelCar,planBoundsAt,
     startOffset,startOffset,nil,route.total,spacing,nil,0.0,0.0,
-    plannerGrip,route.loop==true,6,true,state.trackAnalysis)
+    plannerGrip,route.loop==true,6,true,state.trackAnalysis,
+    lanePreferenceHalfWidth
 
   if not plan or plan.blockedDistance~=nil then
     entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
@@ -1702,26 +1699,18 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       math.abs(p.racingPlanTargetOffset-base)<0.05 then
     return
   end
-  local function reservedLaneBounds(sample)
-    local roadLeft,roadRight=routeBoundsAtSample(sample)
-    local width=math.max(0.1,roadRight-roadLeft)
-    -- Match coordinatorLaneGeometry() exactly when choosing the reserved slot;
-    -- its lane index is based on the recorded road bounds, not spline width.
-    local rawLeft,rawRight=H.boundsAt(sample and sample.seg or p.segIdx)
-    local rawWidth=math.max(0.1,rawRight-rawLeft)
-    local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
-    local carWidth=math.max(1.5,
-      safeNumber(car.aabbSize and car.aabbSize.x,2.0))
-    while laneCount>1 and rawWidth/laneCount<carWidth+0.55 do
-      laneCount=laneCount-1
-    end
-    local lane=clamp(math.floor(safeNumber(p.coordinatedLane,1)),
-      1,laneCount)
-    local slotWidth=width/laneCount
-    local slotLeft=roadLeft+(lane-1)*slotWidth
-    local slotRight=slotLeft+slotWidth
-    return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
+  -- The lane is a preferred corridor, not a second physical road edge.
+  -- A long car must be allowed to sweep slightly across the lane divider in a
+  -- bend while its complete body remains inside the actual track boundaries.
+  local rawLeft,rawRight=H.boundsAt(p.segIdx)
+  local rawWidth=math.max(0.1,safeNumber(rawRight)-safeNumber(rawLeft))
+  local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
+  local carWidth=math.max(1.5,
+    safeNumber(car.aabbSize and car.aabbSize.x,2.0))
+  while laneCount>1 and rawWidth/laneCount<carWidth+0.55 do
+    laneCount=laneCount-1
   end
+  local lanePreferenceHalfWidth=(rawWidth/laneCount)*0.40
 
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local v=math.max(0,speed)
@@ -1739,11 +1728,33 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- the full safe width of this reserved slot to connect linked corners.
   local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
+    state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
     previousPlan,previousAdvance,22.0,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
+      RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis,
+    lanePreferenceHalfWidth)
+
+  -- A transient NO_PATH must not discard a still-valid previous trajectory.
+  -- Keep its original progress origin so samples remain in the correct frame.
+  local retainedPreviousPlan=false
+  if not nextPlan and previousPlan and
+      math.abs(safeNumber(p.racingPlanTargetOffset,base)-base)<0.30 then
+    local remaining=safeNumber(previousPlan.horizon)-safeNumber(previousAdvance)
+    if remaining>math.max(24.0,speed*1.6) then
+      nextPlan=previousPlan
+      planFailure=nil
+      retainedPreviousPlan=true
+      if not p.racingPlanRetainLogged then
+        p.racingPlanRetainLogged=true
+        H.log("RACE_LINE_RETAINED id=%d cause=NO_PATH remaining=%.1f",
+          carIndex,remaining)
+      end
+    end
+  end
+  if nextPlan and not retainedPreviousPlan then
+    p.racingPlanRetainLogged=false
+  end
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -1762,7 +1773,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     p.racingPlanGeneration = (p.racingPlanGeneration or 0) + 1
   end
   p.racingPlan=nextPlan
-  p.racingPlanStartProgress=p.routeProgress
+  if not retainedPreviousPlan then
+    p.racingPlanStartProgress=p.routeProgress
+  end
   p.racingPlanGlobal=false
   -- Search failure falls back to the recorded route spline. Only NO_FIT means
   -- the vehicle physically cannot fit the immediate corridor and may stop.
@@ -1795,7 +1808,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanTargetOffset=base
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
-  p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
+  p.racingPlanTimer=retainedPreviousPlan and 0.18 or
+    math.min(0.65,20.0/math.max(30.0,speed))
   if p.racingPlan then
     p.racingPlanCurvature=safeNumber(p.racingPlan.curvature[2])
     local feature=p.racingPlan.feature and p.racingPlan.feature[2] or "UNKNOWN"
@@ -2818,19 +2832,33 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
   local slipAmount=clamp((slip-slipStart)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-slipStart),0,1)
-  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
-  -- when the car is tracking cleanly; apply the full traction cut only when
-  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
-  local instabilityAuthority=0.25+
-    0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
+  -- Wheelspin by itself is not a reason to choke acceleration. The authority
+  -- rises sharply only when driven slip coincides with rear/body slip, yaw
+  -- mismatch or lateral velocity: this catches the RWD spin shown in the trace
+  -- without suppressing clean acceleration on a stable line.
+  local bodySlipRisk=clamp(
+    (math.abs(safeNumber(p.slipAngle))-math.rad(5.0))/math.rad(24.0),0,1)
+  local yawMismatchRisk=clamp(
+    math.abs(safeNumber(p.yawRateFeedbackError))/
+      (0.45+math.abs(safeNumber(p.yawRateTarget))*0.5),0,1)
+  local lateralDriftRisk=clamp(
+    (math.abs(safeNumber(p.lateralVelocity))-1.0)/4.0,0,1)
+  local tractionRisk=math.max(
+    clamp(safeNumber(p.wheelspinRisk),0,1),
+    bodySlipRisk*0.85,yawMismatchRisk*0.90,lateralDriftRisk*0.85)
+  local instabilityAuthority=0.20+0.80*tractionRisk
   local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
   else
+    -- Do not immediately restore full torque while yaw/slip risk is still high.
+    local recoveryRate=RACE_PACE.TC_RECOVERY_RATE*(1.0-0.65*tractionRisk)
     p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*RACE_PACE.TC_RECOVERY_RATE)
+      p.tractionScale+math.max(0,dt or 0)*recoveryRate)
   end
+  p.tractionRisk=tractionRisk
+  p.tractionCut=1.0-p.tractionScale
 
   p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
   gas=gas*p.tractionScale
@@ -2868,7 +2896,7 @@ local function logBotDiagnostic(carIndex,car,p,dt,controlWriteOk,speed,targetSpe
   local plan=p.racingPlan
   local planLane=plan and plan.fullTrackLane or nil
   local left,right=H.boundsAt(p.segIdx)
-  H.log("BOT_DIAG id=%d model=%s dt=%.4f v=%.3f targetV=%.3f dv=%.3f pos=(%.2f,%.2f,%.2f) look=(%.4f,%.4f,%.4f) worldV=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) omega=(%.4f,%.4f,%.4f) accel=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lat=%.3f cross=%.3f head=%.4f bounds=(%.2f,%.2f) lane=%d laneOffset=%.3f planLane=%s planMode=%s planGen=%d planGlobal=%d roadK=(%.6f,%.6f,%.6f) planK=%.6f lookahead=%.2f target=(%.2f,%.2f) targetDist=%.2f steer=(%.4f,%.4f,%.4f,%.4f) steerParts=(pp:%.4f,boundK:%.4f,bound:%.4f,yawFB:%.4f) gas=%.3f gasDemand=%.3f brake=%.3f tc=%.3f torque=%.3f headroom=%.3f speedSrc=%s speedLimit=%.2f limitDist=%.2f cornerV=%.2f cornerK=%.6f grip=%.2f brakeEst=%.2f accelEst=%.2f slip=%.5f axle=(%.5f,%.5f) tire=(%.3f,%.3f) wheelSlip=%.4f latAccel=%.3f latLimit=%.3f yawTarget=%.4f yawErr=%.4f traffic=%s reason=%s pass=%d yield=%s emergency=%d return=%d conflictV=%.2f group=%d offTrackT=%.2f stuck=%.2f emergencyBlocked=%.2f gripApplied=%d gripApi=%s gripRetry=%.1f controlOK=%d unstable=%d",
+  H.log("BOT_DIAG id=%d model=%s dt=%.4f v=%.3f targetV=%.3f dv=%.3f pos=(%.2f,%.2f,%.2f) look=(%.4f,%.4f,%.4f) worldV=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) omega=(%.4f,%.4f,%.4f) accel=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lat=%.3f cross=%.3f head=%.4f bounds=(%.2f,%.2f) lane=%d laneOffset=%.3f planLane=%s planMode=%s planGen=%d planGlobal=%d roadK=(%.6f,%.6f,%.6f) planK=%.6f lookahead=%.2f target=(%.2f,%.2f) targetDist=%.2f steer=(%.4f,%.4f,%.4f,%.4f) steerParts=(pp:%.4f,boundK:%.4f,bound:%.4f,yawFB:%.4f) gas=%.3f gasDemand=%.3f brake=%.3f tc=%.3f tcCut=%.3f tcRisk=%.3f torque=%.3f headroom=%.3f speedSrc=%s speedLimit=%.2f limitDist=%.2f cornerV=%.2f cornerK=%.6f grip=%.2f brakeEst=%.2f accelEst=%.2f slip=%.5f axle=(%.5f,%.5f) tire=(%.3f,%.3f) wheelSlip=%.4f latAccel=%.3f latLimit=%.3f yawTarget=%.4f yawErr=%.4f traffic=%s reason=%s pass=%d yield=%s emergency=%d return=%d conflictV=%.2f group=%d offTrackT=%.2f stuck=%.2f emergencyBlocked=%.2f gripApplied=%d gripApi=%s gripRetry=%.1f controlOK=%d unstable=%d",
     carIndex,tostring(p.modelId or "UNKNOWN"),dt,safeNumber(speed),
     safeNumber(targetSpeed),safeNumber(targetSpeed)-safeNumber(speed),
     safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
@@ -2892,7 +2920,7 @@ local function logBotDiagnostic(carIndex,car,p,dt,controlWriteOk,speed,targetSpe
     safeNumber(p.pursuitSteer),safeNumber(p.boundaryCurvatureSteer),
     safeNumber(p.boundarySteer),safeNumber(p.yawStabilitySteer),
     safeNumber(p.gas),safeNumber(p.gasDemand,p.gas),safeNumber(p.brake),
-    safeNumber(p.tractionScale,1.0),safeNumber(p.cornerTorqueLimit,1.0),
+    safeNumber(p.tractionScale,1.0),safeNumber(p.tractionCut),safeNumber(p.tractionRisk),safeNumber(p.cornerTorqueLimit,1.0),
     safeNumber(p.throttleHeadroom),tostring(p.speedLimitSource or "NONE"),
     safeNumber(p.profileTargetSpeed,-1),safeNumber(p.speedLimitDistance,-1),
     safeNumber(p.profileCornerSpeed,-1),safeNumber(p.profileCornerCurvature),
