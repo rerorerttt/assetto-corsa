@@ -1633,11 +1633,12 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     math.abs(transitionTarget-safeNumber(p.latOff,base))>0.20
   local mode=p.emergencyEscape and "EMERGENCY_TRANSITION" or
     (laneTransition and "LANE_TRANSITION" or "LANE_OPTIMIZED")
+  local targetPlanOffset=transitionTarget or base
   -- During a committed lane change, connect the actual car position to the
   -- reserved corridor over a feasible distance before resuming optimization.
   if p.racingPlanTimer>0 and p.racingPlanMode==mode and
       p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-base)<0.05 then
+      math.abs(p.racingPlanTargetOffset-targetPlanOffset)<0.05 then
     return
   end
   local function reservedLaneBounds(sample)
@@ -1756,7 +1757,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       safeNumber(p.racingPlan and p.racingPlan.curvature[2]),horizon)
   end
   p.racingPlanMode=mode
-  p.racingPlanTargetOffset=base
+  p.racingPlanTargetOffset=targetPlanOffset
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
   p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
