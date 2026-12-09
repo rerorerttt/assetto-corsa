@@ -1486,15 +1486,70 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
-  return p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.emergencyEscape or p.coordinatorReturn or
-    safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil
+  -- Keep the cached full-track racing line for genuinely isolated running.
+  -- In a pack, every car must stay inside its coordinator-reserved lane;
+  -- otherwise all cars can converge onto the same ideal line after their
+  -- initial lane-change timers expire.
+  if p.passTargetIndex~=nil or p.yieldingFor~=nil or
+      p.emergencyEscape or p.coordinatorReturn or
+      safeNumber(p.coordinatorChangeT)>0.15 or
+      p.coordinatorConflictSpeed~=nil then
+    return true,nil,nil,nil,"MANEUVER"
+  end
+
+  p.nearbyRaceTrafficTimer=math.max(0,
+    safeNumber(p.nearbyRaceTrafficTimer)-math.max(0,safeNumber(dt)))
+  if p.nearbyRaceTrafficTimer>0 then
+    return p.nearbyRaceTraffic==true,p.nearbyRaceTrafficIndex,
+      p.nearbyRaceTrafficGap,p.nearbyRaceTrafficDistance,
+      p.nearbyRaceTrafficReason
+  end
+  p.nearbyRaceTrafficTimer=0.10
+
+  local sim=ac.getSim()
+  local found=false
+  local nearestIndex,nearestGap,nearestDistance=nil,nil,math.huge
+  local routeLimit=p.nearbyRaceTraffic and 145.0 or 120.0
+  local physicalLimit=p.nearbyRaceTraffic and 85.0 or 70.0
+  if sim and car and car.position then
+    for otherIndex=0,sim.carsCount-1 do
+      if otherIndex~=carIndex then
+        local other=ac.getCar(otherIndex)
+        if other and other.isActive and other.position then
+          local dx=safeNumber(other.position.x)-safeNumber(car.position.x)
+          local dz=safeNumber(other.position.z)-safeNumber(car.position.z)
+          local physicalDistance=math.sqrt(dx*dx+dz*dz)
+          local otherState=state.p[otherIndex]
+          local routeDistance=nil
+          if p.routeProgress~=nil and otherState and
+              otherState.routeProgress~=nil then
+            routeDistance=math.abs(routeGap(
+              p.routeProgress,otherState.routeProgress))
+          end
+          local routeClose=routeDistance~=nil and routeDistance<=routeLimit
+          local physicallyClose=physicalDistance<=physicalLimit
+          if routeClose or physicallyClose then
+            found=true
+            if physicalDistance<nearestDistance then
+              nearestDistance=physicalDistance
+              nearestIndex=otherIndex
+              nearestGap=routeDistance
+            end
+          end
+        end
+      end
+    end
+  end
+
+  p.nearbyRaceTraffic=found
+  p.nearbyRaceTrafficIndex=nearestIndex
+  p.nearbyRaceTrafficGap=nearestGap
+  p.nearbyRaceTrafficDistance=found and nearestDistance or nil
+  p.nearbyRaceTrafficReason=found and
+    (nearestGap and nearestGap<=routeLimit and "PACK_ROUTE_GAP" or "PHYSICAL_PROXIMITY") or
+    "CLEAR_AIR"
+  return found,nearestIndex,nearestGap,
+    p.nearbyRaceTrafficDistance,p.nearbyRaceTrafficReason
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -1611,7 +1666,15 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
 
   -- In clear air, use a cached, full-lap optimized racing line. When any car
   -- is close, return to the coordinator's reserved lane and local traffic plan.
-  local trafficNear=hasNearbyRaceTraffic(carIndex,car,p,dt)
+  local trafficNear,trafficIndex,trafficGap,trafficDistance,trafficReason=
+    hasNearbyRaceTraffic(carIndex,car,p,dt)
+  if p.racingTrafficNear~=trafficNear then
+    p.racingTrafficNear=trafficNear
+    H.log("RACE_TRAFFIC_MODE id=%d mode=%s nearest=%d route_gap=%.1f distance=%.1f reason=%s",
+      carIndex,trafficNear and "RESERVED_LANE" or "FULL_TRACK",
+      trafficIndex or -1,safeNumber(trafficGap,-1),
+      safeNumber(trafficDistance,-1),tostring(trafficReason or "UNKNOWN"))
+  end
   if not trafficNear then
     local fullTrackPlan=getFullTrackRacingLine(car,p)
     if fullTrackPlan then
