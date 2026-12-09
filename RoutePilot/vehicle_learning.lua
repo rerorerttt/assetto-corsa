@@ -306,6 +306,38 @@ end
 
 -- Keep file I/O out of every individual measurement callback. The driver
 -- batches all channel updates in memory and flushes once per second.
+local function counterForMetric(key)
+  if key == "brake" then return "brake_n" end
+  if key == "grip" then return "grip_n" end
+  if key == "steer" then return "steer_n" end
+  if key == "steer_rate" then return "steer_rate_n" end
+  if key == "wheelspin_start" then return "wheelspin_n" end
+  local band = string.match(key, "^accel_(%d+)$")
+  if band then return "accel_n_" .. band end
+  return nil
+end
+
+local function metricForCounter(key)
+  if key == "brake_n" then return "brake" end
+  if key == "grip_n" then return "grip" end
+  if key == "steer_n" then return "steer" end
+  if key == "steer_rate_n" then return "steer_rate" end
+  if key == "wheelspin_n" then return "wheelspin_start" end
+  local band = string.match(key, "^accel_n_(%d+)$")
+  if band then return "accel_" .. band end
+  return nil
+end
+
+local function isCapabilityMetric(key)
+  return key == "brake" or key == "grip" or key == "steer" or
+    key == "steer_rate" or key == "wheelspin_start" or
+    string.match(key, "^accel_%d+$") ~= nil
+end
+
+-- CarSpecs stores the best stable capability observed for a model, not the
+-- latest session's temporary degradation. Group traffic, collisions, tyre
+-- damage and an unstable run can lower live estimates; those values must not
+-- replace a stronger profile already earned by clean driving.
 function VehicleLearning.saveMany(p, updates)
   if not p or type(p.learningStore) ~= "table" or
       type(p.learningFileData) ~= "table" or not p.learningFilePath or
@@ -317,15 +349,53 @@ function VehicleLearning.saveMany(p, updates)
       return false, "INVALID_PROFILE_VALUE"
     end
   end
+
   local storage = p.learningStore
+  p.learningCounterGate = p.learningCounterGate or {}
+  local changed = false
   for key, value in pairs(updates) do
-    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
-      local previous = math.max(0, number(tonumber(storage[key]), 0))
-      if value <= previous then value = previous + 1 end
+    if isCapabilityMetric(key) then
+      local previous = number(tonumber(storage[key]), 0)
+      local accepted = previous <= 0 or value >= previous - 0.001
+      if key == "steer" and previous > 0 then
+        -- Steering response is a calibration, not a monotonic performance
+        -- limit. Keep the existing calibration unless a new clean estimate
+        -- agrees closely enough to be a credible refinement.
+        accepted = math.abs(value - previous) <= math.max(0.003, previous * 0.10)
+        if accepted then value = previous * 0.85 + value * 0.15 end
+      elseif accepted then
+        value = math.max(previous, value)
+      end
+
+      local counter = counterForMetric(key)
+      if not accepted then
+        if counter then p.learningCounterGate[counter] = "reject" end
+        return false, "PROFILE_REGRESSION_REJECTED:" .. key
+      end
+      if counter then p.learningCounterGate[counter] = "accept" end
+      if math.abs(value - previous) > 0.000001 then
+        storage[key] = value
+        changed = true
+      end
+    elseif metricForCounter(key) then
+      local gate = p.learningCounterGate[key]
+      p.learningCounterGate[key] = nil
+      if gate == "reject" then
+        return false, "PROFILE_SAMPLE_REJECTED:" .. key
+      elseif gate == "accept" then
+        local previous = math.max(0, number(tonumber(storage[key]), 0))
+        local nextValue = value <= previous and previous + 1 or value
+        if nextValue ~= previous then
+          storage[key] = nextValue
+          changed = true
+        end
+      end
+    else
+      return false, "UNSUPPORTED_PROFILE_CHANNEL:" .. key
     end
-    storage[key] = value
   end
-  p.learningDirty = true
+
+  if changed then p.learningDirty = true end
   return true
 end
 
