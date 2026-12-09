@@ -2839,6 +2839,88 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
 
+-- Per-bot black-box telemetry goes directly to routepilot_trace.txt.
+-- Normal sampling is 10 Hz; suspected loss of stability is sampled at 20 Hz.
+-- Observation only: this function runs after controls have been written.
+local function logBotDiagnostic(carIndex,car,p,dt,controlWriteOk,speed,targetSpeed,steer)
+  if not state.logsEnabled or not H or not H.log then return end
+  dt=math.max(0,safeNumber(dt))
+  local slip=math.abs(safeNumber(p.slipAngle))
+  local latV=math.abs(safeNumber(p.lateralVelocity))
+  local yaw=math.abs(safeNumber(p.measuredYawRate,safeNumber(p.yawRate)))
+  local wheelSlip=math.abs(safeNumber(p.wheelSlip))
+  local cross=math.abs(safeNumber(p.crossTrackError,safeNumber(p.latOff)))
+  local unstable=slip>0.10 or latV>2.0 or yaw>0.45 or
+    wheelSlip>0.25 or cross>1.5 or p.projectionLost or
+    p.offTrackRecovering or not controlWriteOk
+  local interval=unstable and 0.05 or 0.10
+  p.botDiagTimer=safeNumber(p.botDiagTimer)+dt
+  if p.botDiagTimer+1e-6<interval then return end
+  p.botDiagTimer=p.botDiagTimer-interval
+  if p.botDiagTimer>interval then p.botDiagTimer=0 end
+
+  local pos=car.position
+  local vel=car.velocity
+  local localVel=car.localVelocity
+  local omega=car.localAngularVelocity
+  local acc=car.acceleration
+  local look=car.look
+  local plan=p.racingPlan
+  local planLane=plan and plan.fullTrackLane or nil
+  local left,right=H.boundsAt(p.segIdx)
+  H.log("BOT_DIAG id=%d model=%s dt=%.4f v=%.3f targetV=%.3f dv=%.3f pos=(%.2f,%.2f,%.2f) look=(%.4f,%.4f,%.4f) worldV=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) omega=(%.4f,%.4f,%.4f) accel=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lat=%.3f cross=%.3f head=%.4f bounds=(%.2f,%.2f) lane=%d laneOffset=%.3f planLane=%s planMode=%s planGen=%d planGlobal=%d roadK=(%.6f,%.6f,%.6f) planK=%.6f lookahead=%.2f target=(%.2f,%.2f) targetDist=%.2f steer=(%.4f,%.4f,%.4f,%.4f) steerParts=(pp:%.4f,boundK:%.4f,bound:%.4f,yawFB:%.4f) gas=%.3f gasDemand=%.3f brake=%.3f tc=%.3f torque=%.3f headroom=%.3f speedSrc=%s speedLimit=%.2f limitDist=%.2f cornerV=%.2f cornerK=%.6f grip=%.2f brakeEst=%.2f accelEst=%.2f slip=%.5f axle=(%.5f,%.5f) tire=(%.3f,%.3f) wheelSlip=%.4f latAccel=%.3f latLimit=%.3f yawTarget=%.4f yawErr=%.4f traffic=%s reason=%s pass=%d yield=%s emergency=%d return=%d conflictV=%.2f group=%d controlOK=%d unstable=%d",
+    carIndex,tostring(p.modelId or "UNKNOWN"),dt,safeNumber(speed),
+    safeNumber(targetSpeed),safeNumber(targetSpeed)-safeNumber(speed),
+    safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
+    safeNumber(look and look.x),safeNumber(look and look.y),safeNumber(look and look.z),
+    safeNumber(vel and vel.x),safeNumber(vel and vel.y),safeNumber(vel and vel.z),
+    safeNumber(localVel and localVel.x),safeNumber(localVel and localVel.y),safeNumber(localVel and localVel.z),
+    safeNumber(omega and omega.x),safeNumber(omega and omega.y),safeNumber(omega and omega.z),
+    safeNumber(acc and acc.x),safeNumber(acc and acc.y),safeNumber(acc and acc.z),
+    safeNumber(p.routeProgress),math.floor(safeNumber(p.segIdx)),
+    p.projectionLost and 1 or 0,safeNumber(p.lineDist),safeNumber(p.latOff),
+    safeNumber(p.crossTrackError),safeNumber(p.headingError),
+    safeNumber(left),safeNumber(right),math.floor(safeNumber(p.coordinatedLane)),
+    safeNumber(p.laneOffsetCurrent),tostring(planLane or "NONE"),
+    tostring(p.racingPlanMode or "NONE"),math.floor(safeNumber(p.racingPlanGeneration)),
+    p.racingPlanGlobal and 1 or 0,safeNumber(p.roadCurvature0),
+    safeNumber(p.roadCurvature15),safeNumber(p.roadCurvature30),
+    safeNumber(p.pathCurvature),safeNumber(p.lookahead),
+    safeNumber(p.steeringTargetX),safeNumber(p.steeringTargetZ),
+    safeNumber(p.steeringTargetDistance),safeNumber(p.rawSteer),
+    safeNumber(p.steerTarget),safeNumber(p.steerFiltered),safeNumber(steer),
+    safeNumber(p.pursuitSteer),safeNumber(p.boundaryCurvatureSteer),
+    safeNumber(p.boundarySteer),safeNumber(p.yawStabilitySteer),
+    safeNumber(p.gas),safeNumber(p.gasDemand,p.gas),safeNumber(p.brake),
+    safeNumber(p.tractionScale,1.0),safeNumber(p.cornerTorqueLimit,1.0),
+    safeNumber(p.throttleHeadroom),tostring(p.speedLimitSource or "NONE"),
+    safeNumber(p.profileTargetSpeed,-1),safeNumber(p.speedLimitDistance,-1),
+    safeNumber(p.profileCornerSpeed,-1),safeNumber(p.profileCornerCurvature),
+    safeNumber(p.lateralAccelLimit),safeNumber(p.brakeAccelEstimate),
+    safeNumber(p.accelEstimate),slip,safeNumber(p.frontAxleSlip),
+    safeNumber(p.rearAxleSlip),safeNumber(p.frontTireSlipDeg),
+    safeNumber(p.rearTireSlipDeg),wheelSlip,safeNumber(p.lateralAccel),
+    safeNumber(p.lateralAccelLimit),safeNumber(p.yawRateTarget),
+    safeNumber(p.yawRateError),tostring(p.trafficAction or "NONE"),
+    tostring(p.trafficReason or "NONE"),math.floor(safeNumber(p.passTargetIndex,-1)),
+    tostring(p.yieldingFor or "NONE"),p.emergencyEscape and 1 or 0,
+    p.coordinatorReturn and 1 or 0,safeNumber(p.coordinatorConflictSpeed),
+    math.floor(safeNumber(state.raceTrafficVehicleCount,0)),
+    controlWriteOk and 1 or 0,unstable and 1 or 0)
+
+  if unstable and not p.botDiagUnstable then
+    H.log("BOT_INSTABILITY_BEGIN id=%d model=%s v=%.2f slip=%.4f latV=%.3f yaw=%.4f wheelSlip=%.3f cross=%.3f projLost=%d offTrack=%d plan=%s traffic=%s",
+      carIndex,tostring(p.modelId or "UNKNOWN"),safeNumber(speed),slip,latV,yaw,
+      wheelSlip,cross,p.projectionLost and 1 or 0,
+      p.offTrackRecovering and 1 or 0,tostring(p.racingPlanMode or "NONE"),
+      tostring(p.trafficAction or "NONE"))
+  elseif not unstable and p.botDiagUnstable then
+    H.log("BOT_INSTABILITY_END id=%d v=%.2f route=%.2f cross=%.3f",
+      carIndex,safeNumber(speed),safeNumber(p.routeProgress),cross)
+  end
+  p.botDiagUnstable=unstable
+end
+
 -- High-rate dynamics trace. This is observation-only: it never changes controls.
 -- Stable running is sampled at 10 Hz; suspected instability is sampled at 20 Hz.
 local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
@@ -3200,47 +3282,8 @@ function Driver.update(carIndex, car, dt)
   p.controlWriteOk=ok and controls~=nil
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
+  logBotDiagnostic(carIndex,car,p,dt,p.controlWriteOk,speed,targetSpeed,steer)
 
-  -- 10 Hz diagnostic snapshot after the existing controller has written its
-  -- controls. This callback is telemetry-only and cannot alter those controls.
-  if H and H.racePerfLog then
-    p.racePerfTimer=safeNumber(p.racePerfTimer)+math.max(0,safeNumber(dt))
-    if p.racePerfTimer>=0.10 then
-      p.racePerfTimer=p.racePerfTimer-0.10
-      if p.racePerfTimer>0.10 then p.racePerfTimer=0 end
-      local pos=car.position
-      local lv=car.localVelocity
-      local acc=car.acceleration
-      H.racePerfLog(
-        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f gasDemand=%.4f tc=%.3f headroom=%.3f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f limitCornerDist=%.2f limitCornerK=%.6f limitCornerV=%.2f limitCornerI=%d slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s",
-        carIndex,safeNumber(dt),
-        safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
-        speed,safeNumber(acc and acc.x),safeNumber(acc and acc.y),safeNumber(acc and acc.z),
-        safeNumber(lv and lv.x),safeNumber(lv and lv.y),safeNumber(lv and lv.z),
-        safeNumber(p.routeProgress),math.floor(safeNumber(p.segIdx)),
-        p.projectionLost and 1 or 0,safeNumber(p.lineDist),
-        safeNumber(p.latOff),safeNumber(p.crossTrackError),safeNumber(p.headingError),
-        safeNumber(p.pathCurvature),safeNumber(p.pursuitCurvature),safeNumber(p.lookahead),
-        safeNumber(p.steeringTargetX),safeNumber(p.steeringTargetZ),
-        safeNumber(p.steeringTargetDistance),safeNumber(p.steerTarget),safeNumber(steer),
-        safeNumber(p.gas),safeNumber(p.gasDemand,p.gas),
-        safeNumber(p.tractionScale,1.0),safeNumber(p.throttleHeadroom),
-        safeNumber(p.brake),safeNumber(targetSpeed),
-        tostring(p.speedLimitSource or "NONE"),safeNumber(p.speedLimitDistance),
-        safeNumber(p.speedLimitCurvature),safeNumber(p.profileLimitDistance,-1),
-        safeNumber(p.profileCornerCurvature),safeNumber(p.profileCornerSpeed,90.0),
-        math.floor(safeNumber(p.profileCornerIndex,-1)),safeNumber(p.slipAngle),safeNumber(p.yawRate),
-        safeNumber(p.measuredYawRate),safeNumber(p.lateralAccel),
-        safeNumber(p.lateralAccelLimit),safeNumber(p.frontAxleSlip),
-        safeNumber(p.rearAxleSlip),safeNumber(p.frontTireSlipDeg),
-        safeNumber(p.rearTireSlipDeg),safeNumber(p.wheelSlip),
-        safeNumber(p.brakeAccelEstimate),safeNumber(p.accelEstimate),
-        p.controlWriteOk and 1 or 0,tostring(p.trafficAction or "NONE"),
-        tostring(p.trafficReason or "NONE"),tostring(p.racingPlanMode or "NONE"),
-        safeNumber(p.pathSteer),safeNumber(p.steerCurvature),
-        safeNumber(p.lateralAccelG),tostring(p.lateralAccelSource or "UNKNOWN"))
-    end
-  end
 end
 
 -- Observe the human-driven car without touching its controls.
