@@ -170,6 +170,7 @@ end
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
   state.racingLineTrackPlansByModel = {}
+  state.trafficGroupActive = false
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
   buildTrackAnalysis()
@@ -1491,7 +1492,8 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
   -- lateral overlap, relative speed and lane availability. Stay on the
   -- full-width optimized path unless it has reserved a real manoeuvre or
   -- issued an explicit conflict hold.
-  return p.passTargetIndex~=nil or p.yieldingFor~=nil or
+  return state.trafficGroupActive == true or
+    p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
     safeNumber(p.coordinatorChangeT)>0.15 or
     p.coordinatorConflictSpeed~=nil
@@ -2155,12 +2157,14 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   if not sim or not state.routeGeometry then return end
   local records={}
   local managedSet={}
+  local managedCount=0
   for _,index in ipairs(driveOrder or {}) do
     managedSet[index]=true
   end
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
+      managedCount=managedCount+1
       local p=state.p[index]
       if not p then newPersonality(index,car);p=state.p[index] end
       local speed=math.max(0,safeNumber(car.speedMs))
@@ -2215,6 +2219,21 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       end
     end
   end
+  local groupActive=managedCount>=2
+  if state.trafficGroupActive~=groupActive then
+    state.trafficGroupActive=groupActive
+    for _,carState in pairs(state.p) do
+      carState.racingPlan=nil
+      carState.racingPlanTimer=0
+      carState.racingPlanTargetOffset=nil
+      carState.racingPlanMode=nil
+    end
+    H.log("TRAFFIC_GROUP_MODE active=%d managed=%d path=%s lane_policy=%s",
+      groupActive and 1 or 0,managedCount,
+      groupActive and "RESERVED_LANE_RACING_LINE" or "FULL_TRACK_RACING_LINE",
+      groupActive and "KEEP_GRID_LANE_UNTIL_PASS" or "SINGLE_CAR")
+  end
+
   -- Include the manually controlled player and any non-managed active car as
   -- read-only obstacles. The coordinator may route AI around them, never move them.
   for index=0,sim.carsCount-1 do
@@ -2246,52 +2265,32 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     if rec.managed then rec.p.coordinatorConflictSpeed=nil end
   end
 
-  -- Initialise the field by measured acceleration rank, then place nearby
-  -- cars in the least-conflicted slot. This is not tied to car IDs or spawn order.
-  local unassigned={}
+  -- Preserve the lane occupied at the grid/start point. The previous
+  -- acceleration-rank distribution assigned arbitrary lanes unrelated to
+  -- where each car actually spawned, then the open-track planner pulled all
+  -- cars back onto one shared racing line. In group mode each car now owns
+  -- the nearest physical lane as its home lane; passing is an explicit,
+  -- reserved adjacent-lane manoeuvre.
   for _,rec in ipairs(records) do
     if rec.managed and rec.p.coordinatedLane==nil then
-      unassigned[#unassigned+1]=rec
-    end
-  end
-  table.sort(unassigned,function(a,b)
-    if math.abs(a.accel-b.accel)>0.08 then return a.accel>b.accel end
-    return a.p.routeProgress<b.p.routeProgress
-  end)
-  local assigned={}
-  for _,rec in ipairs(records) do
-    if not rec.managed or rec.p.coordinatedLane~=nil then
-      assigned[#assigned+1]=rec
-    end
-  end
-  for rank,rec in ipairs(unassigned) do
-    local preferred=rec.lanes.count
-    if #unassigned>1 then
-      preferred=clamp(rec.lanes.count-
-        math.floor((rank-1)*rec.lanes.count/#unassigned),1,rec.lanes.count)
-    end
-    local bestLane,bestCost=preferred,math.huge
-    for lane=1,rec.lanes.count do
-      local nearby=0
-      for _,other in ipairs(assigned) do
-        if other.p.coordinatedLane==lane then
-          local gap=coordinatorGap(rec,other)
-          if gap and math.abs(gap)<32.0 then nearby=nearby+1 end
+      local lane,bestLaneError=1,math.huge
+      local currentLateral=safeNumber(rec.p.latOff,0)
+      for candidate=1,rec.lanes.count do
+        local laneError=math.abs(rec.lanes.centers[candidate]-currentLateral)
+        if laneError<bestLaneError then
+          bestLaneError=laneError
+          lane=candidate
         end
       end
-      local cost=nearby*100.0+math.abs(lane-preferred)*1.5
-      if lane==rec.p.coordinatedLane then cost=cost-0.5 end
-      if cost<bestCost then bestCost=cost;bestLane=lane end
+      rec.p.coordinatedLane=lane
+      rec.p.homeLane=lane
+      rec.p.coordinatorOffset=rec.lanes.centers[lane]
+      rec.p.baseLaneOffset=rec.p.coordinatorOffset
+      rec.p.laneOffset=rec.p.coordinatorOffset
+      rec.p.coordinatorTargetLane=lane
+      H.log("TRAFFIC_LANE_INIT id=%d lane=%d/%d lateral=%.2f accel=%.2f",
+        rec.index,lane,rec.lanes.count,currentLateral,rec.accel)
     end
-    rec.p.coordinatedLane=bestLane
-    rec.p.homeLane=bestLane
-    rec.p.coordinatorOffset=rec.lanes.centers[bestLane]
-    rec.p.baseLaneOffset=rec.p.coordinatorOffset
-    rec.p.laneOffset=rec.p.coordinatorOffset
-    rec.p.coordinatorTargetLane=bestLane
-    assigned[#assigned+1]=rec
-    H.log("TRAFFIC_LANE_INIT id=%d lane=%d/%d accel=%.2f",
-      rec.index,bestLane,rec.lanes.count,rec.accel)
   end
 
   -- Existing assignments are retained unless a real predicted conflict exists.
@@ -2440,10 +2439,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             -- The leading car has right of way and keeps its chosen line.
             -- Only the follower searches for a passing corridor. Try every
             -- available lane, nearest first; never make the leader move aside.
-            if follower.p.coordinatorChangeT<=0 then
+            if follower.p.coordinatorChangeT<=0 and closing>0.75 then
               local candidates={}
               for targetLane=1,follower.lanes.count do
-                if targetLane~=lane then
+                if math.abs(targetLane-lane)==1 then
                   candidates[#candidates+1]={
                     lane=targetLane,
                     cost=math.abs(follower.lanes.centers[targetLane]-
@@ -2463,10 +2462,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             end
           elseif follower.managed then
             -- The leading obstacle is not controlled by RoutePilot.
-            if follower.p.coordinatorChangeT<=0 then
+            if follower.p.coordinatorChangeT<=0 and closing>0.75 then
               local candidates={}
               for targetLane=1,follower.lanes.count do
-                if targetLane~=lane then
+                if math.abs(targetLane-lane)==1 then
                   candidates[#candidates+1]={
                     lane=targetLane,
                     cost=math.abs(follower.lanes.centers[targetLane]-
