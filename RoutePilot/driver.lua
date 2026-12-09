@@ -2365,8 +2365,9 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local physicallyOverlapping=distance<=followerHalf+leaderHalf
         local conflictDistance=sameDirection and
           (physicallyOverlapping or (closing>0.5 and distance<trigger)) or
-          (not sameDirection and gap>0 and closing>0.5 and
-            gap<math.max(5.0,closing*1.5+5.0))
+          (not sameDirection and (physicallyOverlapping or
+            (gap>0 and closing>0.5 and
+              gap<math.max(5.0,closing*1.5+5.0))))
         if sameLane and conflictDistance and
             not handled[follower.index..":"..leader.index] then
           handled[follower.index..":"..leader.index]=true
