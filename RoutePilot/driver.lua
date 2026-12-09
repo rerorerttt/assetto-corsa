@@ -2387,9 +2387,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local activeLaneReservation =
           follower.p.passTargetIndex~=nil or follower.p.yieldingFor~=nil or
           follower.p.emergencyEscape or follower.p.coordinatorReturn or
+          follower.p.coordinatorTransitionTargetOffset~=nil or
           safeNumber(follower.p.coordinatorChangeT)>0.15 or
           leader.p.passTargetIndex~=nil or leader.p.yieldingFor~=nil or
           leader.p.emergencyEscape or leader.p.coordinatorReturn or
+          leader.p.coordinatorTransitionTargetOffset~=nil or
           safeNumber(leader.p.coordinatorChangeT)>0.15
         local distinctReservedLanes=sameDirection and
           follower.managed and leader.managed and
