@@ -1609,10 +1609,13 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
 
-  -- In clear air, use a cached, full-lap optimized racing line. When any car
-  -- is close, return to the coordinator's reserved lane and local traffic plan.
+  -- A solo car keeps the original full-lap racing line. In a multi-car
+  -- field, every car must remain inside its coordinator reservation even
+  -- while the field is spread out: switching from the global line only when
+  -- another car enters the proximity radius creates a sudden lateral target
+  -- jump at precisely the moment traffic becomes relevant.
   local trafficNear=hasNearbyRaceTraffic(carIndex,car,p,dt)
-  if not trafficNear then
+  if not trafficNear and not state.groupTrafficActive then
     local fullTrackPlan=getFullTrackRacingLine(car,p)
     if fullTrackPlan then
       if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then
@@ -2155,9 +2158,14 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   if not sim or not state.routeGeometry then return end
   local records={}
   local managedSet={}
+  local managedCount=0
   for _,index in ipairs(driveOrder or {}) do
     managedSet[index]=true
+    local car=ac.getCar(index)
+    if car and car.isActive then managedCount=managedCount+1 end
   end
+  state.groupTrafficCount=managedCount
+  state.groupTrafficActive=managedCount>1
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
