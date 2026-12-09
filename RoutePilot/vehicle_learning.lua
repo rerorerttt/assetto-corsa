@@ -350,17 +350,13 @@ function VehicleLearning.saveMany(p, updates)
         minimumSamples = 3
       else
         local band = tonumber(string.match(key, "^accel_(%d+)$"))
-        if band then
-          minimumSamples = 3
-          local samples = p.accelBandSamples and p.accelBandSamples[band]
-          if number(samples, 0) < minimumSamples then minimumSamples = 999999 end
-        end
+        if band then minimumSamples = 3 end
       end
       local samples = 0
       if key == "brake" then samples = number(p.brakeLearningSamples, 0)
       elseif key == "grip" then samples = number(p.lateralGripSamples, 0)
-      elseif key == "steer_rate" then samples = number(tonumber(storage.steer_rate_n), 0)
-      elseif key == "wheelspin_start" then samples = number(tonumber(storage.wheelspin_n), 0)
+      elseif key == "steer_rate" then samples = number(p.steerRateLearningSamples, number(tonumber(storage.steer_rate_n), 0)) + 1
+      elseif key == "wheelspin_start" then samples = number(p.wheelspinLearningSamples, number(tonumber(storage.wheelspin_n), 0)) + 1
       else
         local band = tonumber(string.match(key, "^accel_(%d+)$"))
         samples = band and number(p.accelBandSamples and p.accelBandSamples[band], 0) or 0
