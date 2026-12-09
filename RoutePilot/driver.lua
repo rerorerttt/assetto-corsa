@@ -1597,7 +1597,7 @@ local function getFullTrackRacingLine(car,p,laneIndex)
     route,Geometry.sample,0.0,modelCar,planBoundsAt,
     startOffset,startOffset,nil,route.total,spacing,nil,0.0,0.0,
     plannerGrip,route.loop==true,6,true,state.trackAnalysis,
-    lanePreferenceHalfWidth
+    lanePreferenceHalfWidth)
 
   if not plan or plan.blockedDistance~=nil then
     entry.failure=failure or (plan and "TRACK_NARROWING" or "NO_PLAN")
