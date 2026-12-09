@@ -1326,8 +1326,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       corridorMin or safeMin,corridorMax or safeMax)
     p.emergencyTargetOffset=escapeTarget
     local escapeError=escapeTarget-projection.lateral
-    local escapeDirection=escapeError>=0 and 1 or -1
-    local towardSpeed=lateralVelocity*escapeDirection
     if math.abs(escapeError)<=0.45 then
       p.emergencyEscape=false
       p.emergencyTargetOffset=nil
@@ -1337,12 +1335,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       p.racingPlan=nil
       p.racingPlanTimer=0
     else
-      -- Continuous lateral position/velocity controller. The previous
-      -- 1.0 m/s hard switch alternated between full lock and normal steering
-      -- whenever lateral speed crossed the threshold, causing steering kicks.
-      -- Proportional position demand plus velocity damping gives one smooth,
-      -- progressively reducing steering command throughout the escape.
-      rawSteer=clamp(escapeError*0.55-lateralVelocity*0.18,-0.85,0.85)
+      -- Emergency lane changes still use the same path-following and yaw
+      -- stability controller as ordinary racing. Never replace its output
+      -- with a direct lateral-error steering command or full-lock pulse.
       p.emergencySteerFullLock=false
     end
   else
@@ -1900,6 +1895,24 @@ local function coordinatorSameDirection(a,b)
   return coordinatorTravelSign(a)==coordinatorTravelSign(b)
 end
 
+-- Positive closing speed means the longitudinal gap is actually shrinking.
+-- Opposite headings alone are not a collision: a car behind the owner is
+-- moving away from it and must never trigger a head-on hold or escape.
+local function coordinatorClosingSpeed(owner,other,gap,sameDirection)
+  if sameDirection then
+    return gap>=0 and owner.speed-other.speed or other.speed-owner.speed
+  end
+  if safeNumber(gap)<=0 then return 0 end
+  local sample=Geometry.sample(state.routeGeometry,owner.p.routeProgress)
+  local ownVelocity=owner.car and owner.car.velocity
+  local otherVelocity=other.car and other.car.velocity
+  if not sample or not ownVelocity or not otherVelocity then return 0 end
+  local relativeAlong=
+    (safeNumber(otherVelocity.x)-safeNumber(ownVelocity.x))*sample.tx+
+    (safeNumber(otherVelocity.z)-safeNumber(ownVelocity.z))*sample.tz
+  return math.max(0,-relativeAlong*coordinatorTravelSign(owner))
+end
+
 -- Test the physical lateral corridor occupied by another car, including
 -- its already-reserved lane transition. Lane numbers are local to a road
 -- segment and are not globally meaningful around bends; never use lane-index
@@ -1949,12 +1962,7 @@ local function coordinatorLaneFree(owner,targetLane,records,window)
         -- Longitudinal separation and closing speed then decide whether that
         -- intersection is relevant before the lane change completes.
         local sameDirection=coordinatorSameDirection(owner,other)
-        local closing
-        if sameDirection then
-          closing=gap>=0 and owner.speed-other.speed or other.speed-owner.speed
-        else
-          closing=owner.speed+other.speed
-        end
+        local closing=coordinatorClosingSpeed(owner,other,gap,sameDirection)
         local distance=math.abs(gap)
         local physicalGap=ownHalf+otherHalf
         local reservationGap=math.max(window or 8.0,ownHalf+otherHalf+5.0)
@@ -2003,13 +2011,8 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
         local physicalOverlap=coordinatorLateralOverlap(owner,other,center)
         if physicalOverlap then
           local minGap=ownHalf+otherHalf+3.0
-          local closing
           local sameDirection=coordinatorSameDirection(owner,other)
-          if sameDirection then
-            closing=gap>=0 and owner.speed-other.speed or other.speed-owner.speed
-          else
-            closing=owner.speed+other.speed
-          end
+          local closing=coordinatorClosingSpeed(owner,other,gap,sameDirection)
           local distance=math.abs(gap)
           local physicalGap=ownHalf+otherHalf
           local timeToConflict=math.huge
@@ -2358,9 +2361,12 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local conflictDistance=sameDirection and distance<trigger or
-          (not sameDirection and math.abs(gap)<math.max(5.0,
-            (follower.speed+leader.speed)*1.5+5.0))
+        local closing=coordinatorClosingSpeed(a,b,gap,sameDirection)
+        local physicallyOverlapping=distance<=followerHalf+leaderHalf
+        local conflictDistance=sameDirection and
+          (physicallyOverlapping or (closing>0.5 and distance<trigger)) or
+          (not sameDirection and gap>0 and closing>0.5 and
+            gap<math.max(5.0,closing*1.5+5.0))
         if sameLane and conflictDistance and
             not handled[follower.index..":"..leader.index] then
           handled[follower.index..":"..leader.index]=true
