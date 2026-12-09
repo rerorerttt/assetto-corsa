@@ -1960,16 +1960,16 @@ local function coordinatorLaneFree(owner,targetLane,records,window)
         local lateralDelta=math.abs(center-
           safeNumber(owner.p.latOff,owner.p.coordinatorOffset or center))
         local lateralLimit=clamp(
-          safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
-        local transitionDistance=math.max(22.0,
-          owner.speed*math.sqrt(6.0*lateralDelta/lateralLimit))
+          safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
+        local transitionDistance=math.max(12.0,
+          owner.speed*math.sqrt(6.0*lateralDelta/lateralLimit)+8.0)
         -- The lane reservation must cover the complete physical lane
         -- change, not only the optimistic lateral-acceleration estimate.
         -- coordinatorMove commits a 3 s transition; releasing the target
         -- corridor after ~1 s lets a fast follower enter a lane that is still
         -- occupied by a car ahead, producing a three-car corner deadlock.
         local transitionTime=math.max(3.0,
-          transitionDistance/math.max(8.0,owner.speed))
+          transitionDistance/math.max(5.0,owner.speed))
         -- Only a real lateral footprint intersection can occupy this slot.
         -- Longitudinal separation and closing speed then decide whether that
         -- intersection is relevant before the lane change completes.
@@ -2012,8 +2012,9 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
   local lateralDelta=math.abs(center-safeNumber(owner.p.latOff,center))
   local lateralAccel=clamp(
     safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
-  local transitionTime=clamp(math.sqrt(2.0*math.max(0.15,lateralDelta)/lateralAccel),
-    0.65,2.5)
+  local transitionDistance=math.max(12.0,
+    owner.speed*math.sqrt(6.0*math.max(0.15,lateralDelta)/lateralAccel)+8.0)
+  local transitionTime=transitionDistance/math.max(5.0,owner.speed)
   for _,other in ipairs(records) do
     if other.index~=owner.index and other.p.routeProgress~=nil then
       local gap=coordinatorGap(owner,other)
