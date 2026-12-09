@@ -1645,7 +1645,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     local laneCount=clamp(math.floor((width+1.0)/4.0),1,4)
     local carWidth=math.max(1.5,
       safeNumber(car.aabbSize and car.aabbSize.x,2.0))
-    while laneCount>1 and rawWidth/laneCount<carWidth+0.55 do
+    while laneCount>1 and width/laneCount<carWidth+0.55 do
       laneCount=laneCount-1
     end
     local lane=clamp(math.floor(safeNumber(p.coordinatedLane,1)),
