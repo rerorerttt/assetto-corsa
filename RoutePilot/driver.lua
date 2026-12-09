@@ -2868,7 +2868,7 @@ local function logBotDiagnostic(carIndex,car,p,dt,controlWriteOk,speed,targetSpe
   local plan=p.racingPlan
   local planLane=plan and plan.fullTrackLane or nil
   local left,right=H.boundsAt(p.segIdx)
-  H.log("BOT_DIAG id=%d model=%s dt=%.4f v=%.3f targetV=%.3f dv=%.3f pos=(%.2f,%.2f,%.2f) look=(%.4f,%.4f,%.4f) worldV=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) omega=(%.4f,%.4f,%.4f) accel=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lat=%.3f cross=%.3f head=%.4f bounds=(%.2f,%.2f) lane=%d laneOffset=%.3f planLane=%s planMode=%s planGen=%d planGlobal=%d roadK=(%.6f,%.6f,%.6f) planK=%.6f lookahead=%.2f target=(%.2f,%.2f) targetDist=%.2f steer=(%.4f,%.4f,%.4f,%.4f) steerParts=(pp:%.4f,boundK:%.4f,bound:%.4f,yawFB:%.4f) gas=%.3f gasDemand=%.3f brake=%.3f tc=%.3f torque=%.3f headroom=%.3f speedSrc=%s speedLimit=%.2f limitDist=%.2f cornerV=%.2f cornerK=%.6f grip=%.2f brakeEst=%.2f accelEst=%.2f slip=%.5f axle=(%.5f,%.5f) tire=(%.3f,%.3f) wheelSlip=%.4f latAccel=%.3f latLimit=%.3f yawTarget=%.4f yawErr=%.4f traffic=%s reason=%s pass=%d yield=%s emergency=%d return=%d conflictV=%.2f group=%d controlOK=%d unstable=%d",
+  H.log("BOT_DIAG id=%d model=%s dt=%.4f v=%.3f targetV=%.3f dv=%.3f pos=(%.2f,%.2f,%.2f) look=(%.4f,%.4f,%.4f) worldV=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) omega=(%.4f,%.4f,%.4f) accel=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lat=%.3f cross=%.3f head=%.4f bounds=(%.2f,%.2f) lane=%d laneOffset=%.3f planLane=%s planMode=%s planGen=%d planGlobal=%d roadK=(%.6f,%.6f,%.6f) planK=%.6f lookahead=%.2f target=(%.2f,%.2f) targetDist=%.2f steer=(%.4f,%.4f,%.4f,%.4f) steerParts=(pp:%.4f,boundK:%.4f,bound:%.4f,yawFB:%.4f) gas=%.3f gasDemand=%.3f brake=%.3f tc=%.3f torque=%.3f headroom=%.3f speedSrc=%s speedLimit=%.2f limitDist=%.2f cornerV=%.2f cornerK=%.6f grip=%.2f brakeEst=%.2f accelEst=%.2f slip=%.5f axle=(%.5f,%.5f) tire=(%.3f,%.3f) wheelSlip=%.4f latAccel=%.3f latLimit=%.3f yawTarget=%.4f yawErr=%.4f traffic=%s reason=%s pass=%d yield=%s emergency=%d return=%d conflictV=%.2f group=%d offTrackT=%.2f stuck=%.2f emergencyBlocked=%.2f gripApplied=%d gripApi=%s gripRetry=%.1f controlOK=%d unstable=%d",
     carIndex,tostring(p.modelId or "UNKNOWN"),dt,safeNumber(speed),
     safeNumber(targetSpeed),safeNumber(targetSpeed)-safeNumber(speed),
     safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
@@ -2906,7 +2906,9 @@ local function logBotDiagnostic(carIndex,car,p,dt,controlWriteOk,speed,targetSpe
     tostring(p.yieldingFor or "NONE"),p.emergencyEscape and 1 or 0,
     p.coordinatorReturn and 1 or 0,safeNumber(p.coordinatorConflictSpeed),
     math.floor(safeNumber(state.raceTrafficVehicleCount,0)),
-    controlWriteOk and 1 or 0,unstable and 1 or 0)
+    safeNumber(p.offTrackT),safeNumber(p.stuck),safeNumber(p.emergencyBlockedT),
+    p.raceGripApplied and 1 or 0,tostring(p.raceGripApi or "NONE"),
+    safeNumber(p.raceGripRetryTimer),controlWriteOk and 1 or 0,unstable and 1 or 0)
 
   if unstable and not p.botDiagUnstable then
     H.log("BOT_INSTABILITY_BEGIN id=%d model=%s v=%.2f slip=%.4f latV=%.3f yaw=%.4f wheelSlip=%.3f cross=%.3f projLost=%d offTrack=%d plan=%s traffic=%s",
