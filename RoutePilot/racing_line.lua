@@ -110,7 +110,7 @@ end
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
     fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,
-    straightAnchor,trackAnalysis)
+    straightAnchor,trackAnalysis,transitionProfile)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
@@ -239,6 +239,17 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     return delta*delta*stabilityWeight
   end
 
+  local transitionDistance=nil
+  local transitionEndDistance=nil
+  local transitionFrom=nil
+  local transitionTo=nil
+  if fixedOffset==nil and type(transitionProfile)=="table" then
+    transitionDistance=math.max(22.0,safe(transitionProfile.distance,22.0))
+    transitionEndDistance=math.ceil(transitionDistance/step)*step
+    transitionFrom=safe(transitionProfile.fromOffset,initial)
+    transitionTo=safe(transitionProfile.toOffset,preferred)
+  end
+
   if fixedOffset ~= nil then
     for i=1,n do
       local d=(i-1)*step
@@ -248,6 +259,11 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       offsets[i]=clamp(desired,bounds[i][1],bounds[i][2])
     end
   else
+    -- Dynamic programming over pairs of lateral candidates. During a lane
+    -- change, lock only the physically feasible transition prefix; after it
+    -- reaches the reserved lane, resume the normal racing-line optimizer.
+    -- This prevents the first candidate from being clamped into the new lane
+    -- and creating an instantaneous lateral jump.
     -- Dynamic programming over pairs of lateral candidates. Each transition
     -- evaluates the curvature of the real offset path, so the search can
     -- compare outside-in-out lines globally instead of getting trapped by
@@ -307,7 +323,12 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
       local d=(i-1)*step
-      if loopPlan==true and i==n then
+      if transitionEndDistance~=nil and d<=transitionEndDistance+1e-6 then
+        local t=clamp(d/math.max(1.0,transitionDistance),0,1)
+        t=t*t*(3.0-2.0*t)
+        local desired=transitionFrom+(transitionTo-transitionFrom)*t
+        addCandidate(list,desired,lo,hi)
+      elseif loopPlan==true and i==n then
         -- A full-lap line must meet itself at the start/finish seam.
         addCandidate(list,candidateSets[1][1],lo,hi)
       elseif straightAnchorAt[i] then
@@ -449,7 +470,12 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       for i=2,n-1 do
         local desired=source[i-1]*0.22+
           source[i]*0.56+source[i+1]*0.22
-        result[i]=clamp(desired,bounds[i][1],bounds[i][2])
+        if transitionEndDistance~=nil and
+            (i-1)*step<=transitionEndDistance+1e-6 then
+          result[i]=source[i]
+        else
+          result[i]=clamp(desired,bounds[i][1],bounds[i][2])
+        end
       end
     end
     return result
