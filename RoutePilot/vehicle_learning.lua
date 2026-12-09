@@ -330,17 +330,42 @@ function VehicleLearning.saveMany(p, updates)
       local nextCount = math.max(count, value)
       if nextCount ~= previous then storage[key] = nextCount; changed = true end
     elseif key == "steer" then
-      -- Steering response is a calibration, not a capability score. Once a
-      -- profile has enough samples, a later noisy session must not rewrite it.
-      local samples = math.max(0, number(tonumber(storage.steer_n), 0))
-      if samples < 3 and (previous == nil or previous <= 0) then
+      -- Steering response is a calibration, not a capability score. Commit
+      -- only the third clean calibration sample, then freeze the stored value.
+      local samples = math.max(0, number(p.steerResponseSamples,
+        number(tonumber(storage.steer_n), 0)))
+      local storedSamples = math.max(0, number(tonumber(storage.steer_n), 0))
+      if samples >= 3 and storedSamples < 3 then
         storage[key] = value
         changed = true
       end
     elseif bestOnly(key) then
-      -- Persist only improvements. Runtime estimates may adapt downward for
-      -- the current session, but one bad race can never degrade CarSpecs.
-      if previous == nil or value > previous then
+      -- Require a minimum evidence window before persisting a capability.
+      -- The driver still adapts its live estimate; only durable CarSpecs is
+      -- protected from early or degraded observations.
+      local minimumSamples = 1
+      if key == "brake" then minimumSamples = 2
+      elseif key == "grip" then minimumSamples = 8
+      elseif key == "steer_rate" or key == "wheelspin_start" then
+        minimumSamples = 3
+      else
+        local band = tonumber(string.match(key, "^accel_(%d+)$"))
+        if band then
+          minimumSamples = 3
+          local samples = p.accelBandSamples and p.accelBandSamples[band]
+          if number(samples, 0) < minimumSamples then minimumSamples = 999999 end
+        end
+      end
+      local samples = 0
+      if key == "brake" then samples = number(p.brakeLearningSamples, 0)
+      elseif key == "grip" then samples = number(p.lateralGripSamples, 0)
+      elseif key == "steer_rate" then samples = number(tonumber(storage.steer_rate_n), 0)
+      elseif key == "wheelspin_start" then samples = number(tonumber(storage.wheelspin_n), 0)
+      else
+        local band = tonumber(string.match(key, "^accel_(%d+)$"))
+        samples = band and number(p.accelBandSamples and p.accelBandSamples[band], 0) or 0
+      end
+      if samples >= minimumSamples and (previous == nil or value > previous) then
         storage[key] = value
         changed = true
       end
