@@ -1326,8 +1326,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       corridorMin or safeMin,corridorMax or safeMax)
     p.emergencyTargetOffset=escapeTarget
     local escapeError=escapeTarget-projection.lateral
-    local escapeDirection=escapeError>=0 and 1 or -1
-    local towardSpeed=lateralVelocity*escapeDirection
     if math.abs(escapeError)<=0.45 then
       p.emergencyEscape=false
       p.emergencyTargetOffset=nil
@@ -1336,14 +1334,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       p.emergencyUntil=0
       p.racingPlan=nil
       p.racingPlanTimer=0
-    else
-      -- Continuous lateral position/velocity controller. The previous
-      -- 1.0 m/s hard switch alternated between full lock and normal steering
-      -- whenever lateral speed crossed the threshold, causing steering kicks.
-      -- Proportional position demand plus velocity damping gives one smooth,
-      -- progressively reducing steering command throughout the escape.
-      rawSteer=clamp(escapeError*0.55-lateralVelocity*0.18,-0.85,0.85)
-      p.emergencySteerFullLock=false
+      p.coordinatorTransitionFromOffset=nil
+      p.coordinatorTransitionTargetOffset=nil
     end
   else
     p.emergencySteerFullLock=false
@@ -1486,13 +1478,11 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
+  -- A committed transition is an explicit manoeuvre even before the target
+  -- lane is reached, so keep its trajectory active until the merge completes.
   return p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
+    p.coordinatorTransitionTargetOffset~=nil or
     safeNumber(p.coordinatorChangeT)>0.15 or
     p.coordinatorConflictSpeed~=nil
 end
@@ -1590,15 +1580,6 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     p.racingPlanTargetOffset=nil
     return
   end
-  if p.emergencyEscape then
-    p.racingPlan=nil
-    p.racingPlanGlobal=false
-    p.racingPlanBlocked=false
-    p.racingPlanTrafficBlocked=false
-    p.racingPlanBlockedDistance=nil
-    p.racingPlanTargetOffset=nil
-    return
-  end
   if not state.routeGeometry or p.routeProgress==nil then
     p.racingPlan=nil
     p.racingPlanGlobal=false
@@ -1639,10 +1620,18 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="LANE_OPTIMIZED"
-  -- Traffic reservations select a lane, not a point-by-point path. Keep the
-  -- optimizer active inside that reserved lane so it can connect linked bends
-  -- with a safe diagonal chord instead of tracing every spline kink.
+  local transitionTarget=nil
+  if p.emergencyEscape and p.emergencyTargetOffset~=nil then
+    transitionTarget=safeNumber(p.emergencyTargetOffset,base)
+  elseif p.coordinatorTransitionTargetOffset~=nil then
+    transitionTarget=safeNumber(p.coordinatorTransitionTargetOffset,base)
+  end
+  local laneTransition=transitionTarget~=nil and
+    math.abs(transitionTarget-safeNumber(p.latOff,base))>0.20
+  local mode=p.emergencyEscape and "EMERGENCY_TRANSITION" or
+    (laneTransition and "LANE_TRANSITION" or "LANE_OPTIMIZED")
+  -- During a committed lane change, connect the actual car position to the
+  -- reserved corridor over a feasible distance before resuming optimization.
   if p.racingPlanTimer>0 and p.racingPlanMode==mode and
       p.racingPlanTargetOffset~=nil and
       math.abs(p.racingPlanTargetOffset-base)<0.05 then
@@ -1651,11 +1640,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local function reservedLaneBounds(sample)
     local roadLeft,roadRight=routeBoundsAtSample(sample)
     local width=math.max(0.1,roadRight-roadLeft)
-    -- Match coordinatorLaneGeometry() exactly when choosing the reserved slot;
-    -- its lane index is based on the recorded road bounds, not spline width.
-    local rawLeft,rawRight=H.boundsAt(sample and sample.seg or p.segIdx)
-    local rawWidth=math.max(0.1,rawRight-rawLeft)
-    local laneCount=clamp(math.floor((rawWidth+1.0)/4.0),1,4)
+    -- Lane count and centres use the spline-local frame shared by projection
+    -- and path planning. H.boundsAt() is measured against the raw node chord.
+    local laneCount=clamp(math.floor((width+1.0)/4.0),1,4)
     local carWidth=math.max(1.5,
       safeNumber(car.aabbSize and car.aabbSize.x,2.0))
     while laneCount>1 and rawWidth/laneCount<carWidth+0.55 do
@@ -1667,6 +1654,33 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     local slotLeft=roadLeft+(lane-1)*slotWidth
     local slotRight=slotLeft+slotWidth
     return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
+  end
+
+  local transitionProfile=nil
+  local transitionDistance=nil
+  if laneTransition then
+    local fromOffset=safeNumber(p.latOff,base)
+    local delta=math.abs(transitionTarget-fromOffset)
+    local lateralAccel=clamp(
+      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
+    transitionDistance=math.max(22.0,
+      speed*math.sqrt(2.0*delta/lateralAccel)+12.0)
+    transitionProfile={
+      fromOffset=fromOffset,
+      toOffset=transitionTarget,
+      distance=transitionDistance
+    }
+  end
+  local function planBounds(sample)
+    if transitionProfile then
+      local distance=routeGap(p.routeProgress,sample.s)
+      local halfLength=math.max(1.5,
+        safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5)
+      if distance<=transitionDistance+halfLength then
+        return routeBoundsAtSample(sample)
+      end
+    end
+    return reservedLaneBounds(sample)
   end
 
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
@@ -1685,11 +1699,12 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- the full safe width of this reserved slot to connect linked corners.
   local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
+    state.routeGeometry,Geometry.sample,p.routeProgress,car,planBounds,
     safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
     previousPlan,previousAdvance,22.0,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
-      RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
+      RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis,
+    transitionProfile)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -1844,8 +1859,11 @@ end
 -- One deterministic traffic pass runs before any car receives controls.
 -- Lane 1 is the rightmost slot (negative lateral offset); the highest slot
 -- is the leftmost passing lane. Every slot is derived from the recorded bounds.
-local function coordinatorLaneGeometry(seg,car)
-  local left,right=H.boundsAt(seg)
+local function coordinatorLaneGeometry(seg,car,progress)
+  local sample=progress~=nil and Geometry.sample(state.routeGeometry,progress) or nil
+  local left,right
+  if sample then left,right=routeBoundsAtSample(sample)
+  else left,right=H.boundsAt(seg) end
   local width=right-left
   if width<=0.1 then return {left=(left+right)*0.5,right=(left+right)*0.5,
     count=1,centers={(left+right)*0.5}} end
@@ -1909,14 +1927,26 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local otherHalf=math.max(0.75,
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
-  local current=safeNumber(other.p.latOff,targetCenter)
-  local target=current
+  local ownSample=Geometry.sample(state.routeGeometry,owner.p.routeProgress)
+  if not ownSample then return true end
+  local _,otherCurrent=relativeToRoute(other.car.position,ownSample)
+  if otherCurrent==nil then return true end
+  local target=otherCurrent
   if other.managed and other.lanes then
     local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
-    target=safeNumber(other.lanes.centers[targetLane],current)
+    local targetOffset=safeNumber(other.lanes.centers[targetLane],otherCurrent)
+    local otherSample=Geometry.sample(state.routeGeometry,other.p.routeProgress)
+    if otherSample then
+      local targetPoint={
+        x=otherSample.x-otherSample.tz*targetOffset,
+        z=otherSample.z+otherSample.tx*targetOffset
+      }
+      local _,projectedTarget=relativeToRoute(targetPoint,ownSample)
+      target=safeNumber(projectedTarget,otherCurrent)
+    end
   end
-  local occupiedMin=math.min(current,target)-otherHalf
-  local occupiedMax=math.max(current,target)+otherHalf
+  local occupiedMin=math.min(otherCurrent,target)-otherHalf
+  local occupiedMax=math.max(otherCurrent,target)+otherHalf
   return targetCenter+ownHalf+0.35>occupiedMin and
     targetCenter-ownHalf-0.35<occupiedMax
 end
@@ -2060,6 +2090,9 @@ local function coordinatorEmergencyMove(record,targetLane,records,otherIndex)
   end
   p.coordinatorFromLane=current
   p.coordinatorTargetLane=targetLane
+  p.coordinatorTransitionFromOffset=safeNumber(p.latOff,
+    record.lanes.centers[current] or record.lanes.centers[targetLane])
+  p.coordinatorTransitionTargetOffset=record.lanes.centers[targetLane]
   p.coordinatedLane=targetLane
   p.coordinatorOffset=record.lanes.centers[targetLane]
   p.baseLaneOffset=p.coordinatorOffset
@@ -2123,6 +2156,9 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
   end
   record.p.coordinatorFromLane=current
   record.p.coordinatorTargetLane=targetLane
+  record.p.coordinatorTransitionFromOffset=safeNumber(record.p.latOff,
+    record.lanes.centers[current] or record.lanes.centers[targetLane])
+  record.p.coordinatorTransitionTargetOffset=record.lanes.centers[targetLane]
   record.p.coordinatedLane=targetLane
   record.p.coordinatorOffset=record.lanes.centers[targetLane]
   record.p.baseLaneOffset=record.p.coordinatorOffset
@@ -2189,12 +2225,16 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         p.routeProgress=progress;p.routeLocked=true
         p.segIdx=seg or p.segIdx;p.latOff=lateral or p.latOff
         p.projectionLost=false
-        if p.coordinatorFromLane and
+        if p.coordinatorTransitionTargetOffset~=nil and
             math.abs((lateral or p.latOff or 0)-
-              safeNumber(p.coordinatorOffset,0))<0.30 then
+              safeNumber(p.coordinatorTransitionTargetOffset,
+                p.coordinatorOffset or 0))<0.30 then
           p.coordinatorFromLane=nil
+          p.coordinatorTransitionFromOffset=nil
+          p.coordinatorTransitionTargetOffset=nil
+          p.racingPlanTimer=0
         end
-        local lanes=coordinatorLaneGeometry(p.segIdx,car)
+        local lanes=coordinatorLaneGeometry(p.segIdx,car,progress)
         if p.coordinatedLane~=nil then
           p.coordinatedLane=clamp(p.coordinatedLane,1,lanes.count)
           p.homeLane=clamp(p.homeLane or p.coordinatedLane,1,lanes.count)
@@ -2224,7 +2264,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local progress,lateral,seg=routeProjection(car,1,true,nil,
           math.max(0,safeNumber(car.speedMs)),dt)
         if progress~=nil then
-          local lanes=coordinatorLaneGeometry(seg or 1,car)
+          local lanes=coordinatorLaneGeometry(seg or 1,car,progress)
           local lane,best=1,math.huge
           for n=1,lanes.count do
             local error=math.abs(lanes.centers[n]-(lateral or 0))
@@ -2549,9 +2589,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             safeNumber(rec.car.aabbSize and rec.car.aabbSize.x,2.0)*0.5)
           local otherHalf=math.max(0.75,
             safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
-          local lateralOverlap=math.abs(
-            safeNumber(other.p.latOff)-safeNumber(p.latOff))<
-            ownHalf+otherHalf+0.35
+          local lateralOverlap=coordinatorLateralOverlap(
+            rec,other,safeNumber(p.coordinatorOffset,p.latOff or 0))
           -- A transient footprint overlap during a managed pass must not
           -- revoke the distinct lane reservations of the two cars.
           local distinctReservedLanes=other.managed and
