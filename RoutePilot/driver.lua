@@ -153,26 +153,28 @@ local function writeRaceAIGrip(carIndex,multiplier)
   -- Keep the legacy call only as a compatibility fallback for older/custom CSP builds.
   if type(physics.setTyresAIMultiplier)=="function" then
     local wheels=type(ac)=="table" and ac.Wheel and ac.Wheel.All or nil
-    local ok,err=pcall(physics.setTyresAIMultiplier,carIndex,wheels,multiplier)
-    if ok then return true,"setTyresAIMultiplier",nil end
+    local ok,result=pcall(physics.setTyresAIMultiplier,carIndex,wheels,multiplier)
+    if ok and result~=false then return true,"setTyresAIMultiplier",nil end
     if type(physics.setExtraAIGrip)~="function" then
-      return false,"setTyresAIMultiplier",tostring(err)
+      return false,"setTyresAIMultiplier",ok and "API_RETURNED_FALSE" or tostring(result)
     end
   end
   if type(physics.setExtraAIGrip)=="function" then
-    local ok,err=pcall(physics.setExtraAIGrip,carIndex,multiplier)
-    if ok then return true,"setExtraAIGrip",nil end
-    return false,"setExtraAIGrip",tostring(err)
+    local ok,result=pcall(physics.setExtraAIGrip,carIndex,multiplier)
+    if ok and result~=false then return true,"setExtraAIGrip",nil end
+    return false,"setExtraAIGrip",ok and "API_RETURNED_FALSE" or tostring(result)
   end
   return false,nil,"NO_SUPPORTED_AI_GRIP_API"
 end
 
 local function applyRaceAIGrip(carIndex,p,resetCounter)
-  if carIndex<0 or p.raceGripApiUnavailable then return false end
+  if carIndex<0 or safeNumber(p.raceGripRetryTimer)>0 then return false end
   local ok,api,err=writeRaceAIGrip(carIndex,RACE_PACE.AI_GRIP_MULTIPLIER)
   if ok then
     p.raceGripApplied=true
     p.raceGripApi=api
+    p.raceGripRetryTimer=0
+    p.raceGripFailureCount=0
     p.raceGripResetCounter=safeNumber(resetCounter)
     if H and H.log then
       H.log("RACE_AI_GRIP id=%d multiplier=%.2f reset=%d api=%s",
@@ -181,10 +183,13 @@ local function applyRaceAIGrip(carIndex,p,resetCounter)
     end
     return true
   end
-  p.raceGripApiUnavailable=true
-  if H and H.log then
-    H.log("RACE_AI_GRIP_UNAVAILABLE id=%d api=%s err=%s",
-      carIndex,tostring(api or "NONE"),tostring(err or "UNKNOWN"))
+  p.raceGripRetryTimer=2.0
+  p.raceGripFailureCount=safeNumber(p.raceGripFailureCount)+1
+  if H and H.log and (p.raceGripFailureCount==1 or
+      p.raceGripFailureCount%5==0) then
+    H.log("RACE_AI_GRIP_RETRY id=%d api=%s retry=%.1f failures=%d err=%s",
+      carIndex,tostring(api or "NONE"),p.raceGripRetryTimer,
+      math.floor(p.raceGripFailureCount),tostring(err or "UNKNOWN"))
   end
   return false
 end
@@ -3031,9 +3036,12 @@ function Driver.update(carIndex, car, dt)
     end
   end
 
+  p.raceGripRetryTimer=math.max(0,
+    safeNumber(p.raceGripRetryTimer)-math.max(0,safeNumber(dt)))
   if (carIndex>0 or p.playerAutopilot) and
-      (not p.raceGripApplied or
-       p.raceGripResetCounter~=safeNumber(car.resetCounter)) then
+      ((not p.raceGripApplied and p.raceGripRetryTimer<=0) or
+       (p.raceGripApplied and
+        p.raceGripResetCounter~=safeNumber(car.resetCounter))) then
     applyRaceAIGrip(carIndex,p,car.resetCounter)
   end
 
