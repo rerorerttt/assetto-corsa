@@ -1389,8 +1389,10 @@ local function filterSteering(p, target, dt)
       end
     end
   end
-  local maxChange=steerRate*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
+  -- Emergency lane changes now follow a curvature-limited planned path.
+  -- Do not multiply steering slew rate: that would reintroduce a sharp
+  -- steering impulse while the vehicle is already moving laterally.
+  local maxChange=steerRate*dt
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
   p.steerRateLimitDemand=requestedChange
@@ -1663,8 +1665,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     local delta=math.abs(transitionTarget-fromOffset)
     local lateralAccel=clamp(
       safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
-    transitionDistance=math.max(22.0,
-      speed*math.sqrt(2.0*delta/lateralAccel)+12.0)
+    transitionDistance=math.max(12.0,
+      speed*math.sqrt(6.0*delta/lateralAccel)+8.0)
     transitionProfile={
       fromOffset=fromOffset,
       toOffset=transitionTarget,
@@ -1927,26 +1929,18 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local otherHalf=math.max(0.75,
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
-  local ownSample=Geometry.sample(state.routeGeometry,owner.p.routeProgress)
-  if not ownSample then return true end
-  local _,otherCurrent=relativeToRoute(other.car.position,ownSample)
-  if otherCurrent==nil then return true end
-  local target=otherCurrent
+  -- Both values are lateral offsets in their own spline-local road frame.
+  -- coordinatorLaneGeometry() now derives its centres from the same
+  -- transformed bounds as the path planner, so comparing raw chord offsets
+  -- against projected spline offsets is no longer necessary.
+  local current=safeNumber(other.p.latOff,targetCenter)
+  local target=current
   if other.managed and other.lanes then
     local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
-    local targetOffset=safeNumber(other.lanes.centers[targetLane],otherCurrent)
-    local otherSample=Geometry.sample(state.routeGeometry,other.p.routeProgress)
-    if otherSample then
-      local targetPoint={
-        x=otherSample.x-otherSample.tz*targetOffset,
-        z=otherSample.z+otherSample.tx*targetOffset
-      }
-      local _,projectedTarget=relativeToRoute(targetPoint,ownSample)
-      target=safeNumber(projectedTarget,otherCurrent)
-    end
+    target=safeNumber(other.lanes.centers[targetLane],current)
   end
-  local occupiedMin=math.min(otherCurrent,target)-otherHalf
-  local occupiedMax=math.max(otherCurrent,target)+otherHalf
+  local occupiedMin=math.min(current,target)-otherHalf
+  local occupiedMax=math.max(current,target)+otherHalf
   return targetCenter+ownHalf+0.35>occupiedMin and
     targetCenter-ownHalf-0.35<occupiedMax
 end
