@@ -716,7 +716,7 @@ local function readVehicleDynamics(car, p, dt)
         safeNumber(p.steerResponseSamples)/60.0)
       local samples=math.floor(p.steerResponseSamples)
       if VehicleLearning and p.learningStore and
-          (samples==1 or samples%30==0 or
+          (samples==3 or samples%30==0 or
            math.abs(p.steerCurvaturePerInput-safeNumber(p.steerResponsePersisted))>0.015) then
         local saved=VehicleLearning.save(p,"steer",p.steerCurvaturePerInput)
         if saved then
