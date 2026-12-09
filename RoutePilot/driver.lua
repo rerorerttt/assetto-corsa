@@ -1649,13 +1649,13 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
         return
       end
 
-      local globalNow=RacingLine.sample(fullTrackPlan,p.routeProgress)
+      local globalNow=RacingLine.sample(fullTrackPlan,
+        clamp(p.routeProgress,0,safeNumber(fullTrackPlan.horizon,p.routeProgress)))
       if not globalNow then
-        -- A missing local plan is not proof that the car is already on the
-        -- global line. Continue through the physical merge path below.
-        p.racingPlanExitActive=true
-        p.racingPlanExitStartProgress=p.routeProgress
-        p.racingPlanExitDistance=22.0
+        -- Do not switch to a different path when the shared plan cannot be
+        -- sampled at the current progress. Keep the current fallback and retry.
+        p.racingPlanExitActive=nil
+        p.racingPlanTimer=0.12
         return
       end
 
