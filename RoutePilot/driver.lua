@@ -1839,6 +1839,32 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
     p.trafficAction="CONFLICT_BRAKE"
     p.trafficReason="no_safe_lane_reserved"
   end
+
+  -- A compact group-only trace records the coordinator's actual decision,
+  -- including lane ownership and pass state. It is intentionally absent from
+  -- solo runs and rate-limited per car to avoid flooding the main trace.
+  if state.trafficGroupActive and state.logsEnabled then
+    p.trafficStateLogTimer=safeNumber(p.trafficStateLogTimer)+math.max(0,dt)
+    if p.trafficStateLogTimer>=0.50 then
+      p.trafficStateLogTimer=p.trafficStateLogTimer-0.50
+      if p.trafficStateLogTimer>0.50 then p.trafficStateLogTimer=0 end
+      H.log("TRAFFIC_GROUP_STATE id=%d speed=%.2f target=%.2f progress=%.1f lane=%d/%d home=%d target_lane=%d action=%s reason=%s leader=%d gap=%.1f pass_target=%d offset=%.2f target_offset=%.2f slip_deg=%.1f yaw=%.3f steer=%.3f",
+        carIndex,safeNumber(speed),safeNumber(targetSpeed),
+        safeNumber(p.routeProgress),math.floor(safeNumber(p.coordinatedLane,0)),
+        math.floor(safeNumber(p.coordinatorLaneCount,0)),
+        math.floor(safeNumber(p.homeLane,0)),
+        math.floor(safeNumber(p.coordinatorTargetLane,0)),
+        tostring(p.trafficAction or "UNKNOWN"),
+        tostring(p.trafficReason or "UNKNOWN"),
+        math.floor(safeNumber(p.trafficLeaderIndex,-1)),
+        safeNumber(p.trafficGap,-1),
+        math.floor(safeNumber(p.passTargetIndex,-1)),
+        safeNumber(p.coordinatorOffset),
+        safeNumber(p.trafficTargetOffset),
+        math.deg(safeNumber(p.slipAngle)),
+        safeNumber(p.yawRate),safeNumber(p.steer))
+    end
+  end
   return targetSpeed
 end
 
