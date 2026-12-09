@@ -1493,6 +1493,7 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
   -- issued an explicit conflict hold.
   return p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
+    p.coordinatorFromLane~=nil or
     safeNumber(p.coordinatorChangeT)>0.15 or
     p.coordinatorConflictSpeed~=nil
 end
@@ -1582,6 +1583,7 @@ end
 local function updateRacingPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
   if p.offTrackRecovering then
+    p.racingPlanExitActive=nil
     p.racingPlan=nil
     p.racingPlanGlobal=false
     p.racingPlanBlocked=false
@@ -1591,6 +1593,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
   if p.emergencyEscape then
+    p.racingPlanExitActive=nil
     p.racingPlan=nil
     p.racingPlanGlobal=false
     p.racingPlanBlocked=false
@@ -1600,6 +1603,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
   if not state.routeGeometry or p.routeProgress==nil then
+    p.racingPlanExitActive=nil
     p.racingPlan=nil
     p.racingPlanGlobal=false
     p.racingPlanBlocked=false
@@ -1609,45 +1613,177 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
 
-  -- In clear air, use a cached, full-lap optimized racing line. When any car
-  -- is close, return to the coordinator's reserved lane and local traffic plan.
+  local previousWasGlobal=p.racingPlanGlobal==true
+  local previousMode=p.racingPlanMode
   local trafficNear=hasNearbyRaceTraffic(carIndex,car,p,dt)
+  local brakeAccel=clamp(
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+  local v=math.max(0,speed)
+  local horizon=clamp(
+    math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),
+    CFG.PLAN_HORIZON,135.0)
+
+  local function activateFullTrackPlan(fullTrackPlan)
+    if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then
+      p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
+    end
+    p.racingPlan=fullTrackPlan
+    p.racingPlanStartProgress=0.0
+    p.racingPlanGlobal=true
+    p.racingPlanMode="OPEN_FULL_TRACK"
+    p.racingPlanTargetOffset=nil
+    p.racingPlanTimer=0.5
+    p.racingPlanBlocked=false
+    p.racingPlanBlockedDistance=nil
+    p.racingPlanExitActive=nil
+  end
+
+  -- Return to the shared fastest line through a physical transition too.
+  -- Replacing a lane plan with the full-lap plan in one frame can create the
+  -- same lateral target jump as entering a reserved lane.
   if not trafficNear then
     local fullTrackPlan=getFullTrackRacingLine(car,p)
     if fullTrackPlan then
-      if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then
-        p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
+      if previousWasGlobal or not p.racingPlan then
+        activateFullTrackPlan(fullTrackPlan)
+        return
       end
-      p.racingPlan=fullTrackPlan
-      p.racingPlanStartProgress=0.0
-      p.racingPlanGlobal=true
-      p.racingPlanMode="OPEN_FULL_TRACK"
-      p.racingPlanTargetOffset=nil
-      p.racingPlanTimer=0.5
-      p.racingPlanBlocked=false
-      p.racingPlanBlockedDistance=nil
+
+      local globalNow=RacingLine.sample(fullTrackPlan,p.routeProgress)
+      if not globalNow then
+        activateFullTrackPlan(fullTrackPlan)
+        return
+      end
+
+      if not p.racingPlanExitActive then
+        local lateralDelta=math.abs(
+          safeNumber(p.latOff,globalNow.offset)-globalNow.offset)
+        if lateralDelta<=0.30 then
+          activateFullTrackPlan(fullTrackPlan)
+          return
+        end
+        local transitionAccel=clamp(
+          safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
+        p.racingPlanExitActive=true
+        p.racingPlanExitStartProgress=p.routeProgress
+        p.racingPlanExitDistance=math.max(22.0,
+          v*math.sqrt(6.0*lateralDelta/transitionAccel)+12.0)
+      end
+
+      local lateralError=math.abs(
+        safeNumber(p.latOff,globalNow.offset)-globalNow.offset)
+      if lateralError<=0.30 then
+        activateFullTrackPlan(fullTrackPlan)
+        return
+      end
+
+      local travelled=math.max(0,routeGap(
+        safeNumber(p.racingPlanExitStartProgress,p.routeProgress),
+        p.routeProgress))
+      local totalDistance=math.max(22.0,
+        safeNumber(p.racingPlanExitDistance,22.0))
+      local remaining=totalDistance-travelled
+      if remaining<12.0 then
+        -- Keep the transition alive if tyre slip or steering saturation means
+        -- the car has not physically reached the target by the planned end.
+        remaining=math.max(22.0,v*0.55+12.0)
+        totalDistance=travelled+remaining
+        p.racingPlanExitDistance=totalDistance
+      end
+
+      p.racingPlanTimer=math.max(0,
+        safeNumber(p.racingPlanTimer)-math.max(0,dt))
+      if previousMode=="MERGE_TO_OPEN" and p.racingPlanTimer>0 then
+        return
+      end
+
+      local planLength=math.min(30000.0,math.max(35.0,horizon))
+      local requestedStep=7.5
+      local count=math.max(3,math.floor(
+        planLength/math.max(6.0,requestedStep)+0.5))
+      local step=planLength/count
+      local targetOffsets={}
+      local fallbackOffset=globalNow.offset
+      for i=0,count do
+        local target=RacingLine.sample(fullTrackPlan,p.routeProgress+i*step)
+        if target and type(target.offset)=="number" then
+          fallbackOffset=target.offset
+        end
+        targetOffsets[i+1]=fallbackOffset
+      end
+
+      local mergePlan,mergeFailure=RacingLine.plan(
+        state.routeGeometry,Geometry.sample,p.routeProgress,car,
+        routeBoundsAtSample,safeNumber(p.latOff,globalNow.offset),
+        globalNow.offset,targetOffsets,horizon,requestedStep,
+        nil,0.0,remaining,
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+          RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
+
+      if mergePlan then
+        if mergePlan~=p.racingPlan then
+          p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
+        end
+        p.racingPlan=mergePlan
+        p.racingPlanStartProgress=p.routeProgress
+        p.racingPlanGlobal=false
+        p.racingPlanMode="MERGE_TO_OPEN"
+        p.racingPlanTargetOffset=globalNow.offset
+        p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
+        p.racingPlanBlocked=false
+        p.racingPlanBlockedDistance=nil
+        p.racingPlanTrafficBlocked=false
+        p.racingPlanTrafficBlockedDistance=nil
+      else
+        -- A failed merge search is not a blocked road. Keep following the
+        -- last validated lane plan and retry from the next physical sample.
+        p.racingPlanTimer=0.12
+        p.racingPlanBlocked=false
+        p.racingPlanFailure=nil
+        if H and H.log and p.racingPlanLastMergeFailure~=mergeFailure then
+          H.log("RACE_LINE_MERGE_RETRY id=%d cause=%s",
+            carIndex,tostring(mergeFailure or "NO_PLAN"))
+        end
+        p.racingPlanLastMergeFailure=mergeFailure or "NO_PLAN"
+      end
       return
     end
+  else
+    p.racingPlanExitActive=nil
   end
+
   p.racingPlanGlobal=false
 
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- The coordinator supplies a discrete lane centre for every managed car.
-  -- The trajectory planner smooths the transition but does not choose lanes.
+  -- The coordinator supplies a discrete lane centre. A plan must not jump to
+  -- that lane by clipping its first station: preserve the current physical
+  -- offset and transition inside the full road corridor first.
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
+  local currentOffset=safeNumber(p.latOff,base)
+  if p.coordinatorFromLane==nil and
+      (previousWasGlobal or previousMode=="MERGE_TO_OPEN") and
+      math.abs(base-currentOffset)>0.30 then
+    -- Also cover the first switch caused by a no-slot conflict hold, where
+    -- the coordinator has not issued a discrete PASS/YIELD move.
+    p.coordinatorFromLane=p.coordinatedLane or -1
+  end
+  local laneTransition=p.coordinatorFromLane~=nil and
+    math.abs(base-currentOffset)>0.30
+  if p.coordinatorFromLane~=nil and not laneTransition then
+    p.coordinatorFromLane=nil
+  end
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="LANE_OPTIMIZED"
-  -- Traffic reservations select a lane, not a point-by-point path. Keep the
-  -- optimizer active inside that reserved lane so it can connect linked bends
-  -- with a safe diagonal chord instead of tracing every spline kink.
+  local mode=laneTransition and "LANE_TRANSITION" or "LANE_OPTIMIZED"
+
   if p.racingPlanTimer>0 and p.racingPlanMode==mode and
       p.racingPlanTargetOffset~=nil and
       math.abs(p.racingPlanTargetOffset-base)<0.05 then
     return
   end
+
   local function reservedLaneBounds(sample)
     local roadLeft,roadRight=routeBoundsAtSample(sample)
     local width=math.max(0.1,roadRight-roadLeft)
@@ -1669,49 +1805,50 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
   end
 
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
-  local v=math.max(0,speed)
-  local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
+  local planBounds=laneTransition and routeBoundsAtSample or reservedLaneBounds
+  local fixedOffset=nil
+  local transitionDistance=nil
+  if laneTransition then
+    local lateralDelta=math.abs(base-currentOffset)
+    local transitionAccel=clamp(
+      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
+    -- Smoothstep has a peak lateral acceleration of 6*delta/D². Build D
+    -- from the actual speed and a conservative fraction of measured grip.
+    transitionDistance=math.max(22.0,
+      v*math.sqrt(6.0*lateralDelta/transitionAccel)+12.0)
+    fixedOffset=base
+  end
+
   local planFailure=nil
-  -- Traffic is deliberately not fed into the geometric racing-line optimizer.
-  -- Following, passing and collision reservations have one owner below:
-  -- updateTrafficControl(). A blocked obstacle grid must never turn a valid
-  -- following situation into a planner NO_PATH hard stop.
+  -- Traffic remains outside the geometric optimizer. Following, passing and
+  -- collision reservations still have one owner below: updateTrafficControl().
   local previousPlan=p.racingPlanMode==mode and p.racingPlan or nil
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- The lane centre is the preferred starting point; the optimizer may use
-  -- the full safe width of this reserved slot to connect linked corners.
-  local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
-    safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
-    previousPlan,previousAdvance,22.0,
+    state.routeGeometry,Geometry.sample,p.routeProgress,car,planBounds,
+    safeNumber(p.latOff,base),base,fixedOffset,horizon,7.5,
+    previousPlan,previousAdvance,transitionDistance,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
       RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
 
-  -- A failed dynamic-programming search is not proof that the road is blocked.
-  -- The controller falls back to the recorded route spline and the lane target
-  -- is clamped to the full-body safe corridor in calculateSteering().
+  -- An ordinary optimizer failure is not proof that the road is blocked.
+  -- The controller falls back to the recorded route spline; only NO_FIT is
+  -- allowed to become a stationary safety stop.
   local originalFailure=planFailure or (not nextPlan and "NO_PLAN" or nil)
   local fallbackKind=nil
   if not nextPlan then
-    -- The spline follower below is the deterministic fallback. An optimiser
-    -- search failure is not evidence that the road is blocked and must never
-    -- command a stationary car on a verified route.
     fallbackKind="ROUTE_SPLINE"
     planFailure=planFailure or originalFailure or "NO_PLAN"
   end
 
-  if nextPlan ~= p.racingPlan then
-    p.racingPlanGeneration = (p.racingPlanGeneration or 0) + 1
+  if nextPlan~=p.racingPlan then
+    p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
   end
   p.racingPlan=nextPlan
   p.racingPlanStartProgress=p.routeProgress
   p.racingPlanGlobal=false
-  -- Search failure falls back to the recorded route spline. Only NO_FIT means
-  -- the vehicle physically cannot fit the immediate corridor and may stop.
   p.racingPlanBlocked=nextPlan==nil and planFailure=="NO_FIT"
   p.racingPlanFailure=p.racingPlanBlocked and
     (planFailure or originalFailure or "NO_SAFE_PATH") or nil
@@ -1739,8 +1876,6 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   p.racingPlanMode=mode
   p.racingPlanTargetOffset=base
-  -- Keep the plan's origin close enough to the car that the preview point
-  -- remains inside the sampled horizon even at extreme speed.
   p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
   if p.racingPlan then
     p.racingPlanCurvature=safeNumber(p.racingPlan.curvature[2])
