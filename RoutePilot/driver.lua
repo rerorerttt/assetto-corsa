@@ -1487,11 +1487,10 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
+  -- A group uses its coordinator-owned lane continuously, not only during
+  -- the instant of an overtake. Otherwise every car returns to the same
+  -- full-width model racing line and silently abandons its lane reservation.
+  -- Solo mode retains the original full-track optimized path.
   return state.trafficGroupActive == true or
     p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
