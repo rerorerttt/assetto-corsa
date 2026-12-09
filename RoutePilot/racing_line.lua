@@ -244,7 +244,12 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local d=(i-1)*step
       local t=clamp(d/math.max(22.0,safe(fixedTransitionDistance,22.0)),0,1)
       t=t*t*(3.0-2.0*t)
-      local desired=initial+(safe(fixedOffset,initial)-initial)*t
+      -- A numeric target preserves the existing fixed-lane API. An indexed
+      -- target series lets a returning car merge back onto a curved global
+      -- racing line without snapping to its offset at the first station.
+      local targetOffset=type(fixedOffset)=="table" and
+        safe(fixedOffset[i],preferred) or safe(fixedOffset,initial)
+      local desired=initial+(targetOffset-initial)*t
       offsets[i]=clamp(desired,bounds[i][1],bounds[i][2])
     end
   else
