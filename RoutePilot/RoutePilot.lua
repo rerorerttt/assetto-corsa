@@ -81,7 +81,7 @@ if not WIDTH_PRESETS[initialWidthPreset] then initialWidthPreset=2 end
 
 local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
-  followGap=8.0, widthPreset=initialWidthPreset,
+  followGap=12.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
   surfacePointCache={},
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
