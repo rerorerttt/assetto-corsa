@@ -244,7 +244,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local transitionFrom=nil
   local transitionTo=nil
   if fixedOffset==nil and type(transitionProfile)=="table" then
-    transitionDistance=math.max(22.0,safe(transitionProfile.distance,22.0))
+    transitionDistance=math.max(12.0,safe(transitionProfile.distance,12.0))
     transitionEndDistance=math.ceil(transitionDistance/step)*step
     transitionFrom=safe(transitionProfile.fromOffset,initial)
     transitionTo=safe(transitionProfile.toOffset,preferred)
