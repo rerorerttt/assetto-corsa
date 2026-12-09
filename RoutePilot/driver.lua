@@ -1332,6 +1332,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       p.emergencyObstacleIndex=nil
       p.emergencySteerFullLock=false
       p.emergencyUntil=0
+      p.coordinatorFromLane=nil
       p.racingPlan=nil
       p.racingPlanTimer=0
       p.coordinatorTransitionFromOffset=nil
@@ -2233,6 +2234,9 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           p.coordinatedLane=clamp(p.coordinatedLane,1,lanes.count)
           p.homeLane=clamp(p.homeLane or p.coordinatedLane,1,lanes.count)
           p.coordinatorOffset=lanes.centers[p.coordinatedLane]
+          if p.coordinatorTransitionTargetOffset~=nil then
+            p.coordinatorTransitionTargetOffset=p.coordinatorOffset
+          end
           if p.emergencyEscape then
             p.emergencyTargetOffset=p.coordinatorOffset
           end
