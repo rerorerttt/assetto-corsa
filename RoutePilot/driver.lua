@@ -1678,8 +1678,29 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
         local fromLeft=roadLeft+(fromLane-1)*slotWidth
         local fromRight=fromLeft+slotWidth
         local currentOffset=safeNumber(p.latOff,slotLeft)
-        local transitionLeft=math.min(slotLeft,fromLeft,currentOffset)
-        local transitionRight=math.max(slotRight,fromRight,currentOffset)
+        local halfWidth=math.max(0.75,
+          safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
+        local halfLength=math.max(1.5,
+          safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5)
+        local before=Geometry.sample(route,safeNumber(sample and sample.s)-halfLength)
+        local after=Geometry.sample(route,safeNumber(sample and sample.s)+halfLength)
+        local bodyAngle=0
+        if before and after then
+          local hx,hz=after.x-before.x,after.z-before.z
+          local hl=math.sqrt(hx*hx+hz*hz)
+          if hl>0.05 then
+            hx,hz=hx/hl,hz/hl
+            bodyAngle=math.abs(math.atan2(
+              hx*sample.tz-hz*sample.tx,hx*sample.tx+hz*sample.tz))
+          end
+        end
+        -- RacingLine.plan subtracts this same oriented-body envelope from
+        -- corridor bounds. Expand by it here so the current path itself remains
+        -- a valid starting point during the first samples of the lane change.
+        local bodyEnvelope=halfWidth*math.abs(math.cos(bodyAngle))+
+          halfLength*math.abs(math.sin(bodyAngle))+0.22
+        local transitionLeft=math.min(slotLeft,fromLeft,currentOffset)-bodyEnvelope
+        local transitionRight=math.max(slotRight,fromRight,currentOffset)+bodyEnvelope
         local ahead=safeNumber(sample and sample.s)-
           safeNumber(p.routeProgress)
         if route.loop==true and ahead<0 then ahead=ahead+route.total end
@@ -2239,7 +2260,9 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         p.coordinatorLaneCount=lanes.count
         p.coordinatorChangeT=math.max(0,safeNumber(p.coordinatorChangeT)-dt)
         records[#records+1]={index=index,car=car,p=p,lanes=lanes,
-          speed=speed,accel=clamp(safeNumber(p.accelEstimate,4.0),0.5,18.0),
+          speed=speed,
+          freeTargetSpeed=planTargetSpeed(p,speed),
+          accel=clamp(safeNumber(p.accelEstimate,4.0),0.5,18.0),
           managed=true}
       else
         p.projectionLost=true
@@ -2346,8 +2369,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         if gap>=0 then follower,leader,distance=a,b,gap
         else follower,leader,distance=b,a,-gap end
         local measuredClosing=follower.speed-leader.speed
-        local closing=measuredClosing+
-          math.max(0.0,follower.accel-leader.accel)*0.35
+        local freeSpeedAdvantage=
+          safeNumber(follower.freeTargetSpeed,follower.speed)-
+          safeNumber(leader.freeTargetSpeed,leader.speed)
+        local closing=math.max(measuredClosing+
+          math.max(0.0,follower.accel-leader.accel)*0.35,freeSpeedAdvantage)
         local followerHalf=math.max(1.5,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.z,4.5)*0.5)
         local leaderHalf=math.max(1.5,
@@ -2369,7 +2395,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           distance<math.max(14.0,follower.speed*0.95+5.0) and
           leader.speed<=EMERGENCY_TARGET_MAX_SPEED and
           follower.speed>math.max(2.0,leader.speed+1.0)
-        local passIntent=sameDirection and measuredClosing>0.75 and closing>1.0
+        local passIntent=sameDirection and
+          (measuredClosing>0.75 or freeSpeedAdvantage>1.25) and closing>1.0
         local followerHalfWidth=math.max(0.75,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
         local leaderHalfWidth=math.max(0.75,
