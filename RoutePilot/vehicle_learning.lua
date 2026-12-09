@@ -334,6 +334,14 @@ local function isCapabilityMetric(key)
     string.match(key, "^accel_%d+$") ~= nil
 end
 
+local function minimumSamples(metric)
+  if metric == "brake" then return 2 end
+  if metric == "grip" then return 8 end
+  if metric == "steer" then return 3 end
+  if string.match(metric, "^accel_%d+$") then return 3 end
+  return 1
+end
+
 -- CarSpecs stores the best stable capability observed for a model, not the
 -- latest session's temporary degradation. Group traffic, collisions, tyre
 -- damage and an unstable run can lower live estimates; those values must not
@@ -352,32 +360,42 @@ function VehicleLearning.saveMany(p, updates)
 
   local storage = p.learningStore
   p.learningCounterGate = p.learningCounterGate or {}
+  p.learningPendingMetrics = p.learningPendingMetrics or {}
   local changed = false
+
+  -- Process capability values first so a metric and its sample counter can
+  -- safely arrive together in any table iteration order.
   for key, value in pairs(updates) do
     if isCapabilityMetric(key) then
       local previous = number(tonumber(storage[key]), 0)
       local accepted = previous <= 0 or value >= previous - 0.001
       if key == "steer" and previous > 0 then
         -- Steering response is a calibration, not a monotonic performance
-        -- limit. Keep the existing calibration unless a new clean estimate
-        -- agrees closely enough to be a credible refinement.
-        accepted = math.abs(value - previous) <= math.max(0.003, previous * 0.10)
-        if accepted then value = previous * 0.85 + value * 0.15 end
+        -- limit. Once established, retain it rather than drifting with noise.
+        accepted = math.abs(value - previous) <= math.max(0.003, previous * 0.05)
+        value = previous
       elseif accepted then
         value = math.max(previous, value)
       end
 
       local counter = counterForMetric(key)
       if not accepted then
-        if counter then p.learningCounterGate[counter] = "reject" end
-        return false, "PROFILE_REGRESSION_REJECTED:" .. key
+        if counter then
+          p.learningCounterGate[counter] = "reject"
+          p.learningPendingMetrics[counter] = nil
+        end
+      else
+        if counter then
+          p.learningCounterGate[counter] = "accept"
+          p.learningPendingMetrics[counter] = value
+        end
       end
-      if counter then p.learningCounterGate[counter] = "accept" end
-      if math.abs(value - previous) > 0.000001 then
-        storage[key] = value
-        changed = true
-      end
-    elseif metricForCounter(key) then
+    end
+  end
+
+  for key, value in pairs(updates) do
+    local metric = metricForCounter(key)
+    if metric then
       local gate = p.learningCounterGate[key]
       p.learningCounterGate[key] = nil
       if gate == "reject" then
@@ -389,18 +407,27 @@ function VehicleLearning.saveMany(p, updates)
           storage[key] = nextValue
           changed = true
         end
+
+        local pending = p.learningPendingMetrics[key]
+        if pending ~= nil and nextValue >= minimumSamples(metric) then
+          local oldMetric = number(tonumber(storage[metric]), 0)
+          if pending > oldMetric then
+            storage[metric] = pending
+            changed = true
+          elseif oldMetric <= 0 then
+            storage[metric] = pending
+            changed = true
+          end
+          p.learningPendingMetrics[key] = nil
+        end
       end
-    else
+    elseif not isCapabilityMetric(key) then
       return false, "UNSUPPORTED_PROFILE_CHANNEL:" .. key
     end
   end
 
   if changed then p.learningDirty = true end
   return true
-end
-
-function VehicleLearning.save(p, key, value)
-  return VehicleLearning.saveMany(p, {[key] = value})
 end
 
 function VehicleLearning.flush(p)
