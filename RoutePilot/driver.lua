@@ -2261,7 +2261,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         p.coordinatorChangeT=math.max(0,safeNumber(p.coordinatorChangeT)-dt)
         records[#records+1]={index=index,car=car,p=p,lanes=lanes,
           speed=speed,
-          freeTargetSpeed=planTargetSpeed(p,speed),
+          freeTargetSpeed=safeNumber(p.freeRaceTargetSpeed,speed),
           accel=clamp(safeNumber(p.accelEstimate,4.0),0.5,18.0),
           managed=true}
       else
@@ -3165,6 +3165,10 @@ function Driver.update(carIndex, car, dt)
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  -- Store the unconstrained track pace before follow/pass arbitration. The
+  -- next coordinator pass uses this value to recognise a faster car whose
+  -- actual speed is currently being held down by following distance.
+  p.freeRaceTargetSpeed=targetSpeed
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end
