@@ -1486,15 +1486,12 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
+  -- A speed cap is not a lane reservation. Keep the full-width racing line
+  -- unless the coordinator has actually committed this car to a pass, yield,
+  -- return, or emergency lane transition.
   return p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
-    safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil
+    safeNumber(p.coordinatorChangeT)>0.15
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -1629,6 +1626,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       return
     end
   end
+  local previousPlan=p.racingPlan
+  local previousWasGlobal=p.racingPlanGlobal==true
+  local previousPlanStart=p.racingPlanStartProgress
   p.racingPlanGlobal=false
 
   local bl,br=H.boundsAt(p.segIdx)
@@ -1666,6 +1666,31 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     local slotWidth=width/laneCount
     local slotLeft=roadLeft+(lane-1)*slotWidth
     local slotRight=slotLeft+slotWidth
+
+    -- During a committed lane change, keep the old and target slots available
+    -- near the car, then progressively narrow the corridor to the target slot.
+    -- Include the current position because free-air racing lines are not
+    -- required to sit on the coordinator's dormant home-lane centre.
+    local fromLane=p.coordinatorFromLane
+    if fromLane~=nil then
+      fromLane=clamp(math.floor(safeNumber(fromLane,lane)),1,laneCount)
+      if fromLane~=lane then
+        local fromLeft=roadLeft+(fromLane-1)*slotWidth
+        local fromRight=fromLeft+slotWidth
+        local currentOffset=safeNumber(p.latOff,slotLeft)
+        local transitionLeft=math.min(slotLeft,fromLeft,currentOffset)
+        local transitionRight=math.max(slotRight,fromRight,currentOffset)
+        local ahead=safeNumber(sample and sample.s)-
+          safeNumber(p.routeProgress)
+        if route.loop==true and ahead<0 then ahead=ahead+route.total end
+        ahead=math.max(0,safeNumber(ahead))
+        local transitionDistance=clamp(math.max(28.0,speed*1.75),28.0,80.0)
+        local t=clamp(ahead/transitionDistance,0,1)
+        t=t*t*(3.0-2.0*t)
+        slotLeft=lerp(transitionLeft,slotLeft,t)
+        slotRight=lerp(transitionRight,slotRight,t)
+      end
+    end
     return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
   end
 
@@ -1677,9 +1702,17 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- Following, passing and collision reservations have one owner below:
   -- updateTrafficControl(). A blocked obstacle grid must never turn a valid
   -- following situation into a planner NO_PATH hard stop.
-  local previousPlan=p.racingPlanMode==mode and p.racingPlan or nil
-  local previousAdvance=previousPlan and p.racingPlanStartProgress and
-    math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
+  -- Reuse the path that was active before the mode switch as a warm start.
+  -- For a full-track plan, its distance origin is the route start; for a local
+  -- pass plan, advance from that plan's own origin.
+  local previousAdvance=0
+  if previousPlan then
+    if previousWasGlobal then
+      previousAdvance=math.max(0,safeNumber(p.routeProgress))
+    elseif previousPlanStart~=nil then
+      previousAdvance=math.max(0,routeGap(previousPlanStart,p.routeProgress))
+    end
+  end
   local nextPlan
   -- The lane centre is the preferred starting point; the optimizer may use
   -- the full safe width of this reserved slot to connect linked corners.
@@ -2312,7 +2345,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local follower,leader,distance
         if gap>=0 then follower,leader,distance=a,b,gap
         else follower,leader,distance=b,a,-gap end
-        local closing=follower.speed-leader.speed+
+        local measuredClosing=follower.speed-leader.speed
+        local closing=measuredClosing+
           math.max(0.0,follower.accel-leader.accel)*0.35
         local followerHalf=math.max(1.5,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.z,4.5)*0.5)
@@ -2329,6 +2363,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local trigger=followerHalf+leaderHalf+
           math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
         local sameDirection=coordinatorSameDirection(follower,leader)
+        -- Proximity alone is not an overtake request. A same-direction pass
+        -- starts only when the following car is actually gaining on the leader.
+        local emergencyCandidate=sameDirection and distance>0.0 and
+          distance<math.max(14.0,follower.speed*0.95+5.0) and
+          leader.speed<=EMERGENCY_TARGET_MAX_SPEED and
+          follower.speed>math.max(2.0,leader.speed+1.0)
+        local passIntent=sameDirection and measuredClosing>0.75 and closing>1.0
         local followerHalfWidth=math.max(0.75,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
         local leaderHalfWidth=math.max(0.75,
@@ -2358,7 +2399,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local conflictDistance=sameDirection and distance<trigger or
+        local conflictDistance=
+          (sameDirection and ((passIntent and distance<trigger) or emergencyCandidate)) or
           (not sameDirection and math.abs(gap)<math.max(5.0,
             (follower.speed+leader.speed)*1.5+5.0))
         if sameLane and conflictDistance and
@@ -2367,12 +2409,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           local lane=follower.p.coordinatedLane
           local moved=false
           -- Emergency sidestep is reserved for a genuinely stopped/crawling
-          -- vehicle ahead. A merely slower moving car is handled by normal
-          -- pass/follow logic; relative speed alone must never trigger escape.
-          local emergencyCandidate=sameDirection and
-            distance>0.0 and
-            distance<math.max(14.0,follower.speed*0.95+5.0) and
-            leader.speed<=EMERGENCY_TARGET_MAX_SPEED
+          -- vehicle ahead that the following car is actually approaching.
           if not sameDirection then
             -- Head-on conflict: exactly one managed car gets the escape lane.
             -- The other car is held at zero speed until lateral clearance exists.
@@ -2571,7 +2608,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local dangerDistance=math.max(14.0,rec.speed*0.95+5.0)
       local emergencyDanger=nearestGap~=nil and
         nearestGap<dangerDistance and
-        nearestSpeed<=EMERGENCY_TARGET_MAX_SPEED
+        nearestSpeed<=EMERGENCY_TARGET_MAX_SPEED and
+        rec.speed>math.max(2.0,nearestSpeed+1.0)
       if emergencyDanger then
         local candidates={}
         for lane=1,rec.lanes.count do
