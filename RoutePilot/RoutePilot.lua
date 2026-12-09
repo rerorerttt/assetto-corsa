@@ -51,7 +51,7 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
   showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true,
-  racePerfProbeEnabled=true, widthPreset=2,
+  widthPreset=2,
   boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
 }
 local uiPreferences = uiPreferenceDefaults
@@ -92,7 +92,6 @@ local state = {
   nodes={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
   logsEnabled=uiPreferences.logsEnabled==true,
-  racePerfProbeEnabled=uiPreferences.racePerfProbeEnabled~=false,
   activeTrackTag=nil, endTeleportCooldown={},
 
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
@@ -101,58 +100,6 @@ local state = {
   armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
--- Independent race-performance probe. It never writes to routepilot_trace.txt
--- and never participates in control calculations.
-local racePerfLogger=nil
-local racePerfFlushAt=0
-local function createRacePerfLogger()
-  if racePerfLogger or not Logger or type(Logger.new)~="function" then
-    return racePerfLogger~=nil
-  end
-  local ok,result=pcall(function()
-    local l=Logger.new("race_perf_probe.txt",40000)
-    local path=l:init()
-    if not path then error("probe log path unavailable") end
-    return l
-  end)
-  if ok then
-    racePerfLogger=result
-    pcall(racePerfLogger.log,racePerfLogger,
-      "RACE_PERF_PROBE_BEGIN build=1.21 base=1.20 controls=COAST_FIRST_SPEED_CONTROL")
-    pcall(racePerfLogger.flush,racePerfLogger)
-  end
-  return racePerfLogger~=nil
-end
-local function writeRacePerfLog(fmt,...)
-  if not state.racePerfProbeEnabled then return end
-  if not racePerfLogger and not createRacePerfLogger() then return end
-  pcall(racePerfLogger.log,racePerfLogger,fmt,...)
-  local now=0
-  local ok,sim=pcall(ac.getSim)
-  if ok and sim then now=tonumber(sim.gameTime) or 0 end
-  if now-racePerfFlushAt>=1.0 then
-    racePerfFlushAt=now
-    pcall(racePerfLogger.flush,racePerfLogger)
-  end
-end
-local function setRacePerfProbeEnabled(enabled)
-  enabled=enabled==true
-  if state.racePerfProbeEnabled==enabled then return end
-  state.racePerfProbeEnabled=enabled
-  uiPreferences.racePerfProbeEnabled=enabled
-  racePerfFlushAt=0
-  if not enabled then
-    -- Discard pending probe lines and release the logger. The existing file is
-    -- left untouched; no further writes occur until the probe is re-enabled.
-    if racePerfLogger then
-      racePerfLogger.lines={}
-      racePerfLogger.dirty=false
-      racePerfLogger=nil
-    end
-    return
-  end
-  writeRacePerfLog("RACE_PERF_PROBE_RESUMED")
-end
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
   state.arrowCornerGroupsMetrics=nil
@@ -163,7 +110,7 @@ local function createLogger()
     return logger~=nil
   end
   local ok, result = pcall(function()
-    local l=Logger.new("routepilot_trace.txt",6000)
+    local l=Logger.new("routepilot_trace.txt",30000)
     l:init()
     return l
   end)
@@ -1172,7 +1119,6 @@ local function ensureDriver()
     findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
     getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
     teleportHome=teleportHomeRace, log=writeLog,
-    racePerfLog=writeRacePerfLog,
   }
   if not RaceController.isReady() then
     local ok,reason=RaceController.start(CFG,raceContext(),helpers)
@@ -2619,16 +2565,6 @@ function windowMain(dt)
           "Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика." or
           "Логирование отключено: запись в файл, снимки телеметрии и расчёты подробной диагностики остановлены.")
         ui.separator()
-        local probeLabel=state.racePerfProbeEnabled and
-          "Отключить race_perf_probe.txt" or "Включить race_perf_probe.txt"
-        if stateButton(probeLabel,vec2(ui.availableSpaceX(),28),
-            not state.racePerfProbeEnabled) then
-          setRacePerfProbeEnabled(not state.racePerfProbeEnabled)
-        end
-        ui.text(state.racePerfProbeEnabled and
-          "Отдельный высокочастотный файл race_perf_probe.txt включён. Общие логи управляются независимо." or
-          "Запись race_perf_probe.txt остановлена. routepilot_trace.txt и остальные логи не затронуты.")
-        ui.separator()
         ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
         if stateButton("Логи руля",vec2(ui.availableSpaceX(),28),state.steeringDiagnostics) then
           state.steeringDiagnostics=not state.steeringDiagnostics
@@ -2684,9 +2620,6 @@ if ac.onRelease then
     if state.logsEnabled and logger and logger.shutdown then
       pcall(logger.shutdown,logger,"RoutePilot released")
     end
-    if state.racePerfProbeEnabled and racePerfLogger and racePerfLogger.shutdown then
-      pcall(racePerfLogger.shutdown,racePerfLogger,"RoutePilot released")
-    end
   end)
 end
 state.activeTrackTag=getTrackTag()
@@ -2694,9 +2627,4 @@ loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
 writeLog("ROUTEPILOT 1.0.0 MODULAR_MODES INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
-if state.racePerfProbeEnabled then
-  createRacePerfLogger()
-  writeRacePerfLog("SESSION track=%s points=%d loop=%s cars_expected=single_car_first",
-    getTrackTag(),#state.nodes,tostring(state.loopRoute))
-end
 flushLog()
