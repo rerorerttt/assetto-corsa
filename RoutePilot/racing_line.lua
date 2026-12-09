@@ -110,7 +110,7 @@ end
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
     fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,
-    straightAnchor,trackAnalysis)
+    straightAnchor,trackAnalysis,preferredHalfWidth)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
@@ -126,6 +126,12 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local blockedDistance=nil
   local initial = safe(startOffset, safe(baseOffset, 0))
   local preferred = safe(baseOffset, initial)
+  local laneHalfWidth=math.max(0,safe(preferredHalfWidth,0))
+  local function preferenceCost(value)
+    if laneHalfWidth<=0 then return 0 end
+    local excess=math.max(0,math.abs(value-preferred)-laneHalfWidth)
+    return excess*excess*18.0
+  end
 
   for i = 0, count do
     local d = i * step
@@ -350,7 +356,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         local clearance=math.min(off1-bounds[2][1],bounds[2][2]-off1)
         local cost=(off1-off0)^2*0.12+
           0.00008/math.max(0.12,clearance+0.12)+
-          stabilityCost(2,off1)
+          stabilityCost(2,off1)+preferenceCost(off1)
         firstLayer[#firstLayer+1]={a=1,b=j,cost=cost,prev=nil}
       end
     end
@@ -396,7 +402,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           local cost=node.cost+segmentTime*14.0+k*k*2500.0+
             second*second*0.65+slope*slope*0.12+extraLength*0.20+
             0.00008/math.max(0.12,clearance+0.12)+
-            stabilityCost(station+1,offC)
+            stabilityCost(station+1,offC)+preferenceCost(offC)
           local key=node.b*100+c
           local existing=bestByPair[key]
           if not existing or cost<existing.cost then
@@ -589,9 +595,13 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     return nil
   end
   local loop=plan.loop==true
-  local count=loop and plan.count-1 or plan.count
-  if count<2 then return nil end
-  local spacing=math.max(0.1,safe(plan.spacing,6.0))
+  local planLength=loop and
+    math.max(0.1,safe(plan.loopDistance,plan.horizon)) or
+    math.max(0.1,safe(plan.horizon))
+  local requestedSpacing=math.min(2.5,math.max(1.0,safe(plan.spacing,6.0)))
+  local count=loop and math.max(2,math.ceil(planLength/requestedSpacing)) or
+    math.max(2,math.ceil(planLength/requestedSpacing)+1)
+  local spacing=loop and planLength/count or planLength/(count-1)
   local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
   local lateralLimit=totalGrip*0.95
   -- Do not plan at the absolute measured brake limit: hold a small reserve
@@ -614,23 +624,47 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     if loop then return ((index-1)%count)+1 end
     return clamp(index,1,count)
   end
+  local function analysisIndexAt(distance)
+    if not trackAnalysis or not trackAnalysis.spacing or
+        not trackAnalysis.count then return nil end
+    local routeDistance=distance
+    if trackAnalysis.loop then
+      local total=math.max(0.1,safe(trackAnalysis.total,planLength))
+      routeDistance=((routeDistance%total)+total)%total
+    else
+      routeDistance=clamp(routeDistance,0,math.max(0.1,safe(trackAnalysis.total,planLength)))
+    end
+    local index=math.floor(routeDistance/math.max(0.1,trackAnalysis.spacing))+1
+    if trackAnalysis.loop then
+      return ((index-1)%trackAnalysis.count)+1
+    end
+    return clamp(index,1,trackAnalysis.count)
+  end
   local smooth={}
   for i=1,count do
-    local weighted,weightSum=0,0
-    -- Smooth curvature magnitude, not signed curvature. Signed averaging
-    -- would let an S-bend cancel itself and erase the very pair of corners
-    -- whose combined braking demand must be planned as one linked section.
+    local distance=(i-1)*spacing
+    local center=RacingLine.sample(plan,distance)
+    local raw=math.abs(safe(center and center.k))
+    local weighted,weightSum,windowMax=0,0,0
+    -- Sample the actual interpolated path, not only the sparse optimizer nodes.
+    -- Keep an 80% local peak floor so a short Hermite curvature spike cannot
+    -- disappear inside the old 7-point moving average.
     for delta=-3,3 do
       local j=sampleIndex(i+delta)
+      local sampleDistance=(j-1)*spacing
+      local sample=RacingLine.sample(plan,sampleDistance)
+      local k=math.abs(safe(sample and sample.k))
       local weight=4-math.abs(delta)
-      weighted=weighted+math.abs(safe(plan.curvature[j]))*weight
+      weighted=weighted+k*weight
       weightSum=weightSum+weight
+      windowMax=math.max(windowMax,k)
     end
-    local k=weighted/math.max(1,weightSum)
+    local k=math.max(weighted/math.max(1,weightSum),windowMax*0.80)
     if k<0.0015 then k=0 end
 
-    local semantic=trackAnalysis and trackAnalysis.kind and
-      trackAnalysis.kind[i] or nil
+    local semantic=nil
+    local analysisIndex=analysisIndexAt(distance)
+    if analysisIndex then semantic=trackAnalysis.kind[analysisIndex] end
     if not semantic then
       semantic=k<0.0030 and "STRAIGHT" or
         (k<0.0080 and "SWEEP" or
@@ -638,11 +672,11 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     end
 
     smooth[i]=k
-    profile.rawCurvature[i]=math.abs(safe(plan.curvature[i]))
+    profile.rawCurvature[i]=raw
     profile.curvature[i]=k
     profile.section[i]=semantic
-    profile.sectionId[i]=trackAnalysis and trackAnalysis.sectionId and
-      trackAnalysis.sectionId[i] or i
+    profile.sectionId[i]=analysisIndex and trackAnalysis.sectionId and
+      trackAnalysis.sectionId[analysisIndex] or i
     -- The optimized racing path supplies the actual lateral demand. The
     -- semantic route section explains the shape, but never overrides physics:
     -- a gentle bend only reduces speed when v²·curvature requires it.
