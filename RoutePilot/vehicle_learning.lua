@@ -318,14 +318,37 @@ function VehicleLearning.saveMany(p, updates)
     end
   end
   local storage = p.learningStore
-  for key, value in pairs(updates) do
-    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
-      local previous = math.max(0, number(tonumber(storage[key]), 0))
-      if value <= previous then value = previous + 1 end
-    end
-    storage[key] = value
+  local changed = false
+  local function bestOnly(key)
+    return key == "brake" or key == "grip" or key == "steer_rate" or
+      key == "wheelspin_start" or string.match(key, "^accel_%d+$") ~= nil
   end
-  p.learningDirty = true
+  for key, value in pairs(updates) do
+    local previous = number(tonumber(storage[key]), nil)
+    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
+      local count = math.max(0, number(previous, 0))
+      local nextCount = math.max(count, value)
+      if nextCount ~= previous then storage[key] = nextCount; changed = true end
+    elseif key == "steer" then
+      -- Steering response is a calibration, not a capability score. Once a
+      -- profile has enough samples, a later noisy session must not rewrite it.
+      local samples = math.max(0, number(tonumber(storage.steer_n), 0))
+      if samples < 3 and (previous == nil or previous <= 0) then
+        storage[key] = value
+        changed = true
+      end
+    elseif bestOnly(key) then
+      -- Persist only improvements. Runtime estimates may adapt downward for
+      -- the current session, but one bad race can never degrade CarSpecs.
+      if previous == nil or value > previous then
+        storage[key] = value
+        changed = true
+      end
+    else
+      if previous ~= value then storage[key] = value; changed = true end
+    end
+  end
+  if changed then p.learningDirty = true end
   return true
 end
 
