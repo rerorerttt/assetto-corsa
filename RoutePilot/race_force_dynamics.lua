@@ -234,7 +234,7 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   -- rear forces are opposite and their net lateral impulse is zero.
   local yawActual = finite(p.yawRateFiltered) and p.yawRateFiltered or
     (p.vehicleDynamicsValid and -number(p.measuredYawRate) or number(p.yawRate))
-  local yawTarget = routeSpeed * curvature +
+  local yawTarget = math.max(0.0, routeSpeed) * curvature +
     clamp(headingError * HEADING_RATE_GAIN, -4.0, 4.0)
   local yawAccel = clamp((yawTarget - yawActual) * YAW_RATE_GAIN,
     -MAX_YAW_ACCEL, MAX_YAW_ACCEL)
