@@ -98,10 +98,6 @@ local function eligible(car, p, dt)
     return false, "no_valid_speed_plan"
   end
   if number(car.gear, 1) < 0 then return false, "reverse_gear" end
-  local localVelocity = car.localVelocity
-  if localVelocity and number(localVelocity.z) < -1.0 then
-    return false, "reverse_motion"
-  end
   return true
 end
 
@@ -226,11 +222,28 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   local speed = math.max(0, number(car.speedMs))
   local targetSpeed = clamp(number(p.targetSpeed), 0.0, 120.0)
   local engineAccel = estimateEngineAcceleration(car, p, dt)
+  local localVelocity = car.localVelocity
+  local signedLongitudinalSpeed = localVelocity and
+    number(localVelocity.z, speed) or speed
+
+  -- If the car is pointed more than 90° away from its route, its local
+  -- forward axis faces against the route. Keep the force controller active
+  -- through a spin and request speed along the route, not along the bonnet.
+  -- Hysteresis prevents direction flapping while the car is crossing 90°.
+  local directionSign = number(p.forceDynamicsDirectionSign, 1)
+  local headingError = math.abs(number(p.headingError))
+  if headingError > math.rad(105.0) then
+    directionSign = -1
+  elseif headingError < math.rad(75.0) then
+    directionSign = 1
+  end
+  p.forceDynamicsDirectionSign = directionSign
+  local signedTargetSpeed = targetSpeed * directionSign
 
   -- The planner remains the speed envelope. RoutePilot keeps full throttle;
   -- CSP supplies the missing positive or negative acceleration to track it.
   local requestedNetAccel = clamp(
-    (targetSpeed - speed) * SPEED_ERROR_GAIN,
+    (signedTargetSpeed - signedLongitudinalSpeed) * SPEED_ERROR_GAIN,
     -MAX_NET_DECEL, MAX_NET_ACCEL)
   local externalLongAccel = clamp(
     requestedNetAccel - engineAccel,
