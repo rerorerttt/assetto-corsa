@@ -40,8 +40,8 @@ local OFFTRACK_TIME = 10.0
 local STEER_DEAD   = 0.002  -- suppress only sub-resolution steering noise
 local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for stopped/crawling leaders
 
--- Race-only pace envelope; geometry and full-car boundary checks stay intact.
--- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
+-- Race-only virtual F1 envelope. Geometry and full-car boundary checks stay intact.
+-- All vehicle limits are fixed; CarSpecs and self-learning are not used.
 local RACE_PACE = {
   AI_GRIP_MULTIPLIER = 1.50,
   AI_GRIP_RESET = 1.20,
@@ -56,9 +56,6 @@ local RACE_PACE = {
   LOOKAHEAD_SPEED = 0.85,
   LOOKAHEAD_MIN = 14.0,
   LOOKAHEAD_MAX = 105.0,
-  STABLE_GRIP_LEARN_RATE = 0.014,
-  SLIP_GRIP_DROP_PER_SECOND = 0.80,
-  SLIP_GRIP_CONFIRM_TIME = 0.25,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
   -- longitudinal slip is clearly beyond the useful traction window.
   TC_SLIP_START = 0.35,
@@ -255,21 +252,13 @@ local function newPersonality(carIndex, car)
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge,
-    -- Begin with the configured nominal braking value, not an optimistic
-    -- common 1.20x guess. The first valid brake event learns this car's limit.
     brakeAccelEstimate = 65.0,
-    brakeConfidence = 0.0, brakeLearningSamples = 0,
-    brakeLearningWindow = nil, brakeWindowLatched = false,
     accelEstimate = 55.0,
     steerCurvaturePerInput = 1.0 / math.max(1.0,safeNumber(CFG.CURVATURE_STEER_GAIN,4.5)),
     steerResponseSamples = 0, steerResponseConfidence = 0.0,
     steerRateCapability = safeNumber(CFG.STEER_RATE,4.5),
-    steerRateLearningSamples = 0,
     oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     wheelspinSlipStart = RACE_PACE.TC_SLIP_START,
-    wheelspinLearningSamples = 0,
-    -- Start from a neutral physical prior, then learn toward the measured
-    -- AI-grip-adjusted limit from clean cornering and confirmed tyre slip.
     lateralAccelLimit = 50.0,
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
@@ -426,7 +415,7 @@ local function ensureRaceSpeedProfile(p,plan)
     p.raceSpeedProfileAnalysis~=state.trackAnalysis
   if rebuild then
     local profile=RacingLine.buildSpeedProfile(
-      plan,grip,braking,90.0,state.trackAnalysis)
+      plan,grip,braking,100.0,state.trackAnalysis)
     p.raceSpeedProfile=profile
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=grip
@@ -497,7 +486,7 @@ local function planTargetSpeed(p,speed)
       p.speedLimitProfileIndex=index or -1
       p.profileLimitDistance=safeNumber(profileLimitDistance,-1)
       p.profileCornerCurvature=safeNumber(profileCornerCurvature)
-      p.profileCornerSpeed=safeNumber(profileCornerSpeed,90.0)
+      p.profileCornerSpeed=safeNumber(profileCornerSpeed,100.0)
       p.profileCornerIndex=profileCornerIndex or -1
       if profileSpeed<target then
         target=profileSpeed
@@ -791,7 +780,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.forcePathValid=true
   p.pathFeedForwardCurvature=pathCurvature
   p.continuousPathCurvature=continuousCurvature
-  p.forcePathCurvature=continuousCurvature
+  p.forcePathCurvature=pathCurvature
   p.forcePathHeadingError=pathHeadingError
 
   -- Predict lateral drift over the preview time and steer back before the
@@ -1114,11 +1103,7 @@ local function getFullTrackRacingLine(car,p)
   -- RacingLine.plan reads only the vehicle footprint from the car object.
   -- Use an immutable model reference instead of retaining a live car handle.
   local modelCar={aabbSize={x=width,z=length}}
-  -- Freeze planner limits at this model's first build. Subsequent learning
-  -- in an individual car cannot cause the shared model plan to be rebuilt.
-  -- The model's plan must not inherit a temporarily depressed estimate from
-  -- whichever grid slot happened to request it first. All same-model cars
-  -- therefore start from the same nominal AI grip/braking envelope.
+  -- One deterministic F1-class envelope is shared by every vehicle model.
   local nominalGrip=math.min(55.0,math.max(CFG.MAX_LATERAL_ACCEL,
     RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
   local plannerGrip=clamp(
@@ -1148,8 +1133,7 @@ local function getFullTrackRacingLine(car,p)
   plan.modelId=entry.modelId
   plan.plannerGrip=plannerGrip
   plan.plannerBrake=plannerBrake
-  -- Only geometry is shared by model. A speed envelope is built lazily for
-  -- each car in ensureRaceSpeedProfile(), using that car's measured limits.
+  -- Only geometry is shared by model; the fixed F1 speed envelope is built per car.
   entry.plan=plan
 
   H.log("RACE_TRACK_LINE_BUILT_ONCE model=%s length=%.1f points=%d spacing=%.2f loop=%s width=%.2f length_car=%.2f grip=%.2f straight_locked=%d spline=%s tension=%.2f",
