@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — RoutePilot 1.39 CSP Force Dynamics (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — RoutePilot 1.40 Track-Frame CSP Forces (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -444,8 +444,8 @@ local function readVehicleDynamics(car, p, dt)
   local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
   local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
   local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
-  if p.learningTracked then
-  -- Calibrate the vehicle in clean operating windows. Each accepted sample is
+  if p.learningTracked and not p.forceDynamicsActive then
+  -- Calibrate the vehicle only from unassisted, clean operating windows. Each accepted sample is
   -- tied to the actual control command and measured vehicle response; a single
   -- noisy frame can never redefine a performance limit.
   local previousSpeed=p.previousSpeed
@@ -666,10 +666,6 @@ local function readVehicleDynamics(car, p, dt)
     end
   end
 
-  if VehicleLearning then
-    p.accelEstimate=VehicleLearning.accelerationFor(p,speed)
-  end
-
   -- A compact live report makes it possible to distinguish a loaded profile
   -- from a vehicle which has not yet produced valid samples.
   p.learningStatusTimer=safeNumber(p.learningStatusTimer)+math.max(0,dt)
@@ -741,7 +737,13 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccelLimit=grip
   end -- p.learningTracked
 
-  if VehicleLearning and p.learningStore and p.learningDirty then
+  -- Keep the speed-band prior current even while sample collection is paused.
+  if VehicleLearning then
+    p.accelEstimate=VehicleLearning.accelerationFor(p,speed)
+  end
+
+  if VehicleLearning and p.learningStore and p.learningDirty and
+      not p.forceDynamicsActive then
     p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
     if p.learningFlushTimer>=1.0 then
       p.learningFlushTimer=p.learningFlushTimer-1.0
@@ -995,6 +997,7 @@ local function safeCorridorForPreview(route, progress, ahead, car, fx, fz)
 end
 
 local function calculateSteering(car, p, speed, fx, fz, dt)
+  p.forcePathValid = false
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route then
@@ -1156,6 +1159,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     pursuitCurvature*0.35
   p.pathHeadingError=pathHeadingError
   p.pathLateralError=pathLateralError
+  p.forcePathTangentX=pathTx
+  p.forcePathTangentZ=pathTz
+  p.forcePathLateralError=pathLateralError
+  p.forcePathValid=true
   p.pathFeedForwardCurvature=pathCurvature
   p.continuousPathCurvature=continuousCurvature
 
@@ -3129,7 +3136,7 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
 
-  -- Experimental 1.39 CSP force controller: Race Mode only. When the track
+  -- 1.40 CSP force controller: Race Mode only. When the track
   -- permits physics writes, keep the engine at full throttle and let CSP
   -- supply longitudinal braking/boost plus predictive anti-spin torque.
   -- If CSP disallows forces or the route is in recovery, retain v1.38 pedals.
