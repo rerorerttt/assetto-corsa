@@ -116,7 +116,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
-  local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
+  local lateralGrip=clamp(safe(lateralAccelLimit,50.0),6.0,55.0)
   local length = math.min(30000.0, math.max(35.0, horizon or 95.0))
   local requestedStep = math.max(6.0, spacing or 6.0)
   local divisions=clamp(math.floor(safe(candidateDivisions,6)),3,6)
@@ -592,11 +592,11 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
   local count=loop and plan.count-1 or plan.count
   if count<2 then return nil end
   local spacing=math.max(0.1,safe(plan.spacing,6.0))
-  local totalGrip=clamp(safe(lateralGrip,12.0),5.0,20.0)
+  local totalGrip=clamp(safe(lateralGrip,50.0),5.0,55.0)
   local lateralLimit=totalGrip*0.95
   -- Do not plan at the absolute measured brake limit: hold a small reserve
   -- for load transfer, surface changes and measurement noise.
-  local braking=clamp(safe(brakeAccel,8.5)*0.94,3.5,22.0)
+  local braking=clamp(safe(brakeAccel,65.0)*0.94,3.5,65.0)
   local top=clamp(safe(maxSpeed,90.0),20.0,100.0)
   local profile={
     speed={},curvature={},rawCurvature={},section={},sectionId={},localCurveSpeed={},
@@ -657,11 +657,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
   -- requests full power below the ceiling and the car's physics determines
   -- the actual acceleration rate.
   local function availableBrake(index)
-    local speed=profile.speed[index]
-    local lateralDemand=speed*speed*profile.curvature[index]
-    local remaining=math.sqrt(math.max(0,
-      totalGrip*totalGrip-lateralDemand*lateralDemand))
-    return math.max(1.0,math.min(braking,remaining))
+    -- CSP supplies longitudinal and lateral forces independently. Do not
+    -- shrink the braking envelope by a tyre-only friction-circle estimate.
+    return braking
   end
   local function backwardPass()
     if loop then
