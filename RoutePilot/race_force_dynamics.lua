@@ -1,20 +1,17 @@
--- RoutePilot 1.39: Race Mode CSP force dynamics.
--- This module is intentionally used only by driver.lua (Race Mode).
--- physics.addForce is an impulse-style API: force vectors are scaled by dt.
--- CSP documents that using it invalidates the current lap.
+-- RoutePilot 1.40: Race Mode CSP track-frame force dynamics.
+-- All virtual acceleration is resolved against the active racing trajectory,
+-- never against the car's bonnet/side axes. This module is Race-only.
+-- physics.addForce follows Armageddon's proven convention: local application
+-- point, world-space impulse (mass * acceleration * dt).
 local ForceDynamics = {}
 
-local G = 9.80665
-local MAX_NET_ACCEL = 22.0
-local MAX_NET_DECEL = 24.0
-local MAX_EXTERNAL_ACCEL = 32.0
+local MAX_NET_ACCEL = 30.0
+local MAX_NET_DECEL = 38.0
+local MAX_EXTERNAL_ACCEL = 46.0
+local MAX_TRACK_CORRECTION_ACCEL = 28.0
 local SPEED_ERROR_GAIN = 3.0
-local BODY_SLIP_START = math.rad(15.0)
-local BODY_SLIP_FULL = math.rad(42.0)
-local REAR_SLIP_START = math.rad(20.0)
-local REAR_SLIP_FULL = math.rad(45.0)
-local MAX_YAW_ACCEL = 8.0
-local MAX_SIDE_ACCEL = 5.0
+local TRACK_POSITION_GAIN = 3.2
+local TRACK_VELOCITY_GAIN = 2.8
 local LOG_INTERVAL = 0.50
 local PERMISSION_RECHECK = 0.75
 
@@ -36,8 +33,10 @@ local function clamp(value, lo, hi)
   return math.max(lo, math.min(hi, value))
 end
 
-local function lerp(a, b, t)
-  return a + (b - a) * t
+local function normalize2(x, z)
+  local length = math.sqrt(x * x + z * z)
+  if length < 0.00001 then return 0, 1 end
+  return x / length, z / length
 end
 
 local function logLine(log, format, ...)
@@ -52,8 +51,7 @@ local function physicsPermission(dt)
     return permissionCache, permissionReason
   end
 
-  -- Same permission gate as Armageddon's canWritePhysicsChanges():
-  -- an editable CSP physics API must exist, then consult physics.allowed().
+  -- Mirror Armageddon's physics-write permission check.
   if type(physics) ~= "table" or
       type(physics.setCarRestrictor) ~= "function" or
       type(physics.addForce) ~= "function" then
@@ -73,30 +71,13 @@ local function physicsPermission(dt)
   return permissionCache, permissionReason
 end
 
--- Match Armageddon's proven physics.addForce call convention:
--- application point is local to the car, but force vector is WORLD-space.
--- Convert local longitudinal/lateral/up components through the live car basis.
-local function addBodyForce(carIndex, car, position, localX, localY, localZ)
-  local look, side, up = car and car.look, car and car.side, car and car.up
-  if not look or not side or not up then
-    return false, "car_world_axes_unavailable"
-  end
-  local worldForce = vec3(
-    number(side.x) * localX + number(up.x) * localY + number(look.x) * localZ,
-    number(side.y) * localX + number(up.y) * localY + number(look.y) * localZ,
-    number(side.z) * localX + number(up.z) * localY + number(look.z) * localZ)
-  local ok, err = pcall(physics.addForce,
-    carIndex, position, true, worldForce, false, -1)
-  if not ok then return false, tostring(err) end
-  return true
-end
-
 local function resetFrameState(p)
+  if not p then return end
   p.forceDynamicsActive = false
   p.forceDynamicsLongAccel = 0
   p.forceDynamicsSideAccel = 0
-  p.forceDynamicsYawAccel = 0
-  p.forceDynamicsYawRisk = 0
+  p.forceDynamicsRouteSpeed = 0
+  p.forceDynamicsLateralSpeed = 0
 end
 
 local function eligible(car, p, dt)
@@ -104,117 +85,38 @@ local function eligible(car, p, dt)
     return false, "inactive"
   end
   if p.projectionLost then return false, "route_projection_lost" end
-  if p.offTrackRecovering then return false, "offtrack_recovery" end
-  if p.racingPlanBlocked then return false, "racing_plan_blocked" end
+  if p.forcePathValid ~= true then return false, "no_current_path_frame" end
   if not p.routeLocked or not finite(p.targetSpeed) then
     return false, "no_valid_speed_plan"
+  end
+  if not finite(p.forcePathTangentX) or
+      not finite(p.forcePathTangentZ) then
+    return false, "path_tangent_unavailable"
   end
   if number(car.gear, 1) < 0 then return false, "reverse_gear" end
   return true
 end
 
-local function estimateEngineAcceleration(car, p, dt)
-  local fallback = clamp(number(p.accelEstimate, 4.0), 0.5, 18.0)
-  local measured = car.acceleration and car.acceleration.z
-  if not p.forceDynamicsActive or not finite(measured) then
-    p.forceDynamicsEngineAccel = p.forceDynamicsEngineAccel or fallback
-    return clamp(number(p.forceDynamicsEngineAccel, fallback), 0.0, 18.0)
-  end
-
-  -- CSP reports acceleration in G. Subtract the previous frame's applied
-  -- longitudinal force so this estimate tracks engine output, not our own
-  -- virtual brake/accelerator.
-  local rawEngine = measured * G - number(p.forceDynamicsLongAccel)
-  if not finite(rawEngine) or rawEngine < -3.0 or rawEngine > 20.0 then
-    return clamp(number(p.forceDynamicsEngineAccel, fallback), 0.0, 18.0)
-  end
-
-  local previous = number(p.forceDynamicsEngineAccel, fallback)
-  local alpha = clamp(dt / (0.35 + dt), 0.02, 0.14)
-  p.forceDynamicsEngineAccel = lerp(previous, clamp(rawEngine, 0.0, 18.0), alpha)
-  return p.forceDynamicsEngineAccel
-end
-
-local function calculateYawCorrection(car, p, mass, dt)
-  local speed = math.max(0, number(car.speedMs))
-  if speed < 3.0 then return 0, 0, 0 end
-
-  -- Race driver's yaw signal uses the route convention. CSP localAngularVelocity.y
-  -- has the opposite sign; driver.lua already converts it into yawRateFiltered.
-  local curvature = number(p.steerCurvature, number(p.pathCurvature))
-  local yawTarget = curvature * speed
-  local yawActual = number(p.yawRateFiltered, number(p.yawRate))
-  local yawError = yawTarget - yawActual
-
-  local bodySlip = math.abs(number(p.slipAngle))
-  local rearSlip = math.rad(math.abs(number(p.rearTireSlipDeg)))
-  local bodyRisk = clamp(
-    (bodySlip - BODY_SLIP_START) /
-      math.max(0.01, BODY_SLIP_FULL - BODY_SLIP_START), 0, 1)
-  local rearRisk = clamp(
-    (rearSlip - REAR_SLIP_START) /
-      math.max(0.01, REAR_SLIP_FULL - REAR_SLIP_START), 0, 1) * 0.75
-  local yawThreshold = 1.15 + math.abs(yawTarget) * 0.70
-  local yawRisk = clamp((math.abs(yawError) - yawThreshold) / 2.4, 0, 1)
-  local risk = math.max(bodyRisk, rearRisk, yawRisk,
-    clamp(number(p.oversteerRisk) * 0.70, 0, 1))
-
-  if risk < 0.08 then return yawError, risk, 0 end
-
-  local yawAccelRoute = clamp(yawError * 3.4, -MAX_YAW_ACCEL, MAX_YAW_ACCEL) * risk
-  local aabb = car.aabbSize
-  local width = clamp(math.abs(number(aabb and aabb.x, 1.9)), 1.2, 2.8)
-  local length = clamp(math.abs(number(aabb and aabb.z, 4.5)), 3.0, 6.0)
-  local inertia = mass * clamp((length * length + width * width) / 12.0 * 0.75,
-    0.8, 3.2)
-  local wheelbase = number(p.measuredWheelbase)
-  if wheelbase < 1.8 or wheelbase > 3.8 then
-    wheelbase = clamp(length * 0.62, 2.0, 3.4)
-  end
-
-  -- Convert route-positive angular acceleration into a force couple.
-  -- With CSP's local axes, front Fx < 0 and rear Fx > 0 create route-positive
-  -- yaw correction because CSP localAngularVelocity.y has the opposite sign.
-  local yawImpulse = inertia * yawAccelRoute * dt / wheelbase
-  local yawImpulseLimit = mass * 4.5 * dt
-  yawImpulse = clamp(yawImpulse, -yawImpulseLimit, yawImpulseLimit)
-  if math.abs(yawImpulse) < 0.01 then yawImpulse = 0 end
-  p.forceDynamicsYawAccel = yawAccelRoute
-  p.forceDynamicsYawRisk = risk
-  return yawError, risk, yawImpulse, wheelbase
-end
-
-local function calculateSideCorrection(car, p, mass, dt, risk)
-  if risk <= 0.12 then return 0, 0 end
-  local velocity = car.localVelocity
-  if not velocity then return 0, 0 end
-
-  local longitudinal = number(velocity.z)
-  if longitudinal < 3.0 then return 0, 0 end
-  local lateral = number(velocity.x)
-  local slip = math.atan(lateral / math.max(0.5, longitudinal))
-  if math.abs(slip) < math.rad(25.0) then return 0, 0 end
-
-  -- Keep a controlled residual slip angle; remove only the excess sideways
-  -- velocity once the body has entered a genuine high-angle instability.
-  local targetSlip = clamp(slip, -math.rad(14.0), math.rad(14.0))
-  local targetLateral = math.tan(targetSlip) * longitudinal
-  local sideAccel = clamp((targetLateral - lateral) * 0.38,
-    -MAX_SIDE_ACCEL, MAX_SIDE_ACCEL) * risk
-  return sideAccel, mass * sideAccel * dt
+-- Armageddon uses the same flags: local application point, world-space force.
+-- The input vector is an impulse, so it is already multiplied by dt.
+local function addWorldImpulse(carIndex, impulse)
+  local ok, err = pcall(physics.addForce,
+    carIndex, vec3(0, 0, 0), true, impulse, false, -1)
+  if not ok then return false, tostring(err) end
+  return true
 end
 
 function ForceDynamics.update(carIndex, car, p, dt, log)
   dt = clamp(number(dt), 0, 0.05)
   if dt <= 0 then return false end
 
-  local allowed, reason = physicsPermission(dt)
+  local allowed, permissionWhy = physicsPermission(dt)
   if not allowed then
     resetFrameState(p)
     if p and not p.forceDynamicsDisabledLogged then
       p.forceDynamicsDisabledLogged = true
       logLine(log, "RACE_FORCE_DISABLED id=%d reason=%s",
-        carIndex, tostring(reason))
+        carIndex, tostring(permissionWhy))
     end
     return false
   end
@@ -227,14 +129,9 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
       logLine(log, "RACE_FORCE_WAIT id=%d reason=%s",
         carIndex, tostring(skipReason))
     end
-    if p then p.forceDynamicsWasActive = false end
     return false
   end
   p.forceDynamicsSkipReason = nil
-
-  p.forceDynamicsYawAccel = 0
-  p.forceDynamicsYawRisk = 0
-  p.forceDynamicsSideAccel = 0
 
   if not p.forceDynamicsAwake then
     if type(physics.awakeCar) == "function" then
@@ -243,108 +140,89 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
     p.forceDynamicsAwake = true
   end
 
-  local mass = clamp(number(car.mass, 1300.0), 300.0, 3500.0)
-  local speed = math.max(0, number(car.speedMs))
-  local targetSpeed = clamp(number(p.targetSpeed), 0.0, 120.0)
-  local engineAccel = estimateEngineAcceleration(car, p, dt)
-  local localVelocity = car.localVelocity
-  local signedLongitudinalSpeed = localVelocity and
-    number(localVelocity.z, speed) or speed
+  local tangentX, tangentZ =
+    normalize2(p.forcePathTangentX, p.forcePathTangentZ)
+  -- The driver uses this same left-normal convention for pathLateralError:
+  -- n = (-tangentZ, tangentX). Positive error means the car is left of path.
+  local normalX, normalZ = -tangentZ, tangentX
 
-  -- If the car is pointed more than 90° away from its route, its local
-  -- forward axis faces against the route. Keep the force controller active
-  -- through a spin and request speed along the route, not along the bonnet.
-  -- Hysteresis prevents direction flapping while the car is crossing 90°.
-  local directionSign = number(p.forceDynamicsDirectionSign, 1)
-  local headingError = math.abs(number(p.headingError))
-  if headingError > math.rad(105.0) then
-    directionSign = -1
-  elseif headingError < math.rad(75.0) then
-    directionSign = 1
-  end
-  p.forceDynamicsDirectionSign = directionSign
-  local signedTargetSpeed = targetSpeed * directionSign
-
-  -- The planner remains the speed envelope. RoutePilot keeps full throttle;
-  -- CSP supplies the missing positive or negative acceleration to track it.
-  local requestedNetAccel = clamp(
-    (signedTargetSpeed - signedLongitudinalSpeed) * SPEED_ERROR_GAIN,
-    -MAX_NET_DECEL, MAX_NET_ACCEL)
-  local externalLongAccel = clamp(
-    requestedNetAccel - engineAccel,
-    -MAX_EXTERNAL_ACCEL, MAX_EXTERNAL_ACCEL)
-  local longImpulse = mass * externalLongAccel * dt
-  local impulseLimit = mass * MAX_EXTERNAL_ACCEL * dt
-  longImpulse = clamp(longImpulse, -impulseLimit, impulseLimit)
-
-  local yawError, yawRisk, yawImpulse, wheelbase =
-    calculateYawCorrection(car, p, mass, dt)
-  local sideAccel, sideImpulse =
-    calculateSideCorrection(car, p, mass, dt, yawRisk)
-
-  local ok, err = addBodyForce(carIndex, car, vec3(0, 0, 0),
-    0, 0, longImpulse)
-  if not ok then
+  local velocity = car.velocity
+  if not velocity then
     resetFrameState(p)
-    p.forceDynamicsWasActive = false
-    if not p.forceDynamicsErrorLogged then
-      p.forceDynamicsErrorLogged = true
-      logLine(log, "RACE_FORCE_ERROR id=%d stage=longitudinal err=%s",
-        carIndex, tostring(err))
+    if p.forceDynamicsSkipReason ~= "world_velocity_unavailable" then
+      p.forceDynamicsSkipReason = "world_velocity_unavailable"
+      logLine(log, "RACE_FORCE_WAIT id=%d reason=world_velocity_unavailable",
+        carIndex)
     end
     return false
   end
 
-  if math.abs(sideImpulse) > 0.01 then
-    ok, err = addBodyForce(carIndex, car, vec3(0, 0, 0),
-      sideImpulse, 0, 0)
-    if not ok then
-      p.forceDynamicsLongAccel = externalLongAccel
-      p.forceDynamicsActive = true
-      p.forceDynamicsWasActive = true
-      p.gasDemand, p.gas, p.brake = 1.0, 1.0, 0.0
-      logLine(log, "RACE_FORCE_PARTIAL id=%d stage=lateral err=%s",
-        carIndex, tostring(err))
-      return true
-    end
-  end
+  local vx, vz = number(velocity.x), number(velocity.z)
+  local routeSpeed = vx * tangentX + vz * tangentZ
+  local lateralSpeed = vx * normalX + vz * normalZ
+  local targetSpeed = clamp(number(p.targetSpeed), 0.0, 120.0)
 
-  if math.abs(yawImpulse) > 0.01 and wheelbase then
-    ok, err = addBodyForce(carIndex, car,
-      vec3(0, 0, wheelbase * 0.5), -yawImpulse, 0, 0)
-    if ok then
-      local rearOK, rearError = addBodyForce(carIndex, car,
-        vec3(0, 0, -wheelbase * 0.5), yawImpulse, 0, 0)
-      if not rearOK then
-        -- Best-effort cancellation if only the front half of the yaw couple
-        -- was accepted by CSP; do not leave a one-sided steering impulse.
-        addBodyForce(carIndex, car, vec3(0, 0, wheelbase * 0.5),
-          yawImpulse, 0, 0)
+  -- The engine's useful acceleration is estimated from the clean per-model
+  -- CarSpecs envelope. Project it into the track frame; this also cancels the
+  -- outward component when the car is temporarily pointed away from the line.
+  local engineAccel = clamp(number(p.accelEstimate, 4.0), 0.0, 14.0)
+  local lookX, lookZ = normalize2(
+    number(car.look and car.look.x), number(car.look and car.look.z))
+  local engineLongAccel = engineAccel * (lookX * tangentX + lookZ * tangentZ)
+  local engineSideAccel = engineAccel * (lookX * normalX + lookZ * normalZ)
+
+  -- Speed control is measured along the route, not along the vehicle body.
+  -- Positive error creates track-forward acceleration; negative error creates
+  -- strong track-aligned braking while the throttle remains fully open.
+  local requestedNetAccel = clamp(
+    (targetSpeed - routeSpeed) * SPEED_ERROR_GAIN,
+    -MAX_NET_DECEL, MAX_NET_ACCEL)
+  local externalLongAccel = clamp(
+    requestedNetAccel - engineLongAccel,
+    -MAX_EXTERNAL_ACCEL, MAX_EXTERNAL_ACCEL)
+
+  -- Closed-loop track keeping: pull toward the current racing-line sample and
+  -- damp lateral motion. This is a route-normal force, not an arbitrary
+  -- steering/yaw impulse. It also cancels the engine's lateral component.
+  local lateralError = number(p.forcePathLateralError)
+  local trackCorrection = -TRACK_POSITION_GAIN * lateralError -
+    TRACK_VELOCITY_GAIN * lateralSpeed
+  local externalSideAccel = clamp(
+    trackCorrection - engineSideAccel,
+    -MAX_TRACK_CORRECTION_ACCEL, MAX_TRACK_CORRECTION_ACCEL)
+
+  local mass = clamp(number(car.mass, 1300.0), 300.0, 3500.0)
+  local impulseX = mass * (tangentX * externalLongAccel +
+    normalX * externalSideAccel) * dt
+  local impulseZ = mass * (tangentZ * externalLongAccel +
+    normalZ * externalSideAccel) * dt
+  local impulse = vec3(impulseX, 0, impulseZ)
+
+  if math.abs(impulseX) > 0.01 or math.abs(impulseZ) > 0.01 then
+    local ok, err = addWorldImpulse(carIndex, impulse)
+    if not ok then
+      resetFrameState(p)
+      if not p.forceDynamicsErrorLogged then
+        p.forceDynamicsErrorLogged = true
+        logLine(log, "RACE_FORCE_ERROR id=%d stage=track_frame err=%s",
+          carIndex, tostring(err))
       end
-      ok, err = rearOK, rearError
-    end
-    if not ok then
-      p.forceDynamicsLongAccel = externalLongAccel
-      p.forceDynamicsActive = true
-      p.forceDynamicsWasActive = true
-      p.gasDemand, p.gas, p.brake = 1.0, 1.0, 0.0
-      logLine(log, "RACE_FORCE_PARTIAL id=%d stage=yaw err=%s",
-        carIndex, tostring(err))
-      return true
+      return false
     end
   end
 
-  p.gasDemand = 1.0
-  p.gas = 1.0
-  p.brake = 0.0
+  -- Do not add a separate yaw couple or body-side impulse here. The steering
+  -- controller already tracks path heading; this force loop only controls the
+  -- route-frame velocity and lateral path error.
+  p.gasDemand, p.gas, p.brake = 1.0, 1.0, 0.0
   p.forceDynamicsActive = true
-  p.forceDynamicsWasActive = true
   p.forceDynamicsLongAccel = externalLongAccel
-  p.forceDynamicsSideAccel = sideAccel
-  p.forceDynamicsYawError = yawError
-  p.forceDynamicsRequestedAccel = requestedNetAccel
-  p.forceDynamicsEngineAccel = engineAccel
+  p.forceDynamicsSideAccel = externalSideAccel
+  p.forceDynamicsRouteSpeed = routeSpeed
+  p.forceDynamicsLateralSpeed = lateralSpeed
   p.forceDynamicsTargetSpeed = targetSpeed
+  p.forceDynamicsPathError = lateralError
+  p.forceDynamicsRequestedAccel = requestedNetAccel
 
   p.forceDynamicsLogTimer = number(p.forceDynamicsLogTimer) + dt
   if p.forceDynamicsLogTimer >= LOG_INTERVAL then
@@ -353,10 +231,9 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
       p.forceDynamicsLogTimer = 0
     end
     logLine(log,
-      "RACE_FORCE car=%d speed=%.2f target=%.2f engine_a=%.2f net_a=%.2f csp_a=%.2f gas=1 brake=0 slip=%.1f yaw_err=%.2f yaw_risk=%.2f yaw_a=%.2f side_a=%.2f",
-      carIndex, speed, targetSpeed, engineAccel, requestedNetAccel,
-      externalLongAccel, math.deg(math.abs(number(p.slipAngle))),
-      yawError, yawRisk, number(p.forceDynamicsYawAccel), sideAccel)
+      "RACE_FORCE car=%d route_v=%.2f target=%.2f engine_a=%.2f net_a=%.2f csp_long=%.2f path_error=%.2f lateral_v=%.2f csp_side=%.2f gas=1 brake=0",
+      carIndex, routeSpeed, targetSpeed, engineAccel, requestedNetAccel,
+      externalLongAccel, lateralError, lateralSpeed, externalSideAccel)
   end
 
   return true
