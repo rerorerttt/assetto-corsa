@@ -17,6 +17,7 @@ local YAW_FILTER_TAU = 0.025
 
 local shared = nil
 local previous = {}
+local previousCount = 0
 
 local function finite(value)
   return type(value) == "number" and value == value and
@@ -189,6 +190,12 @@ function script.update(dt)
   end
 
   local count = clamp(math.floor(safe(shared.count)), 0, MAX_CARS)
+  if count < previousCount then
+    -- A new/shorter Race session can reuse car indices; discard old velocity
+    -- and yaw samples before the same index receives a new route target.
+    previous = {}
+  end
+  previousCount = count
   for carIndex = 0, count - 1 do
     local target = shared.cars[carIndex]
     if target and target.active then
