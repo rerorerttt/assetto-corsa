@@ -2712,6 +2712,7 @@ function Driver.update(carIndex, car, dt)
     p.forcePathLastTargetSpeed=safeNumber(p.targetSpeed,targetSpeed)
     p.forcePathLastSteer=steer
   end
+  if p.forceDynamicsActive then targetSpeed=p.targetSpeed end
 
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
 
