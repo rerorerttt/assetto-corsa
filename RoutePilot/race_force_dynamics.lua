@@ -192,6 +192,19 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   local headingScale = clamp(1.0 - math.abs(headingError) * 0.80,
     0.25, 1.0)
   targetSpeed = math.min(targetSpeed, targetSpeed * headingScale)
+
+  -- A large line deviation, sideways velocity or heading error is itself a
+  -- braking trigger, including on straights where curvature gives no warning.
+  local lineErrorAbs = math.abs(lateralError)
+  local lateralSpeedAbs = math.abs(lateralSpeed)
+  local headingErrorAbs = math.abs(headingError)
+  if lineErrorAbs > 0.8 or lateralSpeedAbs > 3.0 or headingErrorAbs > 0.35 then
+    local recoverySpeed = clamp(50.0 -
+      math.max(0, lineErrorAbs - 0.8) * 8.0 -
+      math.max(0, lateralSpeedAbs - 3.0) * 3.0 -
+      math.max(0, headingErrorAbs - 0.35) * 20.0, 12.0, 50.0)
+    targetSpeed = math.min(targetSpeed, recoverySpeed)
+  end
   p.targetSpeed = targetSpeed
 
   local measuredLong, measuredSide, hasAcceleration =
