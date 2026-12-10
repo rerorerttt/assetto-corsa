@@ -45,7 +45,7 @@ local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for st
 local RACE_PACE = {
   AI_GRIP_MULTIPLIER = 1.50,
   AI_GRIP_RESET = 1.20,
-  INITIAL_LATERAL_ACCEL = 50.0,
+  INITIAL_LATERAL_ACCEL = 55.0,
   CURVE_GRIP_UTILIZATION = 0.95,
   -- Allow up to 1.2 m/s (4.3 km/h) overspeed as coast margin.
   BRAKE_COAST_BAND = 1.20,
@@ -259,7 +259,7 @@ local function newPersonality(carIndex, car)
     steerRateCapability = safeNumber(CFG.STEER_RATE,4.5),
     oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     wheelspinSlipStart = RACE_PACE.TC_SLIP_START,
-    lateralAccelLimit = 50.0,
+    lateralAccelLimit = 55.0,
     previousSpeed = nil, forcePathLastAge = 999.0,
     forcePathLastValid = false, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
@@ -371,7 +371,7 @@ local function readVehicleDynamics(car, p, dt)
   local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
   local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
   -- Fixed F1-class envelope: no sampling, adaptation or CarSpecs persistence.
-  p.lateralAccelLimit = 50.0
+  p.lateralAccelLimit = 55.0
   p.brakeAccelEstimate = 65.0
   p.accelEstimate = 55.0
   p.wheelspinSlipStart = RACE_PACE.TC_SLIP_START
@@ -408,7 +408,7 @@ local function ensureRaceSpeedProfile(p,plan)
   -- limits are not: tyres, wear, temperature, fuel and setup can differ.
   -- Every car uses the same fixed F1-class envelope; rebuild only when
   -- the geometric racing-line plan or track analysis changes.
-  local grip=clamp(safeNumber(p.lateralAccelLimit,50.0),7.5,55.0)
+  local grip=clamp(safeNumber(p.lateralAccelLimit,55.0),7.5,55.0)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,65.0),3.5,65.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
     math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=0.75 or
@@ -1256,7 +1256,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     state.routeGeometry,Geometry.sample,p.routeProgress,car,reservedLaneBounds,
     safeNumber(p.latOff,base),preferredOffset,nil,horizon,7.5,
     previousPlan,previousAdvance,22.0,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*
+    safeNumber(p.lateralAccelLimit,55.0)*
       RACE_PACE.PLANNER_GRIP_SCALE,false,6,false,state.trackAnalysis)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
@@ -2284,7 +2284,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local accelCapability=clamp(
     safeNumber(p.accelEstimate,4.0),0.5,14.0)
   local grip=clamp(
-    safeNumber(p.lateralAccelLimit,50.0),7.5,55.0)
+    safeNumber(p.lateralAccelLimit,55.0),7.5,55.0)
   local pathCurvature=math.abs(safeNumber(p.pathCurvature,
     safeNumber(p.steerCurvature)))
   local lateralDemand=speed*speed*pathCurvature
@@ -2375,7 +2375,7 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
     safeNumber(p.profileCornerCurvature),safeNumber(p.profileCornerSpeed,90.0),
     math.floor(safeNumber(p.profileCornerIndex,-1)),safeNumber(p.speedLimitCurvature),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.lateralAccelLimit,55.0),
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
     safeNumber(p.wheelSlipRatio),safeNumber(p.wheelSlipSpeedDifference),
     safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
@@ -2921,7 +2921,7 @@ function Driver.telemetryLine(i, car, p)
     safeNumber(p.boundarySafeMin), safeNumber(p.boundarySafeMax),
     safeNumber(p.boundaryEnvelope),safeNumber(p.boundaryDeficit),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
-    safeNumber(p.accelEstimate,0),safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.accelEstimate,0),safeNumber(p.lateralAccelLimit,55.0),
     safeNumber(p.stuck),
     p.vehicleDynamicsValid and 1 or 0,
     safeNumber(p.frontAxleSlip), safeNumber(p.rearAxleSlip),
