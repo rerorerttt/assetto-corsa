@@ -218,6 +218,10 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
     return false
   end
 
+  p.forceDynamicsYawAccel = 0
+  p.forceDynamicsYawRisk = 0
+  p.forceDynamicsSideAccel = 0
+
   local mass = clamp(number(car.mass, 1300.0), 300.0, 3500.0)
   local speed = math.max(0, number(car.speedMs))
   local targetSpeed = clamp(number(p.targetSpeed), 0.0, 120.0)
