@@ -15,6 +15,11 @@
 local Driver = {}
 local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
+local okRaceForceDynamics, RaceForceDynamics = pcall(require, "race_force_dynamics")
+if not okRaceForceDynamics or type(RaceForceDynamics) ~= "table" or
+    type(RaceForceDynamics.update) ~= "function" then
+  RaceForceDynamics = nil
+end
 local okTrackAnalysis, TrackAnalysis = pcall(require, "track_analysis")
 if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
     type(TrackAnalysis.build) ~= "function" then
@@ -3123,6 +3128,15 @@ function Driver.update(carIndex, car, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
+
+  -- Experimental 1.39 CSP force controller: Race Mode only. When the track
+  -- permits physics writes, keep the engine at full throttle and let CSP
+  -- supply longitudinal braking/boost plus predictive anti-spin torque.
+  -- If CSP disallows forces or the route is in recovery, retain v1.38 pedals.
+  if RaceForceDynamics then
+    RaceForceDynamics.update(carIndex,car,p,dt,H and H.log or nil)
+  end
+
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
