@@ -20,7 +20,7 @@ if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
     type(TrackAnalysis.build) ~= "function" then
   TrackAnalysis = nil
 end
--- CarSpecs and all per-car self-learning are deliberately disabled in 1.41.
+-- CarSpecs and all per-car self-learning are deliberately disabled in 1.42.
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
