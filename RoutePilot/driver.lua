@@ -26,7 +26,6 @@ if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
   TrackAnalysis = nil
 end
 -- CarSpecs and all per-car self-learning are deliberately disabled in 1.41.
-local VehicleLearning = nil
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -256,7 +255,6 @@ local function newPersonality(carIndex, car)
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge,
-    learningTracked = false,
     -- Begin with the configured nominal braking value, not an optimistic
     -- common 1.20x guess. The first valid brake event learns this car's limit.
     brakeAccelEstimate = 65.0,
@@ -420,8 +418,8 @@ local function ensureRaceSpeedProfile(p,plan)
   -- limits are not: tyres, wear, temperature, fuel and setup can differ.
   -- Keep a per-car envelope and rebuild only after a material change, not
   -- every frame while the adaptive estimates converge.
-  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
-  local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
+  local grip=clamp(safeNumber(p.lateralAccelLimit,50.0),7.5,55.0)
+  local braking=clamp(safeNumber(p.brakeAccelEstimate,65.0),3.5,65.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
     math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=0.75 or
     math.abs(braking-safeNumber(p.raceSpeedProfileBrake,-100.0))>=0.50 or
@@ -456,7 +454,7 @@ local function planTargetSpeed(p,speed)
   -- Use a small reserve below the observed full-pedal limit so braking
   -- starts from the actual measured capability without planning at the cliff.
   local brakeAccel=clamp(
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)*0.94,3.5,22.0)
+    safeNumber(p.brakeAccelEstimate,65.0)*0.94,3.5,65.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   p.speedLimitSource="NONE"
   p.speedLimitDistance=-1
@@ -540,11 +538,11 @@ local function planTargetSpeed(p,speed)
       -- The AI receives extra physics grip. Keep speed planning above the
       -- nominal AI baseline even when a noisy slip sample temporarily lowers
       -- this car's adaptive handling estimate.
-      local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
+      local nominalGrip=math.min(55.0,math.max(CFG.MAX_LATERAL_ACCEL,
         RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
       local plannerGrip=clamp(
-        safeNumber(p.lateralAccelLimit,nominalGrip),7.5,20.0)
-      local lateralLimit=clamp(plannerGrip,7.5,20.0)*
+        safeNumber(p.lateralAccelLimit,nominalGrip),7.5,55.0)
+      local lateralLimit=clamp(plannerGrip,7.5,55.0)*
         RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
@@ -793,6 +791,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.forcePathValid=true
   p.pathFeedForwardCurvature=pathCurvature
   p.continuousPathCurvature=continuousCurvature
+  p.forcePathCurvature=continuousCurvature
+  p.forcePathHeadingError=pathHeadingError
 
   -- Predict lateral drift over the preview time and steer back before the
   -- vehicle footprint reaches a saved boundary.
@@ -1119,12 +1119,12 @@ local function getFullTrackRacingLine(car,p)
   -- The model's plan must not inherit a temporarily depressed estimate from
   -- whichever grid slot happened to request it first. All same-model cars
   -- therefore start from the same nominal AI grip/braking envelope.
-  local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
+  local nominalGrip=math.min(55.0,math.max(CFG.MAX_LATERAL_ACCEL,
     RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
   local plannerGrip=clamp(
     math.max(safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip)*
-      RACE_PACE.PLANNER_GRIP_SCALE,6.0,20.0)
-  local nominalBrake=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),6.0,18.0)
+      RACE_PACE.PLANNER_GRIP_SCALE,6.0,55.0)
+  local nominalBrake=clamp(safeNumber(p.brakeAccelEstimate,65.0),6.0,65.0)
   local plannerBrake=nominalBrake
 
   -- Eight-metre stations bound the one-time full-lap planning cost per model.
@@ -1250,9 +1250,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return math.max(roadLeft,slotLeft),math.min(roadRight,slotRight)
   end
 
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,65.0),2.5,65.0)
   local v=math.max(0,speed)
-  local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
+  local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,450.0)
   local planFailure=nil
   -- Traffic is deliberately not fed into the geometric racing-line optimizer.
   -- Following, passing and collision reservations have one owner below:
@@ -1337,7 +1337,7 @@ end
 
 local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
   local available=math.max(0,gap-math.max(0,safeNumber(state.followGap,8)))
-  local decel=clamp(safeNumber(brakeAccel,CFG.BRAKE_ACCEL),2.5,22.0)
+  local decel=clamp(safeNumber(brakeAccel,65.0),2.5,65.0)
   local reactionTerm=decel*0.45
   local leader=safeNumber(leaderSpeed)
   if leader<0 then
@@ -2297,7 +2297,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local accelCapability=clamp(
     safeNumber(p.accelEstimate,4.0),0.5,14.0)
   local grip=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+    safeNumber(p.lateralAccelLimit,50.0),7.5,55.0)
   local pathCurvature=math.abs(safeNumber(p.pathCurvature,
     safeNumber(p.steerCurvature)))
   local lateralDemand=speed*speed*pathCurvature
@@ -2314,7 +2314,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- soften the pedal response when the car is below its planned target.
   local accelResponse=1.0
   local brakeResponse=clamp(
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)/
+    safeNumber(p.brakeAccelEstimate,65.0)/
       math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.25)
   local gas
   if error>0.20 then
