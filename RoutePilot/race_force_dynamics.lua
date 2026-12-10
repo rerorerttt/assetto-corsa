@@ -69,9 +69,20 @@ local function physicsPermission(dt)
   return permissionCache, permissionReason
 end
 
-local function addBodyForce(carIndex, position, impulse)
+-- Match Armageddon's proven physics.addForce call convention:
+-- application point is local to the car, but force vector is WORLD-space.
+-- Convert local longitudinal/lateral/up components through the live car basis.
+local function addBodyForce(carIndex, car, position, localX, localY, localZ)
+  local look, side, up = car and car.look, car and car.side, car and car.up
+  if not look or not side or not up then
+    return false, "car_world_axes_unavailable"
+  end
+  local worldForce = vec3(
+    number(side.x) * localX + number(up.x) * localY + number(look.x) * localZ,
+    number(side.y) * localX + number(up.y) * localY + number(look.y) * localZ,
+    number(side.z) * localX + number(up.z) * localY + number(look.z) * localZ)
   local ok, err = pcall(physics.addForce,
-    carIndex, position, true, impulse, true, -1)
+    carIndex, position, true, worldForce, false, -1)
   if not ok then return false, tostring(err) end
   return true
 end
@@ -87,9 +98,6 @@ end
 local function eligible(car, p, dt)
   if not car or not p or dt <= 0 or car.isActive == false then
     return false, "inactive"
-  end
-  if car.physicsAvailable == false then
-    return false, "car_physics_unavailable"
   end
   if p.projectionLost then return false, "route_projection_lost" end
   if p.offTrackRecovering then return false, "offtrack_recovery" end
@@ -261,8 +269,8 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   local sideAccel, sideImpulse =
     calculateSideCorrection(car, p, mass, dt, yawRisk)
 
-  local ok, err = addBodyForce(carIndex, vec3(0, 0, 0),
-    vec3(0, 0, longImpulse))
+  local ok, err = addBodyForce(carIndex, car, vec3(0, 0, 0),
+    0, 0, longImpulse)
   if not ok then
     resetFrameState(p)
     p.forceDynamicsWasActive = false
@@ -275,8 +283,8 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   end
 
   if math.abs(sideImpulse) > 0.01 then
-    ok, err = addBodyForce(carIndex, vec3(0, 0, 0),
-      vec3(sideImpulse, 0, 0))
+    ok, err = addBodyForce(carIndex, car, vec3(0, 0, 0),
+      sideImpulse, 0, 0)
     if not ok then
       p.forceDynamicsLongAccel = externalLongAccel
       p.forceDynamicsActive = true
@@ -289,16 +297,16 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   end
 
   if math.abs(yawImpulse) > 0.01 and wheelbase then
-    ok, err = addBodyForce(carIndex,
-      vec3(0, 0, wheelbase * 0.5), vec3(-yawImpulse, 0, 0))
+    ok, err = addBodyForce(carIndex, car,
+      vec3(0, 0, wheelbase * 0.5), -yawImpulse, 0, 0)
     if ok then
-      local rearOK, rearError = addBodyForce(carIndex,
-        vec3(0, 0, -wheelbase * 0.5), vec3(yawImpulse, 0, 0))
+      local rearOK, rearError = addBodyForce(carIndex, car,
+        vec3(0, 0, -wheelbase * 0.5), yawImpulse, 0, 0)
       if not rearOK then
         -- Best-effort cancellation if only the front half of the yaw couple
         -- was accepted by CSP; do not leave a one-sided steering impulse.
-        addBodyForce(carIndex, vec3(0, 0, wheelbase * 0.5),
-          vec3(yawImpulse, 0, 0))
+        addBodyForce(carIndex, car, vec3(0, 0, wheelbase * 0.5),
+          yawImpulse, 0, 0)
       end
       ok, err = rearOK, rearError
     end
