@@ -548,7 +548,7 @@ local function planTargetSpeed(p,speed)
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
-  return math.max(0,target)
+  return clamp(safeNumber(target,100.0),0.0,100.0)
 end
 local function routeBoundsAtSample(sample)
   local count=#state.nodes
