@@ -11,8 +11,8 @@ local MAX_EXTERNAL_LONG = 90.0
 local MAX_NET_LATERAL = 55.0
 local MAX_EXTERNAL_LATERAL = 90.0
 local SPEED_GAIN = 6.0
-local TRACK_POSITION_GAIN = 8.0
-local TRACK_VELOCITY_GAIN = 9.0
+local TRACK_POSITION_GAIN = 18.0
+local TRACK_VELOCITY_GAIN = 12.0
 local YAW_RATE_GAIN = 7.0
 local HEADING_RATE_GAIN = 2.5
 local MAX_YAW_ACCEL = 30.0
@@ -170,6 +170,27 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   local lateralSpeed = vx * normalX + vz * normalZ
   local targetSpeed = clamp(number(p.targetSpeed), 0.0, 100.0)
   local mass = clamp(number(car.mass, 1300.0), 300.0, 3500.0)
+  local curvature = number(p.forcePathCurvature)
+  local lateralError = number(p.forcePathLateralError)
+  local headingError = number(p.forcePathHeadingError)
+
+  -- If the car is displaced or sliding, reserve part of the virtual lateral
+  -- force budget for recovery. The planner therefore brakes before the car
+  -- runs out of authority to both corner and return to the racing line.
+  local correctionDemand = clamp(
+    math.abs(TRACK_POSITION_GAIN * lateralError +
+      TRACK_VELOCITY_GAIN * lateralSpeed),
+    0.0, MAX_NET_LATERAL * 0.75)
+  local availableCurveAccel = math.max(2.0,
+    MAX_NET_LATERAL - correctionDemand)
+  if math.abs(curvature) > 0.0001 then
+    targetSpeed = math.min(targetSpeed,
+      math.sqrt(availableCurveAccel / math.abs(curvature)))
+  end
+  local headingScale = clamp(1.0 - math.abs(headingError) * 0.80,
+    0.25, 1.0)
+  targetSpeed = math.min(targetSpeed, targetSpeed * headingScale)
+  p.targetSpeed = targetSpeed
 
   local measuredLong, measuredSide, hasAcceleration =
     measuredAccelerationInRouteFrame(car, tangentX, tangentZ,
@@ -193,11 +214,11 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   -- acceleration required to follow the racing line. The PD term then
   -- removes lateral position error and lateral velocity. Without this
   -- feed-forward a force controller can push outward on every bend.
-  local curvature = number(p.forcePathCurvature)
-  local lateralError = number(p.forcePathLateralError)
-  local desiredSide = routeSpeed * routeSpeed * curvature -
-    TRACK_POSITION_GAIN * lateralError -
-    TRACK_VELOCITY_GAIN * lateralSpeed
+  local correctionSide = clamp(
+    -TRACK_POSITION_GAIN * lateralError -
+      TRACK_VELOCITY_GAIN * lateralSpeed,
+    -MAX_NET_LATERAL * 0.75, MAX_NET_LATERAL * 0.75)
+  local desiredSide = routeSpeed * routeSpeed * curvature + correctionSide
   desiredSide = clamp(desiredSide, -MAX_NET_LATERAL, MAX_NET_LATERAL)
 
   local externalSide
@@ -211,7 +232,6 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   -- A separate, damped yaw controller prevents the body from rotating into a
   -- spin. Its force couple is symmetric around the chassis centre: front and
   -- rear forces are opposite and their net lateral impulse is zero.
-  local headingError = number(p.forcePathHeadingError)
   local yawActual = finite(p.yawRateFiltered) and p.yawRateFiltered or
     (p.vehicleDynamicsValid and -number(p.measuredYawRate) or number(p.yawRate))
   local yawTarget = routeSpeed * curvature +
