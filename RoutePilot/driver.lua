@@ -444,7 +444,7 @@ local function readVehicleDynamics(car, p, dt)
   local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
   local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
   local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
-  if p.learningTracked and not p.forceDynamicsActive then
+  if p.learningTracked and not p.forceDynamicsSeen then
   -- Calibrate the vehicle only from unassisted, clean operating windows. Each accepted sample is
   -- tied to the actual control command and measured vehicle response; a single
   -- noisy frame can never redefine a performance limit.
@@ -743,7 +743,7 @@ local function readVehicleDynamics(car, p, dt)
   end
 
   if VehicleLearning and p.learningStore and p.learningDirty and
-      not p.forceDynamicsActive then
+      not p.forceDynamicsSeen then
     p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
     if p.learningFlushTimer>=1.0 then
       p.learningFlushTimer=p.learningFlushTimer-1.0
