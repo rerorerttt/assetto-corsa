@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — RoutePilot 1.41 F1 Force Control, No Learning (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — RoutePilot 1.42 Race Rail Lock (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -15,11 +15,6 @@
 local Driver = {}
 local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
-local okRaceForceDynamics, RaceForceDynamics = pcall(require, "race_force_dynamics")
-if not okRaceForceDynamics or type(RaceForceDynamics) ~= "table" or
-    type(RaceForceDynamics.update) ~= "function" then
-  RaceForceDynamics = nil
-end
 local okTrackAnalysis, TrackAnalysis = pcall(require, "track_analysis")
 if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
     type(TrackAnalysis.build) ~= "function" then
@@ -32,6 +27,9 @@ if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
   VehicleDynamics = nil
 end
 local CFG, state, H
+
+local RACE_RAIL_MAX_CARS = 64
+local raceRailWorkerStarted = false
 
 local BOUND_MARGIN = 0.4
 local RESCUE_SPEED = 1.5
@@ -156,8 +154,116 @@ local function applyRaceAIGrip(carIndex, p, resetCounter)
   return false
 end
 
+
+local function createRaceRailShared()
+  if not ac or type(ac.connect) ~= "function" or
+      type(ac.StructItem) ~= "table" or
+      type(ac.StructItem.array) ~= "function" then
+    return nil, "shared_struct_api_missing"
+  end
+  local layout = {
+    ac.StructItem.key("RoutePilot.RaceRailLock.v1"),
+    count = ac.StructItem.uint32(),
+    workerReady = ac.StructItem.boolean(),
+    heartbeat = ac.StructItem.uint32(),
+    cars = ac.StructItem.array(ac.StructItem.struct({
+      active = ac.StructItem.boolean(),
+      anchorX = ac.StructItem.double(),
+      anchorZ = ac.StructItem.double(),
+      tangentX = ac.StructItem.float(),
+      tangentZ = ac.StructItem.float(),
+      curvature = ac.StructItem.float(),
+      mass = ac.StructItem.float(),
+      wheelbase = ac.StructItem.float()
+    }), RACE_RAIL_MAX_CARS)
+  }
+  local ok, shared
+  if ac.SharedNamespace and ac.SharedNamespace.Global ~= nil then
+    ok, shared = pcall(ac.connect, layout, true, ac.SharedNamespace.Global)
+  else
+    ok, shared = pcall(ac.connect, layout, true)
+  end
+  if not ok or not shared then return nil, tostring(shared or "connect_failed") end
+  return shared
+end
+
+local function startRaceRailWorker()
+  if not state.raceRailShared then
+    local shared, reason = createRaceRailShared()
+    if not shared then
+      if H and H.log then H.log("RACE_RAIL_SHARED_FAIL reason=%s", tostring(reason)) end
+      return false
+    end
+    state.raceRailShared = shared
+  end
+
+  if not raceRailWorkerStarted then
+    if not physics or type(physics.startPhysicsWorker) ~= "function" then
+      if H and H.log then H.log("RACE_RAIL_WORKER_FAIL reason=physics_worker_api_missing") end
+      return false
+    end
+    local ok, err = pcall(physics.startPhysicsWorker, "race_rail_worker", {},
+      function(workerError)
+        if workerError then
+          raceRailWorkerStarted = false
+          if H and H.log then
+            H.log("RACE_RAIL_WORKER_ERROR err=%s", tostring(workerError))
+          end
+        end
+      end)
+    if not ok then
+      if H and H.log then H.log("RACE_RAIL_WORKER_FAIL reason=%s", tostring(err)) end
+      return false
+    end
+    raceRailWorkerStarted = true
+    if H and H.log then H.log("RACE_RAIL_WORKER_REQUESTED rate=physics_thread") end
+  end
+  return true
+end
+
+local function publishRaceRailTarget(carIndex, p, car)
+  local shared = state and state.raceRailShared
+  if not shared or carIndex < 0 or carIndex >= RACE_RAIL_MAX_CARS then return false end
+
+  local slot = shared.cars[carIndex]
+  if not slot then return false end
+  slot.active = false
+
+  local valid = p and car and p.forcePathValid == true and
+    p.routeLocked == true and
+    (not p.projectionLost or p.forcePathFallback == true) and
+    type(p.forcePathAnchorX) == "number" and
+    type(p.forcePathAnchorZ) == "number"
+  if valid then
+    local tx, tz = normalize2(safeNumber(p.forcePathTangentX),
+      safeNumber(p.forcePathTangentZ))
+    if tx * tx + tz * tz > 0.5 then
+      slot.anchorX = safeNumber(p.forcePathAnchorX)
+      slot.anchorZ = safeNumber(p.forcePathAnchorZ)
+      slot.tangentX = tx
+      slot.tangentZ = tz
+      slot.curvature = clamp(safeNumber(p.forcePathCurvature), -0.25, 0.25)
+      slot.mass = clamp(safeNumber(car.mass, 1300.0), 300.0, 4000.0)
+      slot.wheelbase = clamp(safeNumber(p.measuredWheelbase,
+        safeNumber(car.aabbSize and car.aabbSize.z, 4.5) * 0.62), 1.8, 3.8)
+      slot.active = true
+    end
+  end
+
+  if shared.count < carIndex + 1 then shared.count = carIndex + 1 end
+  if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+  if shared.workerReady and not state.raceRailWorkerReadyLogged then
+    state.raceRailWorkerReadyLogged = true
+    if H and H.log then H.log("RACE_RAIL_WORKER_READY heartbeat=%d",
+      math.floor(safeNumber(shared.heartbeat))) end
+  end
+  return slot.active == true
+end
+
+
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
+  startRaceRailWorker()
   state.racingLineTrackPlansByModel = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
@@ -166,7 +272,7 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
-    H.log("RACE_PACE_PROFILE mode=F1 csp_force=1 accel=55.0 brake=65.0 lateral=55.0 self_learning=OFF")
+    H.log("RACE_PACE_PROFILE mode=F1 rail_worker=333Hz accel=55.0 brake=65.0 lateral=55.0 self_learning=OFF")
   end
 end
 
@@ -2692,15 +2798,13 @@ function Driver.update(carIndex, car, dt)
   p.targetSpeed=targetSpeed
   local steer = filterSteering(p, steerTarget, dt)
 
+  -- The Race rail worker runs at physics rate and owns only lateral/yaw
+  -- stabilization. Speed and braking remain under the existing pedal planner.
+  publishRaceRailTarget(carIndex, p, car)
+
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost and not p.forcePathFallback then p.gas=0; p.brake=1 end
 
-  -- 1.41 F1 force controller: Race Mode only. CSP supplies closed-loop
-  -- longitudinal acceleration/braking, curvature feed-forward, line capture
-  -- and yaw stabilization. Pedal fallback remains active if CSP denies writes.
-  if RaceForceDynamics then
-    RaceForceDynamics.update(carIndex,car,p,dt,H and H.log or nil)
-  end
   if p.forcePathValid and not p.forcePathFallback then
     p.forcePathLastValid=true
     p.forcePathLastAge=0
@@ -2712,8 +2816,6 @@ function Driver.update(carIndex, car, dt)
     p.forcePathLastTargetSpeed=safeNumber(p.targetSpeed,targetSpeed)
     p.forcePathLastSteer=steer
   end
-  if p.forceDynamicsActive then targetSpeed=p.targetSpeed end
-
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
@@ -2877,6 +2979,11 @@ end
 
 function Driver.releaseCar(index)
   if index<0 then return end
+  local shared=state and state.raceRailShared
+  if shared and index<RACE_RAIL_MAX_CARS and shared.cars[index] then
+    shared.cars[index].active=false
+    if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+  end
   local p=state and state.p and state.p[index]
   if not p then return end
   if not p.raceGripApplied then return end
@@ -2894,6 +3001,14 @@ end
 
 function Driver.releaseAll()
   if not state or not state.p then return end
+  local shared=state.raceRailShared
+  if shared then
+    for index=0,math.min(RACE_RAIL_MAX_CARS-1,
+        math.max(0,math.floor(safeNumber(shared.count))-1)) do
+      if shared.cars[index] then shared.cars[index].active=false end
+    end
+    if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+  end
   for index in pairs(state.p) do Driver.releaseCar(index) end
 end
 
