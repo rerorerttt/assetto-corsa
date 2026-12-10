@@ -94,7 +94,7 @@ local function eligible(car, p, dt)
   if p.projectionLost then return false, "route_projection_lost" end
   if p.offTrackRecovering then return false, "offtrack_recovery" end
   if p.racingPlanBlocked then return false, "racing_plan_blocked" end
-  if not p.routeLocked or not finite(p.targetSpeed) or p.targetSpeed <= 0 then
+  if not p.routeLocked or not finite(p.targetSpeed) then
     return false, "no_valid_speed_plan"
   end
   if number(car.gear, 1) < 0 then return false, "reverse_gear" end
