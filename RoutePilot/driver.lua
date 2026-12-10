@@ -406,8 +406,8 @@ local function ensureRaceSpeedProfile(p,plan)
   if not plan then return nil end
   -- The geometry is shared by cars of the same model, but grip and braking
   -- limits are not: tyres, wear, temperature, fuel and setup can differ.
-  -- Keep a per-car envelope and rebuild only after a material change, not
-  -- every frame while the adaptive estimates converge.
+  -- Every car uses the same fixed F1-class envelope; rebuild only when
+  -- the geometric racing-line plan or track analysis changes.
   local grip=clamp(safeNumber(p.lateralAccelLimit,50.0),7.5,55.0)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,65.0),3.5,65.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
@@ -2702,10 +2702,9 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost and not p.forcePathFallback then p.gas=0; p.brake=1 end
 
-  -- 1.40 CSP force controller: Race Mode only. When the track
-  -- permits physics writes, keep the engine at full throttle and let CSP
-  -- supply longitudinal braking/boost plus predictive anti-spin torque.
-  -- If CSP disallows forces or the route is in recovery, retain v1.38 pedals.
+  -- 1.41 F1 force controller: Race Mode only. CSP supplies closed-loop
+  -- longitudinal acceleration/braking, curvature feed-forward, line capture
+  -- and yaw stabilization. Pedal fallback remains active if CSP denies writes.
   if RaceForceDynamics then
     RaceForceDynamics.update(carIndex,car,p,dt,H and H.log or nil)
   end
