@@ -216,6 +216,7 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   -- route-frame velocity and lateral path error.
   p.gasDemand, p.gas, p.brake = 1.0, 1.0, 0.0
   p.forceDynamicsActive = true
+  p.forceDynamicsSeen = true
   p.forceDynamicsLongAccel = externalLongAccel
   p.forceDynamicsSideAccel = externalSideAccel
   p.forceDynamicsRouteSpeed = routeSpeed
