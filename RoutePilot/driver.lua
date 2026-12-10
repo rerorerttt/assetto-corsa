@@ -248,8 +248,8 @@ local function routeGap(ownProgress, otherProgress)
 end
 
 local function newPersonality(carIndex, car)
-  -- No artificial cruise-speed ceiling: the route planner and vehicle physics
-  -- determine speed. Curvature and measured braking capability remain limits.
+  -- No artificial cruise-speed ceiling: the fixed F1 envelope and route
+  -- curvature determine the requested speed, not the car's stock engine or tyres.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge,
     brakeAccelEstimate = 65.0,
@@ -364,12 +364,6 @@ local function readVehicleDynamics(car, p, dt)
     p.lateralAccel=0
     p.lateralAccelSource="UNAVAILABLE"
   end
-  -- Use measured axle tyre slip when CSP physics data is available; retain
-  -- the body-velocity estimate as a fallback for cars without wheel telemetry.
-  local frontSlipAngle=math.rad(safeNumber(p.frontTireSlipDeg))
-  local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
-  local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
-  local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
   -- Fixed F1-class envelope: no sampling, adaptation or CarSpecs persistence.
   p.lateralAccelLimit = 55.0
   p.brakeAccelEstimate = 65.0
@@ -441,8 +435,8 @@ local function planTargetSpeed(p,speed)
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
-  -- Use a small reserve below the observed full-pedal limit so braking
-  -- starts from the actual measured capability without planning at the cliff.
+  -- Keep a fixed reserve below the virtual F1 braking ceiling so the
+  -- backward speed pass begins braking before each planned corner.
   local brakeAccel=clamp(
     safeNumber(p.brakeAccelEstimate,65.0)*0.94,3.5,65.0)
   local currentSpeed=math.max(0,safeNumber(speed))
@@ -525,9 +519,8 @@ local function planTargetSpeed(p,speed)
     end
 
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      -- The AI receives extra physics grip. Keep speed planning above the
-      -- nominal AI baseline even when a noisy slip sample temporarily lowers
-      -- this car's adaptive handling estimate.
+      -- The AI receives extra physics grip; speed planning uses the fixed
+      -- F1-class envelope rather than tyre-slip or per-car learned limits.
       local nominalGrip=math.min(55.0,math.max(CFG.MAX_LATERAL_ACCEL,
         RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
       local plannerGrip=clamp(
