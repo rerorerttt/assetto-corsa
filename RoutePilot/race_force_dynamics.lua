@@ -292,8 +292,15 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
     ok, err = addBodyForce(carIndex,
       vec3(0, 0, wheelbase * 0.5), vec3(-yawImpulse, 0, 0))
     if ok then
-      ok, err = addBodyForce(carIndex,
+      local rearOK, rearError = addBodyForce(carIndex,
         vec3(0, 0, -wheelbase * 0.5), vec3(yawImpulse, 0, 0))
+      if not rearOK then
+        -- Best-effort cancellation if only the front half of the yaw couple
+        -- was accepted by CSP; do not leave a one-sided steering impulse.
+        addBodyForce(carIndex, vec3(0, 0, wheelbase * 0.5),
+          vec3(yawImpulse, 0, 0))
+      end
+      ok, err = rearOK, rearError
     end
     if not ok then
       p.forceDynamicsLongAccel = externalLongAccel
