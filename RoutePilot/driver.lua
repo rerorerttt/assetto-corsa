@@ -197,6 +197,15 @@ local function startRaceRailWorker()
     state.raceRailShared = shared
   end
 
+  -- A new Race session must never inherit stale active targets from an
+  -- earlier run of the shared physics worker.
+  for index = 0, RACE_RAIL_MAX_CARS - 1 do
+    state.raceRailShared.cars[index].active = false
+  end
+  state.raceRailShared.count = 0
+  state.raceRailWorkerReadyLogged = false
+  if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+
   if not raceRailWorkerStarted then
     if not physics or type(physics.startPhysicsWorker) ~= "function" then
       if H and H.log then H.log("RACE_RAIL_WORKER_FAIL reason=physics_worker_api_missing") end
