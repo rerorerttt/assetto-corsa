@@ -260,7 +260,8 @@ local function newPersonality(carIndex, car)
     oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     wheelspinSlipStart = RACE_PACE.TC_SLIP_START,
     lateralAccelLimit = 50.0,
-    previousSpeed = nil, playerAutopilot = carIndex == 0,
+    previousSpeed = nil, forcePathLastAge = 999.0,
+    forcePathLastValid = false, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     raceGripApplied = false, raceGripResetCounter = 0,
@@ -782,6 +783,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.continuousPathCurvature=continuousCurvature
   p.forcePathCurvature=pathCurvature
   p.forcePathHeadingError=pathHeadingError
+  p.forcePathAnchorX=pathX
+  p.forcePathAnchorZ=pathZ
 
   -- Predict lateral drift over the preview time and steer back before the
   -- vehicle footprint reaches a saved boundary.
@@ -2521,6 +2524,8 @@ function Driver.update(carIndex, car, dt)
     p = state.p[carIndex]
   end
 
+  p.forcePathLastAge = safeNumber(p.forcePathLastAge,999.0) + math.max(0,dt)
+  p.forcePathFallback = false
   p.retireT = p.retireT + dt
   if p.retireT >= 2.0 then
     p.retireT = 0
@@ -2666,8 +2671,27 @@ function Driver.update(carIndex, car, dt)
 
   p.boundaryEmergency=false
   local steerTarget = calculateSteering(car, p, speed, fx, fz, dt)
+  if p.projectionLost and p.forcePathLastValid and
+      p.forcePathLastAge <= 0.20 then
+    -- A single projection glitch must not remove the CSP safety envelope.
+    -- Hold the last verified route frame for at most 200 ms, recomputing
+    -- lateral error from the car's current world position.
+    local tx,tz=normalize2(p.forcePathLastTangentX,p.forcePathLastTangentZ)
+    local nx,nz=-tz,tx
+    p.forcePathTangentX,p.forcePathTangentZ=tx,tz
+    p.forcePathCurvature=safeNumber(p.forcePathLastCurvature)
+    p.forcePathLateralError=
+      (safeNumber(car.position and car.position.x)-safeNumber(p.forcePathLastAnchorX))*nx+
+      (safeNumber(car.position and car.position.z)-safeNumber(p.forcePathLastAnchorZ))*nz
+    p.forcePathHeadingError=signedAngle(fx,fz,tx,tz)
+    p.forcePathValid=true
+    p.forcePathFallback=true
+    targetSpeed=math.min(safeNumber(p.forcePathLastTargetSpeed,speed),speed)
+    steerTarget=safeNumber(p.forcePathLastSteer)
+  elseif p.projectionLost then
+    targetSpeed=0
+  end
   p.steerTarget = steerTarget
-  if p.projectionLost then targetSpeed=0 end
   -- Boundary correction is a steering task, not a reason to stop.
   -- The predictive footprint guard already bends the target path back into
   -- the corridor. Do not convert lateral correction magnitude into a speed
@@ -2676,7 +2700,7 @@ function Driver.update(carIndex, car, dt)
   local steer = filterSteering(p, steerTarget, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
-  if p.projectionLost then p.gas=0; p.brake=1 end
+  if p.projectionLost and not p.forcePathFallback then p.gas=0; p.brake=1 end
 
   -- 1.40 CSP force controller: Race Mode only. When the track
   -- permits physics writes, keep the engine at full throttle and let CSP
@@ -2684,6 +2708,17 @@ function Driver.update(carIndex, car, dt)
   -- If CSP disallows forces or the route is in recovery, retain v1.38 pedals.
   if RaceForceDynamics then
     RaceForceDynamics.update(carIndex,car,p,dt,H and H.log or nil)
+  end
+  if p.forcePathValid and not p.forcePathFallback then
+    p.forcePathLastValid=true
+    p.forcePathLastAge=0
+    p.forcePathLastAnchorX=p.forcePathAnchorX
+    p.forcePathLastAnchorZ=p.forcePathAnchorZ
+    p.forcePathLastTangentX=p.forcePathTangentX
+    p.forcePathLastTangentZ=p.forcePathTangentZ
+    p.forcePathLastCurvature=p.forcePathCurvature
+    p.forcePathLastTargetSpeed=safeNumber(p.targetSpeed,targetSpeed)
+    p.forcePathLastSteer=steer
   end
 
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
