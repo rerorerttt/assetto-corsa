@@ -125,7 +125,7 @@ end
 
 local function calculateYawCorrection(car, p, mass, dt)
   local speed = math.max(0, number(car.speedMs))
-  if speed < 8.0 then return 0, 0, 0 end
+  if speed < 3.0 then return 0, 0, 0 end
 
   -- Race driver's yaw signal uses the route convention. CSP localAngularVelocity.y
   -- has the opposite sign; driver.lua already converts it into yawRateFiltered.
@@ -178,7 +178,7 @@ local function calculateSideCorrection(car, p, mass, dt, risk)
   if not velocity then return 0, 0 end
 
   local longitudinal = number(velocity.z)
-  if longitudinal < 8.0 then return 0, 0 end
+  if longitudinal < 3.0 then return 0, 0 end
   local lateral = number(velocity.x)
   local slip = math.atan(lateral / math.max(0.5, longitudinal))
   if math.abs(slip) < math.rad(25.0) then return 0, 0 end
