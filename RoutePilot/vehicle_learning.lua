@@ -337,7 +337,7 @@ function VehicleLearning.saveMany(p, updates)
 
   -- CSP force dynamics changes measured acceleration independently of the
   -- engine and tyres. Never turn those assisted observations into CarSpecs.
-  if p.forceDynamicsActive == true then
+  if p.forceDynamicsActive == true or p.forceDynamicsSeen == true then
     return true, "FORCE_DYNAMICS_SAMPLE_IGNORED"
   end
 
@@ -394,7 +394,7 @@ function VehicleLearning.flush(p)
   if not p or type(p.learningFileData) ~= "table" or not p.learningFilePath then
     return false, "NO_PROFILE"
   end
-  if p.forceDynamicsActive == true then
+  if p.forceDynamicsActive == true or p.forceDynamicsSeen == true then
     return false, "CARSPECS_FLUSH_BLOCKED_DURING_FORCE_DYNAMICS"
   end
   if not p.learningDirty then return true end
