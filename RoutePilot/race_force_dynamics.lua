@@ -52,17 +52,21 @@ local function physicsPermission(dt)
     return permissionCache, permissionReason
   end
 
-  if type(physics) ~= "table" or type(physics.addForce) ~= "function" then
+  -- Same permission gate as Armageddon's canWritePhysicsChanges():
+  -- an editable CSP physics API must exist, then consult physics.allowed().
+  if type(physics) ~= "table" or
+      type(physics.setCarRestrictor) ~= "function" or
+      type(physics.addForce) ~= "function" then
     permissionCache = false
-    permissionReason = "addForce_api_missing"
-  elseif type(physics.allowed) ~= "function" then
-    permissionCache = false
-    permissionReason = "physics_allowed_api_missing"
-  else
+    permissionReason = "physics_write_api_missing"
+  elseif type(physics.allowed) == "function" then
     local ok, allowed = pcall(physics.allowed)
     permissionCache = ok and allowed == true
     permissionReason = permissionCache and "allowed" or
       (ok and "track_or_session_denied" or "allowed_check_failed")
+  else
+    permissionCache = true
+    permissionReason = "allowed_api_absent_armageddon_fallback"
   end
 
   permissionTimer = PERMISSION_RECHECK
@@ -218,17 +222,26 @@ function ForceDynamics.update(carIndex, car, p, dt, log)
   local isEligible, skipReason = eligible(car, p, dt)
   if not isEligible then
     resetFrameState(p)
-    if p and p.forceDynamicsWasActive then
-      logLine(log, "RACE_FORCE_SUSPENDED id=%d reason=%s",
+    if p and p.forceDynamicsSkipReason ~= skipReason then
+      p.forceDynamicsSkipReason = skipReason
+      logLine(log, "RACE_FORCE_WAIT id=%d reason=%s",
         carIndex, tostring(skipReason))
     end
     if p then p.forceDynamicsWasActive = false end
     return false
   end
+  p.forceDynamicsSkipReason = nil
 
   p.forceDynamicsYawAccel = 0
   p.forceDynamicsYawRisk = 0
   p.forceDynamicsSideAccel = 0
+
+  if not p.forceDynamicsAwake then
+    if type(physics.awakeCar) == "function" then
+      pcall(physics.awakeCar, carIndex)
+    end
+    p.forceDynamicsAwake = true
+  end
 
   local mass = clamp(number(car.mass, 1300.0), 300.0, 3500.0)
   local speed = math.max(0, number(car.speedMs))
