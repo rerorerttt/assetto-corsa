@@ -306,6 +306,23 @@ end
 
 -- Keep file I/O out of every individual measurement callback. The driver
 -- batches all channel updates in memory and flushes once per second.
+local function counterForMetric(key)
+  if key == "brake" then return "brake_n" end
+  if key == "steer" then return "steer_n" end
+  if key == "steer_rate" then return "steer_rate_n" end
+  if key == "grip" then return "grip_n" end
+  if key == "wheelspin_start" then return "wheelspin_n" end
+  local band = string.match(key, "^accel_(%d+)$")
+  if band then return "accel_n_" .. band end
+  return nil
+end
+
+local function isProfileCounter(key)
+  return key == "brake_n" or key == "steer_n" or
+    key == "steer_rate_n" or key == "grip_n" or
+    key == "wheelspin_n" or string.match(key, "^accel_n_%d+$") ~= nil
+end
+
 function VehicleLearning.saveMany(p, updates)
   if not p or type(p.learningStore) ~= "table" or
       type(p.learningFileData) ~= "table" or not p.learningFilePath or
@@ -317,15 +334,55 @@ function VehicleLearning.saveMany(p, updates)
       return false, "INVALID_PROFILE_VALUE"
     end
   end
-  local storage = p.learningStore
-  for key, value in pairs(updates) do
-    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
-      local previous = math.max(0, number(tonumber(storage[key]), 0))
-      if value <= previous then value = previous + 1 end
-    end
-    storage[key] = value
+
+  -- CSP force dynamics changes measured acceleration independently of the
+  -- engine and tyres. Never turn those assisted observations into CarSpecs.
+  if p.forceDynamicsActive == true then
+    return true, "FORCE_DYNAMICS_SAMPLE_IGNORED"
   end
-  p.learningDirty = true
+
+  local storage = p.learningStore
+  p.learningRejectedCounters = p.learningRejectedCounters or {}
+
+  -- CarSpecs stores best-known capability, not the result of the latest run.
+  -- A worse sample must never lower a previously established capability.
+  -- The matching sample counter is ignored as well when the value is rejected.
+  for key, value in pairs(updates) do
+    if counterForMetric(key) then
+      local previous = math.max(0, number(tonumber(storage[key]), 0))
+      if previous > 0 and value < previous then
+        p.learningRejectedCounters[counterForMetric(key)] = true
+        p.learningLastRejectedMetric = key
+      end
+    end
+  end
+
+  local changed = false
+  for key, value in pairs(updates) do
+    local reject = false
+    if isProfileCounter(key) and p.learningRejectedCounters[key] then
+      p.learningRejectedCounters[key] = nil
+      reject = true
+    elseif counterForMetric(key) then
+      local previous = math.max(0, number(tonumber(storage[key]), 0))
+      if previous > 0 and value < previous then
+        reject = true
+      end
+    end
+
+    if not reject then
+      if isProfileCounter(key) then
+        local previous = math.max(0, number(tonumber(storage[key]), 0))
+        if value <= previous then value = previous + 1 end
+      end
+      if storage[key] ~= value then
+        storage[key] = value
+        changed = true
+      end
+    end
+  end
+
+  if changed then p.learningDirty = true end
   return true
 end
 
@@ -336,6 +393,9 @@ end
 function VehicleLearning.flush(p)
   if not p or type(p.learningFileData) ~= "table" or not p.learningFilePath then
     return false, "NO_PROFILE"
+  end
+  if p.forceDynamicsActive == true then
+    return false, "CARSPECS_FLUSH_BLOCKED_DURING_FORCE_DYNAMICS"
   end
   if not p.learningDirty then return true end
   local saved, err = persist(p.learningFileData, p.learningFilePath)
