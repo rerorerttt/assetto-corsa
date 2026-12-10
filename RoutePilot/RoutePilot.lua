@@ -1,4 +1,4 @@
--- RoutePilot.lua — RoutePilot 1.40 Track-Frame CSP Forces (CSP 0.3.2-preview2)
+-- RoutePilot.lua — RoutePilot 1.41 F1 Force Control, No Learning (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -2693,7 +2693,7 @@ state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 1.40 TRACK_FRAME_CSP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("ROUTEPILOT 1.41 F1_FORCE_CONTROL INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 if state.racePerfProbeEnabled then
   createRacePerfLogger()
   writeRacePerfLog("SESSION track=%s points=%d loop=%s cars_expected=single_car_first",
