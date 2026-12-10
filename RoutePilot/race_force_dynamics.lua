@@ -84,7 +84,9 @@ local function eligible(car, p, dt)
   if not car or not p or dt <= 0 or car.isActive == false then
     return false, "inactive"
   end
-  if p.projectionLost then return false, "route_projection_lost" end
+  if p.projectionLost and p.forcePathFallback ~= true then
+    return false, "route_projection_lost"
+  end
   if p.forcePathValid ~= true then return false, "no_current_path_frame" end
   if not p.routeLocked or not finite(p.targetSpeed) then
     return false, "no_valid_speed_plan"
