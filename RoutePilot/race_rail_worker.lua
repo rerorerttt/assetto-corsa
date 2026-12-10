@@ -163,7 +163,13 @@ end
 
 function script.update(dt)
   dt = safe(dt, 1.0 / 333.0)
-  if dt <= 0.0001 or dt > 0.05 then dt = 1.0 / 333.0 end
+  if dt <= 0.0001 then dt = 1.0 / 333.0 end
+  if dt > 0.05 then
+    -- A paused/stalled physics worker must not derive a huge acceleration
+    -- from a stale velocity sample when it resumes.
+    previous = {}
+    dt = 1.0 / 333.0
+  end
 
   if not shared then
     shared = connectShared()
@@ -177,7 +183,10 @@ function script.update(dt)
     local ok, result = pcall(physics.allowed)
     allowed = ok and result == true
   end
-  if not allowed then return end
+  if not allowed then
+    previous = {}
+    return
+  end
 
   local count = clamp(math.floor(safe(shared.count)), 0, MAX_CARS)
   for carIndex = 0, count - 1 do
