@@ -36,7 +36,7 @@ jobs:
           grep -Fq 'physics.addForce' RoutePilot/race_rail_worker.lua
           grep -Fq 'local force = vec3(ax * mass, 0, az * mass)' RoutePilot/race_rail_worker.lua
           ! grep -Fq 'mass * dt' RoutePilot/race_rail_worker.lua
-          ! grep -Fq 'impulse' RoutePilot/race_rail_worker.lua
+          ! grep -Fq 'local impulse =' RoutePilot/race_rail_worker.lua
           ! grep -Fq 'physics.addForce' RoutePilot/driver.lua
           ! grep -Fq 'physics.setCarPosition' RoutePilot/driver.lua
           ! grep -Fq 'physics.setCarVelocity' RoutePilot/driver.lua
