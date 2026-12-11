@@ -414,7 +414,8 @@ local function updateLearningLapState(car,p,dt,speed,longVel,latVel)
   -- A spin is a sustained large angle between the car's forward axis and
   -- its velocity. Normal corner slip does not invalidate a lap.
   local bodySlip=math.abs(math.atan2(latVel,longVel))
-  if speed>8.0 and bodySlip>math.rad(65.0) then
+  local reverseMotion=speed>3.0 and longVel< -1.5
+  if reverseMotion or (speed>5.0 and bodySlip>math.rad(65.0)) then
     p.learningLapSpinTime=safeNumber(p.learningLapSpinTime)+math.max(0,dt)
   else
     p.learningLapSpinTime=math.max(0,
