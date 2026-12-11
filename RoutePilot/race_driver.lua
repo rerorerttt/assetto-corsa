@@ -185,7 +185,7 @@ local function pathFrame(route, p, distance, speed)
   if not before or not center or not after then return nil end
   local tx, tz = normalize(after.x - before.x, after.z - before.z)
   local k = signedAngle(
-    before.x - center.x, before.z - center.z,
+    center.x - before.x, center.z - before.z,
     after.x - center.x, after.z - center.z) / 5.0
   return center, tx, tz, k
 end
@@ -209,9 +209,14 @@ local function pathSpeed(route, p, speed)
 end
 
 local function laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
-    candidate, passGap, projections, cars)
+    ownOffset, candidate, passGap, projections, cars)
   local ownWidth, ownLength = carDimensions(ownCar)
   local checks = {0, 12, 24, 36, 48, 60}
+  if passGap and passGap > 0 then
+    checks[#checks + 1] = math.max(0, passGap - 6)
+    checks[#checks + 1] = passGap
+    checks[#checks + 1] = passGap + 6
+  end
   for _, distance in ipairs(checks) do
     local lo, hi = safeBoundsAt(route, ownProjection.s + distance,
       ownCar, 0)
@@ -219,7 +224,7 @@ local function laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
       return false
     end
     local candidateAtDistance = pathOffsetAt({
-      offsetCurrent = safe(ownCar.__routePilotOffset, ownProjection.lateral),
+      offsetCurrent = safe(ownOffset, ownProjection.lateral),
       targetOffset = candidate
     }, distance, math.abs(safe(ownCar.speedMs)))
     for otherIndex, otherProjection in pairs(projections) do
@@ -248,22 +253,18 @@ local function choosePassOffset(route, ownIndex, ownCar, ownProjection,
   local separation = ownWidth + leaderWidth + PASS_MARGIN
   local leftCandidate = leaderProjection.lateral + separation
   local rightCandidate = leaderProjection.lateral - separation
-  ownCar.__routePilotOffset = safe(state.p[ownIndex].offsetCurrent,
-    ownProjection.lateral)
+  local ownOffset = safe(state.p[ownIndex].offsetCurrent, ownProjection.lateral)
+  local passGap = forwardGap(ownProjection.s, leaderProjection.s, route)
   local leftOK = laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
-    leftCandidate, leaderProjection.s, projections, cars)
+    ownOffset, leftCandidate, passGap, projections, cars)
   local rightOK = laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
-    rightCandidate, leaderProjection.s, projections, cars)
-  ownCar.__routePilotOffset = nil
+    ownOffset, rightCandidate, passGap, projections, cars)
   if not leftOK and not rightOK then return nil end
   if leftOK and not rightOK then return leftCandidate, 1 end
   if rightOK and not leftOK then return rightCandidate, -1 end
-  local leftRoom = math.min(leaderProjection.lateral + separation,
-    0.5 * (select(2, safeBoundsAt(route, ownProjection.s, ownCar, 0)) -
-      leftCandidate))
-  local rightRoom = math.min(-leaderProjection.lateral + separation,
-    0.5 * (rightCandidate -
-      select(1, safeBoundsAt(route, ownProjection.s, ownCar, 0))))
+  local lo, hi = safeBoundsAt(route, ownProjection.s, ownCar, 0)
+  local leftRoom = hi - leftCandidate
+  local rightRoom = rightCandidate - lo
   if math.abs(leftRoom - rightRoom) < 0.25 then
     local side = ownIndex % 2 == 0 and -1 or 1
     return side > 0 and leftCandidate or rightCandidate, side
@@ -312,8 +313,9 @@ function Driver.prepareTraffic(sim, driveOrder, dt)
     local activePass = p.passLeaderIndex and projections[p.passLeaderIndex] or nil
     if activePass then
       local delta = forwardGap(own.s, activePass.s, route)
-      local otherLength = carDimensions(cars[p.passLeaderIndex])
-      if delta < -(ownLength + otherLength + 5.0) or delta > PASS_LOOKAHEAD then
+      local otherLength = select(2, carDimensions(cars[p.passLeaderIndex]))
+      local signedDelta = signedRouteGap(own.s, activePass.s, route)
+      if signedDelta < -(ownLength + otherLength + 5.0) or signedDelta > PASS_LOOKAHEAD then
         p.passLeaderIndex = -1
         p.overtakeSide = 0
         activePass = nil
@@ -361,8 +363,9 @@ function Driver.prepareTraffic(sim, driveOrder, dt)
         local separation = ownWidth + leaderWidth + PASS_MARGIN
         candidate = bestProjection.lateral + separation * p.overtakeSide
         side = p.overtakeSide
-        if not laneCandidateSafe(route, index, car, own, candidate,
-            bestGap, projections, cars) then
+        if not laneCandidateSafe(route, index, car, own,
+            safe(p.offsetCurrent, own.lateral), candidate, bestGap,
+            projections, cars) then
           candidate, side = choosePassOffset(route, index, car, own,
             bestIndex, bestCar, bestProjection, projections, cars)
         end
