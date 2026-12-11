@@ -69,7 +69,7 @@ local RACE_PACE = {
   SLIP_GRIP_CONFIRM_TIME = 0.25,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
   -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.35,
+  TC_SLIP_START = 0.12,
   TC_SLIP_FULL = 1.00,
   TC_MAX_CUT = 0.28,
   TC_RECOVERY_RATE = 6.00,
@@ -365,6 +365,11 @@ local function newPersonality(carIndex, car)
       RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER))
   p.lateralGripPersisted=math.max(
     safeNumber(p.lateralGripPersisted,0),p.lateralAccelLimit)
+  -- A poor braking sample is not a new vehicle capability. Retain the best
+  -- stored value, but never start below the configured baseline.
+  p.brakeAccelEstimate=math.max(
+    safeNumber(p.brakeAccelEstimate,0),
+    safeNumber(CFG.BRAKE_ACCEL,8.5)*0.82)
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
   if spawnHint and state.routeGeometry then
     local seededProgress=Geometry.distanceAt(
@@ -551,9 +556,12 @@ local function readVehicleDynamics(car, p, dt)
           local previous=clamp(
             safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,20.0)
           local firstSample=safeNumber(p.brakeLearningSamples)==0
-          local alpha=firstSample and 0.75 or
-            (estimate<previous and 0.28 or 0.12)
-          p.brakeAccelEstimate=lerp(previous,estimate,alpha)
+          -- CarSpecs stores the best verified capability. A weak/noisy
+          -- braking run must never lower a previously measured brake limit.
+          if estimate>previous then
+            local alpha=firstSample and 0.75 or 0.12
+            p.brakeAccelEstimate=lerp(previous,estimate,alpha)
+          end
           p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
           p.brakeConfidence=math.min(1.0,
             safeNumber(p.brakeConfidence)+(firstSample and 0.35 or 0.15))
@@ -628,9 +636,14 @@ local function readVehicleDynamics(car, p, dt)
           -- Full-throttle observations approach the measured maximum. A
           -- capability that falls is corrected faster than one that rises.
           local estimate=measured*0.98
-          local alpha=old<=0 and 0.60 or
-            (estimate<old and 0.28 or 0.12)
-          estimate=old<=0 and estimate or lerp(old,estimate,alpha)
+          -- Keep the best measured full-throttle acceleration in each
+          -- speed band. A traffic interruption, poor exit or transient slip
+          -- cannot poison the persistent vehicle profile.
+          if old>0 then
+            estimate=estimate>old and lerp(old,estimate,0.12) or old
+          else
+            estimate=estimate
+          end
           p.accelBands[band]=estimate
           p.accelBandSamples[band]=samples+1
           p.accelEstimate=estimate
