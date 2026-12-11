@@ -21,6 +21,9 @@ function RaceRuntimeState.new()
     playerTelemetry = nil,
     nodes = {},
     loopRoute = true,
+    loaded = false,
+    recLine = false,
+    enabled = true,
     logsEnabled = true,
     steeringDiagnostics = false,
     followGap = 8.0
