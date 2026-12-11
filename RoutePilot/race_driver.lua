@@ -84,8 +84,9 @@ end
 local function segmentBounds(sample)
   local segmentCount = math.max(1, H.segmentCount())
   local segment = clamp(math.floor(safe(sample and sample.seg, 1)), 1, segmentCount)
-  local nextSegment = segment < segmentCount and segment + 1 or
-    (state.loopRoute and 1 or segment)
+  local nextSegment = state.loopRoute and
+    (segment < segmentCount and segment + 1 or 1) or
+    math.min(segment + 1, segmentCount + 1)
   local left0, right0 = H.boundsAt(segment)
   local left1, right1 = H.boundsAt(nextSegment)
   local t = clamp(safe(sample and sample.t), 0, 1)
