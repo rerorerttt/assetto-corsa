@@ -1,12 +1,13 @@
 package.path = package.path .. ";../RoutePilot/?.lua;RoutePilot/?.lua"
 -- Regression test for continuous segment boundaries and persisted cache round-trips.
--- Includes the RPTA3 cache signature version, semantic planner, steering anchors, and heavy-braking overlay.
+-- Includes the RPTA4 cache signature version, semantic planner, steering anchors, and heavy-braking overlay.
 local TrackAnalysis = require("track_analysis")
 
 local route = { total = 1200.0, loop = false }
 local function sample(_, s)
   local k = 0.0
-  if s >= 300.0 and s <= 420.0 then k = 0.020 end
+  if s >= 300.0 and s <= 420.0 then k = 0.020
+  elseif s >= 650.0 and s <= 1000.0 then k = 0.004 end
   return {x=s, z=0, k=k}
 end
 
@@ -26,6 +27,13 @@ end
 assert(cornerCount >= 10, "continuous corner was not detected")
 assert(brakeCount >= 1, "braking approach was not detected")
 assert(straightCount >= 1, "straight sections were not retained")
+for i=1,analysis.count do
+  local s=(i-1)*analysis.spacing
+  if s>=700.0 and s<=950.0 then
+    assert(analysis.mapKind[i]=="STRAIGHT",
+      "a gentle sweep was incorrectly classified as a tight corner")
+  end
+end
 assert(transitions <= 3, "classification fragmented into false segments")
 
 local signature=assert(TrackAnalysis.signature(route,sample))
@@ -38,4 +46,17 @@ for i=1,analysis.count do
 end
 assert(TrackAnalysis.parse(serialized,"wrong-signature")==nil,
   "stale track cache was accepted")
+-- The same road geometry must produce different braking approaches for
+-- different per-car brake capabilities. Weak brakes begin slowing earlier.
+local RacingLine=require("racing_line")
+local plan={count=101,spacing=10.0,horizon=1000.0,loop=false,curvature={}}
+for i=1,101 do plan.curvature[i]=0.0 end
+for i=70,74 do plan.curvature[i]=0.020 end
+local strongBrake=assert(RacingLine.buildSpeedProfile(plan,15.0,10.0,55.0,nil))
+local weakBrake=assert(RacingLine.buildSpeedProfile(plan,15.0,5.0,55.0,nil))
+local strongSpeed=assert(RacingLine.sampleSpeed(strongBrake,550.0))
+local weakSpeed=assert(RacingLine.sampleSpeed(weakBrake,550.0))
+assert(weakSpeed<strongSpeed,
+  "weaker-braking car did not receive an earlier braking constraint")
+
 print("track_analysis_test: OK")
