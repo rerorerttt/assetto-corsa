@@ -362,7 +362,17 @@ function VehicleLearning.commitBestLap(p, lapTimeMs, trackIdentity)
   local sectionName = "TRACK_" .. trackToken
   local section = p.learningFileData.sections[sectionName] or {}
   local previousBest = number(tonumber(section.best_clean_lap_ms), 0)
-  if previousBest > 0 and lapTimeMs >= previousBest then
+  if previousBest <= 0 then
+    -- The first clean lap establishes a comparison baseline only. Existing
+    -- CarSpecs values remain untouched until a later clean lap is faster.
+    section.best_clean_lap_ms = lapTimeMs
+    section.best_clean_lap_updates = 0
+    p.learningFileData.sections[sectionName] = section
+    p.learningBestLapMs = lapTimeMs
+    p.learningDirty = true
+    return false, 0, "BASELINE_ESTABLISHED"
+  end
+  if lapTimeMs >= previousBest then
     return false, previousBest, "NOT_FASTER"
   end
   for key, value in pairs(p.learningPendingStore or {}) do
