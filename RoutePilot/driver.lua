@@ -2198,10 +2198,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           routeGap(previousProgress,progress) or nil
         local progressThreshold=math.max(0.20,
           speed*math.max(0.001,safeNumber(dt,0.05))*0.20)
+        local maxProgressStep=math.max(8.0,
+          speed*math.max(0.001,safeNumber(dt,0.05))*3.0+3.0)
         local measuredSign=nil
         local measuredSource="UNCONFIRMED"
         local measuredConfidence=0
-        if progressDelta and math.abs(progressDelta)>progressThreshold then
+        if progressDelta and math.abs(progressDelta)>progressThreshold and
+            math.abs(progressDelta)<=maxProgressStep then
           -- Position projected along the route is the primary travel signal.
           -- It remains correct when a drifting car's velocity points sideways.
           measuredSign=progressDelta>0 and 1 or -1
@@ -2306,7 +2309,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           local speed=math.max(0,safeNumber(car.speedMs))
           local threshold=math.max(0.20,
             speed*math.max(0.001,safeNumber(dt,0.05))*0.20)
+          local maxProgressStep=math.max(8.0,
+            speed*math.max(0.001,safeNumber(dt,0.05))*3.0+3.0)
           local measuredSign=delta and math.abs(delta)>threshold and
+            math.abs(delta)<=maxProgressStep and
             (delta>0 and 1 or -1) or nil
           if measuredSign then
             if history.sign==nil or measuredSign==history.sign then
