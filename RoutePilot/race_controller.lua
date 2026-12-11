@@ -58,6 +58,8 @@ function Race.start(config, context, helpers)
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
   runtime.rescueWatch = {}
+  runtime.trafficObservers = {}
+  runtime.trafficEntries = {}
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   applyContext(context)
@@ -84,6 +86,8 @@ function Race.invalidateRoute()
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   runtime.playerTelemetry = nil
+  runtime.trafficObservers = {}
+  runtime.trafficEntries = {}
   for _, p in pairs(runtime.p) do
     p.routeLocked = false
     p.routeProgress = nil
@@ -99,6 +103,8 @@ function Race.resetCars()
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
   runtime.rescueWatch = {}
+  runtime.trafficObservers = {}
+  runtime.trafficEntries = {}
 end
 
 function Race.onTeleport(index, segment, parameter, cooldown)
@@ -121,6 +127,8 @@ function Race.stop(releaseCar)
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
   runtime.rescueWatch = {}
+  runtime.trafficObservers = {}
+  runtime.trafficEntries = {}
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   initialized = false
@@ -136,6 +144,8 @@ function Race.releaseAll(releaseCar)
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.rescueWatch = {}
+  runtime.trafficObservers = {}
+  runtime.trafficEntries = {}
 end
 
 local function updateRescue(index, car, dt, teleportHome, helpers)
@@ -221,6 +231,10 @@ function Race.updateAll(sim, dt, helpers)
   local prepared, prepareError = pcall(Driver.prepareTraffic, sim, order, dt)
   if not prepared then
     log(helpers, "RACE_TRAFFIC_PLAN_ERROR err=%s", tostring(prepareError))
+    for _, index in ipairs(order) do
+      local p = runtime.p[index]
+      if p then p.safetySpeed = 0 end
+    end
   end
 
   table.sort(order, function(a, b)
@@ -266,6 +280,8 @@ function Race.removeCar(index)
   if Driver and Driver.releaseCar then pcall(Driver.releaseCar, index) end
   runtime.p[index] = nil
   if runtime.rescueWatch then runtime.rescueWatch[index] = nil end
+  if runtime.trafficObservers then runtime.trafficObservers[index] = nil end
+  if runtime.trafficEntries then runtime.trafficEntries[index] = nil end
 end
 
 function Race.getCarVisualState(index)
