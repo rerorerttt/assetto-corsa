@@ -1,15 +1,26 @@
 -- RoutePilot/race_controller.lua
--- Owns Race Mode runtime and is the only module allowed to call the Race driver.
--- RoutePilot supplies route snapshots and infrastructure callbacks; Race keeps
--- its per-car state, route metrics and telemetry private from the other modes.
+-- Clean Race-mode lifecycle. Drift and Armageddon never call this controller.
 
-local okDriver, Driver = pcall(require, "driver")
-if not okDriver or type(Driver) ~= "table" or type(Driver.update) ~= "function" then
+local okDriver, Driver = pcall(require, "race_driver")
+if not okDriver or type(Driver) ~= "table" or
+    type(Driver.update) ~= "function" then
   Driver = nil
 end
 
 local Race = {}
-local function safeNumber(value, fallback)
+local runtime = {
+  p = {},
+  playerTelemetry = nil,
+  spawnHints = {},
+  nodes = {},
+  loopRoute = true,
+  followGap = 8.0,
+  logsEnabled = true,
+  steeringDiagnostics = false
+}
+local initialized = false
+
+local function safe(value, fallback)
   if type(value) ~= "number" or value ~= value or
       value == math.huge or value == -math.huge then
     return fallback or 0
@@ -17,47 +28,38 @@ local function safeNumber(value, fallback)
   return value
 end
 
-local runtime = {
-  p = {},
-  playerTelemetry = nil,
-  spawnHints = {},
-  rescueWatch = {},
-  nodes = {},
-  loopRoute = true,
-  followGap = 8.0,
-  logsEnabled = true,
-  steeringDiagnostics = false,
-}
-local initialized = false
-
 local function applyContext(context)
   context = context or {}
-  local routeChanged = runtime.nodes ~= (context.nodes or {}) or
+  local nodes = context.nodes or {}
+  local changed = runtime.nodes ~= nodes or
     runtime.loopRoute ~= (context.loopRoute == true)
-  runtime.nodes = context.nodes or {}
+  runtime.nodes = nodes
   runtime.loopRoute = context.loopRoute == true
-  runtime.followGap = context.followGap or runtime.followGap
+  runtime.followGap = safe(context.followGap, runtime.followGap)
   runtime.logsEnabled = context.logsEnabled == true
   runtime.steeringDiagnostics = context.steeringDiagnostics == true
-  if routeChanged then Race.invalidateRoute() end
+  if changed then Race.invalidateRoute() end
+end
+
+local function log(helpers, format, ...)
+  if helpers and type(helpers.log) == "function" then
+    pcall(helpers.log, format, ...)
+  end
 end
 
 function Race.start(config, context, helpers)
-  if not Driver then return false, "Race driver module unavailable" end
+  if not Driver then return false, "RACE_DRIVER_UNAVAILABLE" end
   if initialized then Race.stop() end
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
-  runtime.rescueWatch = {}
   runtime.routeGeometry = nil
   runtime.routeLength = nil
-  runtime.routeMetricCount = nil
-  runtime.routeMetricLoop = nil
   applyContext(context)
-  local ok, err = pcall(Driver.setup, config, runtime, helpers or {})
-  if not ok then
+  local ok, result = pcall(Driver.setup, config or {}, runtime, helpers or {})
+  if not ok or result == false then
     initialized = false
-    return false, tostring(err)
+    return false, ok and "RACE_DRIVER_SETUP_REJECTED" or tostring(result)
   end
   initialized = true
   return true
@@ -72,136 +74,117 @@ end
 function Race.invalidateRoute()
   runtime.routeGeometry = nil
   runtime.routeLength = nil
-  runtime.routeMetricCount = nil
-  runtime.routeMetricLoop = nil
   runtime.playerTelemetry = nil
-  runtime.spawnHints = {}
-  runtime.rescueWatch = {}
-  for _, carState in pairs(runtime.p) do
-    carState.routeLocked = false
-    carState.routeProgress = nil
+  for _, p in pairs(runtime.p) do
+    p.routeLocked = false
+    p.routeProgress = nil
+    p.lastProjection = nil
   end
 end
 
 function Race.resetCars()
-  if Driver and type(Driver.releaseAll)=="function" then
+  if Driver and type(Driver.releaseAll) == "function" then
     pcall(Driver.releaseAll)
   end
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
-  runtime.rescueWatch = {}
 end
 
 function Race.onTeleport(index, segment, parameter, cooldown)
   runtime.p[index] = nil
-  if type(segment) == "number" and type(parameter) == "number" then
-    runtime.spawnHints[index] = {segment=segment, parameter=parameter}
-  end
-  if (cooldown or 0) > 0 then
-    runtime.rescueWatch[index] = {cooldown=cooldown}
-  else
-    runtime.rescueWatch[index] = nil
-  end
+  runtime.spawnHints[index] = {
+    segment = segment,
+    parameter = parameter,
+    cooldown = safe(cooldown)
+  }
 end
 
 function Race.stop(releaseCar)
   if releaseCar then
-    for index in pairs(runtime.p) do
-      pcall(releaseCar, index)
-    end
+    for index in pairs(runtime.p) do pcall(releaseCar, index) end
   end
-  if Driver and type(Driver.releaseAll)=="function" then
+  if Driver and type(Driver.releaseAll) == "function" then
     pcall(Driver.releaseAll)
   end
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
-  runtime.rescueWatch = {}
   runtime.routeGeometry = nil
   runtime.routeLength = nil
-  runtime.routeMetricCount = nil
-  runtime.routeMetricLoop = nil
   initialized = false
 end
 
 function Race.releaseAll(releaseCar)
   if releaseCar then
-    for index in pairs(runtime.p) do
-      pcall(releaseCar, index)
-    end
+    for index in pairs(runtime.p) do pcall(releaseCar, index) end
   end
-  if Driver and type(Driver.releaseAll)=="function" then
+  if Driver and type(Driver.releaseAll) == "function" then
     pcall(Driver.releaseAll)
   end
   runtime.p = {}
   runtime.playerTelemetry = nil
 end
 
-function Race.updateRescueWatchdog(index, car, dt, teleportHome, log)
+local function updateRescue(index, car, dt, teleportHome, helpers)
   if not car or not car.isActive or not car.isAIControlled then
+    runtime.rescueWatch = runtime.rescueWatch or {}
     runtime.rescueWatch[index] = nil
     return false
   end
-  local w = runtime.rescueWatch[index]
-  if not w then
-    w = {
-      rolloverT=0, gasStallT=0,
-      lastPosition=vec3(car.position.x,car.position.y,car.position.z),
-      progressPositionX=car.position.x, progressPositionZ=car.position.z,
-      progressCheckT=0, cooldown=0
+  runtime.rescueWatch = runtime.rescueWatch or {}
+  local watch = runtime.rescueWatch[index]
+  if not watch then
+    watch = {
+      x = safe(car.position and car.position.x),
+      z = safe(car.position and car.position.z),
+      sampleTime = 0,
+      stuckTime = 0,
+      rolloverTime = 0,
+      retry = 0
     }
-    runtime.rescueWatch[index] = w
+    runtime.rescueWatch[index] = watch
   end
-  w.cooldown = math.max(0, safeNumber(w.cooldown))
-  w.cooldown = math.max(0, w.cooldown - dt)
-  if w.cooldown > 0 then
-    w.lastPosition = vec3(car.position.x,car.position.y,car.position.z)
-    w.gasStallT = 0
-    w.rolloverT = 0
-    return false
+  watch.retry = math.max(0, safe(watch.retry) - dt)
+  local speed = math.abs(safe(car.speedMs))
+  if car.up and safe(car.up.y, 1) < 0.45 then
+    watch.rolloverTime = watch.rolloverTime + dt
+  else
+    watch.rolloverTime = 0
   end
-
-  local upY = car.up and safeNumber(car.up.y,1) or 1
-  if upY < 0.55 then w.rolloverT = w.rolloverT + dt else w.rolloverT = 0 end
-  local gas = safeNumber(car.gas)
-  local speed = math.abs(safeNumber(car.speedMs))
-  local carState = runtime.p[index]
-  local trafficWaiting = carState and
-    (safeNumber(carState.emergencyBlockedT)>0 or carState.trafficAction=="EMERGENCY_WAIT")
-  w.progressCheckT = safeNumber(w.progressCheckT) + dt
-  if w.progressCheckT >= 1.0 then
-    local px = car.position.x - safeNumber(w.progressPositionX,car.position.x)
-    local pz = car.position.z - safeNumber(w.progressPositionZ,car.position.z)
-    local progress = math.sqrt(px*px + pz*pz)
-    if not trafficWaiting and gas >= 0.55 and progress < 0.5 then
-      w.gasStallT = w.gasStallT + w.progressCheckT
+  watch.sampleTime = watch.sampleTime + dt
+  if watch.sampleTime >= 1.0 then
+    local dx = safe(car.position and car.position.x) - watch.x
+    local dz = safe(car.position and car.position.z) - watch.z
+    local moved = math.sqrt(dx * dx + dz * dz)
+    local p = runtime.p[index]
+    if speed < 1.5 and safe(car.gas) > 0.55 and moved < 0.6 and
+        not (p and p.trafficReason == "FOLLOW" and safe(p.trafficGap) < 12) then
+      watch.stuckTime = watch.stuckTime + watch.sampleTime
     else
-      w.gasStallT = 0
+      watch.stuckTime = 0
     end
-    w.progressPositionX = car.position.x
-    w.progressPositionZ = car.position.z
-    w.progressCheckT = 0
+    watch.x = safe(car.position and car.position.x)
+    watch.z = safe(car.position and car.position.z)
+    watch.sampleTime = 0
   end
-  w.lastPosition = vec3(car.position.x,car.position.y,car.position.z)
-
-  local offTrackT = safeNumber(carState and carState.offTrackT)
-  local reason = nil
-  if w.rolloverT >= 10.0 then reason = "rollover_10s"
-  elseif offTrackT >= 10.0 then reason = "offtrack_10s"
-  elseif w.gasStallT >= 10.0 then reason = "gas_no_progress_10s" end
-  w.retryT = math.max(0, safeNumber(w.retryT) - dt)
-  if reason and w.retryT <= 0 then
-    local rescued = teleportHome and teleportHome(index,car) or false
-    if log then
-      log("RESCUE_WATCHDOG id=%d reason=%s success=%s rollover=%.1f offtrack=%.1f gas_stall=%.1f speed=%.2f gas=%.2f",
-        index,reason,tostring(rescued),w.rolloverT,offTrackT,w.gasStallT,speed,gas)
-    end
-    if rescued then
-      runtime.rescueWatch[index] = {cooldown=3.0}
+  local offTrack = safe(runtime.p[index] and runtime.p[index].offTrackT)
+  local reason = watch.rolloverTime >= 8 and "ROLLOVER" or
+    (offTrack >= 10 and "OFFTRACK" or
+    (watch.stuckTime >= 10 and "STUCK" or nil))
+  if reason and watch.retry <= 0 and teleportHome then
+    local ok, moved = pcall(teleportHome, index, car)
+    if ok and moved then
+      runtime.p[index] = nil
+      runtime.rescueWatch[index] = {
+        x = safe(car.position and car.position.x),
+        z = safe(car.position and car.position.z),
+        sampleTime = 0, stuckTime = 0, rolloverTime = 0, retry = 4
+      }
+      log(helpers, "RACE_RECOVERY id=%d reason=%s", index, reason)
       return true
     end
-    w.retryT = 2.0
+    watch.retry = 2.0
   end
   return false
 end
@@ -209,55 +192,45 @@ end
 function Race.updateAll(sim, dt, helpers)
   if not Race.isReady() or not sim then return false end
   helpers = helpers or {}
-  local driveOrder = {}
+  local order = {}
   for index = 0, sim.carsCount - 1 do
     local car = ac.getCar(index)
-    local shouldDrive = car and car.isActive and car.isAIControlled
-    if index == 0 then shouldDrive = shouldDrive and helpers.playerAI == true end
-    if shouldDrive then
-      driveOrder[#driveOrder + 1] = index
+    local active = car and car.isActive and car.isAIControlled
+    if index == 0 then active = active and helpers.playerAI == true end
+    if active then
+      order[#order + 1] = index
     elseif runtime.p[index] then
-      if Driver and type(Driver.releaseCar)=="function" then
-        pcall(Driver.releaseCar,index)
-      end
-      if helpers.releaseCar then helpers.releaseCar(index) end
+      if Driver.releaseCar then pcall(Driver.releaseCar, index) end
+      if helpers.releaseCar then pcall(helpers.releaseCar, index) end
+      runtime.p[index] = nil
     end
   end
 
-  if type(Driver.prepareTraffic) == "function" then
-    local ok, err = pcall(Driver.prepareTraffic, sim, driveOrder, dt)
-    if not ok and helpers.log then
-      helpers.log("TRAFFIC_COORDINATOR_ERROR err=%s", tostring(err))
-    end
+  local prepared, prepareError = pcall(Driver.prepareTraffic, sim, order, dt)
+  if not prepared then
+    log(helpers, "RACE_TRAFFIC_PLAN_ERROR err=%s", tostring(prepareError))
   end
 
-  table.sort(driveOrder, function(a, b)
+  table.sort(order, function(a, b)
     local pa, pb = runtime.p[a], runtime.p[b]
-    local priorityA = safeNumber(pa and pa.trafficPriority)
-    local priorityB = safeNumber(pb and pb.trafficPriority)
-    if priorityA ~= priorityB then return priorityA > priorityB end
-    local progressA, progressB = pa and pa.routeProgress, pb and pb.routeProgress
-    if progressA ~= nil and progressB ~= nil and progressA ~= progressB then
-      return progressA < progressB
-    end
-    if progressA ~= nil and progressB == nil then return true end
-    if progressA == nil and progressB ~= nil then return false end
+    local sa, sb = pa and pa.routeProgress, pb and pb.routeProgress
+    if sa ~= nil and sb ~= nil and sa ~= sb then return sa < sb end
+    if sa ~= nil and sb == nil then return true end
+    if sa == nil and sb ~= nil then return false end
     return a < b
   end)
 
-  for _, index in ipairs(driveOrder) do
+  for _, index in ipairs(order) do
     local car = ac.getCar(index)
     if car and car.isActive and car.isAIControlled then
-      local rescued = Race.updateRescueWatchdog(index,car,dt,
-        helpers.teleportHome,helpers.log)
+      local rescued = updateRescue(index, car, dt,
+        helpers.teleportHome, helpers)
       if not rescued then
         local ok, err = pcall(Driver.update, index, car, dt)
         if not ok then
-          if helpers.log then helpers.log("DRIVER_ERROR id=%d err=%s", index, tostring(err)) end
-          if type(Driver.releaseCar)=="function" then
-            pcall(Driver.releaseCar,index)
-          end
-          if helpers.releaseCar then helpers.releaseCar(index) end
+          log(helpers, "RACE_CONTROL_ERROR id=%d err=%s", index, tostring(err))
+          if Driver.releaseCar then pcall(Driver.releaseCar, index) end
+          if helpers.releaseCar then pcall(helpers.releaseCar, index) end
         end
       end
     end
@@ -266,22 +239,21 @@ function Race.updateAll(sim, dt, helpers)
 end
 
 function Race.getRouteHint(index)
-  local carState = runtime.p[index]
-  if not carState then return nil, false end
-  return carState.segIdx, carState.routeLocked == true
+  local p = runtime.p[index]
+  if not p then return nil, false end
+  return p.segIdx, p.routeLocked == true
 end
 
 function Race.removeCar(index)
-  if Driver and type(Driver.releaseCar)=="function" then
-    pcall(Driver.releaseCar,index)
-  end
+  if Driver and Driver.releaseCar then pcall(Driver.releaseCar, index) end
   runtime.p[index] = nil
+  if runtime.rescueWatch then runtime.rescueWatch[index] = nil end
 end
 
 function Race.getCarVisualState(index)
-  local carState = runtime.p[index]
-  if not carState then return nil end
-  return {overtakeSide = safeNumber(carState.overtakeSide)}
+  local p = runtime.p[index]
+  if not p then return nil end
+  return {overtakeSide = safe(p.overtakeSide)}
 end
 
 function Race.hasCarState(index)
@@ -294,21 +266,16 @@ end
 
 function Race.clearDiagnostics()
   runtime.playerTelemetry = nil
-  for _, carState in pairs(runtime.p) do
-    carState.dynTraceTimer = nil
-    carState.steerDiagTimer = nil
-    carState.steerEventCooldown = nil
-  end
 end
 
 function Race.telemetryLineFor(index, car, allowPlayerTelemetry)
   if not Driver or type(Driver.telemetryLine) ~= "function" then return nil end
-  local carState = runtime.p[index]
-  if not carState and index == 0 and allowPlayerTelemetry == true then
-    carState = runtime.playerTelemetry
+  local p = runtime.p[index]
+  if not p and index == 0 and allowPlayerTelemetry == true then
+    p = runtime.playerTelemetry
   end
-  if not carState then return nil end
-  return Driver.telemetryLine(index, car, carState)
+  if not p then return nil end
+  return Driver.telemetryLine(index, car, p)
 end
 
 function Race.isReady()
@@ -316,8 +283,9 @@ function Race.isReady()
 end
 
 function Race.observePlayer(...)
-  if not Race.isReady() or type(Driver.observePlayer) ~= "function" then return end
-  return Driver.observePlayer(...)
+  if Race.isReady() and type(Driver.observePlayer) == "function" then
+    return Driver.observePlayer(...)
+  end
 end
 
 return Race
