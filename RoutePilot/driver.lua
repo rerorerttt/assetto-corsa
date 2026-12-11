@@ -2290,6 +2290,9 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   end
   -- Include the manually controlled player and any non-managed active car as
   -- read-only obstacles. The coordinator may route AI around them, never move them.
+  -- Keep route-progress direction history for these cars too: a single velocity
+  -- vector during a drift is not enough evidence to declare a head-on encounter.
+  state.trafficDirectionHistory=state.trafficDirectionHistory or {}
   for index=0,sim.carsCount-1 do
     if not managedSet[index] then
       local car=ac.getCar(index)
@@ -2297,6 +2300,49 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local progress,lateral,seg=routeProjection(car,1,true,nil,
           math.max(0,safeNumber(car.speedMs)),dt)
         if progress~=nil then
+          local history=state.trafficDirectionHistory[index] or {}
+          local previous=history.progress
+          local delta=previous~=nil and routeGap(previous,progress) or nil
+          local speed=math.max(0,safeNumber(car.speedMs))
+          local threshold=math.max(0.20,
+            speed*math.max(0.001,safeNumber(dt,0.05))*0.20)
+          local measuredSign=delta and math.abs(delta)>threshold and
+            (delta>0 and 1 or -1) or nil
+          if measuredSign then
+            if history.sign==nil or measuredSign==history.sign then
+              history.sign=measuredSign
+              history.confidence=1.0
+              history.source="ROUTE_PROGRESS"
+              history.candidate=nil
+              history.candidateT=0
+            else
+              if history.candidate==measuredSign then
+                history.candidateT=safeNumber(history.candidateT)+
+                  math.max(0,safeNumber(dt,0.05))
+              else
+                history.candidate=measuredSign
+                history.candidateT=math.max(0,safeNumber(dt,0.05))
+              end
+              if history.candidateT>=0.12 then
+                history.sign=measuredSign
+                history.confidence=1.0
+                history.source="ROUTE_PROGRESS"
+                history.candidate=nil
+                history.candidateT=0
+              else
+                history.confidence=0
+                history.source="DIRECTION_CHANGE_PENDING"
+              end
+            end
+          else
+            history.confidence=0
+            history.source="UNCONFIRMED"
+            history.candidate=nil
+            history.candidateT=0
+          end
+          history.progress=progress
+          state.trafficDirectionHistory[index]=history
+
           local lanes=coordinatorLaneGeometry(seg or 1,car)
           local lane,best=1,math.huge
           for n=1,lanes.count do
@@ -2306,9 +2352,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           records[#records+1]={index=index,car=car,
             p={routeProgress=progress,routeLocked=true,segIdx=seg or 1,
               latOff=lateral or 0,coordinatedLane=lane,
-              coordinatorTargetLane=lane},
-            lanes=lanes,speed=math.max(0,safeNumber(car.speedMs)),
-            accel=0,managed=false}
+              coordinatorTargetLane=lane,routeTravelSign=history.sign,
+              routeTravelSignConfidence=history.confidence or 0,
+              routeTravelSignSource=history.source},
+            lanes=lanes,speed=speed,accel=0,managed=false}
         end
       end
     end
