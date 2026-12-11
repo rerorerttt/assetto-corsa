@@ -720,9 +720,19 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
         -- negative-gap allowance made a just-overtaken vehicle look like an
         -- obstacle ahead, so the passer braked to zero immediately after
         -- clearing it.
+        local pathOffset=laneOffset
+        -- In open running, traffic detection follows the optimized line at
+        -- the other car's longitudinal position, not a discrete lane centre.
+        if gap and gap>0 and directionDot>=-0.25 and own.racingPlan and
+            own.racingPlanStartProgress then
+          local advance=math.max(0,
+            routeGap(own.racingPlanStartProgress,ownProgress))
+          local planned=RacingLine.sample(own.racingPlan,advance+gap)
+          if planned then pathOffset=planned.offset end
+        end
         if gap and actualLateral and gap>0.0 and
            gap<math.max(110.0,detectionHorizon) and
-           math.abs(actualLateral-laneOffset)<lateralSeparation and
+           math.abs(actualLateral-pathOffset)<lateralSeparation and
            (not bestGap or gap<bestGap) then
           bestGap=gap
           local measuredOtherSpeed=math.max(0,safeNumber(other.speedMs))
@@ -769,12 +779,18 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="LANE"
-  local fixedOffset=base
+  -- Coordinator lane centres are reservations, not the default racing line.
+  -- Open running searches the complete safe road width; only active traffic
+  -- manoeuvres remain constrained to their explicitly reserved lane.
+  local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+    p.coordinatorReturn==true or p.coordinatorFromLane~=nil
+  local mode=reserved and "RESERVED" or "OPEN_FULL_WIDTH"
+  local fixedOffset=reserved and base or nil
   local fixedTransitionDistance=22.0
-  if p.racingPlanTimer>0 and p.racingPlanMode==mode and
-      p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
+  local sameTarget=(p.racingPlanTargetOffset==nil and fixedOffset==nil) or
+    (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
+      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05)
+  if p.racingPlanTimer>0 and p.racingPlanMode==mode and sameTarget then
     return
   end
   if fixedOffset~=nil then
@@ -801,9 +817,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
-  local preferredOffset=base
+  -- In open running, road centre is only a tie-breaker. The optimizer may
+  -- use either side of the complete body-safe corridor to straighten bends.
+  local preferredOffset=reserved and base or mid
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
@@ -849,13 +865,23 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       carIndex,tostring(p.racingPlanFailure))
   end
   if p.racingPlanMode~=mode then
-    H.log("RACE_LINE id=%d mode=%s base=%.2f target=%.2f curve=%.4f horizon=%.1f",
+    H.log("RACE_LINE id=%d mode=%s base=%.2f target=%.2f range=[%.2f,%.2f] curve=%.4f horizon=%.1f",
       carIndex,mode,base,safeNumber(p.racingPlan and p.racingPlan.points[2] and
       p.racingPlan.points[2].offset,base),
+      safeNumber(p.racingPlanMinOffset,base),safeNumber(p.racingPlanMaxOffset,base),
       safeNumber(p.racingPlan and p.racingPlan.curvature[2]),horizon)
   end
   p.racingPlanMode=mode
   p.racingPlanTargetOffset=fixedOffset
+  local planMin,planMax=math.huge,-math.huge
+  if p.racingPlan then
+    for _,point in ipairs(p.racingPlan.points or {}) do
+      planMin=math.min(planMin,safeNumber(point.offset))
+      planMax=math.max(planMax,safeNumber(point.offset))
+    end
+  end
+  p.racingPlanMinOffset=planMin<math.huge and planMin or nil
+  p.racingPlanMaxOffset=planMax>-math.huge and planMax or nil
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
   p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
@@ -893,7 +919,11 @@ end
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
   p.trafficBrakeRequired=false
   local baseTargetSpeed=targetSpeed
-  local laneOffset=safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
+  local currentPlan=p.racingPlan and
+    RacingLine.sample(p.racingPlan,math.max(0,routeGap(
+      p.racingPlanStartProgress or p.routeProgress,p.routeProgress or 0))) or nil
+  local laneOffset=currentPlan and currentPlan.offset or
+    safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
   p.trafficTargetOffset=laneOffset
   local gap,leaderSpeed,leaderIndex,leaderLateral=
     carAheadInLane(carIndex,car,laneOffset)
@@ -1461,6 +1491,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         -- overlap must not revoke lane ownership or stop the trailing car.
         local distinctReservedLanes=sameDirection and
           follower.managed and leader.managed and
+          follower.p.racingPlanMode=="RESERVED" and
+          leader.p.racingPlanMode=="RESERVED" and
           follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
           follower.p.coordinatedLane~=leader.p.coordinatedLane
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
@@ -1658,6 +1690,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           -- A transient footprint overlap during a managed pass must not
           -- revoke the distinct lane reservations of the two cars.
           local distinctReservedLanes=other.managed and
+            other.p.racingPlanMode=="RESERVED" and
+            p.racingPlanMode=="RESERVED" and
             other.p.coordinatedLane~=nil and p.coordinatedLane~=nil and
             other.p.coordinatedLane~=p.coordinatedLane
           -- Only a vehicle ahead can trigger a same-direction emergency.
@@ -2291,7 +2325,7 @@ function Driver.telemetryLine(i, car, p)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f GAS_DEMAND=%.3f GAS_AFTER_LIMITS=%.3f GAS_TRACTION=%.3f GAS_CORNER=%.3f GAS_REAR=%.3f REAR_SLIP_RISK=%.3f BRAKE_DEMAND=%.3f BRAKE_ALLOWED=%d BRAKE_REASON=%s CORNER=%d CORNER_CAP=%.2f CAP_K=%.5f CAP_DIST=%.1f CORRIDOR_CAP=%.2f CORRIDOR_DIST=%.1f SPEED_REASON=%s TRAFFIC_BRAKE=%d PLAN_FALLBACK=%s",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f GAS_DEMAND=%.3f GAS_AFTER_LIMITS=%.3f GAS_TRACTION=%.3f GAS_CORNER=%.3f GAS_REAR=%.3f REAR_SLIP_RISK=%.3f BRAKE_DEMAND=%.3f BRAKE_ALLOWED=%d BRAKE_REASON=%s CORNER=%d CORNER_CAP=%.2f CAP_K=%.5f CAP_DIST=%.1f CORRIDOR_CAP=%.2f CORRIDOR_DIST=%.1f SPEED_REASON=%s TRAFFIC_BRAKE=%d PLAN_FALLBACK=%s PLAN_MODE=%s PLAN_MIN=%.2f PLAN_MAX=%.2f",
     i, car.position.x, car.position.y, car.position.z,
     safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
@@ -2332,7 +2366,9 @@ function Driver.telemetryLine(i, car, p)
     safeNumber(p.cornerCapSpeed,-1),safeNumber(p.cornerCapCurvature),
     safeNumber(p.cornerCapDistance,-1),safeNumber(p.corridorCapSpeed,-1),
     safeNumber(p.corridorCapDistance,-1),tostring(p.targetSpeedReason or "UNKNOWN"),
-    p.trafficBrakeRequired and 1 or 0,tostring(p.racingPlanFallback or "NONE"))
+    p.trafficBrakeRequired and 1 or 0,tostring(p.racingPlanFallback or "NONE"),
+    tostring(p.racingPlanMode or "NONE"),safeNumber(p.racingPlanMinOffset),
+    safeNumber(p.racingPlanMaxOffset))
 end
 
 return Driver
