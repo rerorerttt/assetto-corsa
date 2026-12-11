@@ -59,11 +59,15 @@ local function pathOffset(pass, distanceAhead, baseOffset)
   local currentOffset = safe(pass.routeLateral, safe(pass.offsetCurrent, baseOffset))
   local targetOffset = safe(pass.passTargetOffset, baseOffset)
   if pass.passState == "RETURN" then
-    local remaining = math.max(0.5, safe(pass.passReturnRemaining, 20.0))
+    local remaining = math.max(8.0,
+      safe(pass.passReturnRemaining, 20.0),
+      math.max(0, safe(pass.passSpeed)) * 0.22)
     return lerp(currentOffset, baseOffset, smooth01(distanceAhead / remaining))
   end
 
-  local remainingOut = math.max(0.5, safe(pass.passOutRemaining, 25.0))
+  local remainingOut = math.max(8.0,
+    safe(pass.passOutRemaining, 25.0),
+    math.max(0, safe(pass.passSpeed)) * 0.28)
   local clearDistance = math.max(remainingOut,
     safe(pass.passClearDistance, remainingOut + 10.0))
   if distanceAhead < remainingOut then
@@ -71,7 +75,9 @@ local function pathOffset(pass, distanceAhead, baseOffset)
       smooth01(distanceAhead / remainingOut))
   end
   if distanceAhead < clearDistance then return targetOffset end
-  local remainingReturn = math.max(0.5, safe(pass.passReturnRemaining, 20.0))
+  local remainingReturn = math.max(8.0,
+    safe(pass.passReturnRemaining, 20.0),
+    math.max(0, safe(pass.passSpeed)) * 0.22)
   return lerp(targetOffset, baseOffset,
     smooth01((distanceAhead - clearDistance) / remainingReturn))
 end
@@ -200,6 +206,7 @@ local function choosePass(route, own, leader, entries, states, callbacks,
     ownState.passLeaderIndex = leader.index
     ownState.passStartOffset = safe(ownState.offsetCurrent, own.projection.lateral)
     ownState.passTargetOffset = best
+    ownState.passSpeed = speed
     ownState.passOutDistance = outDistance
     ownState.passOutRemaining = outDistance
     ownState.passReturnDistance = returnDistance
@@ -316,6 +323,7 @@ function Traffic.prepare(route, driveOrder, entries, states, callbacks, dt)
       p.passReturnRemaining = math.max(0, safe(p.passReturnRemaining) - travelDistance)
     end
     p.routeLateral = own.projection.lateral
+    p.passSpeed = math.max(0, safe(own.speedAlong))
     local gap = -1
     local leader = nil
     local existingLeader = entries[p.passLeaderIndex]
@@ -326,7 +334,7 @@ function Traffic.prepare(route, driveOrder, entries, states, callbacks, dt)
       if not existingLeader or signedLeaderGap <=
           -(own.halfLength + existingLeader.halfLength + 5.0) then
         p.passState = "RETURN"
-        p.passReturnRemaining = math.max(0.5, safe(p.passReturnDistance, 20.0))
+        p.passReturnRemaining = math.max(8.0, safe(p.passReturnDistance, 20.0))
         p.passLeaderIndex = -1
         p.passClearDistance = 0
         p.trafficReason = "PASS_RETURN"
@@ -388,6 +396,12 @@ function Traffic.prepare(route, driveOrder, entries, states, callbacks, dt)
           callbacks, own.model and own.model.baseBrake or 7.0) == true
       end
 
+      if p.passState == "PASS" and not passSafe then
+        p.followSpeed = followSpeed(own, leader, gap,
+          own.model and own.model.baseBrake or 7.0)
+        p.trafficReason = "PASS_BLOCKED_BRAKE"
+      end
+
       if not passSafe and p.passState ~= "PASS" and p.passState ~= "RETURN" then
         p.followSpeed = followSpeed(own, leader, gap,
           own.model and own.model.baseBrake or 7.0)
@@ -396,15 +410,14 @@ function Traffic.prepare(route, driveOrder, entries, states, callbacks, dt)
       end
     elseif p.passState == "PASS" then
       p.passState = "RETURN"
-      p.passReturnRemaining = math.max(0.5, safe(p.passReturnDistance, 20.0))
+      p.passReturnRemaining = math.max(8.0, safe(p.passReturnDistance, 20.0))
       p.passLeaderIndex = -1
       p.trafficReason = "PASS_RETURN"
     end
 
     if p.passState == "RETURN" then
       local base = callbacks.baseOffset(index, 0) or own.projection.lateral
-      if safe(p.passReturnRemaining) <= 0.5 or
-          math.abs(safe(p.offsetCurrent, base) - base) < 0.22 then
+      if math.abs(safe(own.projection.lateral, base) - base) < 0.22 then
         p.passState = "CLEAR"
         p.passLeaderIndex = -1
         p.passTargetOffset = base
