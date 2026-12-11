@@ -13,6 +13,7 @@ local runtime = {
   playerTelemetry = nil,
   spawnHints = {},
   nodes = {},
+  boundsRecorded = false,
   loopRoute = true,
   followGap = 8.0,
   logsEnabled = true,
@@ -60,6 +61,10 @@ function Race.start(config, context, helpers)
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   applyContext(context)
+  if runtime.boundsRecorded ~= true then
+    initialized = false
+    return false, "RACE_RECORDED_BOUNDARIES_REQUIRED"
+  end
   local ok, result = pcall(Driver.setup, config or {}, runtime, helpers or {})
   if not ok or result == false then
     initialized = false
