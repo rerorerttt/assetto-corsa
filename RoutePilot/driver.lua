@@ -1579,8 +1579,7 @@ local function hasNearbyRaceTraffic(carIndex,car,p,dt)
   -- racing line. Lane labels and a follow-speed decision never select a second
   -- driving mode or move a car onto its assigned home-lane centre.
   return p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.emergencyEscape==true or p.coordinatorFromLane~=nil or
-    safeNumber(p.coordinatorChangeT)>0.15
+    p.emergencyEscape==true or p.coordinatorFromLane~=nil
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -2195,14 +2194,13 @@ local function coordinatorEmergencyMove(record,targetLane,records,otherIndex)
   p.coordinatorOffset=record.lanes.centers[targetLane]
   p.baseLaneOffset=p.coordinatorOffset
   p.laneOffset=p.coordinatorOffset
-  -- A separate physical escape controller owns steering until the adjacent
-  -- lane is reached; ordinary racing-line smoothing must not cancel it.
+  -- Escape is a temporary target corridor for the normal racing-line planner;
+  -- steering, throttle and speed planning remain shared with solo driving.
   p.emergencyEscape=true
   p.emergencyTargetOffset=p.coordinatorOffset
   p.emergencyObstacleIndex=otherIndex
   p.emergencySteerFullLock=false
   p.coordinatorChangeT=0.10
-  p.emergencyUntil=1.25
   p.emergencyBlockedT=0
   p.emergencyRescueReady=false
   p.passTargetIndex=nil
@@ -2258,7 +2256,14 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
   record.p.coordinatorOffset=record.lanes.centers[targetLane]
   record.p.baseLaneOffset=record.p.coordinatorOffset
   record.p.laneOffset=record.p.coordinatorOffset
-  record.p.coordinatorChangeT=3.0
+  local slotWidth=(record.lanes.right-record.lanes.left)/math.max(1,record.lanes.count)
+  local lateralShift=math.max(slotWidth,
+    math.abs(safeNumber(record.p.latOff,record.p.coordinatorOffset or 0)-
+      safeNumber(record.lanes.centers[targetLane])))
+  local lateralLimit=clamp(
+    safeNumber(record.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
+  record.p.coordinatorChangeT=clamp(
+    math.sqrt(6.0*lateralShift/lateralLimit)+0.15,0.35,3.0)
   if reason=="PASS" then
     record.p.passTargetIndex=otherIndex
     record.p.yieldingFor=nil
@@ -2320,16 +2325,21 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         p.routeProgress=progress;p.routeLocked=true
         p.segIdx=seg or p.segIdx;p.latOff=lateral or p.latOff
         p.projectionLost=false
-        if p.coordinatorFromLane and
-            math.abs((lateral or p.latOff or 0)-
-              safeNumber(p.coordinatorOffset,0))<0.30 then
-          p.coordinatorFromLane=nil
-        end
         local lanes=coordinatorLaneGeometry(p.segIdx,car)
         if p.coordinatedLane~=nil then
           p.coordinatedLane=clamp(p.coordinatedLane,1,lanes.count)
           p.homeLane=clamp(p.homeLane or p.coordinatedLane,1,lanes.count)
           p.coordinatorOffset=lanes.centers[p.coordinatedLane]
+          if p.coordinatorFromLane then
+            local laneHalf=(lanes.right-lanes.left)/math.max(1,lanes.count)*0.5
+            local carHalf=math.max(0.75,
+              safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
+            local tolerance=clamp(laneHalf-carHalf+0.20,0.30,0.95)
+            if math.abs((lateral or p.latOff or 0)-
+                safeNumber(p.coordinatorOffset,0))<=tolerance then
+              p.coordinatorFromLane=nil
+            end
+          end
           if p.emergencyEscape then
             p.emergencyTargetOffset=p.coordinatorOffset
           end
@@ -2479,9 +2489,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local activeLaneReservation =
           follower.p.passTargetIndex~=nil or follower.p.yieldingFor~=nil or
           follower.p.emergencyEscape or follower.p.coordinatorReturn or
+          follower.p.coordinatorFromLane~=nil or
           safeNumber(follower.p.coordinatorChangeT)>0.15 or
           leader.p.passTargetIndex~=nil or leader.p.yieldingFor~=nil or
           leader.p.emergencyEscape or leader.p.coordinatorReturn or
+          leader.p.coordinatorFromLane~=nil or
           safeNumber(leader.p.coordinatorChangeT)>0.15
         local distinctReservedLanes=sameDirection and
           follower.managed and leader.managed and
