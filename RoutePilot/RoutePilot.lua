@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.27 Immediate power-on corner exit (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.28 Remove artificial torque cuts (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -43,8 +43,10 @@ local CFG = {
   CURVE_MIN=0.002, GAS_GAIN=0.45, BRAKE_GAIN=0.60, MAX_GAS=1.0, MAX_BRAKE=1.0,
   SLIP_START=0.09, SLIP_FULL=0.45, SLIP_DAMP_MIN_SPEED=8.0,
   SLIP_DAMP_MIN_ANGLE=4.0*math.pi/180,
-  TC_SLIP_START=0.10, TC_SLIP_FULL=0.28, TC_MAX_CUT=0.55,
-  TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.10,
+  -- Permit useful tyre slip; intervene only on real wheelspin and release
+  -- torque cut immediately when measured slip falls below the threshold.
+  TC_SLIP_START=0.14, TC_SLIP_FULL=0.42, TC_MAX_CUT=0.32,
+  TC_RECOVERY_RATE=10.0, TC_CORNER_CUT=0.0,
   SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
   PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
@@ -2656,5 +2658,5 @@ state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.27 POWER_ON_EXIT INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("ROUTEPILOT 0.9.28 MAX_GRIP_THROTTLE INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
