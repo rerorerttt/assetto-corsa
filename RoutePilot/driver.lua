@@ -301,7 +301,7 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
-    H.log("RACE_DIRECT_TOW mode=CSP_POSITION_VELOCITY api=setCarPosition+setCarVelocity line=AI_RACING_LINE engine=LIVE controls=LIVE")
+    H.log("RACE_SMOOTH_RAIL mode=333HZ_ADDITIVE_PHYSICS_FORCE residual_only engine=LIVE gearbox=LIVE steering=LIVE position_writes=OFF velocity_writes=OFF")
   end
 end
 
