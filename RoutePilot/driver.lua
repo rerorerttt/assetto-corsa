@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — RoutePilot 1.45 Armageddon CSP Force Rail (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — RoutePilot 1.52 CSP CspDebug Spring-Damper Rail (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -162,7 +162,8 @@ local function createRaceRailShared()
     return nil,"shared_struct_api_missing"
   end
   local layout={
-    ac.StructItem.key("RoutePilot.RacePointTow.v4"),
+    key=ac.StructItem.key("RoutePilot.RacePointTow.v5"),
+    instanceKey=ac.StructItem.int32(),
     count=ac.StructItem.uint32(),
     workerReady=ac.StructItem.boolean(),
     workerAllowed=ac.StructItem.boolean(),
@@ -183,20 +184,17 @@ local function createRaceRailShared()
       lateralError=ac.StructItem.float(),
       externalLongAccel=ac.StructItem.float(),
       externalSideAccel=ac.StructItem.float(),
-      measuredLongAccel=ac.StructItem.float(),
-      measuredSideAccel=ac.StructItem.float(),
       desiredLongAccel=ac.StructItem.float(),
       desiredSideAccel=ac.StructItem.float(),
+      forceMagnitude=ac.StructItem.float(),
       workerApplied=ac.StructItem.boolean()
     }),RACE_RAIL_MAX_CARS)
   }
-  local ok,shared
-  if ac.SharedNamespace and ac.SharedNamespace.Global~=nil then
-    ok,shared=pcall(ac.connect,layout,true,ac.SharedNamespace.Global)
-  else
-    ok,shared=pcall(ac.connect,layout,true)
+  local ok,shared=pcall(ac.connect,layout)
+  if not ok or not shared then
+    return nil,tostring(shared or "connect_failed")
   end
-  if not ok or not shared then return nil,tostring(shared or "connect_failed") end
+  shared.instanceKey=math.random(1,1000000000)
   return shared
 end
 
@@ -204,7 +202,7 @@ local function startRaceRailWorker()
   if not state.raceRailShared then
     local shared,reason=createRaceRailShared()
     if not shared then
-      if H and H.log then H.log("RACE_SMOOTH_RAIL_SHARED_FAIL reason=%s",tostring(reason)) end
+      if H and H.log then H.log("RACE_CSP_DRAG_SHARED_FAIL reason=%s",tostring(reason)) end
       return false
     end
     state.raceRailShared=shared
@@ -214,6 +212,7 @@ local function startRaceRailWorker()
     if shared.cars[index] then shared.cars[index].active=false end
   end
   shared.count=0
+  shared.workerReady=false
   shared.workerAllowed=false
   shared.workerErrorCode=0
   shared.workerForceCalls=0
@@ -222,22 +221,25 @@ local function startRaceRailWorker()
 
   if not raceRailWorkerStarted then
     if not physics or type(physics.startPhysicsWorker)~="function" then
-      if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_FAIL reason=physics_worker_api_missing") end
+      if H and H.log then H.log("RACE_CSP_DRAG_WORKER_FAIL reason=physics_worker_api_missing") end
       return false
     end
-    local ok,err=pcall(physics.startPhysicsWorker,"race_rail_worker",{},
-      function(workerError)
+    local ok,err=pcall(physics.startPhysicsWorker,"race_rail_worker",
+      shared.instanceKey,function(workerError)
         if workerError then
           raceRailWorkerStarted=false
-          if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_ERROR err=%s",tostring(workerError)) end
+          if H and H.log then H.log("RACE_CSP_DRAG_WORKER_ERROR err=%s",tostring(workerError)) end
         end
       end)
     if not ok then
-      if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_FAIL reason=%s",tostring(err)) end
+      if H and H.log then H.log("RACE_CSP_DRAG_WORKER_FAIL reason=%s",tostring(err)) end
       return false
     end
     raceRailWorkerStarted=true
-    if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_REQUESTED rate=333Hz") end
+    if H and H.log then
+      H.log("RACE_CSP_DRAG_WORKER_REQUESTED rate=333Hz instance=%d",
+        math.floor(safeNumber(shared.instanceKey)))
+    end
   end
   return true
 end
@@ -256,19 +258,16 @@ local function publishRaceRailTarget(carIndex,p,car)
   if valid then
     local tx,tz=normalize2(safeNumber(p.forcePathTangentX),safeNumber(p.forcePathTangentZ))
     if tx*tx+tz*tz>0.5 then
+      -- Keep the recorded route direction. Reversing the tangent to match a
+      -- spun car would make the tow accelerate it backwards.
       local look=car.look
       local headingDot=look and
         (safeNumber(look.x)*tx+safeNumber(look.z)*tz) or 1
-      local curvature=safeNumber(p.forcePathCurvature)
-      if headingDot<0 then
-        tx,tz=-tx,-tz
-        curvature=-curvature
-      end
       slot.anchorX=safeNumber(p.forcePathAnchorX)
       slot.anchorZ=safeNumber(p.forcePathAnchorZ)
       slot.tangentX=tx
       slot.tangentZ=tz
-      slot.curvature=clamp(curvature,-0.25,0.25)
+      slot.curvature=clamp(safeNumber(p.forcePathCurvature),-0.25,0.25)
       slot.targetSpeed=clamp(safeNumber(p.targetSpeed,0),0,100)
       slot.mass=clamp(safeNumber(car.mass,1300),300,4000)
       slot.resetCounter=math.max(0,math.floor(safeNumber(car.resetCounter)))
@@ -276,9 +275,11 @@ local function publishRaceRailTarget(carIndex,p,car)
       p.raceRailHeadingDot=headingDot
     else
       slot.active=false
+      slot.forceMagnitude=0
     end
   else
     slot.active=false
+    slot.forceMagnitude=0
   end
 
   if shared.count<carIndex+1 then shared.count=carIndex+1 end
@@ -290,7 +291,7 @@ function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
   local workerStarted=startRaceRailWorker()
   if H and H.log then
-    H.log("RACE_SMOOTH_RAIL_SETUP started=%d rate=333Hz mode=ADDITIVE_FORCE engine=LIVE steering=LIVE",
+    H.log("RACE_CSP_DRAG_SETUP started=%d rate=333Hz mode=SPRING_DAMPER engine=LIVE steering=LIVE",
       workerStarted and 1 or 0)
   end
   state.racingLineTrackPlansByModel = {}
@@ -301,7 +302,7 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
-    H.log("RACE_SMOOTH_RAIL mode=333HZ_ADDITIVE_PHYSICS_FORCE residual_only engine=LIVE gearbox=LIVE steering=LIVE position_writes=OFF velocity_writes=OFF")
+    H.log("RACE_CSP_DRAG mode=333HZ_CRITICAL_SPRING_DAMPER engine=LIVE gearbox=LIVE tyres=LIVE steering=LIVE position_writes=OFF velocity_writes=OFF")
   end
 end
 
@@ -2863,7 +2864,7 @@ function Driver.update(carIndex, car, dt)
     local shared=state and state.raceRailShared
     local slot=shared and shared.cars and shared.cars[carIndex]
     if H and H.log then
-      H.log("RACE_SMOOTH_RAIL_STATUS id=%d active=%d path=%d workerStarted=%d ready=%d allowed=%d error=%d heartbeat=%d calls=%d processed=%d applied=%d headingDot=%.3f lineLat=%.3f extLong=%.2f extSide=%.2f measuredLong=%.2f measuredSide=%.2f speed=%.2f target=%.2f steer=%.3f gas=%.2f brake=%.2f",
+      H.log("RACE_CSP_DRAG_STATUS id=%d active=%d path=%d workerStarted=%d ready=%d allowed=%d error=%d heartbeat=%d calls=%d processed=%d applied=%d headingDot=%.3f lineLat=%.3f forceLongAccel=%.2f forceSideAccel=%.2f forceN=%.0f speed=%.2f target=%.2f steer=%.3f gas=%.2f brake=%.2f",
         carIndex,slot and slot.active and 1 or 0,p.forcePathValid and 1 or 0,
         raceRailWorkerStarted and 1 or 0,
         shared and shared.workerReady and 1 or 0,
@@ -2875,7 +2876,7 @@ function Driver.update(carIndex, car, dt)
         slot and slot.workerApplied and 1 or 0,
         safeNumber(p.raceRailHeadingDot),safeNumber(slot and slot.lateralError),
         safeNumber(slot and slot.externalLongAccel),safeNumber(slot and slot.externalSideAccel),
-        safeNumber(slot and slot.measuredLongAccel),safeNumber(slot and slot.measuredSideAccel),
+        safeNumber(slot and slot.forceMagnitude),
         speed,safeNumber(p.targetSpeed),steer,safeNumber(p.gas),safeNumber(p.brake))
     end
   end
