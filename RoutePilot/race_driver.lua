@@ -97,6 +97,15 @@ local function forwardGap(fromS, toS, route)
   return delta
 end
 
+local function signedRouteGap(fromS, toS, route)
+  local delta = toS - fromS
+  if route.loop then
+    if delta > route.total * 0.5 then delta = delta - route.total end
+    if delta < -route.total * 0.5 then delta = delta + route.total end
+  end
+  return delta
+end
+
 local function boundsForSample(sample)
   local segCount = H.segmentCount()
   local seg = clamp(math.floor(safe(sample and sample.seg, 1)), 1, math.max(1, segCount))
@@ -312,7 +321,6 @@ function Driver.prepareTraffic(sim, driveOrder, dt)
     local bestProjection, bestCar = nil, nil
     local activePass = p.passLeaderIndex and projections[p.passLeaderIndex] or nil
     if activePass then
-      local delta = forwardGap(own.s, activePass.s, route)
       local otherLength = select(2, carDimensions(cars[p.passLeaderIndex]))
       local signedDelta = signedRouteGap(own.s, activePass.s, route)
       if signedDelta < -(ownLength + otherLength + 5.0) or signedDelta > PASS_LOOKAHEAD then
