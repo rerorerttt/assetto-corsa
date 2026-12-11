@@ -306,9 +306,10 @@ local function parseNodes(raw)
   return nil
 end
 local function saveBounds()
+  if state.boundsRecorded ~= true then return end
   local n=math.min(#state.nodes,state.loopClosureOriginalCount or #state.nodes)
   if n<2 then return end
-  local parts={}
+  local parts={"ROUTEPILOT_BOUNDS_V2 RECORDED"}
   for i=1,n do
     parts[#parts+1]=string.format("%.2f %.2f",
       safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5))
@@ -332,21 +333,45 @@ local function loadBounds()
       end)
       if success and type(raw)=="string" and raw~="" then
         local L,R={},{}
+        local firstLine=string.match(raw,"^([^\r\n]+)")
+        local hasHeader=firstLine=="ROUTEPILOT_BOUNDS_V2 RECORDED"
         for line in string.gmatch(raw,"[^\r\n]+") do
-          local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-          L[#L+1]=tonumber(ls) or -1.5
-          R[#R+1]=tonumber(rs) or 1.5
+          if not (hasHeader and line==firstLine) then
+            local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+            if ls and rs then
+              L[#L+1]=tonumber(ls) or -1.5
+              R[#R+1]=tonumber(rs) or 1.5
+            end
+          end
         end
         if #L==n then
+          local legacyRecorded=false
+          if not hasHeader then
+            local matchesPreset=false
+            for _,width in ipairs(WIDTH_PRESETS) do
+              local half=width*0.5
+              local uniform=true
+              for i=1,n do
+                if math.abs(L[i]+half)>0.06 or math.abs(R[i]-half)>0.06 then
+                  uniform=false
+                  break
+                end
+              end
+              if uniform then matchesPreset=true break end
+            end
+            legacyRecorded=not matchesPreset
+          end
           state.boundsL,state.boundsR=L,R
+          state.boundsRecorded=hasHeader or legacyRecorded
           invalidateArrowCornerCache()
-          writeLog("BOUNDS_LOADED points=%d",n)
-          return true
+          writeLog("BOUNDS_LOADED points=%d recorded=%s",n,tostring(state.boundsRecorded))
+          return state.boundsRecorded
         end
       end
     end
   end
   state.boundsL,state.boundsR={},{}
+  state.boundsRecorded=false
   invalidateArrowCornerCache()
   local half=WIDTH_PRESETS[state.widthPreset]/2
   for i=1,n do state.boundsL[i]=-half state.boundsR[i]=half end
@@ -1069,6 +1094,7 @@ finishBoundsRecording = function()
     math.max(0.5,(edit.endS-edit.startS)*0.25))
   applyBoundsEditRange(edit,1,true)
   state.recBounds=false
+  state.boundsRecorded=true
   state.boundsEdit=nil
   state.recBoundsSeg=0
   invalidateDriftPath()
@@ -1161,6 +1187,7 @@ end
 local function raceContext()
   return {
     nodes=state.nodes, loopRoute=state.loopRoute,
+    boundsRecorded=state.boundsRecorded==true,
     followGap=state.followGap, logsEnabled=state.logsEnabled,
     steeringDiagnostics=state.steeringDiagnostics,
   }
@@ -1178,6 +1205,9 @@ local function ensureDriver()
     local ok,reason=RaceController.start(CFG,raceContext(),helpers)
     if not ok then
       writeLog("RACE_CONTROLLER_START_FAIL reason=%s",tostring(reason))
+      if reason=="RACE_RECORDED_BOUNDARIES_REQUIRED" then
+        state.status="Для режима Race сначала запишите границы трассы"
+      end
       return false
     end
   else
