@@ -38,17 +38,16 @@ local function curvature(a, b, c)
 end
 
 -- boundsAt(sample) returns left/right offsets in the spline's local frame.
--- fixedOffset is used while passing: it disables racing-line optimization and
--- follows the reserved passing corridor instead.
+-- Traffic manoeuvres narrow the trajectory corridor but keep the same optimizer.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
-    fixedOffset, horizon, spacing, previousPlan, previousAdvance,
-    fixedTransitionDistance,lateralAccelLimit)
+    corridorCenter, horizon, spacing, previousPlan, previousAdvance,
+    corridorTransitionDistance,lateralAccelLimit,corridorHalfWidth)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
-  local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,50.0)
+  local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
   local step = math.max(6.0, spacing or 7.5)
   local length = math.min(135.0, math.max(35.0, horizon or 95.0))
   local count = math.floor(length / step) + 1
@@ -81,6 +80,17 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     local bodyEnvelope = halfWidth * math.abs(math.cos(angle)) +
       halfLength * math.abs(math.sin(angle)) + margin
     local lo, hi = left + bodyEnvelope, right - bodyEnvelope
+    if corridorCenter~=nil and lo<=hi then
+      local transition=math.max(22.0,safe(corridorTransitionDistance,22.0))
+      local t=clamp(d/transition,0,1)
+      t=t*t*(3.0-2.0*t)
+      local center=initial+(safe(corridorCenter,initial)-initial)*t
+      local half=math.max(0.25,safe(corridorHalfWidth,0.55))+
+        (1.0-t)*math.max(0.0,math.abs(safe(corridorCenter,initial)-initial)+0.75)
+      center=clamp(center,lo,hi)
+      lo=math.max(lo,center-half)
+      hi=math.min(hi,center+half)
+    end
     if lo > hi then
       -- A near-field corridor that cannot contain the car is an immediate
       -- hard stop. A distant narrowing becomes a braking constraint instead.
@@ -168,16 +178,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     return delta*delta*stabilityWeight
   end
 
-  if fixedOffset ~= nil then
-    for i=1,n do
-      local d=(i-1)*step
-      local t=clamp(d/math.max(22.0,safe(fixedTransitionDistance,22.0)),0,1)
-      t=t*t*(3.0-2.0*t)
-      local desired=initial+(safe(fixedOffset,initial)-initial)*t
-      offsets[i]=clamp(desired,bounds[i][1],bounds[i][2])
-    end
-  else
-    -- Dynamic programming over pairs of lateral candidates. Each transition
+  -- Dynamic programming over pairs of lateral candidates.  -- Dynamic programming over pairs of lateral candidates. Each transition
     -- evaluates the curvature of the real offset path, so the search can
     -- compare outside-in-out lines globally instead of getting trapped by
     -- one-point coordinate-descent minima.
@@ -298,26 +299,12 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       station=station-1
     end
     offsets[1]=candidateSets[1][1]
-  end
 
   local points = {}
   for i = 1, n do
     points[i] = pointAt(samples[i], offsets[i])
   end
-  -- Fixed pass/yield/return corridors bypass the dynamic-programming search,
-  -- but they are held to the same full-body swept-path test.
-  if fixedOffset ~= nil then
-    for i=1,n-1 do
-      local a,b=points[i],points[i+1]
-      local hx,hz=b.x-a.x,b.z-a.z
-      local mid={x=(a.x+b.x)*0.5,z=(a.z+b.z)*0.5}
-      if not bodyFitsAt((i-0.5)*step,mid,hx,hz) or
-         not bodyFitsAt(i*step,b,hx,hz) then
-        return nil,"NO_PATH",i*step
-      end
-    end
-  end
-  local curvatures = {}
+  local curvatures = {}  local curvatures = {}
   for i = 2, n - 1 do
     curvatures[i] = curvature(points[i - 1], points[i], points[i + 1])
   end
@@ -348,7 +335,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     spacing = step,
     count = n,
     horizon = (n - 1) * step,
-    fixed = fixedOffset ~= nil,
+    fixed = false,
+    corridor = corridorCenter ~= nil,
     blockedDistance = blockedDistance
   }
 end
