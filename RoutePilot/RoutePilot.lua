@@ -1283,10 +1283,11 @@ function script.update(dt)
     end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode then
+    -- Spawn and end-of-route recovery are Race-only. Drift and Armageddon
+    -- use their own recovery controllers and must never receive Race teleports.
+    if state.enabled and state.loaded and #state.nodes>=2 and
+        not state.driftMode and not state.armageddonMode then
       trySpawnTeleport(sim,dt)
-    end
-    if state.enabled and state.loaded and #state.nodes>=2 then
       tryEndTeleport(sim,dt)
     end
     -- Precompute the dedicated drift path once after the track route and
