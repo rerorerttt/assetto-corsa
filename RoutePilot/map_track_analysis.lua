@@ -168,7 +168,7 @@ function TrackAnalysis.build(route,sampleFn,requestedIntervals)
     localRadius[i]=valid and fit.radius or nil
   end
 
-  local corner,turnRuns={},{}
+  local corner,cornerRadius,turnRuns={},{},{}
   for i=1,count do corner[i]=false end
   for _,run in ipairs(collectRuns(candidate,signs,count,loop)) do
     if run.active then
