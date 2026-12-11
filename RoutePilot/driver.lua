@@ -1476,7 +1476,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local distinctReservedLanes=sameDirection and
           follower.managed and leader.managed and
           follower.p.racingPlanMode=="MANEUVER" and
-          leader.p.racingPlanMode=="RESERVED" and
+          leader.p.racingPlanMode=="MANEUVER" and
           follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
           follower.p.coordinatedLane~=leader.p.coordinatedLane
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
@@ -1674,8 +1674,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           -- A transient footprint overlap during a managed pass must not
           -- revoke the distinct lane reservations of the two cars.
           local distinctReservedLanes=other.managed and
-            other.p.racingPlanMode=="RESERVED" and
-            p.racingPlanMode=="RESERVED" and
+            other.p.racingPlanMode=="MANEUVER" and
+            p.racingPlanMode=="MANEUVER" and
             other.p.coordinatedLane~=nil and p.coordinatedLane~=nil and
             other.p.coordinatedLane~=p.coordinatedLane
           -- Only a vehicle ahead can trigger a same-direction emergency.
@@ -1737,8 +1737,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     end
   end
 
-  -- Complete passes and return yielding cars only after the faster vehicle
-  -- has cleared the full pair of vehicle lengths and the home slot is free.
+  -- Release temporary pass/yield corridors once the relative positions are safe.
+  -- The racing-line optimizer then immediately resumes full-width selection.
   for _,rec in ipairs(records) do
     local p=rec.p
     if rec.managed and not p.emergencyEscape and p.passTargetIndex~=nil then
@@ -1765,7 +1765,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       for _,other in ipairs(records) do
         if other.index==p.yieldingFor then faster=other;break end
       end
-      local gap=faster and coordinatorGap(rec,target) or nil
+      local gap=faster and coordinatorGap(rec,faster) or nil
       if not faster or (gap and gap>8.0) then
         p.yieldingFor=nil
         p.coordinatorReturn=false
