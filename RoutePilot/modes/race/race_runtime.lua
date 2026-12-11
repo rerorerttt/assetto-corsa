@@ -1,22 +1,56 @@
 -- Race-only spawn and recovery lifecycle.
 -- This module owns its watchdog/spawn timers and controller re-anchoring.
 local RaceRuntime = {}
+local RaceRuntimeState = require("race_runtime_state")
+local okDriver, Driver = pcall(require, "driver")
+if not okDriver or type(Driver) ~= "table" or type(Driver.update) ~= "function" then
+  Driver = nil
+end
+
 local state, runtime, CFG
 local clamp, lerp, flatDist, normalize2, safeNumber
 local segmentCount, segEnd, findNearestSeg
+local walkLine, lateralOf, boundsAt, getVertexCurvature, carAheadFull
 local buildSpawnRouteMetrics, findRouteDistanceAtPosition, sampleSpawnRoute, spotIsClear
 local writeLog, flushLog
+local driverReady = false
+
+local function syncInputs()
+  if not state or not runtime then return end
+  runtime.nodes = state.nodes
+  runtime.loopRoute = state.loopRoute
+  runtime.logsEnabled = state.logsEnabled
+  runtime.steeringDiagnostics = state.steeringDiagnostics
+  runtime.followGap = state.followGap
+end
 
 function RaceRuntime.setup(ctx)
-  assert(type(ctx) == "table" and ctx.appState and ctx.runtimeState and ctx.CFG,
-    "RaceRuntime.setup requires appState, runtimeState and CFG")
-  state, runtime, CFG = ctx.appState, ctx.runtimeState, ctx.CFG
+  assert(type(ctx) == "table" and ctx.appState and ctx.CFG,
+    "RaceRuntime.setup requires appState and CFG")
+  state, runtime, CFG = ctx.appState, RaceRuntimeState.new(), ctx.CFG
   clamp, lerp, flatDist = ctx.clamp, ctx.lerp, ctx.flatDist
   normalize2, safeNumber = ctx.normalize2, ctx.safeNumber
   segmentCount, segEnd, findNearestSeg = ctx.segmentCount, ctx.segEnd, ctx.findNearestSeg
+  walkLine, lateralOf, boundsAt = ctx.walkLine, ctx.lateralOf, ctx.boundsAt
+  getVertexCurvature, carAheadFull = ctx.getVertexCurvature, ctx.carAheadFull
   buildSpawnRouteMetrics, findRouteDistanceAtPosition, sampleSpawnRoute, spotIsClear =
     ctx.buildSpawnRouteMetrics, ctx.findRouteDistanceAtPosition, ctx.sampleSpawnRoute, ctx.spotIsClear
   writeLog, flushLog = ctx.log, ctx.flushLog
+  syncInputs()
+end
+
+local function ensureDriver()
+  syncInputs()
+  if driverReady or not Driver then return Driver ~= nil end
+  if type(Driver.setup) ~= "function" then return false end
+  Driver.setup(CFG, runtime, {
+    segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
+    findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
+    getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
+    teleportHome=RaceRuntime.teleportHome, log=writeLog,
+  })
+  driverReady = true
+  return true
 end
 
 local function tryEndTeleport(sim,dt)
@@ -308,6 +342,197 @@ local function updateRescueWatchdog(carIndex,car,dt)
     w.retryT=2.0
   end
   return false
+end
+
+local function releaseCar(carIndex)
+  local ok, controls = pcall(ac.overrideCarControls, carIndex)
+  if ok and controls then
+    controls.combineAxis = false
+    controls.steer, controls.gas, controls.brake, controls.handbrake = 0, 0, 0, 0
+  end
+  runtime.p[carIndex] = nil
+end
+
+function RaceRuntime.releaseCar(carIndex)
+  if runtime then releaseCar(carIndex) end
+end
+
+function RaceRuntime.releaseAllCars()
+  if not runtime then return end
+  local indices = {}
+  for index in pairs(runtime.p) do indices[#indices + 1] = index end
+  for _, index in ipairs(indices) do releaseCar(index) end
+end
+
+function RaceRuntime.resetCars()
+  if not runtime then return end
+  runtime.p = {}
+  runtime.playerTelemetry = nil
+end
+
+function RaceRuntime.invalidateRouteMetrics()
+  if not runtime then return end
+  runtime.routeGeometry = nil
+  runtime.routeLength = 0.0
+  runtime.routeMetricCount = nil
+  runtime.routeMetricLoop = nil
+  runtime.endRouteMetrics = nil
+  runtime.endRouteMetricCount = nil
+  runtime.endRouteMetricLoop = nil
+end
+
+function RaceRuntime.onRouteLoaded()
+  if not runtime then return end
+  RaceRuntime.resetCars()
+  runtime.spawnHints = {}
+  RaceRuntime.invalidateRouteMetrics()
+  runtime.endTeleportCooldown = {}
+  runtime.rescueWatch = {}
+  if not runtime.spawnPerformed then
+    runtime.spawnDone = false
+    runtime.spawnWait = 0
+    runtime.spawnStable = 0
+    runtime.spawnLastRoster = ""
+  end
+end
+
+function RaceRuntime.onTrackChanged()
+  if not runtime then return end
+  RaceRuntime.resetCars()
+  RaceRuntime.invalidateRouteMetrics()
+  runtime.spawnHints = {}
+  runtime.endTeleportCooldown = {}
+  runtime.rescueWatch = {}
+  runtime.spawnDone = false
+  runtime.spawnWait = 0
+  runtime.spawnStable = 0
+  runtime.spawnLastRoster = ""
+end
+
+function RaceRuntime.onNewRecording()
+  if not runtime then return end
+  RaceRuntime.resetCars()
+  RaceRuntime.invalidateRouteMetrics()
+  runtime.spawnHints = {}
+  runtime.spawnDone = false
+  runtime.spawnWait = 0
+  runtime.spawnStable = 0
+  runtime.spawnLastRoster = ""
+end
+
+function RaceRuntime.clearPlayerTelemetry()
+  if runtime then runtime.playerTelemetry = nil end
+end
+
+function RaceRuntime.setLoggingEnabled(enabled)
+  if not runtime then return end
+  runtime.logsEnabled = enabled == true
+  if not runtime.logsEnabled then
+    runtime.playerTelemetry = nil
+    for _, carState in pairs(runtime.p) do
+      carState.dynTraceTimer = nil
+      carState.steerDiagTimer = nil
+      carState.steerEventCooldown = nil
+    end
+  end
+end
+
+function RaceRuntime.hasCarState(index)
+  return runtime ~= nil and runtime.p[index] ~= nil
+end
+
+function RaceRuntime.isOvertaking(index)
+  local p = runtime and runtime.p[index]
+  return p ~= nil and p.overtakeSide ~= nil and p.overtakeSide ~= 0
+end
+
+function RaceRuntime.getSortData(index)
+  local p = runtime and runtime.p[index]
+  return safeNumber(p and p.trafficPriority), p and p.routeProgress
+end
+
+function RaceRuntime.observePlayer(player, dt, steerInput)
+  if not ensureDriver() or not Driver.observePlayer then
+    RaceRuntime.clearPlayerTelemetry()
+    return false, "DRIVER_UNAVAILABLE"
+  end
+  local ok, err = pcall(Driver.observePlayer, player, dt, steerInput)
+  if not ok then
+    RaceRuntime.clearPlayerTelemetry()
+    return false, err
+  end
+  return true
+end
+
+function RaceRuntime.recordTelemetry(sim, enabled, recordingLine)
+  if not runtime or not enabled or not sim then return false end
+  local any = false
+  if Driver and Driver.telemetryLine then
+    for i = 0, sim.carsCount - 1 do
+      local car = ac.getCar(i)
+      local p = runtime.p[i]
+      if car and car.isActive and car.isAIControlled and p then
+        writeLog(Driver.telemetryLine(i, car, p))
+        any = true
+      end
+    end
+    local player = ac.getCar(0)
+    if not runtime.p[0] and #runtime.nodes >= 2 and not recordingLine and
+        player and player.isActive and runtime.playerTelemetry then
+      writeLog(Driver.telemetryLine(0, player, runtime.playerTelemetry))
+      any = true
+    end
+  end
+  return any
+end
+
+function RaceRuntime.update(sim, dt, playerAI)
+  if not runtime or not sim then return false end
+  syncInputs()
+  if not ensureDriver() then
+    RaceRuntime.releaseAllCars()
+    return false
+  end
+  local driveOrder = {}
+  for i = 0, sim.carsCount - 1 do
+    local car = ac.getCar(i)
+    local shouldDrive = car and car.isActive and car.isAIControlled
+    if i == 0 then shouldDrive = shouldDrive and playerAI end
+    if shouldDrive then
+      driveOrder[#driveOrder + 1] = i
+    elseif runtime.p[i] then
+      releaseCar(i)
+    end
+  end
+  if Driver.prepareTraffic then
+    local okTraffic, errTraffic = pcall(Driver.prepareTraffic, sim, driveOrder, dt)
+    if not okTraffic then writeLog("TRAFFIC_COORDINATOR_ERROR err=%s", tostring(errTraffic)) end
+  end
+  table.sort(driveOrder, function(a, b)
+    local priorityA, progressA = RaceRuntime.getSortData(a)
+    local priorityB, progressB = RaceRuntime.getSortData(b)
+    if priorityA ~= priorityB then return priorityA > priorityB end
+    if progressA ~= nil and progressB ~= nil and progressA ~= progressB then
+      return progressA < progressB
+    end
+    if progressA ~= nil and progressB == nil then return true end
+    if progressA == nil and progressB ~= nil then return false end
+    return a < b
+  end)
+  for _, index in ipairs(driveOrder) do
+    local car = ac.getCar(index)
+    if car and car.isActive and car.isAIControlled then
+      local rescued = RaceRuntime.updateRescueWatchdog(index, car, dt)
+      if not rescued then
+        local ok, err = pcall(Driver.update, index, car, dt)
+        if not ok then
+          writeLog("DRIVER_ERROR id=%d err=%s", index, tostring(err))
+          releaseCar(index)
+        end
+      end
+    end
+  end
+  return true
 end
 
 RaceRuntime.tryEndTeleport = tryEndTeleport
