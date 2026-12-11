@@ -31,6 +31,9 @@ jobs:
           test -f RoutePilot/race_driver.lua
           test -f RoutePilot/race_controller.lua
           test -f RoutePilot/route_geometry.lua
+          test -f RoutePilot/race_trajectory.lua
+          test -f RoutePilot/race_vehicle_model.lua
+          test -f RoutePilot/race_traffic.lua
           test ! -e RoutePilot/driver.lua
           test ! -e RoutePilot/racing_line.lua
           test ! -e RoutePilot/race_rail_worker.lua
@@ -42,8 +45,14 @@ jobs:
           grep -Fq 'controls.gas' RoutePilot/race_driver.lua
           grep -Fq 'controls.brake' RoutePilot/race_driver.lua
           grep -Fq 'Driver.prepareTraffic' RoutePilot/race_controller.lua
-          grep -Fq 'laneCandidateSafe' RoutePilot/race_driver.lua
-          grep -Fq 'pathSpeed' RoutePilot/race_driver.lua
+          grep -Fq 'Trajectory.build' RoutePilot/race_driver.lua
+          grep -Fq 'Trajectory.rebuildPath' RoutePilot/race_driver.lua
+          grep -Fq 'VehicleModel.new' RoutePilot/race_driver.lua
+          grep -Fq 'Traffic.prepare' RoutePilot/race_driver.lua
+          grep -Fq 'boundsRecorded=state.boundsRecorded==true' RoutePilot/RoutePilot.lua
+          grep -Fq 'runtime.boundsRecorded = context.boundsRecorded == true' RoutePilot/race_controller.lua
+          grep -Fq 'state.boundsRecorded ~= true' RoutePilot/race_driver.lua
+          grep -Fq 'ROUTEPILOT_BOUNDS_V2 RECORDED' RoutePilot/RoutePilot.lua
           ! grep -Eq 'physics\.(addForce|setCarPosition|setCarVelocity|setAICarPosition)' RoutePilot/race_driver.lua
           ! grep -Eq 'require\("(driver|racing_line|track_analysis|vehicle_dynamics)"\)' RoutePilot/race_controller.lua RoutePilot/race_driver.lua
 
