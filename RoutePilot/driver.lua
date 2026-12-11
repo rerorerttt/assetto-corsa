@@ -681,7 +681,7 @@ local function readVehicleDynamics(car, p, dt)
   -- approach before the car reaches it, including bends across start/finish.
   if p.racingPlanGlobal and p.racingPlan and
      p.racingPlan.fullTrack==true then
-    local profile=ensureRaceSpeedProfile(p,p.racingPlan)
+    local profile=ensureRaceSpeedProfile(p,p.racingPlan,dt)
     local profileSpeed,profileCurvature,index,profileSection,localCurveSpeed,
       profileLimitDistance,profileCornerCurvature,profileCornerSpeed,profileCornerIndex,
       profileTargetSection,profileSectionId,profileTargetSectionId=
