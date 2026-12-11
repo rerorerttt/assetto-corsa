@@ -1,0 +1,36 @@
+name: Focused CspDebug drag source extraction
+on:
+  push:
+    branches:
+      - inspect-internal-zip-2026-12-11
+    paths:
+      - '.github/workflows/inspect-cspdebug-drag.yml'
+      - 'internal.zip'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract drag implementation
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile,re
+          z=zipfile.ZipFile("internal.zip")
+          name="internal/lua-apps/CspDebug/CspDebug.lua"
+          lines=z.read(name).decode("utf-8-sig").splitlines()
+          terms=re.compile(r"grabLinks|grabActiveLink|grabPoint|targetW|posL|lastForce|dragAround|activeDragLines|targetKey|CarDebugWorker",re.I)
+          hits=[i for i,x in enumerate(lines) if terms.search(x)]
+          print(f"TOTAL_LINES={len(lines)} MATCHES={len(hits)}")
+          shown=set()
+          for i in hits:
+              shown.update(range(max(0,i-12),min(len(lines),i+22)))
+          last=-2
+          for i in sorted(shown):
+              if i!=last+1: print("\\n---")
+              print(f"{i+1}: {lines[i]}")
+              last=i
+          PY
