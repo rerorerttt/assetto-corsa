@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — v0.9.27 Immediate power-on corner exit (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — v0.9.28 Remove artificial torque cuts (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -1821,13 +1821,12 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   -- Do not use a weak proportional pedal command on open track. Once the
   -- planned speed is meaningfully above current speed, request full engine
   -- torque; taper only in the final 0.25 m/s before the target.
-  -- On the approach and on straights, never coast while the speed plan
-  -- still permits acceleration: keep full throttle until the braking limit
-  -- is actually reached. During a committed corner, retain the speed-cap
-  -- controller; as soon as curvature releases the commitment, power is
-  -- restored in this same update, without waiting for a speed-error margin.
+  -- The speed planner already contains the cornering/braking limit.
+  -- Do not apply a second throttle restriction just because the car is
+  -- marked cornerCommitted: if the planned speed permits acceleration,
+  -- demand full engine torque in this very update, including mid-corner.
   local gas
-  if error>=0 and not p.cornerCommitted then
+  if error>=0 then
     gas=CFG.MAX_GAS
   elseif error>0.25 then
     gas=clamp(0.75+error*0.25,0.75,CFG.MAX_GAS)
@@ -1846,13 +1845,10 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
     math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
   local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
-  p.tractionScale=p.tractionScale or 1.0
-  if desiredScale<p.tractionScale then
-    p.tractionScale=desiredScale
-  else
-    p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
-  end
+  -- No slow recovery tail: remove the torque cut as soon as measured
+  -- wheelspin falls. The slip thresholds provide the intervention band;
+  -- retaining a stale reduced scale only wastes acceleration after grip returns.
+  p.tractionScale=desiredScale
 
   -- Leave grip reserve for cornering instead of applying full drive torque
   -- while lateral acceleration is already close to the route limit.
