@@ -157,7 +157,6 @@ local function setLogsEnabled(enabled)
       logger.lines={}
       logger.dirty=false
     end
-    RaceRuntime.setLoggingEnabled(false)
     return
   end
   createLogger()
@@ -426,6 +425,14 @@ local function loadLine()
   stopArmageddonMode("Armageddon остановлен: маршрут перезагружен")
   stopDriftMode("Drift Mode остановлен: маршрут перезагружен")
   invalidateDriftPath()
+  -- Never carry the previous track's route into a failed/missing load.
+  state.nodes={}
+  state.boundsL={}
+  state.boundsR={}
+  state.surfacePointCache={}
+  state.loopClosureOriginalCount=nil
+  state.loaded=false
+  RaceRuntime.onTrackChanged()
   local loaded=nil
   if io and io.open then
     local ok,f=pcall(io.open,getLineFilePath(),"r")
@@ -957,14 +964,18 @@ function Application.update(dt)
 
     -- Exactly one mode may own AI controls in each frame.
     if modeRuntime:isActive("Armageddon") then
-      if Armageddon then Armageddon.update(sim,dt) end
       RaceRuntime.releaseAllCars()
-    elseif modeRuntime:isActive("Drift") then
+      if Armageddon then Armageddon.update(sim,dt) end
+    elseif modeRuntime:isActive("Drift") and state.enabled and #state.nodes>=2 then
+      RaceRuntime.releaseAllCars()
       if Drift then
         Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil)
       else
         RaceRuntime.releaseAllCars()
       end
+    elseif modeRuntime:isActive("Drift") then
+      RaceRuntime.releaseAllCars()
+      if Drift then Drift.releaseAll() end
     elseif modeRuntime:isActive("Race") and state.enabled and #state.nodes>=2 then
       RaceRuntime.update(sim,dt,playerAI)
     else
