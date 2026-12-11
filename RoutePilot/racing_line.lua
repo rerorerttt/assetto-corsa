@@ -649,9 +649,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     local semantic=analysisIndex and trackAnalysis.driveKind and
       trackAnalysis.driveKind[analysisIndex] or nil
     if not semantic then
-      semantic=k<0.0030 and "ACCEL" or
-        (k<0.0080 and "ACCEL" or
-        (k<0.0350 and "TURN" or "TURN"))
+      semantic=k<0.0180 and "ACCEL" or "TURN"
     end
 
     smooth[i]=k
