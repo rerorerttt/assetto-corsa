@@ -278,6 +278,27 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
+  local mapCounts = {STRAIGHT=0,CORNER=0,BRAKE=0}
+  local countedSections = {}
+  for i = 1, count do
+    local sid = sectionId[i]
+    if not countedSections[sid] then
+      countedSections[sid] = true
+      local firstKind = mapKind[i]
+      mapCounts[firstKind] = (mapCounts[firstKind] or 0) + 1
+    end
+  end
+  -- A braking overlay can split the visual part of a straight into two pieces.
+  -- Count its visible contiguous runs as separate map sections.
+  mapCounts = {STRAIGHT=0,CORNER=0,BRAKE=0}
+  local lastMapKind = nil
+  for i=1,count do
+    if mapKind[i] ~= lastMapKind then
+      mapCounts[mapKind[i]] = mapCounts[mapKind[i]] + 1
+      lastMapKind = mapKind[i]
+    end
+  end
+
   return {
     count = count,
     spacing = spacing,
@@ -291,7 +312,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     points = points,
     sectionId = sectionId,
     sections = sections,
-    counts = counts
+    counts = mapCounts
   }
 end
 
@@ -374,9 +395,13 @@ function TrackAnalysis.parse(raw, expectedSignature)
     end
   end
   result.counts.STRAIGHT, result.counts.CORNER, result.counts.BRAKE = 0,0,0
+  local lastMapKind=nil
   for i=1,count do
     local k=result.mapKind[i]
-    result.counts[k]=(result.counts[k] or 0)+1
+    if k~=lastMapKind then
+      result.counts[k]=(result.counts[k] or 0)+1
+      lastMapKind=k
+    end
   end
   return result
 end
