@@ -2679,7 +2679,9 @@ function Driver.update(carIndex, car, dt)
         p.controlWriteOk and 1 or 0,tostring(p.trafficAction or "NONE"),
         tostring(p.trafficReason or "NONE"),tostring(p.racingPlanMode or "NONE"),
         safeNumber(p.pathSteer),safeNumber(p.steerCurvature),
-        safeNumber(p.lateralAccelG),tostring(p.lateralAccelSource or "UNKNOWN"),\n        safeNumber(p.throttleCommand),safeNumber(p.throttleLaunchFactor,1.0),\n        safeNumber(p.throttleCornerFactor,1.0),safeNumber(p.throttleSlipFactor,1.0))
+        safeNumber(p.lateralAccelG),tostring(p.lateralAccelSource or "UNKNOWN"),
+        safeNumber(p.throttleCommand),safeNumber(p.throttleLaunchFactor,1.0),
+        safeNumber(p.throttleCornerFactor,1.0),safeNumber(p.throttleSlipFactor,1.0))
     end
   end
 end
