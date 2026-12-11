@@ -1,6 +1,6 @@
 package.path = package.path .. ";../RoutePilot/?.lua;RoutePilot/?.lua"
 -- Regression test for continuous segment boundaries and persisted cache round-trips.
--- Includes the RPTA3 cache signature version and semantic planner integration.
+-- Includes the RPTA3 cache signature version, semantic planner, and heavy-braking overlay.
 local TrackAnalysis = require("track_analysis")
 
 local route = { total = 1200.0, loop = false }
