@@ -1,0 +1,30 @@
+name: RoutePilot 2.0 Race Rebuild
+on:
+  push:
+    branches:
+      - RoutePilot-2.0-Race-Rebuild-From-1.38
+  workflow_dispatch:
+jobs:
+  verify-and-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Lua and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lua5.4 zip
+      - name: Compile every RoutePilot Lua module
+        run: |
+          find RoutePilot -type f -name '*.lua' -print0 | xargs -0 -n1 luac5.4 -p
+      - name: Test race speed envelope
+        run: lua5.4 tests/routepilot_race_speed_profile_test.lua
+      - name: Assemble installable package
+        run: |
+          zip -r RoutePilot-2.0-Race-Rebuild-From-1.38.zip RoutePilot \
+            -x 'RoutePilot/*.txt' 'RoutePilot/*.txt.bak' 'RoutePilot/DEVELOPMENT_STATUS.md' \
+               'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoutePilot-2.0-Race-Rebuild-From-1.38
+          path: RoutePilot-2.0-Race-Rebuild-From-1.38.zip
+          if-no-files-found: error
