@@ -1224,6 +1224,10 @@ local function raceContext()
 end
 local function ensureDriver()
   if not RaceController then return false end
+  if state.boundsRecorded~=true then
+    state.status="Для режима «Гонка» сначала запиши полные границы трассы"
+    return false
+  end
   local helpers={
     segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
     findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
