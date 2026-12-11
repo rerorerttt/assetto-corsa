@@ -242,8 +242,12 @@ local function optimizeLateralPath(stations, model, speed)
   for i = 1, count do
     local station = stations[i]
     local index = selected[i] or math.floor((CANDIDATES + 1) * 0.5)
+    local point = station.points[index]
     result[i] = {
       d = station.d, s = station.s, sample = station.sample,
+      x = point.x, z = point.z,
+      tx = station.sample.tx, tz = station.sample.tz,
+      curvature = safe(station.sample.k),
       offset = station.offsets[index],
       baseOffset = station.offsets[index],
       safeMin = station.safeMin, safeMax = station.safeMax,
