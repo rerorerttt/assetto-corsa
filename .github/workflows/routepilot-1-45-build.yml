@@ -3,7 +3,7 @@ name: RoutePilot 1.45 CSP Force Rail package
 on:
   push:
     branches:
-      - RoutePilot-1.45-Force-Rail
+      - RoutePilot-1.45-Armageddon-Force
     paths:
       - 'RoutePilot/**'
       - '.github/workflows/routepilot-1-45-build.yml'
