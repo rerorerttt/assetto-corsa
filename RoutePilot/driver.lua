@@ -459,8 +459,8 @@ local function readVehicleDynamics(car, p, dt)
   local previousSpeed=p.previousSpeed
   local brakeCommand=clamp(safeNumber(p.brake),0,1)
 
-  -- Lateral envelope: raise the estimate from stable loaded corners, lower it
-  -- only after sustained tyre/body slip proves the previous limit was too high.
+  -- Lateral envelope: raise the estimate only from stable loaded corners.
+  -- Sliding is not a valid measurement of maximum vehicle grip.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local lateralSlipActive=combinedSlip>math.rad(10.0)
   if lateralSlipActive then
