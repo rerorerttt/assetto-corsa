@@ -52,6 +52,7 @@ local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for st
 -- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
 local RACE_PACE = {
   INITIAL_LATERAL_ACCEL = 13.5,
+  AI_GRIP_MULTIPLIER = 1.20, -- CSP SDK default; no per-car override exists.
   CURVE_GRIP_UTILIZATION = 0.95,
   -- Allow up to 1.2 m/s (4.3 km/h) overspeed as coast margin.
   BRAKE_COAST_BAND = 1.20,
@@ -3247,7 +3248,6 @@ function Driver.releaseCar(index)
         tostring(p.learningFilePath or "NONE"),tostring(flushError))
     end
   end
-  p.raceGripApplied=false
 end
 
 function Driver.releaseAll()
