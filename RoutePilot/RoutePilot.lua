@@ -35,6 +35,17 @@ elseif type(Armageddon) ~= "table" or
   Armageddon = nil
 end
 
+local okMapTrackAnalysis, MapTrackAnalysis = pcall(require, "map_track_analysis")
+if not okMapTrackAnalysis or type(MapTrackAnalysis) ~= "table" or
+    type(MapTrackAnalysis.build) ~= "function" then
+  MapTrackAnalysis = nil
+end
+local okMapRouteGeometry, MapRouteGeometry = pcall(require, "route_geometry")
+if not okMapRouteGeometry or type(MapRouteGeometry) ~= "table" or
+    type(MapRouteGeometry.build) ~= "function" or type(MapRouteGeometry.sample) ~= "function" then
+  MapRouteGeometry = nil
+end
+
 local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
   CURVATURE_STEER_GAIN=4.5,
@@ -1955,6 +1966,25 @@ end)
 
 -- MAP: window-local coords (comfy_map pattern). Bigger scale, thick lines,
 -- bounds with a minimum offset so they never merge with the AI line.
+local mapSectionCache = {nodes=nil,count=-1,loopRoute=nil,analysis=nil}
+local function getMapTrackAnalysis()
+  if not MapTrackAnalysis or not MapRouteGeometry or state.recLine or #state.nodes<3 then
+    return nil
+  end
+  local count=#state.nodes
+  if mapSectionCache.nodes~=state.nodes or mapSectionCache.count~=count or
+      mapSectionCache.loopRoute~=state.loopRoute then
+    local geometry=MapRouteGeometry.build(state.nodes,state.loopRoute,8)
+    local analysis=nil
+    if geometry then
+      local intervals=clamp(math.floor((geometry.total or 0)/8.0+0.5),80,1800)
+      analysis=MapTrackAnalysis.build(geometry,MapRouteGeometry.sample,intervals)
+    end
+    mapSectionCache={nodes=state.nodes,count=count,loopRoute=state.loopRoute,analysis=analysis}
+  end
+  return mapSectionCache.analysis
+end
+
 local function computeMapBounds()
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
   for i=1,#state.nodes do
@@ -2062,6 +2092,35 @@ local function drawMapInRect(q0,q1)
       local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
       if segVisible(prev.x,prev.y,first.x,first.y) then
         ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
+      end
+    end
+  end
+  -- Colored map-only section overlay from the 2.4 classifier.
+  -- This is deliberately separate from Driver: it never changes car control.
+  if state.selectedMode=="Race" and not state.driftMode and not state.armageddonMode then
+    local analysis=getMapTrackAnalysis()
+    local points=analysis and analysis.points
+    if points and #points>=2 then
+      local colors={
+        STRAIGHT=rgbm(0.66,0.22,0.95,1.0),
+        CORNER=rgbm(0.0,0.82,1.0,1.0),
+        BRAKE=rgbm(0.10,0.28,1.0,1.0)
+      }
+      local previous=nil
+      for i=1,#points do
+        local point=points[i]
+        local current=vec2(mx+(point.x-cx)*scale,my+(point.z-cz)*scale)
+        if previous and segVisible(previous.pos.x,previous.pos.y,current.x,current.y) then
+          ui.drawLine(previous.pos,current,colors[previous.kind] or colors.STRAIGHT,5)
+        end
+        previous={pos=current,kind=point.kind}
+      end
+      if analysis.loop and previous then
+        local firstPoint=points[1]
+        local first=vec2(mx+(firstPoint.x-cx)*scale,my+(firstPoint.z-cz)*scale)
+        if segVisible(previous.pos.x,previous.pos.y,first.x,first.y) then
+          ui.drawLine(previous.pos,first,colors[previous.kind] or colors.STRAIGHT,5)
+        end
       end
     end
   end
