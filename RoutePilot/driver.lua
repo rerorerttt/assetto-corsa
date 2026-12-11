@@ -265,6 +265,13 @@ local function planTargetSpeed(p,speed)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
     target=math.min(target,corridorSpeed)
   end
+  local planAdvanceNow=p.racingPlanStartProgress and
+    routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
+  local currentRoad=Geometry.sample(route,p.routeProgress)
+  local currentPlan=p.racingPlan and
+    RacingLine.sample(p.racingPlan,math.max(0,planAdvanceNow)) or nil
+  local currentCurvature=math.abs(safeNumber(
+    currentPlan and currentPlan.k or (currentRoad and currentRoad.k)))
   local distance=0
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -289,8 +296,10 @@ local function planTargetSpeed(p,speed)
       -- Preserve a reaction margin and reduce longitudinal braking authority
       -- when current lateral load already consumes part of the tyre grip.
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
+      -- Braking grip is reduced by the car's CURRENT lateral load, not
+      -- by the curvature of a future corner it has not reached yet.
       local availableBrake=TrackAnalysis.availableBraking(
-        brakeAccel,currentSpeed,curvature,lateralLimit)
+        brakeAccel,currentSpeed,currentCurvature,lateralLimit)
       local safeSpeed=TrackAnalysis.brakingSpeed(
         curveSpeed,brakingDistanceAvailable,availableBrake)
       if safeSpeed<target then target=safeSpeed end
