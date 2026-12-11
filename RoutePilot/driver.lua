@@ -357,7 +357,7 @@ local function newPersonality(carIndex, car)
     state.spawnHints[carIndex]=nil
   end
   state.p[carIndex] = p
-  H.log("CAR_INIT id=%d model=%s drive=%d mass=%.0f lane=LEFT cruise=PHYSICS_LIMITED brake_init=%.2f",
+  H.log("CAR_INIT id=%d model=%s drive=%d mass=%.0f lane=CENTERLINE cruise=PHYSICS_LIMITED brake_init=%.2f",
     carIndex,tostring(p.modelId or "UNKNOWN"),math.floor(safeNumber(p.tractionType,-1)),
     safeNumber(p.vehicleMass),safeNumber(p.brakeAccelEstimate))
 end
@@ -1823,8 +1823,8 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
 end
 
 -- One deterministic traffic pass runs before any car receives controls.
--- Lane 1 is the rightmost slot (negative lateral offset); the highest slot
--- is the leftmost passing lane. Every slot is derived from the recorded bounds.
+-- Lane 1 is the shared centreline; additional slots are passing corridors
+-- derived from the recorded road bounds.
 local function coordinatorLaneGeometry(seg,car)
   local left,right=H.boundsAt(seg)
   local width=right-left
