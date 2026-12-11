@@ -265,6 +265,10 @@ function Race.updateAll(sim, dt, helpers)
   return true
 end
 
+function Race.getTrackAnalysis()
+  return runtime.trackAnalysis
+end
+
 function Race.getRouteHint(index)
   local carState = runtime.p[index]
   if not carState then return nil, false end
