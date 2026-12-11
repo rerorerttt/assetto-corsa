@@ -109,15 +109,12 @@ local function buildTrackAnalysis()
 
   local counts = analysis.counts or {}
   if H and H.log then
-    H.log("RACE_TRACK_ANALYSIS_READY length=%.1f spacing=%.2f samples=%d sections=%d straight=%d gentle=%d sweep=%d corner=%d tight=%d linked=%d loop=%d",
+    H.log("RACE_TRACK_ANALYSIS_READY length=%.1f spacing=%.2f samples=%d sections=%d purple_straight=%d cyan_corner=%d blue_brake=%d loop=%d",
       safeNumber(analysis.total),safeNumber(analysis.spacing),
       math.floor(safeNumber(analysis.count)),#analysis.sections,
       math.floor(safeNumber(counts.STRAIGHT)),
-      math.floor(safeNumber(counts.GENTLE)),
-      math.floor(safeNumber(counts.SWEEP)),
       math.floor(safeNumber(counts.CORNER)),
-      math.floor(safeNumber(counts.TIGHT_CORNER)),
-      math.floor(safeNumber(counts.LINKED)),analysis.loop and 1 or 0)
+      math.floor(safeNumber(counts.BRAKE)),analysis.loop and 1 or 0)
     for _, section in ipairs(analysis.sections) do
       H.log("RACE_TRACK_SECTION id=%d type=%s start=%.1f end=%.1f length=%.1f peak_k=%.5f angle=%.3f net=%.3f direction_changes=%d linked=%d",
         math.floor(safeNumber(section.id)),tostring(section.kind),
