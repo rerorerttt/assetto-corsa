@@ -2769,7 +2769,7 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local cornerLimited=safeNumber(p.cornerTorqueLimit,1.0)<0.95
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited and not cornerLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d gas_demand=%.2f launch=%.2f corner=%.2f stability=%.2f slip_factor=%.2f requested=%.2f",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
@@ -2789,7 +2789,10 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
     safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
     safeNumber(p.wheelSlipRatio),safeNumber(p.wheelSlipSpeedDifference),
     safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
-    tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
+    tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0,
+    safeNumber(p.gasDemand),safeNumber(p.throttleLaunchFactor,1.0),
+    safeNumber(p.throttleCornerFactor,1.0),safeNumber(p.throttleStabilityRisk),
+    safeNumber(p.throttleSlipFactor,1.0),safeNumber(p.throttleRequested))
 end
 
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
