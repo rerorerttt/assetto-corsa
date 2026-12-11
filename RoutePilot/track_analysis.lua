@@ -94,8 +94,10 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
     -- A peak catches a compact hairpin; accumulated angle catches a long,
     -- gentle sweep that would be missed by a point curvature threshold.
-    core[i] = magnitude[i] >= 0.0075 or
-      (magnitude[i] >= 0.0022 and angleWindow >= 0.14)
+    -- Only sustained, genuinely tight curvature seeds a corner section.
+    -- The former low-curvature/angle alternative merged long gentle sweeps
+    -- into one giant corner whenever a single hairpin appeared nearby.
+    core[i] = magnitude[i] >= 0.0075
     active[i] = core[i]
     bridged[i] = false
   end
@@ -249,7 +251,11 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- the approach on which a nominal car must shed speed before a steep corner;
   -- the corner itself remains cyan. Runtime speed still uses each car's own
   -- measured grip/brake envelope and its full-lap backward pass.
-  local nominalTop, nominalGrip, nominalBrake = 72.0, 11.5, 9.0
+  -- The shared map uses one transparent reference envelope only to show
+  -- where a representative fast car would begin braking. It never commands
+  -- a vehicle: every car builds its own speed envelope from its own grip and
+  -- measured brake capability in driver.lua.
+  local nominalTop, nominalGrip, nominalBrake = 55.0, 13.5, 9.0
   local localLimit, previewSpeed = {}, {}
   for i = 1, count do
     local k = magnitude[i]
@@ -268,10 +274,10 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       if allowed < previewSpeed[i] then previewSpeed[i] = allowed end
     end
   end
-  -- Mark only the heavy-braking part of the approach, not the long gentle
-  -- speed-preparation tail: this is where the nominal speed envelope has
-  -- already fallen by at least 20 percent and the controller is near full pedal.
-  local fullBrakeThreshold = nominalTop * 0.80
+  -- Blue starts at the first point where the reference speed envelope must
+  -- fall below its maximum. The reference is for visualization only; live
+  -- braking onset is recalculated independently for every car.
+  local fullBrakeThreshold = nominalTop - 0.5
   for i = 1, count do
     if mapKind[i] == "STRAIGHT" and
         previewSpeed[i] < fullBrakeThreshold then
