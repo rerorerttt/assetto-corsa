@@ -9,7 +9,7 @@ local function create(ctx)
   local segmentCount, segEnd, findNearestSeg = ctx.segmentCount, ctx.segEnd, ctx.findNearestSeg
   local boundsAt = ctx.boundsAt
   local writeLog, flushLog = ctx.writeLog, ctx.flushLog
-  local okMapTrackAnalysis, MapTrackAnalysis = pcall(require, "map_track_analysis")
+  local okMapTrackAnalysis, MapTrackAnalysis = pcall(require, "track_analysis")
   if not okMapTrackAnalysis or type(MapTrackAnalysis) ~= "table" or
       type(MapTrackAnalysis.build) ~= "function" then
     MapTrackAnalysis = nil
