@@ -233,7 +233,6 @@ function Race.updateAll(sim, dt, helpers)
         local ok, err = pcall(Driver.update, index, car, dt)
         if not ok then
           log(helpers, "RACE_CONTROL_ERROR id=%d err=%s", index, tostring(err))
-          if Driver.releaseCar then pcall(Driver.releaseCar, index) end
           local controlOK, controls = pcall(ac.overrideCarControls, index)
           if controlOK and controls then
             controls.combineAxis = false
@@ -242,7 +241,6 @@ function Race.updateAll(sim, dt, helpers)
             controls.brake = 1
             controls.handbrake = 0
           end
-          if helpers.releaseCar then pcall(helpers.releaseCar, index) end
         end
       end
     end
