@@ -51,8 +51,6 @@ local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for st
 -- Race-only pace envelope; geometry and full-car boundary checks stay intact.
 -- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
 local RACE_PACE = {
-  AI_GRIP_MULTIPLIER = 1.50,
-  AI_GRIP_RESET = 1.20,
   INITIAL_LATERAL_ACCEL = 13.5,
   CURVE_GRIP_UTILIZATION = 0.95,
   -- Allow up to 1.2 m/s (4.3 km/h) overspeed as coast margin.
@@ -145,27 +143,11 @@ local function buildTrackAnalysis()
   return analysis
 end
 
-local function applyRaceAIGrip(carIndex, p, resetCounter)
-  if carIndex < 0 or not physics or
-      type(physics.setExtraAIGrip) ~= "function" then
-    return false
-  end
-  local ok, err = pcall(physics.setExtraAIGrip, carIndex, RACE_PACE.AI_GRIP_MULTIPLIER)
-  if ok then
-    p.raceGripApplied = true
-    p.raceGripResetCounter = safeNumber(resetCounter)
-    if H and H.log then
-      H.log("RACE_AI_GRIP id=%d multiplier=%.2f reset=%d",
-        carIndex,RACE_PACE.AI_GRIP_MULTIPLIER,
-        math.floor(safeNumber(resetCounter)))
-    end
-    return true
-  end
-  if H and H.log then
-    H.log("RACE_AI_GRIP_FAILED id=%d err=%s",carIndex,tostring(err))
-  end
-  return false
-end
+-- CSP physics.setExtraAIGrip(value) is global and has no car-index
+-- parameter. Per-car calls here used to pass the car index as the grip value,
+-- giving cars different and unintended grip multipliers. Keep CSP's default
+-- AI grip; do not change a global physics setting from this per-car driver.
+
 
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
@@ -332,7 +314,6 @@ local function newPersonality(carIndex, car)
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
-    raceGripApplied = false, raceGripResetCounter = 0,
     carIndex = carIndex,
     modelId = carStringMethod(car,"id"),
     tractionType = type(car and car.tractionType)=="number" and car.tractionType or -1,
@@ -375,7 +356,6 @@ local function newPersonality(carIndex, car)
     state.spawnHints[carIndex]=nil
   end
   state.p[carIndex] = p
-  if carIndex > 0 then applyRaceAIGrip(carIndex,p,0) end
   H.log("CAR_INIT id=%d model=%s drive=%d mass=%.0f lane=LEFT cruise=PHYSICS_LIMITED brake_init=%.2f",
     carIndex,tostring(p.modelId or "UNKNOWN"),math.floor(safeNumber(p.tractionType,-1)),
     safeNumber(p.vehicleMass),safeNumber(p.brakeAccelEstimate))
@@ -2952,12 +2932,6 @@ function Driver.update(carIndex, car, dt)
     end
   end
 
-  if (carIndex>0 or p.playerAutopilot) and
-      (not p.raceGripApplied or
-       p.raceGripResetCounter~=safeNumber(car.resetCounter)) then
-    applyRaceAIGrip(carIndex,p,car.resetCounter)
-  end
-
   local speed, fx, fz = readVehicleDynamics(car, p, dt)
   local previousRouteProgress=p.routeProgress
   local recovering=p.offTrackRecovering==true or safeNumber(p.offTrackT)>0
@@ -3271,16 +3245,6 @@ function Driver.releaseCar(index)
       H.log("VEHICLE_LEARNING_SHUTDOWN_FLUSH_FAILED id=%d model=%s file=%s err=%s",
         index,tostring(p.modelId or "UNKNOWN"),
         tostring(p.learningFilePath or "NONE"),tostring(flushError))
-    end
-  end
-  if not p.raceGripApplied then return end
-  if physics and type(physics.setExtraAIGrip)=="function" then
-    -- Restore normal user-car grip when the player slot leaves AI autopilot;
-    -- NPC opponents retain CSP's default 120% AI grip after release.
-    local resetValue=index==0 and 1.0 or RACE_PACE.AI_GRIP_RESET
-    local ok,err=pcall(physics.setExtraAIGrip,index,resetValue)
-    if not ok and H and H.log then
-      H.log("RACE_AI_GRIP_RESET_FAILED id=%d err=%s",index,tostring(err))
     end
   end
   p.raceGripApplied=false
