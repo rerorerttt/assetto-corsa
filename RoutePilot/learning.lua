@@ -151,7 +151,7 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   local trackKey = cleanKey(track or trackTag)
   local sharedKey = makeKey(trackKey, bucket, "*")
   local carKey = makeKey(trackKey, bucket, carId or "unknown")
-  local shared = getRecord(sharedKey, 9.0)
+  local shared = getRecord(sharedKey, 12.0)
   local specific = getRecord(carKey, shared.grip)
 
   local speed = math.max(0, finite(p.learningSpeed) and p.learningSpeed or 0)
@@ -179,9 +179,9 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     -- The bounded update increases the speed envelope gradually, not by elapsed
     -- stable time or frame count.
     if lateral > shared.grip * 0.58 then
-      local gain = clamp((lateral - shared.grip * 0.58) * 0.0015, 0.0002, 0.012)
+      local gain = clamp((lateral - shared.grip * 0.58) * 0.006, 0.001, 0.05)
       shared.grip = clamp(shared.grip + gain, MIN_GRIP, MAX_GRIP)
-      specific.grip = clamp(specific.grip + gain * 0.65, MIN_GRIP, MAX_GRIP)
+      specific.grip = clamp(specific.grip + gain * 0.75, MIN_GRIP, MAX_GRIP)
     end
   end
   shared.samples = shared.samples + 1
