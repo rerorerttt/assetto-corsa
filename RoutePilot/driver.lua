@@ -758,7 +758,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
+    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,5.0,
     previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
