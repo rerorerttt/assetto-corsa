@@ -2219,7 +2219,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Gradual launch: full pedal authority is not available from a standstill.
   local launchFactor=clamp(
-    (math.max(0,speed)+0.8)/RACE_PACE.THROTTLE_LAUNCH_SPEED,0.16,1.0)
+    (math.max(0,speed)+0.8)/RACE_PACE.THROTTLE_LAUNCH_SPEED,0.22,1.0)
 
   -- Reduce pedal demand before the tyre reaches its lateral limit.
   local cornerLoad=clamp(lateralDemand/math.max(1.0,safeGrip),0,1.35)
@@ -2239,7 +2239,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   slipFactor=math.min(slipFactor,bodySlipFactor,rearSlipFactor)
   if speed<2.0 then
     -- Avoid overreacting to unstable wheel-speed ratios at near-zero speed.
-    slipFactor=math.max(0.55,slipFactor)
+    slipFactor=math.max(0.65,slipFactor)
   end
 
   p.throttleLaunchFactor=launchFactor
