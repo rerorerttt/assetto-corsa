@@ -2411,7 +2411,12 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local opposingApproach=not sameDirection and directionKnown and
           (gap>0.0 or distance<=physicalClearance)
         local opposingTTC=math.huge
-        if sameDirection then
+        if not directionKnown then
+          -- An unconfirmed direction is not permission to initiate a pass or
+          -- evasive turn. Keep the race path; only a real body overlap remains
+          -- an immediate physical-safety event.
+          conflictDistance=distance<=physicalClearance
+        elseif sameDirection then
           -- Ordinary racing stays on its full-width plan unless a same-lane
           -- vehicle is physically overlapping or the follower is catching it.
           conflictDistance=distance<=physicalClearance or
