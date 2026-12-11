@@ -1,4 +1,4 @@
-# RoutePilot 1.0 — modular mode architecture
+# RoutePilot 2.0 — modular mode architecture
 
 ## Scope
 
@@ -6,7 +6,7 @@ The app shell owns only shared infrastructure: route recording and persistence, 
 
 The three built-in modes are independent controllers:
 
-- **Race** — `race_controller.lua` owns its runtime, per-car state, race-driver lifecycle, player telemetry, traffic update order, rescue watchdog and route reacquisition hints. `driver.lua` remains the Race driving implementation and depends only on common geometry/dynamics helpers.
+- **Race** — `race_controller.lua` owns lifecycle and per-car state. `race_driver.lua` tracks cars against a continuously optimized trajectory; `race_trajectory.lua` searches the entire recorded corridor and calculates the braking/acceleration envelope; `race_vehicle_model.lua` estimates steering, grip, aero and braking capability per car; `race_traffic.lua` predicts relative motion and plans full-width passes. Race requires a complete, verified boundary recording.
 - **Drift** — `drift_controller.lua` owns its route cache, per-car drift state, tyre-profile lifecycle, telemetry and control loop. It does not read or write Race runtime state.
 - **Armageddon** — `armageddon_controller.lua` owns its combat runtime, bot state, health, events, rounds, UI state and career integration through `armageddon_career.lua`.
 
@@ -43,15 +43,15 @@ The main app uses narrow Race methods for map visuals, diagnostics, route hints 
 
 - Shared shell: `RoutePilot.lua`
 - Lifecycle, capabilities and adapter actions: `mode_manager.lua`
-- Race mode: `race_controller.lua`, `driver.lua`
+- Race mode: `race_controller.lua`, `race_driver.lua`, `race_trajectory.lua`, `race_vehicle_model.lua`, `race_traffic.lua`
 - Drift mode: `drift_controller.lua`
 - Armageddon mode: `armageddon_controller.lua`, `armageddon_career.lua`
 - Shared pure geometry: `route_geometry.lua`
-- Race-only helpers: `racing_line.lua`, `vehicle_dynamics.lua`
+- The former Race-only implementations `driver.lua`, `racing_line.lua` and `vehicle_dynamics.lua` are removed. `route_geometry.lua` remains shared and read-only.
 - Cross-cutting logging: `logger.lua`
 
 Route samples, boundary records, GIFs, banners, documentation and trace files are retained. They contain user data, shipped assets, diagnostics or project constraints and are not safe to delete as cleanup.
 
 ## Verification status
 
-This branch is based on `Aarmageddon-0.73-Career-HUD-Fix`. The app uses the CSP SDK declarations for every referenced `ac`, `physics`, `ui` and `script` API inspected. `io.open` is the app's Lua I/O access path already used by the baseline; it is not an `ac`/CSP namespace method. Static source checks are not a substitute for in-game validation of Race, Drift, Armageddon, controller hand-offs, GIF/HUD rendering and route teleports.
+This branch preserves the isolated Drift and Armageddon controllers from `Aarmageddon-0.75-Armageddon-Startup-Guard`. Race uses the documented CSP car state and `ac.overrideCarControls`; it does not write car position or velocity and does not disable physical collisions. The race controller will not start until a full boundary file is present. Static source and LuaJIT checks are not substitutes for in-game validation of handling, braking distances, overtaking, traffic density, controller hand-offs, Drift and Armageddon.
