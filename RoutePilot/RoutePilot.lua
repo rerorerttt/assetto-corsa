@@ -1234,12 +1234,16 @@ local function ensureDriver()
   if not RaceController.isReady() then
     local ok,reason=RaceController.start(CFG,raceContext(),helpers)
     if not ok then
-      writeLog("RACE_CONTROLLER_START_FAIL reason=%s",tostring(reason))
+      if state.lastRaceControllerFailReason ~= reason then
+        writeLog("RACE_CONTROLLER_START_FAIL reason=%s",tostring(reason))
+        state.lastRaceControllerFailReason=reason
+      end
       if reason=="RACE_RECORDED_BOUNDARIES_REQUIRED" then
         state.status="Для режима Race сначала запишите границы трассы"
       end
       return false
     end
+    state.lastRaceControllerFailReason=nil
   else
     RaceController.sync(raceContext())
   end
