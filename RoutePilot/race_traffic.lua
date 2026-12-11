@@ -190,7 +190,7 @@ local function choosePass(route, own, leader, entries, states, callbacks,
   local lo, hi = callbacks.safeBounds(own.index, scanDistance)
   if lo == nil or hi == nil or lo > hi then return nil end
 
-  local leaderTime = gap / math.max(8.0, speed)
+  local leaderTime = clearDistance / math.max(1.0, speed)
   local leaderLateral = predictedOtherLateral(leader, states, callbacks,
     leaderTime, math.max(0, leaderTime * safe(leader.speedAlong)))
   local separation = own.halfWidth + leader.halfWidth + PASS_MARGIN
