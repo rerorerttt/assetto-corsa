@@ -52,7 +52,7 @@ local function ensureDriver()
     segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
     findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
     getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
-    teleportHome=RaceRuntime.teleportHome, log=writeLog,
+    teleportHome=teleportHome, log=writeLog,
   })
   driverReady = true
   return true
@@ -358,10 +358,6 @@ local function releaseCar(carIndex)
   runtime.p[carIndex] = nil
 end
 
-function RaceRuntime.releaseCar(carIndex)
-  if runtime then releaseCar(carIndex) end
-end
-
 function RaceRuntime.releaseAllCars()
   if not runtime then return end
   local indices = {}
@@ -443,16 +439,12 @@ function RaceRuntime.setLoggingEnabled(enabled)
   end
 end
 
-function RaceRuntime.hasCarState(index)
-  return runtime ~= nil and runtime.p[index] ~= nil
-end
-
 function RaceRuntime.isOvertaking(index)
   local p = runtime and runtime.p[index]
   return p ~= nil and p.overtakeSide ~= nil and p.overtakeSide ~= 0
 end
 
-function RaceRuntime.getSortData(index)
+local function getSortData(index)
   local p = runtime and runtime.p[index]
   return safeNumber(p and p.trafficPriority), p and p.routeProgress
 end
@@ -520,8 +512,8 @@ function RaceRuntime.update(sim, dt, playerAI)
     if not okTraffic then writeLog("TRAFFIC_COORDINATOR_ERROR err=%s", tostring(errTraffic)) end
   end
   table.sort(driveOrder, function(a, b)
-    local priorityA, progressA = RaceRuntime.getSortData(a)
-    local priorityB, progressB = RaceRuntime.getSortData(b)
+    local priorityA, progressA = getSortData(a)
+    local priorityB, progressB = getSortData(b)
     if priorityA ~= priorityB then return priorityA > priorityB end
     if progressA ~= nil and progressB ~= nil and progressA ~= progressB then
       return progressA < progressB
@@ -533,7 +525,7 @@ function RaceRuntime.update(sim, dt, playerAI)
   for _, index in ipairs(driveOrder) do
     local car = ac.getCar(index)
     if car and car.isActive and car.isAIControlled then
-      local rescued = RaceRuntime.updateRescueWatchdog(index, car, dt)
+      local rescued = updateRescueWatchdog(index, car, dt)
       if not rescued then
         local ok, err = pcall(Driver.update, index, car, dt)
         if not ok then
@@ -546,8 +538,4 @@ function RaceRuntime.update(sim, dt, playerAI)
   return true
 end
 
-RaceRuntime.tryEndTeleport = tryEndTeleport
-RaceRuntime.trySpawnTeleport = trySpawnTeleport
-RaceRuntime.teleportHome = teleportHome
-RaceRuntime.updateRescueWatchdog = updateRescueWatchdog
 return RaceRuntime
