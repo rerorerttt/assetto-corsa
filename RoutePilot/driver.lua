@@ -2726,8 +2726,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local brake=clamp(
     brakeError*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
-  -- React to driven-wheel slip only when accompanied by rear/body slip or
-  -- yaw error. This is progressive torque management, not a hard TC clamp.
+  -- Driven-wheel slip always has a modest effect; rear/body slip and yaw
+  -- instability increase the response. This is progressive pedal control.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipStart=RACE_PACE.TC_SLIP_START
   local slipAmount=clamp((slip-slipStart)/
@@ -2748,7 +2748,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- Do not request full torque from a standstill. Build available throttle
   -- with road speed, then shape pedal movement separately from the grip limit.
   local launchFactor=clamp(
-    (math.max(0,speed)+0.5)/RACE_PACE.THROTTLE_LAUNCH_SPEED,0.22,1.0)
+    (math.max(0,speed)+0.5)/RACE_PACE.THROTTLE_LAUNCH_SPEED,0.56,1.0)
   local targetGas=clamp(
     gas*launchFactor*cornerFactor*p.tractionScale,0,CFG.MAX_GAS)
   p.throttleLaunchFactor=launchFactor
