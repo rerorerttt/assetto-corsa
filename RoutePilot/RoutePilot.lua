@@ -2103,6 +2103,21 @@ local function drawMapInRect(q0,q1)
       end
     end
   end
+  -- Race section overlay: purple = straight/gentle, cyan = connected tight
+  -- corner, blue = braking approach. Draw one continuous sampled route.
+  if state.selectedMode=="Race" and not state.driftMode and not state.armageddonMode and RaceController and type(RaceController.getTrackAnalysis)=="function" then
+    local analysis=RaceController.getTrackAnalysis(); local points=analysis and analysis.points
+    if points and #points>=2 then
+      local prev=nil; local colors={STRAIGHT=rgbm(0.66,0.22,0.95,1.0),CORNER=rgbm(0.0,0.82,1.0,1.0),BRAKE=rgbm(0.10,0.28,1.0,1.0)}
+      for i=1,#points do local p=points[i]; local current=vec2(mx+(p.x-cx)*scale,my+(p.z-cz)*scale)
+        if prev and segVisible(prev.pos.x,prev.pos.y,current.x,current.y) then ui.drawLine(prev.pos,current,colors[prev.kind] or colors.STRAIGHT,5) end
+        prev={pos=current,kind=p.kind}
+      end
+      if analysis.loop and prev then local p=points[1]; local first=vec2(mx+(p.x-cx)*scale,my+(p.z-cz)*scale)
+        if segVisible(prev.pos.x,prev.pos.y,first.x,first.y) then ui.drawLine(prev.pos,first,colors[prev.kind] or colors.STRAIGHT,5) end
+      end
+    end
+  end
   -- Drift path preview: decimated for a bounded UI cost, never drawn in
   -- the per-frame 3D render callback.
   if state.driftMode then

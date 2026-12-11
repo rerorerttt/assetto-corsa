@@ -20,20 +20,6 @@ if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
     type(TrackAnalysis.build) ~= "function" then
   TrackAnalysis = nil
 end
-local okVehicleLearning, VehicleLearning = pcall(require, "vehicle_learning")
-local VehicleLearningLoadError
-if not okVehicleLearning then
-  VehicleLearningLoadError = tostring(VehicleLearning)
-  VehicleLearning = nil
-elseif type(VehicleLearning) ~= "table" or
-    type(VehicleLearning.attach) ~= "function" or
-    type(VehicleLearning.save) ~= "function" or
-    type(VehicleLearning.speedBand) ~= "function" or
-    type(VehicleLearning.accelerationFor) ~= "function" or
-    type(VehicleLearning.flush) ~= "function" then
-  VehicleLearningLoadError = "VEHICLE_LEARNING_REQUIRED_API_MISSING"
-  VehicleLearning = nil
-end
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -176,14 +162,7 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
-  if H and H.log then
-    if VehicleLearningLoadError then
-      H.log("VEHICLE_LEARNING_MODULE_LOAD_FAILED err=%s",
-        string.sub(tostring(VehicleLearningLoadError),1,240))
-    else
-      H.log("VEHICLE_LEARNING_MODULE_READY version_api=1")
-    end
-    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f planner_grip=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
+ ai_grip=%.2f base_lat=%.2f curve_util=%.2f planner_grip=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
       RACE_PACE.CURVE_GRIP_UTILIZATION,RACE_PACE.PLANNER_GRIP_SCALE,
@@ -269,35 +248,17 @@ local function routeGap(ownProgress, otherProgress)
   return gap
 end
 
-local function attachVehicleLearning(p, car, carIndex)
-  if not VehicleLearning or not p or p.learningStore then return p and p.learningStore ~= nil end
-  -- Resolve identity from the live car object every time. This also covers
-  -- cars whose model ID is unavailable during the first initialization tick.
-  p.modelId = p.modelId or carStringMethod(car,"id") or carStringMethod(car,"name")
-  p.learningAttachAttempts = safeNumber(p.learningAttachAttempts) + 1
-  local attachOK,profileKey,loaded,attachError=pcall(VehicleLearning.attach,p,car)
-  if attachOK and type(profileKey)=="string" and profileKey~="" then
-    local accelSamples=0
-    for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples and p.accelBandSamples[i]) end
-    p.learningAttachRetryTimer=0
-    H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f attempts=%d",
-      carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
-      tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
-      math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
-      math.floor(safeNumber(p.steerResponseSamples)),
-      math.floor(safeNumber(p.lateralGripSamples)),
-      safeNumber(p.steerRateCapability,CFG.STEER_RATE),
-      safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),
-      math.floor(p.learningAttachAttempts))
-    return true
-  end
-  p.learningAttachError=tostring(attachOK and attachError or profileKey)
-  if p.learningAttachAttempts==1 or p.learningAttachAttempts%10==0 then
-    H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s attempts=%d",
-      carIndex,tostring(p.modelId or "UNKNOWN"),
-      p.learningAttachError,math.floor(p.learningAttachAttempts))
-  end
-  return false
+local function speedBand(speed)
+  speed=math.max(0,safeNumber(speed)); local limits={8.0,16.0,26.0,38.0,52.0}
+  for i,limit in ipairs(limits) do if speed<limit then return i end end; return 6
+end
+local function accelerationFor(p,speed)
+  local centers={4.0,12.0,21.0,32.0,45.0,66.0}; local priors={5.0,4.2,3.5,2.8,2.1,1.45}
+  local bands=p and p.accelBands or {}; local samples=p and p.accelBandSamples or {}; local values={}
+  for i=1,6 do local m,n=bands[i],safeNumber(samples[i]); values[i]=n>0 and type(m)=="number" and m>=0.25 and m<=14.0 and m or priors[i] end
+  local v=math.max(0,safeNumber(speed)); if v<=centers[1] then return values[1] end; if v>=centers[6] then return values[6] end
+  for i=1,5 do if v>=centers[i] and v<=centers[i+1] then local t=(v-centers[i])/(centers[i+1]-centers[i]); return values[i]+(values[i+1]-values[i])*t end end
+  return values[6]
 end
 
 local function newPersonality(carIndex, car)
@@ -305,7 +266,6 @@ local function newPersonality(carIndex, car)
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge,
-    learningTracked = true,
     -- Begin with the configured nominal braking value, not an optimistic
     -- common 1.20x guess. The first valid brake event learns this car's limit.
     brakeAccelEstimate = clamp(safeNumber(CFG.BRAKE_ACCEL,8.5)*0.82,5.0,9.5),
@@ -356,7 +316,6 @@ local function newPersonality(carIndex, car)
     routeTravelSign = 1, emergencyBlockedByOncoming = false,
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
-  attachVehicleLearning(p,car,carIndex)
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
   if spawnHint and state.routeGeometry then
     local seededProgress=Geometry.distanceAt(
@@ -439,7 +398,7 @@ local function readVehicleDynamics(car, p, dt)
   local rearSlipAngle=math.rad(safeNumber(p.rearTireSlipDeg))
   local measuredTireSlip=math.max(math.abs(frontSlipAngle),math.abs(rearSlipAngle))
   local combinedSlip=math.max(math.abs(safeNumber(p.slipAngle)),measuredTireSlip)
-  if p.learningTracked then
+  do
   -- Calibrate the vehicle in clean operating windows. Each accepted sample is
   -- tied to the actual control command and measured vehicle response; a single
   -- noisy frame can never redefine a performance limit.
@@ -492,22 +451,6 @@ local function readVehicleDynamics(car, p, dt)
     p.lateralGripSampleTimer=0
   end
 
-  if VehicleLearning and p.learningStore and gripSample and
-      p.lateralGripSamples>=8 and
-      math.abs(grip-safeNumber(p.lateralGripPersisted,grip))>=0.20 then
-    local saved=VehicleLearning.save(p,"grip",grip)
-    if saved then
-      p.lateralGripPersisted=grip
-      VehicleLearning.save(p,"grip_n",p.lateralGripSamples)
-      if H and H.log then
-        H.log("RACE_LIMIT_LEARNED channel=LATERAL id=%d model=%s limit=%.2f slip_deg=%.1f samples=%d",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          grip,math.deg(combinedSlip),
-          math.floor(safeNumber(p.lateralGripSamples)))
-      end
-    end
-  end
-
   if previousSpeed~=nil and dt>0.002 then
     -- Brake capability is estimated from a multi-frame pressure/deceleration
     -- window on a nearly straight section. The estimate is normalized to
@@ -558,10 +501,6 @@ local function readVehicleDynamics(car, p, dt)
           p.brakeLearningSamples=safeNumber(p.brakeLearningSamples)+1
           p.brakeConfidence=math.min(1.0,
             safeNumber(p.brakeConfidence)+(firstSample and 0.35 or 0.15))
-          if VehicleLearning and p.learningStore then
-            VehicleLearning.save(p,"brake",p.brakeAccelEstimate)
-            VehicleLearning.save(p,"brake_n",p.brakeLearningSamples)
-          end
           if H and H.log then
             H.log("RACE_LIMIT_LEARNED channel=BRAKE id=%d model=%s pedal=%.3f measured=%.2f full_pedal=%.2f confidence=%.2f samples=%d",
               math.floor(safeNumber(p.carIndex,-1)),
@@ -623,7 +562,7 @@ local function readVehicleDynamics(car, p, dt)
         end
         if measured>=0.25 and measured<=12.0 then
           local meanSpeed=(window.startSpeed+speed)*0.5
-          local band=VehicleLearning and VehicleLearning.speedBand(meanSpeed) or 1
+          local band=speedBand(meanSpeed)
           local old=safeNumber(p.accelBands[band])
           local samples=safeNumber(p.accelBandSamples[band])
           -- Full-throttle observations approach the measured maximum. A
@@ -635,10 +574,6 @@ local function readVehicleDynamics(car, p, dt)
           p.accelBands[band]=estimate
           p.accelBandSamples[band]=samples+1
           p.accelEstimate=estimate
-          if VehicleLearning and p.learningStore then
-            VehicleLearning.save(p,"accel_"..band,estimate)
-            VehicleLearning.save(p,"accel_n_"..band,samples+1)
-          end
           if H and H.log then
             H.log("RACE_LIMIT_LEARNED channel=ACCEL id=%d model=%s band=%d mean_speed=%.1f measured=%.2f usable=%.2f samples=%d",
               math.floor(safeNumber(p.carIndex,-1)),
@@ -661,33 +596,8 @@ local function readVehicleDynamics(car, p, dt)
     end
   end
 
-  if VehicleLearning then
-    p.accelEstimate=VehicleLearning.accelerationFor(p,speed)
-  end
 
-  -- A compact live report makes it possible to distinguish a loaded profile
-  -- from a vehicle which has not yet produced valid samples.
-  p.learningStatusTimer=safeNumber(p.learningStatusTimer)+math.max(0,dt)
-  if p.learningStatusTimer>=2.0 then
-    p.learningStatusTimer=p.learningStatusTimer-2.0
-    if H and H.log then
-      H.log("VEHICLE_PERFORMANCE_ENVELOPE id=%d model=%s accel=%.2f/%.2f/%.2f/%.2f/%.2f/%.2f brake=%.2f grip=%.2f steer_gain=%.4f steer_rate=%.2f slip_limit=%.3f accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d",
-        math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-        safeNumber(p.accelBands[1]),safeNumber(p.accelBands[2]),
-        safeNumber(p.accelBands[3]),safeNumber(p.accelBands[4]),
-        safeNumber(p.accelBands[5]),safeNumber(p.accelBands[6]),
-        safeNumber(p.brakeAccelEstimate),safeNumber(grip),
-        safeNumber(p.steerCurvaturePerInput),
-        safeNumber(p.steerRateCapability,CFG.STEER_RATE),
-        safeNumber(p.wheelspinSlipStart),
-        math.floor((safeNumber(p.accelBandSamples[1])+safeNumber(p.accelBandSamples[2])+
-          safeNumber(p.accelBandSamples[3])+safeNumber(p.accelBandSamples[4])+
-          safeNumber(p.accelBandSamples[5])+safeNumber(p.accelBandSamples[6]))),
-        math.floor(safeNumber(p.brakeLearningSamples)),
-        math.floor(safeNumber(p.steerResponseSamples)),
-        math.floor(safeNumber(p.lateralGripSamples)))
-    end
-  end
+  p.accelEstimate=accelerationFor(p,speed)
 
   -- Identify each car's steering authority from clean, settled cornering.
   -- Samples containing heavy tyre slip, braking or wheelspin are discarded:
@@ -715,15 +625,6 @@ local function readVehicleDynamics(car, p, dt)
       p.steerResponseConfidence=math.min(1.0,
         safeNumber(p.steerResponseSamples)/60.0)
       local samples=math.floor(p.steerResponseSamples)
-      if VehicleLearning and p.learningStore and
-          (samples==1 or samples%30==0 or
-           math.abs(p.steerCurvaturePerInput-safeNumber(p.steerResponsePersisted))>0.015) then
-        local saved=VehicleLearning.save(p,"steer",p.steerCurvaturePerInput)
-        if saved then
-          p.steerResponsePersisted=p.steerCurvaturePerInput
-          VehicleLearning.save(p,"steer_n",samples)
-        end
-      end
       if H and H.log and (samples==1 or samples%30==0) then
         H.log("RACE_LIMIT_LEARNED channel=STEER id=%d model=%s response=%.4f samples=%d confidence=%.2f body_slip_deg=%.2f speed=%.1f",
           math.floor(safeNumber(p.carIndex,-1)),
@@ -734,24 +635,8 @@ local function readVehicleDynamics(car, p, dt)
   end
 
   p.lateralAccelLimit=grip
-  end -- p.learningTracked
-
-  if VehicleLearning and p.learningStore and p.learningDirty then
-    p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
-    if p.learningFlushTimer>=1.0 then
-      p.learningFlushTimer=p.learningFlushTimer-1.0
-      local flushOK,flushError=VehicleLearning.flush(p)
-      if not flushOK then
-        p.learningWriteFailures=safeNumber(p.learningWriteFailures)+1
-        if p.learningWriteFailures==1 or p.learningWriteFailures%10==0 then
-          H.log("VEHICLE_LEARNING_WRITE_FAILED id=%d model=%s file=%s failures=%d err=%s",
-            math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-            tostring(p.learningFilePath or "NONE"),
-            math.floor(p.learningWriteFailures),tostring(flushError))
-        end
-      end
-    end
   end
+
   p.previousSpeed=speed
   p.previousFx,p.previousFz=fx,fz
   return speed, fx, fz
@@ -813,11 +698,22 @@ local function ensureRaceSpeedProfile(p,plan)
   return p.raceSpeedProfile
 end
 
+local function mapSectionAt(progress)
+  local a=state and state.trackAnalysis
+  if not a or not a.mapKind or not a.spacing or not a.count or a.count<1 then return nil,nil end
+  local distance=safeNumber(progress)
+  if a.loop and a.total>0 then distance=((distance%a.total)+a.total)%a.total else distance=clamp(distance,0,math.max(0,a.total or 0)) end
+  local index=math.floor(distance/math.max(0.1,a.spacing))+1
+  if a.loop then index=((index-1)%a.count)+1 else index=clamp(index,1,a.count) end
+  return a.mapKind[index],a.sectionId and a.sectionId[index] or -1
+end
+
 local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
+  p.mapSectionKind,p.mapSectionId=mapSectionAt(p.routeProgress)
   -- Use a small reserve below the observed full-pedal limit so braking
   -- starts from the actual measured capability without planning at the cliff.
   local brakeAccel=clamp(
@@ -1254,21 +1150,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
   end
   p.wheelspinSlipStart=wheelspinStart
-  if VehicleLearning and p.learningStore and
-      math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
-        RACE_PACE.TC_SLIP_START))>=0.015 then
-    local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
-    if saved then
-      p.wheelspinSlipPersisted=wheelspinStart
-      p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
-      VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
-      if H and H.log then
-        H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
-      end
-    end
-  end
   local wheelSlipAmount=clamp(
     (wheelSlipNow-wheelspinStart)/
       math.max(0.01,RACE_PACE.TC_SLIP_FULL-wheelspinStart),0,1)
@@ -1383,20 +1264,6 @@ local function filterSteering(p, target, dt)
     steerRate=math.max(CFG.STEER_RATE,steerRate-dt*2.5)
   end
   p.steerRateCapability=steerRate
-  if VehicleLearning and p.learningStore and
-      math.abs(steerRate-safeNumber(p.steerRatePersisted,CFG.STEER_RATE))>=0.20 then
-    local saved=VehicleLearning.save(p,"steer_rate",steerRate)
-    if saved then
-      p.steerRatePersisted=steerRate
-      p.steerRateLearningSamples=safeNumber(p.steerRateLearningSamples)+1
-      VehicleLearning.save(p,"steer_rate_n",p.steerRateLearningSamples)
-      if H and H.log then
-        H.log("RACE_LIMIT_LEARNED channel=STEER_RATE id=%d model=%s rate=%.2f samples=%d",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          steerRate,math.floor(p.steerRateLearningSamples))
-      end
-    end
-  end
   local maxChange=steerRate*dt*
     ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
@@ -2771,9 +2638,12 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       p.tractionScale+math.max(0,dt or 0)*RACE_PACE.TC_RECOVERY_RATE)
   end
 
+  local section=p.mapSectionKind
+  if section=="STRAIGHT" then gas=CFG.MAX_GAS; brake=0
+  elseif section=="BRAKE" and speed>=math.max(32.0,targetSpeed+1.0) then gas=0; brake=CFG.MAX_BRAKE end
   p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
   gas=gas*p.tractionScale
-  if error>=0 then brake=0 end
+  if error>=0 and section~="BRAKE" then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
@@ -2954,17 +2824,6 @@ function Driver.update(carIndex, car, dt)
   if not p then
     newPersonality(carIndex,car)
     p = state.p[carIndex]
-  end
-
-  -- Retry profile attachment if the model ID or writable path was not
-  -- available during preparation. This is independent of route projection,
-  -- so cars spawned off-track still get a persistent per-model profile.
-  if VehicleLearning and not p.learningStore then
-    p.learningAttachRetryTimer=safeNumber(p.learningAttachRetryTimer)+math.max(0,dt)
-    if p.learningAttachRetryTimer>=3.0 then
-      p.learningAttachRetryTimer=0
-      attachVehicleLearning(p,car,carIndex)
-    end
   end
 
   p.retireT = p.retireT + dt
@@ -3288,14 +3147,6 @@ function Driver.releaseCar(index)
   if index<0 then return end
   local p=state and state.p and state.p[index]
   if not p then return end
-  if VehicleLearning and p.learningStore and p.learningDirty then
-    local flushOK,flushError=VehicleLearning.flush(p)
-    if not flushOK and H and H.log then
-      H.log("VEHICLE_LEARNING_SHUTDOWN_FLUSH_FAILED id=%d model=%s file=%s err=%s",
-        index,tostring(p.modelId or "UNKNOWN"),
-        tostring(p.learningFilePath or "NONE"),tostring(flushError))
-    end
-  end
   if not p.raceGripApplied then return end
   if physics and type(physics.setExtraAIGrip)=="function" then
     -- Restore normal user-car grip when the player slot leaves AI autopilot;

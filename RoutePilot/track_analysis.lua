@@ -62,15 +62,14 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   if count < 3 or spacing <= 0 then return nil end
 
   local raw, smooth, magnitude = {}, {}, {}
-  local active, core, bridged = {}, {}, {}
+  local seed, corner = {}, {}
   for i = 1, count do
     local sample = sampleFn(route, (i - 1) * spacing)
     raw[i] = safe(sample and sample.k)
   end
 
-  -- A 7-station weighted window suppresses recorded-node noise while keeping
-  -- the sign of a real S-bend. The separate absolute-angle window prevents
-  -- opposing bends from cancelling into a false straight.
+  -- Smooth over distance, not recorded-node count. A broad weighted window
+  -- suppresses spline noise while retaining the shape of a real corner.
   for i = 1, count do
     local weighted, weightSum = 0, 0
     for delta = -3, 3 do
@@ -79,168 +78,312 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       weighted = weighted + raw[j] * weight
       weightSum = weightSum + weight
     end
-    local k = weighted / math.max(1, weightSum)
-    smooth[i] = k
-    magnitude[i] = math.abs(k)
+    smooth[i] = weighted / math.max(1, weightSum)
+    magnitude[i] = math.abs(smooth[i])
   end
 
+  -- A corner must have both meaningful curvature and meaningful accumulated
+  -- heading change over a physical distance. A single sharp sample or a
+  -- sequence of shallow bends can never seed a corner on its own.
+  local localTurn = {}
   for i = 1, count do
-    local angleWindow = 0
-    for delta = -3, 3 do
-      local j = indexAt(i + delta, count, loop)
-      -- Integrate the smoothed magnitude, not raw node noise. Opposite sides
-      -- of a real S-bend still add, but alternating spline jitter disappears.
-      angleWindow = angleWindow + magnitude[j] * spacing
+    local angle = 0
+    for delta = -4, 4 do
+      angle = angle + magnitude[indexAt(i + delta, count, loop)] * spacing
     end
-    -- A peak catches a compact hairpin; accumulated angle catches a long,
-    -- gentle sweep that would be missed by a point curvature threshold.
-    core[i] = magnitude[i] >= 0.0075 or
-      (magnitude[i] >= 0.0022 and angleWindow >= 0.14)
-    active[i] = core[i]
-    bridged[i] = false
+    localTurn[i] = angle
+    seed[i] = (magnitude[i] >= 0.018 and angle >= 0.34) or
+      (magnitude[i] >= 0.030 and angle >= 0.24)
+    corner[i] = seed[i] == true
   end
 
-  -- Join nearby corner cores into one linked sequence when the gap is short.
-  local maxGap = math.max(1, math.floor(28.0 / spacing + 0.5))
-  local i = 1
-  while i <= count do
-    if active[i] then
-      i = i + 1
+  -- Grow each seed into the shoulders of the same turn. The lower threshold
+  -- is deliberately unavailable as a seed: it only joins a corner already
+  -- proven by sustained curvature and accumulated turn.
+  for i = 1, count do
+    if seed[i] then
+      for delta = -3, 3 do
+        local j = indexAt(i + delta, count, loop)
+        if magnitude[j] >= 0.0055 then corner[j] = true end
+      end
+    end
+  end
+
+  -- Bridge only tiny gaps inside an already established corner. This joins
+  -- noisy spline samples without joining two distinct bends across a straight.
+  local maxGap = math.max(1, math.floor(20.0 / spacing + 0.5))
+  local scan = 1
+  while scan <= count do
+    if corner[scan] then
+      scan = scan + 1
     else
-      local first = i
-      while i <= count and not active[i] do i = i + 1 end
-      local last = i - 1
-      local gapCount = last - first + 1
-      if first > 1 and i <= count and gapCount <= maxGap then
-        for j = first, last do
-          active[j] = true
-          bridged[j] = true
-        end
+      local first = scan
+      while scan <= count and not corner[scan] do scan = scan + 1 end
+      local gap = scan - first
+      if first > 1 and scan <= count and gap <= maxGap then
+        for j = first, scan - 1 do corner[j] = true end
       end
     end
   end
-
-  -- Apply the same short-gap merge across the start/finish seam of a loop.
-  if loop and count > 2 and not active[1] and not active[count] then
+  if loop and not corner[1] and not corner[count] then
     local leading, trailing = 0, 0
-    while leading < count and not active[leading + 1] do
-      leading = leading + 1
-    end
-    while trailing < count and not active[count - trailing] do
-      trailing = trailing + 1
-    end
+    while leading < count and not corner[leading + 1] do leading = leading + 1 end
+    while trailing < count and not corner[count - trailing] do trailing = trailing + 1 end
     if leading + trailing > 0 and leading + trailing <= maxGap then
-      for j = 1, leading do active[j] = true bridged[j] = true end
-      for j = count - trailing + 1, count do
-        active[j] = true
-        bridged[j] = true
-      end
+      for j = 1, leading do corner[j] = true end
+      for j = count - trailing + 1, count do corner[j] = true end
     end
   end
 
-  -- Start a loop traversal at a real state transition so the first and last
-  -- portions of a corner crossing the line are represented as one section.
+  -- Reject short/noisy components after joining. A retained corner must be a
+  -- continuous physical zone with a real turn angle, not scattered coloured
+  -- samples. Loop routes are traversed from a state transition for seam safety.
   local startIndex = 1
   if loop then
-    local found = false
     for j = 1, count do
       local previous = indexAt(j - 1, count, true)
-      if active[j] ~= active[previous] then
-        startIndex = j
-        found = true
-        break
-      end
+      if corner[j] ~= corner[previous] then startIndex = j break end
     end
-    if not found then startIndex = 1 end
   end
-
-  local kind, sectionId = {}, {}
-  local sections, counts = {}, {
-    STRAIGHT = 0, GENTLE = 0, SWEEP = 0, CORNER = 0,
-    TIGHT_CORNER = 0, LINKED = 0
-  }
-  local cursor, processed = startIndex, 0
+  local componentStart, processed, cursor = {}, 0, startIndex
   while processed < count do
-    local sectionActive = active[cursor]
+    local isCorner = corner[cursor]
     local indices = {}
-    while processed < count and active[cursor] == sectionActive do
+    while processed < count and corner[cursor] == isCorner do
       indices[#indices + 1] = cursor
       cursor = indexAt(cursor + 1, count, loop)
       processed = processed + 1
     end
-
-    local peak, totalAngle, netAngle = 0, 0, 0
-    local positive, negative, hasBridge = false, false, false
-    local previousSign, directionChanges = 0, 0
-    for _, index in ipairs(indices) do
-      local k = smooth[index]
-      local ak = math.abs(k)
-      peak = math.max(peak, ak)
-      totalAngle = totalAngle + ak * spacing
-      netAngle = netAngle + k * spacing
-      if k > 0.002 then positive = true
-      elseif k < -0.002 then negative = true end
-      local sign = ak >= 0.002 and (k > 0 and 1 or -1) or 0
-      if sign ~= 0 then
-        if previousSign ~= 0 and sign ~= previousSign then
-          directionChanges = directionChanges + 1
-        end
-        previousSign = sign
+    if isCorner then
+      local peak, angle = 0, 0
+      for _, j in ipairs(indices) do
+        peak = math.max(peak, magnitude[j])
+        angle = angle + magnitude[j] * spacing
       end
-      if bridged[index] then hasBridge = true end
-    end
-    if positive and negative and directionChanges == 0 then
-      directionChanges = 1
-    end
-
-    local length = #indices * spacing
-    local sectionKind = classifySection(peak, totalAngle, length,
-      sectionActive, directionChanges, hasBridge)
-    local id = #sections + 1
-    local firstIndex, lastIndex = indices[1], indices[#indices]
-    local startDistance = (firstIndex - 1) * spacing
-    local endDistance = (lastIndex - 1) * spacing
-    local record = {
-      id = id,
-      kind = sectionKind,
-      startDistance = startDistance,
-      endDistance = endDistance,
-      length = length,
-      peakCurvature = peak,
-      totalAngle = totalAngle,
-      netAngle = netAngle,
-      directionChanges = directionChanges,
-      linked = string.sub(sectionKind, 1, 7) == "LINKED_"
-    }
-    sections[#sections + 1] = record
-
-    local baseKind = sectionKind
-    if string.sub(baseKind, 1, 7) == "LINKED_" then
-      baseKind = string.sub(baseKind, 8)
-      counts.LINKED = counts.LINKED + 1
-    end
-    if counts[baseKind] ~= nil then
-      counts[baseKind] = counts[baseKind] + 1
-    end
-    for _, index in ipairs(indices) do
-      kind[index] = sectionKind
-      sectionId[index] = id
+      local length = #indices * spacing
+      if peak < 0.018 or angle < 0.38 or length < 16.0 then
+        for _, j in ipairs(indices) do corner[j] = false end
+      end
     end
   end
 
+  -- Recompute the final continuous section sequence after filtering.
+  startIndex = 1
+  if loop then
+    for j = 1, count do
+      local previous = indexAt(j - 1, count, true)
+      if corner[j] ~= corner[previous] then startIndex = j break end
+    end
+  end
+
+  local kind, sectionId, sections = {}, {}, {}
+  local cursor2, done = startIndex, 0
+  while done < count do
+    local isCorner = corner[cursor2]
+    local indices = {}
+    while done < count and corner[cursor2] == isCorner do
+      indices[#indices + 1] = cursor2
+      cursor2 = indexAt(cursor2 + 1, count, loop)
+      done = done + 1
+    end
+    local peak, angle, netAngle = 0, 0, 0
+    local positive, negative, previousSign, directionChanges = false, false, 0, 0
+    for _, j in ipairs(indices) do
+      local k = smooth[j]
+      peak = math.max(peak, math.abs(k))
+      angle = angle + math.abs(k) * spacing
+      netAngle = netAngle + k * spacing
+      if k > 0.002 then positive = true elseif k < -0.002 then negative = true end
+      local sign = math.abs(k) >= 0.002 and (k > 0 and 1 or -1) or 0
+      if sign ~= 0 then
+        if previousSign ~= 0 and sign ~= previousSign then directionChanges = directionChanges + 1 end
+        previousSign = sign
+      end
+    end
+    if positive and negative and directionChanges == 0 then directionChanges = 1 end
+    local firstIndex, lastIndex = indices[1], indices[#indices]
+    local startDistance = (firstIndex - 1) * spacing
+    local endDistance = (lastIndex - 1) * spacing
+    local id = #sections + 1
+    local sectionKind = isCorner and "TIGHT_CORNER" or "STRAIGHT"
+    sections[#sections + 1] = {
+      id=id, kind=sectionKind, startDistance=startDistance,
+      endDistance=endDistance, length=#indices * spacing,
+      peakCurvature=peak, totalAngle=angle, netAngle=netAngle,
+      directionChanges=directionChanges,
+      linked=directionChanges > 0
+    }
+    for _, j in ipairs(indices) do
+      kind[j] = sectionKind
+      sectionId[j] = id
+    end
+  end
+
+  -- The map and the race planner share these exact section labels. Purple is
+  -- every non-corner zone (including gentle curves); cyan is the complete
+  -- connected steep corner. Blue is only the straight approach whose reference
+  -- speed envelope must already be below the heavy-braking threshold.
+  local mapKind, points = {}, {}
+  local nominalTop, nominalGrip, nominalBrake = 55.0, 15.0, 12.0
+  local previewSpeed = {}
+  for i = 1, count do
+    local sample = sampleFn(route, (i - 1) * spacing)
+    mapKind[i] = corner[i] and "CORNER" or "STRAIGHT"
+    local k = corner[i] and magnitude[i] or 0
+    local limit = k > 0 and math.sqrt(nominalGrip / math.max(0.0001, k)) or nominalTop
+    previewSpeed[i] = math.min(nominalTop, limit)
+    points[i] = {x=safe(sample and sample.x), z=safe(sample and sample.z),
+      kind=mapKind[i], sectionId=sectionId[i] or 0}
+  end
+
+  local passes = loop and count or count - 1
+  for _ = 1, (loop and 2 or 1) do
+    for step = 1, passes do
+      local i = loop and (count - step + 1) or (count - step)
+      local j = i + 1
+      if j > count then j = 1 end
+      local allowed = math.sqrt(previewSpeed[j] * previewSpeed[j] +
+        2.0 * nominalBrake * spacing)
+      if allowed < previewSpeed[i] then previewSpeed[i] = allowed end
+    end
+  end
+
+  local brakeThreshold = nominalTop * 0.85
+  for i = 1, count do
+    if mapKind[i] == "STRAIGHT" and previewSpeed[i] < brakeThreshold then
+      mapKind[i] = "BRAKE"
+      points[i].kind = "BRAKE"
+    end
+  end
+
+  -- Remove isolated one-station brake specks; a braking zone must have a
+  -- visible continuous length and be associated with an upcoming corner.
+  local brakeMask = {}
+  for i = 1, count do brakeMask[i] = mapKind[i] == "BRAKE" end
+  for i = 1, count do
+    if brakeMask[i] then
+      local before = indexAt(i - 1, count, loop)
+      local after = indexAt(i + 1, count, loop)
+      if not brakeMask[before] and not brakeMask[after] then
+        mapKind[i] = "STRAIGHT"
+        points[i].kind = "STRAIGHT"
+      end
+    end
+  end
+
+  local mapCounts = {STRAIGHT=0,CORNER=0,BRAKE=0}
+  local lastMapKind = nil
+  for i = 1, count do
+    if mapKind[i] ~= lastMapKind then
+      mapCounts[mapKind[i]] = mapCounts[mapKind[i]] + 1
+      lastMapKind = mapKind[i]
+    end
+  end
+  if loop and count > 1 and mapKind[1] == mapKind[count] and mapCounts[mapKind[1]] > 1 then
+    mapCounts[mapKind[1]] = mapCounts[mapKind[1]] - 1
+  end
+
   return {
-    count = count,
-    spacing = spacing,
-    total = total,
-    loop = loop,
-    rawCurvature = raw,
-    curvature = smooth,
-    magnitude = magnitude,
-    kind = kind,
-    sectionId = sectionId,
-    sections = sections,
-    counts = counts
+    count=count, spacing=spacing, total=total, loop=loop,
+    rawCurvature=raw, curvature=smooth, magnitude=magnitude,
+    kind=kind, mapKind=mapKind, points=points,
+    sectionId=sectionId, sections=sections, counts=mapCounts
   }
 end
+
+-- Stable route signature: invalidate the cached map only when route geometry,
+-- length, loop state or recorded centreline changes.
+function TrackAnalysis.signature(route, sampleFn)
+  if not route or type(sampleFn) ~= "function" then return nil end
+  local hash = 5381
+  local function mix(value)
+    local n = math.floor(safe(value) * 10.0 + 0.5)
+    hash = (hash * 33 + n) % 2147483647
+  end
+  mix(route.total)
+  mix(route.loop and 1 or 0)
+  local stride = math.max(12.0, safe(route.total) / 96.0)
+  local distance = 0
+  while distance < route.total do
+    local p = sampleFn(route, distance)
+    if p then mix(p.x) mix(p.z) end
+    distance = distance + stride
+  end
+  return string.format("RPTA6_%d_%d_%d", math.floor(safe(route.total) * 10),
+    route.loop and 1 or 0, hash)
+end
+
+function TrackAnalysis.serialize(analysis, signature)
+  if not analysis or not analysis.points or not signature then return nil end
+  local out = {string.format("RPTA6 %s %d %.5f %.3f %d",
+    signature, analysis.count, analysis.spacing, analysis.total,
+    analysis.loop and 1 or 0)}
+  for i = 1, analysis.count do
+    local p = analysis.points[i]
+    out[#out + 1] = string.format("%s %s %d %.7f %.3f %.3f",
+      analysis.kind[i] or "STRAIGHT", analysis.mapKind[i] or "STRAIGHT",
+      math.floor(safe(analysis.sectionId[i])), safe(analysis.curvature[i]),
+      safe(p and p.x), safe(p and p.z))
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+function TrackAnalysis.parse(raw, expectedSignature)
+  if type(raw) ~= "string" or raw == "" then return nil end
+  local header = string.match(raw, "^([^\r\n]+)")
+  local version, signature, count, spacing, total, loop =
+    string.match(header or "", "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.%-]+)%s+([%d%.%-]+)%s+(%d+)$")
+  count, spacing, total = tonumber(count), tonumber(spacing), tonumber(total)
+  if version ~= "RPTA6" or signature ~= expectedSignature or
+      not count or count < 3 or count > 1801 or
+      not spacing or spacing <= 0 or not total then return nil end
+  local result = {count=count, spacing=spacing, total=total,
+    loop=loop=="1", kind={}, mapKind={}, sectionId={}, curvature={},
+    points={}, sections={}, counts={}}
+  local lineIndex = 0
+  for line in string.gmatch(raw, "[^\r\n]+") do
+    if lineIndex > 0 then
+      local kind, mapKind, sid, k, x, z =
+        string.match(line, "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)$")
+      sid, k, x, z = tonumber(sid), tonumber(k), tonumber(x), tonumber(z)
+      if not kind or not mapKind or not sid or not finite(k) or
+          not finite(x) or not finite(z) then return nil end
+      local i = lineIndex
+      result.kind[i], result.mapKind[i] = kind, mapKind
+      result.sectionId[i], result.curvature[i] = sid, k
+      result.points[i] = {x=x,z=z,kind=mapKind,sectionId=sid}
+    end
+    lineIndex = lineIndex + 1
+  end
+  if lineIndex - 1 ~= count then return nil end
+  for i = 1, count do
+    local p = result.points[i]
+    local last = result.sections[#result.sections]
+    if not last or last.id ~= p.sectionId then
+      last = {id=p.sectionId,kind=result.kind[i],mapKind=p.kind,
+        startDistance=(i-1)*spacing,endDistance=(i-1)*spacing,length=spacing,
+        peakCurvature=0,totalAngle=0,netAngle=0,directionChanges=0}
+      result.sections[#result.sections+1] = last
+    else
+      last.endDistance=(i-1)*spacing
+      last.length=last.length+spacing
+    end
+    local curvature=result.curvature[i]
+    last.peakCurvature=math.max(last.peakCurvature,math.abs(curvature))
+    last.totalAngle=last.totalAngle+math.abs(curvature)*spacing
+    last.netAngle=last.netAngle+curvature*spacing
+  end
+  result.counts.STRAIGHT, result.counts.CORNER, result.counts.BRAKE = 0,0,0
+  local lastMapKind=nil
+  for i=1,count do
+    local k=result.mapKind[i]
+    if k~=lastMapKind then
+      result.counts[k]=(result.counts[k] or 0)+1
+      lastMapKind=k
+    end
+  end
+  return result
+end
+
 
 return TrackAnalysis
