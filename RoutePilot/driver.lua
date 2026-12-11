@@ -2156,12 +2156,14 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   if not sim or not state.routeGeometry then return end
   local records={}
   local managedSet={}
+  local managedCount=0
   for _,index in ipairs(driveOrder or {}) do
     managedSet[index]=true
   end
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
+      managedCount=managedCount+1
       local p=state.p[index]
       if not p then newPersonality(index,car);p=state.p[index] end
       local speed=math.max(0,safeNumber(car.speedMs))
@@ -2219,7 +2221,6 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   -- A multi-car pass is a coordinated group run. Keep the ordinary race
   -- controller and its clean lane-change/overtake reservations, but suspend
   -- every adaptive measurement while two or more AI cars are being managed.
-  local managedCount=#records
   local groupDrive=managedCount>1
   if state.groupDriveActive~=groupDrive then
     state.groupDriveActive=groupDrive
