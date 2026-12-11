@@ -275,10 +275,10 @@ local function planTargetSpeed(p,speed)
     target=math.min(target,corridorSpeed)
   end
   local distance=0
-  -- Ignore gentle bends and short-radius spline noise: only a sustained,
-  -- meaningful corner is allowed to lower the speed target. At 0.0065 1/m
-  -- the path radius is about 154 m; broad kinks remain full-throttle sections.
-  local curvatureGate=math.max(CFG.CURVE_MIN,0.0065)
+  -- Do not lift for broad, fast bends. Only sustained curvature with a
+  -- radius below about 83 m is a speed-limiting corner; the optimizer first
+  -- uses the full road width to reduce that curvature.
+  local curvatureGate=math.max(CFG.CURVE_MIN,0.012)
   local lateralLimit=clamp(
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.95
   local currentCorner=false
