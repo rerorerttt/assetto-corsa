@@ -887,9 +887,6 @@ local function applyWidthPreset(preset)
     writeLog("WIDTH_PRESET_SELECTED preset=%d width=%dm previous=%d",preset,width,oldPreset)
   end
 end
-local function releaseCar(carIndex)
-  RaceRuntime.releaseCar(carIndex)
-end
 RaceRuntime.setup({
   appState=state, CFG=CFG,
   clamp=clamp, lerp=lerp, flatDist=flatDist, normalize2=normalize2,
@@ -924,12 +921,6 @@ function Application.update(dt)
     end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    -- Spawn and end-of-route recovery are Race-only. Drift and Armageddon
-    -- use their own recovery controllers and must never receive Race teleports.
-    if state.enabled and state.loaded and #state.nodes>=2 and modeRuntime:isActive("Race") then
-      RaceRuntime.trySpawnTeleport(sim,dt)
-      RaceRuntime.tryEndTeleport(sim,dt)
-    end
     -- Ctrl+8 switches the player car into Assetto Corsa's native AI state.
     -- RoutePilot adopts car 0 only in that state and runs the same route,
     -- lane, traffic and control loop as every other AI car. Manual driving
@@ -951,12 +942,12 @@ function Application.update(dt)
           writeLog("PLAYER_TELEMETRY_ERROR err=%s",tostring(observeError))
         end
       end
-    elseif state.recLine or not state.logsEnabled then
+    elseif not modeRuntime:isActive("Race") or state.recLine or not state.logsEnabled then
       RaceRuntime.clearPlayerTelemetry()
     end
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
-      modeRuntime:isActive("Race") and state.enabled and playerAI or false
+      modeRuntime:isActive("Race") and playerAI or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then

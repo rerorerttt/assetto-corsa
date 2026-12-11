@@ -379,6 +379,7 @@ function RaceRuntime.invalidateRouteMetrics()
   runtime.endRouteMetrics = nil
   runtime.endRouteMetricCount = nil
   runtime.endRouteMetricLoop = nil
+  runtime.endTeleportCooldown = {}
 end
 
 function RaceRuntime.onRouteLoaded()
@@ -489,6 +490,11 @@ end
 function RaceRuntime.update(sim, dt, playerAI)
   if not runtime or not sim then return false end
   syncInputs()
+  -- Spawn and open-route wrapping are owned by Race and run before controls.
+  if state.enabled and state.loaded and #state.nodes >= 2 then
+    trySpawnTeleport(sim, dt)
+    tryEndTeleport(sim, dt)
+  end
   if not ensureDriver() then
     RaceRuntime.releaseAllCars()
     return false
