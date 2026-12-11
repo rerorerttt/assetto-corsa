@@ -25,6 +25,10 @@ local tight = RacingLine.buildSpeedProfile(makePlan(21, 5, 0.02), 16, 8.5, 150)
 assert(tight and tight.speed[1] < 40 and tight.speed[1] > 10,
   "tight-corner speed must be constrained by lateral grip")
 
+local cspGrip = RacingLine.buildSpeedProfile(makePlan(21, 5, 0.02), 20, 8.5, 150)
+assert(cspGrip and cspGrip.speed[1] > tight.speed[1],
+  "accepted CSP AI grip must be reflected in the per-car speed envelope")
+
 local mixed = makePlan(41, 5, 0.0001)
 mixed.curvature[35] = 0.02
 local braking = RacingLine.buildSpeedProfile(mixed, 16, 8.5, 150)
