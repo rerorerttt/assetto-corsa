@@ -1,4 +1,4 @@
-name: RoutePilot 2.3 Corner Hysteresis Map
+name: RoutePilot 2.4 Continuous Corner Segments
 on:
   push:
     branches:
@@ -6,6 +6,7 @@ on:
       - RoutePilot-2.1-Track-Segments
       - RoutePilot-2.2-PerCar-Braking-Shared-Map
       - RoutePilot-2.3-Corner-Hysteresis-Map
+      - RoutePilot-2.4-Continuous-Corner-Segments
   workflow_dispatch:
 jobs:
   verify-and-package:
@@ -25,7 +26,7 @@ jobs:
         run: luajit tests/routepilot_track_analysis_test.lua
       - name: Assemble installable package
         run: |
-          zip -r RoutePilot-2.3-Corner-Hysteresis-Map.zip RoutePilot \
+          zip -r RoutePilot-2.4-Continuous-Corner-Segments.zip RoutePilot \
             -x 'RoutePilot/routepilot_trace.txt' 'RoutePilot/routepilot_trace.txt.bak' \
                'RoutePilot/race_perf_probe.txt' 'RoutePilot/DEVELOPMENT_STATUS.md' \
                'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
@@ -39,6 +40,6 @@ jobs:
           ! grep -q 'RoutePilot/race_perf_probe.txt' /tmp/routepilot-package-files.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RoutePilot-2.3-Corner-Hysteresis-Map
+          name: RoutePilot-2.4-Continuous-Corner-Segments
           path: RoutePilot-2.3-Corner-Hysteresis-Map.zip
           if-no-files-found: error
