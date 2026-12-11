@@ -261,6 +261,8 @@ local function planTargetSpeed(p,speed)
   p.cornerCapSpeed=nil
   p.cornerCapCurvature=nil
   p.cornerCapDistance=nil
+  p.corridorCapSpeed=nil
+  p.corridorCapDistance=nil
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
@@ -268,6 +270,8 @@ local function planTargetSpeed(p,speed)
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
+    p.corridorCapSpeed=corridorSpeed
+    p.corridorCapDistance=p.racingPlanBlockedDistance
     target=math.min(target,corridorSpeed)
   end
   local distance=0
@@ -1833,6 +1837,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
     p.brakeReason=tostring(p.trafficReason or "TRAFFIC")
   elseif p.cornerCommitted then
     p.brakeReason="CORNER_COMMITTED_BRAKE_GATE"
+  elseif p.corridorCapSpeed~=nil then
+    p.brakeReason="CORRIDOR_NARROWING"
   elseif p.cornerCapSpeed~=nil then
     p.brakeReason="CORNER_APPROACH"
   else
@@ -2115,7 +2121,8 @@ function Driver.update(carIndex, car, dt)
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
   local targetSpeedReason=p.projectionLost and "PROJECTION_LOST" or
     (p.racingPlanBlocked and "PLAN_NO_FIT" or
-    (p.cornerCapSpeed~=nil and "CORNER_CAP" or "OPEN_ROUTE"))
+    (p.corridorCapSpeed~=nil and "CORRIDOR_LIMIT" or
+    (p.cornerCapSpeed~=nil and "CORNER_CAP" or "OPEN_ROUTE")))
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
     targetSpeedReason="OFFTRACK_RECOVERY"
@@ -2277,7 +2284,7 @@ function Driver.telemetryLine(i, car, p)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f GAS_DEMAND=%.3f GAS_AFTER_LIMITS=%.3f GAS_TRACTION=%.3f GAS_CORNER=%.3f GAS_REAR=%.3f REAR_SLIP_RISK=%.3f BRAKE_DEMAND=%.3f BRAKE_ALLOWED=%d BRAKE_REASON=%s CORNER=%d CORNER_CAP=%.2f CAP_K=%.5f CAP_DIST=%.1f SPEED_REASON=%s TRAFFIC_BRAKE=%d PLAN_FALLBACK=%s",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f GAS_DEMAND=%.3f GAS_AFTER_LIMITS=%.3f GAS_TRACTION=%.3f GAS_CORNER=%.3f GAS_REAR=%.3f REAR_SLIP_RISK=%.3f BRAKE_DEMAND=%.3f BRAKE_ALLOWED=%d BRAKE_REASON=%s CORNER=%d CORNER_CAP=%.2f CAP_K=%.5f CAP_DIST=%.1f CORRIDOR_CAP=%.2f CORRIDOR_DIST=%.1f SPEED_REASON=%s TRAFFIC_BRAKE=%d PLAN_FALLBACK=%s",
     i, car.position.x, car.position.y, car.position.z,
     safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
@@ -2316,7 +2323,8 @@ function Driver.telemetryLine(i, car, p)
     safeNumber(p.brakeDemand),p.allowServiceBrake and 1 or 0,
     tostring(p.brakeReason or "UNKNOWN"),p.cornerCommitted and 1 or 0,
     safeNumber(p.cornerCapSpeed,-1),safeNumber(p.cornerCapCurvature),
-    safeNumber(p.cornerCapDistance,-1),tostring(p.targetSpeedReason or "UNKNOWN"),
+    safeNumber(p.cornerCapDistance,-1),safeNumber(p.corridorCapSpeed,-1),
+    safeNumber(p.corridorCapDistance,-1),tostring(p.targetSpeedReason or "UNKNOWN"),
     p.trafficBrakeRequired and 1 or 0,tostring(p.racingPlanFallback or "NONE"))
 end
 
