@@ -31,11 +31,13 @@ end
 local function applyContext(context)
   context = context or {}
   local nodes = context.nodes or {}
+  local nextBoundsRecorded = context.boundsRecorded == true
   local changed = runtime.nodes ~= nodes or
-    runtime.loopRoute ~= (context.loopRoute == true)
+    runtime.loopRoute ~= (context.loopRoute == true) or
+    runtime.boundsRecorded ~= nextBoundsRecorded
   runtime.nodes = nodes
   runtime.loopRoute = context.loopRoute == true
-  runtime.boundsRecorded = context.boundsRecorded == true
+  runtime.boundsRecorded = nextBoundsRecorded
   runtime.followGap = safe(context.followGap, runtime.followGap)
   runtime.logsEnabled = context.logsEnabled == true
   runtime.steeringDiagnostics = context.steeringDiagnostics == true
