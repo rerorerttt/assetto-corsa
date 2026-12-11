@@ -72,6 +72,12 @@ jobs:
           sed -n '15675,15690p' "$SDK_DIR/ac_tools/lib.lua"
           sed -n '18720,18750p' "$SDK_DIR/ac_tools/README.md"
           rg -n -A 40 -- 'CarControlsInput' "$SDK_DIR/ac_tools/lib.lua" || true
+          for field in aabbSize position velocity up look gas brake speedMs isActive isAIControlled; do
+            rg -q -- "@field $field " "$SDK_DIR/ac_tools/lib.lua"
+          done
+          for field in combineAxis steer gas brake handbrake; do
+            rg -q -- "@field $field " "$SDK_DIR/ac_tools/lib.lua"
+          done
 
       - name: Compile every Lua module
         shell: bash
