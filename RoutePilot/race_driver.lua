@@ -46,7 +46,6 @@ local function smooth01(t)
 end
 
 local function ensureGeometry()
-  if not state or state.boundsRecorded ~= true then return nil end
   local route = state.routeGeometry
   if route and route.nodeCount == #state.nodes and
       route.loop == (state.loopRoute == true) then
@@ -361,9 +360,6 @@ function Driver.setup(config, sharedState, helpers)
   if type(H.segmentCount) ~= "function" or type(H.boundsAt) ~= "function" then
     return false, "RACE_ROUTE_HELPERS_UNAVAILABLE"
   end
-  if state.boundsRecorded ~= true then
-    return false, "RACE_RECORDED_BOUNDARIES_REQUIRED"
-  end
   state.p = state.p or {}
   state.trafficObservers = state.trafficObservers or {}
   state.trafficEntries = {}
@@ -462,7 +458,7 @@ function Driver.update(index, car, dt)
   if not car or not car.isActive then return end
   local route = ensureGeometry()
   local p = getCarState(index)
-  if not route or state.boundsRecorded ~= true then
+  if not route then
     p.steer, p.gas, p.brake, p.targetSpeed = 0, 0, 1, 0
     writeBrake(index, p)
     return
