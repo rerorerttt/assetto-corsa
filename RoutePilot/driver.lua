@@ -332,6 +332,14 @@ local function planTargetSpeed(p,speed)
   local currentK=math.abs(safeNumber(currentSample and currentSample.k))
   p.cornerCommitted=currentCorner or
     (p.cornerCommitted==true and currentK>0.0048)
+  if p.cornerCapSpeed~=nil and
+      p.cornerCapSpeed<=safeNumber(p.corridorCapSpeed,math.huge) then
+    p.speedLimitReason="CORNER_CAP"
+  elseif p.corridorCapSpeed~=nil then
+    p.speedLimitReason="CORRIDOR_LIMIT"
+  else
+    p.speedLimitReason="OPEN_ROUTE"
+  end
   return math.max(0,target)
 end
 
@@ -1837,9 +1845,9 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
     p.brakeReason=tostring(p.trafficReason or "TRAFFIC")
   elseif p.cornerCommitted then
     p.brakeReason="CORNER_COMMITTED_BRAKE_GATE"
-  elseif p.corridorCapSpeed~=nil then
+  elseif p.speedLimitReason=="CORRIDOR_LIMIT" then
     p.brakeReason="CORRIDOR_NARROWING"
-  elseif p.cornerCapSpeed~=nil then
+  elseif p.speedLimitReason=="CORNER_CAP" then
     p.brakeReason="CORNER_APPROACH"
   else
     p.brakeReason="TARGET_SPEED"
@@ -2121,8 +2129,7 @@ function Driver.update(carIndex, car, dt)
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
   local targetSpeedReason=p.projectionLost and "PROJECTION_LOST" or
     (p.racingPlanBlocked and "PLAN_NO_FIT" or
-    (p.corridorCapSpeed~=nil and "CORRIDOR_LIMIT" or
-    (p.cornerCapSpeed~=nil and "CORNER_CAP" or "OPEN_ROUTE")))
+    tostring(p.speedLimitReason or "OPEN_ROUTE"))
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
     targetSpeedReason="OFFTRACK_RECOVERY"
