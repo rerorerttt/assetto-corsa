@@ -166,13 +166,24 @@ local function candidatePathSafe(route, own, entries, states, callbacks,
   return true
 end
 
+local function requiredPassDistance(own, leader, gap)
+  local speed = math.max(0, safe(own.speedAlong))
+  local closingSpeed = speed - math.max(0, safe(leader.speedAlong))
+  if closingSpeed < 1.5 then return nil end
+  local clearance = math.max(0, gap) +
+    own.halfLength + leader.halfLength + 5.5
+  local timeToClear = clearance / closingSpeed
+  if timeToClear > 8.0 then return nil end
+  return speed * timeToClear
+end
+
 local function choosePass(route, own, leader, entries, states, callbacks,
     brakingLimit)
   local ownState = states[own.index]
   local gap = forwardGap(own.projection.s, leader.projection.s, route)
-  local lengthSum = own.halfLength + leader.halfLength
-  local clearDistance = gap + lengthSum + 5.5
   local speed = math.max(0, safe(own.speedAlong))
+  local clearDistance = requiredPassDistance(own, leader, gap)
+  if not clearDistance or clearDistance > PASS_RANGE * 1.8 then return false end
   local outDistance = clamp(speed * 0.62, 22.0, 52.0)
   local returnDistance = clamp(speed * 0.42, 17.0, 38.0)
   local scanDistance = math.max(0, gap)
@@ -251,7 +262,7 @@ local function followSpeed(own, leader, gap, brakingLimit)
   local desiredGap = own.halfLength + leader.halfLength + 4.5 + ownSpeed * 0.58
   local closingLimit = leadSpeed + math.sqrt(
     math.max(0, 2.0 * math.max(3.0, brakingLimit) * physicalGap))
-  local gapControl = leadSpeed + clamp((gap - desiredGap) * 0.72, -10.0, 4.0)
+  local gapControl = leadSpeed + clamp((gap - desiredGap) * 0.52, -12.0, 2.0)
   return math.max(0, math.min(closingLimit, gapControl))
 end
 
@@ -401,10 +412,11 @@ function Traffic.prepare(route, driveOrder, entries, states, callbacks, dt)
 
       if p.passState == "PASS" and p.passLeaderIndex == leader.index then
         local currentCandidate = safe(p.passTargetOffset, own.projection.lateral)
-        local clearDistance = gap + own.halfLength + leader.halfLength + 5.5
-        passSafe = candidatePathSafe(route, own, entries, states, callbacks,
-          currentCandidate, gap, clearDistance,
-          safe(p.passOutDistance, 25), safe(p.passReturnDistance, 20))
+        local clearDistance = requiredPassDistance(own, leader, gap)
+        passSafe = clearDistance ~= nil and
+          candidatePathSafe(route, own, entries, states, callbacks,
+            currentCandidate, gap, clearDistance,
+            safe(p.passOutRemaining, 25), safe(p.passReturnRemaining, 20))
         if passSafe then p.passClearDistance = clearDistance end
       end
 
