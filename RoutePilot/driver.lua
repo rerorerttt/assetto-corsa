@@ -169,6 +169,7 @@ end
 
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
+  state.groupDriveActive=false
   state.racingLineTrackPlansByModel = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
@@ -540,6 +541,9 @@ local function readVehicleDynamics(car, p, dt)
         local measuredDecel=(window.startSpeed-speed)/window.elapsed
         local averageLongitudinal=window.longitudinalIntegral/window.elapsed
         if averageLateral<4.5 and averageCommand>=0.30 and
+            combinedSlip<math.rad(8.0) and safeNumber(p.wheelSlip)<0.22 and
+            safeNumber(p.oversteerRisk)<0.20 and safeNumber(p.offTrackT)<=0 and
+            not p.offTrackRecovering and
             measuredDecel>=0.80 and measuredDecel<=20.0 then
           local deceleration=measuredDecel
           if averageLongitudinal>0.3 and
@@ -3003,8 +3007,17 @@ function Driver.update(carIndex, car, dt)
   end
 
   -- Existing CarSpecs may still seed the car's controller, but group
-  -- driving must not collect or persist new self-learning observations.
-  p.learningTracked=state.groupDriveActive~=true
+  -- driving, off-track recovery and unstable vehicle states must not collect
+  -- new self-learning observations.
+  p.learningTracked=state.groupDriveActive~=true and
+    safeNumber(p.offTrackT)<=0 and p.offTrackRecovering~=true and
+    p.projectionLost~=true and safeNumber(p.oversteerRisk)<0.20 and
+    safeNumber(p.wheelspinRisk)<0.15
+  if not p.learningTracked then
+    p.accelLearningWindow=nil
+    p.brakeLearningWindow=nil
+    p.lateralGripSampleTimer=0
+  end
   local speed, fx, fz = readVehicleDynamics(car, p, dt)
   local previousRouteProgress=p.routeProgress
   local recovering=p.offTrackRecovering==true or safeNumber(p.offTrackT)>0
