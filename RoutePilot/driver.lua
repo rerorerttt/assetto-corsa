@@ -2822,6 +2822,12 @@ function Driver.update(carIndex, car, dt)
   if projectionHint==nil then allowGlobal=true end
   local progress, projectedLateral, projectedSeg, _, projectionDistance =
     routeProjection(car,p.segIdx,allowGlobal,projectionHint,speed,dt,recovering)
+  -- A seeded spawn projection must be close to the actual car position.
+  -- If the hint is stale, discard it and reacquire from physical position.
+  if p.spawnSeeded and not recovering and
+      (projectionDistance==nil or projectionDistance>8.0) then
+    progress=nil
+  end
   if progress==nil and previousRouteProgress~=nil then
     -- A spawn hint is only an initial estimate: its segment parameter comes
     -- from the spawn sampler and can differ slightly from the smoothed route
