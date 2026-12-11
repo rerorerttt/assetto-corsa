@@ -147,13 +147,6 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   if p.learningSampleCountdown > 0 then return end
   p.learningSampleCountdown = SAMPLE_DISTANCE
 
-  local bucket = bucketAt(progress)
-  local trackKey = cleanKey(track or trackTag)
-  local sharedKey = makeKey(trackKey, bucket, "*")
-  local carKey = makeKey(trackKey, bucket, carId or "unknown")
-  local shared = getRecord(sharedKey, 12.0)
-  local specific = getRecord(carKey, shared.grip)
-
   local speed = math.max(0, finite(p.learningSpeed) and p.learningSpeed or 0)
   local lateral = math.abs(finite(p.lateralAccel) and p.lateralAccel or 0)
   local slipAngle = math.abs(finite(p.slipAngle) and p.slipAngle or 0)
@@ -161,6 +154,13 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   local yawRate = math.abs(finite(p.yawRate) and p.yawRate or 0)
   local cornering = math.abs(curvature) > 0.0008 and speed > 8.0
   if not cornering then return end
+
+  local bucket = bucketAt(progress)
+  local trackKey = cleanKey(track or trackTag)
+  local sharedKey = makeKey(trackKey, bucket, "*")
+  local carKey = makeKey(trackKey, bucket, carId or "unknown")
+  local shared = getRecord(sharedKey, 12.0)
+  local specific = getRecord(carKey, shared.grip)
 
   local risk = slipAngle > 0.16 or wheelSlip > 0.34 or
     (yawRate > 1.8 and lateral > 5.0) or p.offTrackRecovering == true
