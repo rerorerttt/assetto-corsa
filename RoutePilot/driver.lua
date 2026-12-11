@@ -734,15 +734,29 @@ local function planTargetSpeed(p,speed)
   local brakeAccel=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)*0.94,3.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
-  p.speedLimitSource="NONE"
-  p.speedLimitDistance=-1
+  local driveKind,driveSectionId,driveTargetSpeed,driveSection=nil,nil,nil,nil
+  if TrackAnalysis and type(TrackAnalysis.sampleAtDistance)=="function" then
+    driveKind,driveSectionId,driveTargetSpeed,driveSection=
+      TrackAnalysis.sampleAtDistance(state.trackAnalysis,p.routeProgress)
+  end
+  p.driveSection=driveKind or "ACCEL"
+  p.driveSectionId=driveSectionId or 0
+  p.sectionTargetSpeed=driveTargetSpeed or 90.0
+  if (p.driveSection=="BRAKE" or p.driveSection=="TURN") and
+      p.sectionTargetSpeed>0 then
+    target=math.min(target,p.sectionTargetSpeed)
+  end
+  p.speedLimitSource=(p.driveSection=="BRAKE" and "SECTION_BRAKE") or
+    (p.driveSection=="TURN" and "SECTION_TURN") or "NONE"
+  p.speedLimitDistance=(p.driveSection=="BRAKE" or p.driveSection=="TURN") and 0 or -1
   p.speedLimitCurvature=0
   p.speedLimitCurveSpeed=-1
-  p.speedLimitSection="UNKNOWN"
-  p.speedLimitTargetSection="UNKNOWN"
-  p.speedLimitSectionId=-1
-  p.speedLimitTargetSectionId=-1
+  p.speedLimitSection=p.driveSection
+  p.speedLimitTargetSection=driveSection and driveSection.kind or p.driveSection
+  p.speedLimitSectionId=p.driveSectionId
+  p.speedLimitTargetSectionId=p.driveSectionId
   p.profileTargetSpeed=-1
+
 
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
@@ -2623,14 +2637,16 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   else
     gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
   end
-  -- The full-lap profile already schedules braking before a corner.
-  -- Small speed-tracking errors should be handled by coasting, not by a
-  -- sharp brake pulse that throws away speed on otherwise fast sections.
+  -- Blue map sections are explicit high-speed braking zones. Once the car
+  -- enters one, use full brake until it reaches the corner's section target;
+  -- purple sections keep full throttle and cyan sections retain speed control.
   local overspeed=math.max(0,-error)
+  local sectionFullBrake=p.driveSection=="BRAKE" and overspeed>0.75
   local brakeError=math.max(0,
     overspeed-RACE_PACE.BRAKE_COAST_BAND)
-  local brake=clamp(
+  local brake=sectionFullBrake and CFG.MAX_BRAKE or clamp(
     brakeError*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
+  if sectionFullBrake then gas=0 end
 
   -- Let the tyres use a wider traction window before intervening. The old
   -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
@@ -2673,7 +2689,7 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local cornerLimited=safeNumber(p.cornerTorqueLimit,1.0)<0.95
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited and not cornerLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d drive_section=%s drive_section_id=%d section_target=%.2f profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
@@ -2684,6 +2700,9 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
     tostring(p.speedLimitTargetSection or "UNKNOWN"),
     math.floor(safeNumber(p.speedLimitSectionId,-1)),
     math.floor(safeNumber(p.speedLimitTargetSectionId,-1)),
+    tostring(p.driveSection or "UNKNOWN"),
+    math.floor(safeNumber(p.driveSectionId,-1)),
+    safeNumber(p.sectionTargetSpeed,-1),
     safeNumber(p.profileTargetSpeed,-1),
     safeNumber(p.speedLimitCurveSpeed,-1),safeNumber(p.speedLimitDistance,-1),
     safeNumber(p.profileCornerCurvature),safeNumber(p.profileCornerSpeed,90.0),
