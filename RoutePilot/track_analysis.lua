@@ -242,10 +242,9 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   end
 
   for _, section in ipairs(sections) do
-    local kindName = section.kind or "STRAIGHT"
-    local isTurn = kindName == "CORNER" or kindName == "TIGHT_CORNER" or
-      kindName == "LINKED_S" or kindName == "LINKED_CORNER" or
-      kindName == "LINKED_TIGHT_CORNER"
+    -- Total angle alone can describe a long gentle arc. Only a genuinely
+    -- sharp local curvature becomes a cyan turn section; light bends stay purple.
+    local isTurn = safe(section.peakCurvature) >= 0.018
     if isTurn then
       local peak = math.max(0.001, safe(section.peakCurvature))
       -- Keep the nominal turn speed conservative and consistent across car
@@ -271,9 +270,21 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
         if loop and gap < 0 then gap = gap + total end
         if gap >= 0 and gap <= brakeDistance and
             driveKind[index] ~= "TURN" then
-          driveKind[index] = "BRAKE"
-          driveTargetSpeed[index] = cornerSpeed
-          driveSectionId[index] = section.id
+          local replaceBrake = driveKind[index] ~= "BRAKE"
+          if not replaceBrake then
+            local oldSection = sectionById[driveSectionId[index]]
+            local oldGap = math.huge
+            if oldSection then
+              oldGap = oldSection.startDistance - distance
+              if loop and oldGap < 0 then oldGap = oldGap + total end
+            end
+            replaceBrake = gap < oldGap
+          end
+          if replaceBrake then
+            driveKind[index] = "BRAKE"
+            driveTargetSpeed[index] = cornerSpeed
+            driveSectionId[index] = section.id
+          end
         end
       end
     end
