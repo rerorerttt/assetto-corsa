@@ -9,7 +9,7 @@ local Planner = {}
 local CANDIDATES = 13
 local BODY_MARGIN = 0.42
 local STATION_STEP = 6.0
-local PLANNER_SAFETY = 0.82
+local PLANNER_SAFETY = 0.90
 local NUMERIC_SPEED_CEILING = 180.0
 
 local function clamp(v, lo, hi)
@@ -334,13 +334,22 @@ local function rebuildPath(basePlan, model, currentSpeed, offsetFunction)
       safe(model and model.surfaceGrip, 1.0)
     local aero = safe(model and model.aeroLateral, 0.0002)
     local denominator = curvature - PLANNER_SAFETY * aero
-    local cap
+    local aeroCap = NUMERIC_SPEED_CEILING
     if denominator > 0.000015 then
-      cap = math.sqrt(math.max(0.1, PLANNER_SAFETY * baseLat / denominator))
-    else
-      cap = NUMERIC_SPEED_CEILING
+      aeroCap = math.sqrt(math.max(0.1,
+        PLANNER_SAFETY * baseLat / denominator))
     end
-    cap = clamp(cap, 0, NUMERIC_SPEED_CEILING)
+    -- The aero equation alone can exceed the car's absolute lateral limit.
+    -- Apply both constraints: speed-dependent downforce and the measured/class
+    -- maximum lateral acceleration. This keeps F1 cars fast without inventing
+    -- grip beyond the vehicle model.
+    local maxLat = math.max(4.5,
+      safe(model and model.maxLateral, baseLat))
+    local absoluteCap = curvature > 0.000001 and
+      math.sqrt(PLANNER_SAFETY * maxLat / curvature) or
+      NUMERIC_SPEED_CEILING
+    local cap = clamp(math.min(aeroCap, absoluteCap),
+      0, NUMERIC_SPEED_CEILING)
     if not sample.fits then cap = 0 end
     caps[i] = cap
   end
