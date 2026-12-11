@@ -1,6 +1,6 @@
 package.path = package.path .. ";../RoutePilot/?.lua;RoutePilot/?.lua"
 -- Regression test for continuous segment boundaries and persisted cache round-trips.
--- Includes the RPTA5 cache signature version, semantic planner, steering anchors, and heavy-braking overlay.
+-- Includes the RPTA7 cache signature version, semantic planner, steering anchors, and heavy-braking overlay.
 local TrackAnalysis = require("track_analysis")
 
 local route = { total = 1200.0, loop = false }
@@ -103,5 +103,26 @@ local strongSpeed=assert(RacingLine.sampleSpeed(strongBrake,550.0))
 local weakSpeed=assert(RacingLine.sampleSpeed(weakBrake,550.0))
 assert(weakSpeed<strongSpeed,
   "weaker-braking car did not receive an earlier braking constraint")
+
+-- The speed planner must consume the shared map: a shallow purple section
+-- does not create its own corner speed cap, while cyan does.
+local semanticPlan={count=41,spacing=10.0,horizon=400.0,loop=false,curvature={}}
+local semanticAnalysis={count=41,spacing=10.0,total=400.0,loop=false,
+  mapKind={},mapSectionId={},sectionId={}}
+for i=1,41 do
+  semanticPlan.curvature[i]=0.010
+  semanticAnalysis.mapKind[i]=(i>=20 and i<=24) and "CORNER" or
+    ((i>=15 and i<20) and "BRAKE" or "STRAIGHT")
+  semanticAnalysis.mapSectionId[i]=i
+  semanticAnalysis.sectionId[i]=i
+end
+local semanticProfile=assert(RacingLine.buildSpeedProfile(
+  semanticPlan,18.0,9.0,55.0,semanticAnalysis))
+assert(semanticProfile.localCurveSpeed[5]==55.0,
+  "purple straight was not kept at full target speed")
+assert(semanticProfile.localCurveSpeed[22]<55.0,
+  "cyan corner did not create a corner speed target")
+assert(semanticProfile.speed[15]<55.0,
+  "blue braking approach did not inherit the corner braking envelope")
 
 print("track_analysis_test: OK")
