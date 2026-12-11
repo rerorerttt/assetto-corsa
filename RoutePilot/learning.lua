@@ -1,6 +1,6 @@
 -- RoutePilot global adaptive driving model.
--- Learns a conservative lateral-acceleration envelope from real, distance-spaced
--- vehicle observations and feeds it back into corner-speed planning.
+-- Learns a track-section lateral-acceleration envelope from distance-spaced
+-- cornering observations and feeds it into the actual speed planner.
 local Learning = {}
 
 local MAGIC = "RP_ADAPTIVE_V2"
@@ -8,13 +8,12 @@ local MAX_RECORDS = 3000
 local SAMPLE_DISTANCE = 8.0
 local SAVE_INTERVAL = 25.0
 local MIN_GRIP, MAX_GRIP = 6.0, 17.0
-local records = {}
-local dirty = false
-local saveTimer = 0.0
-local saveBusy = false
-local filePath = nil
+local records, recordOrder = {}, {}
+local recordCount, recordCursor = 0, 1
+local dirty, revision, savedRevision = false, 0, 0
+local saveTimer, saveBusy = 0.0, false
+local filePath, trackTag = nil, "track"
 local log = function() end
-local trackTag = "track"
 
 local function clamp(v, lo, hi)
   return math.max(lo, math.min(hi, v))
@@ -32,19 +31,28 @@ local function makeKey(track, bucket, car)
   return cleanKey(track) .. "|" .. tostring(bucket) .. "|" .. cleanKey(car or "*")
 end
 
+local function markDirty()
+  revision = revision + 1
+  dirty = true
+end
+
 local function getRecord(key, seed)
   local r = records[key]
   if r then return r end
-  r = { grip = clamp(seed or 9.0, MIN_GRIP, MAX_GRIP), samples = 0, risks = 0 }
+  if recordCount >= MAX_RECORDS then
+    local oldKey = recordOrder[recordCursor]
+    if oldKey then records[oldKey] = nil end
+    recordOrder[recordCursor] = key
+    recordCursor = recordCursor % MAX_RECORDS + 1
+  else
+    recordCount = recordCount + 1
+    recordOrder[recordCount] = key
+    if recordCount == MAX_RECORDS then recordCursor = 1 end
+  end
+  r = { grip = clamp(seed or 12.0, MIN_GRIP, MAX_GRIP), samples = 0, risks = 0 }
   records[key] = r
-  dirty = true
+  markDirty()
   return r
-end
-
-local function countRecords()
-  local n = 0
-  for _ in pairs(records) do n = n + 1 end
-  return n
 end
 
 local function serialize()
@@ -52,8 +60,7 @@ local function serialize()
   for key in pairs(records) do keys[#keys + 1] = key end
   table.sort(keys)
   local out = { MAGIC }
-  local first = math.max(1, #keys - MAX_RECORDS + 1)
-  for i = first, #keys do
+  for i = 1, #keys do
     local r = records[keys[i]]
     out[#out + 1] = string.format("%s|%.4f|%d|%d",
       keys[i], clamp(r.grip, MIN_GRIP, MAX_GRIP),
@@ -83,12 +90,16 @@ local function load()
     local key, grip, samples, risks = line:match("^([^|]+)|([%d%.%-]+)|(%d+)|(%d+)$")
     grip, samples, risks = tonumber(grip), tonumber(samples), tonumber(risks)
     if key and finite(grip) and samples and risks and #key <= 180 then
-      records[key] = { grip = clamp(grip, MIN_GRIP, MAX_GRIP),
-        samples = samples, risks = risks }
-      loaded = loaded + 1
-      if loaded >= MAX_RECORDS then break end
+      if not records[key] and loaded < MAX_RECORDS then
+        loaded = loaded + 1
+        records[key] = { grip = clamp(grip, MIN_GRIP, MAX_GRIP),
+          samples = samples, risks = risks }
+        recordOrder[loaded] = key
+      end
     end
   end
+  recordCount = loaded
+  recordCursor = loaded >= MAX_RECORDS and 1 or loaded + 1
   log("LEARNING_STORE_LOADED records=%d", loaded)
 end
 
@@ -96,14 +107,17 @@ local function save()
   if not dirty or saveBusy or not filePath or not io or
       type(io.saveAsync) ~= "function" then return end
   local payload = serialize()
+  local snapshotRevision = revision
   saveBusy = true
   local ok, err = pcall(io.saveAsync, filePath, payload, function(problem)
     saveBusy = false
     if problem then
       log("LEARNING_SAVE_FAILED err=%s", tostring(problem))
     else
-      dirty = false
-      log("LEARNING_SAVE bytes=%d records=%d", #payload, recordCount)
+      savedRevision = snapshotRevision
+      dirty = revision > savedRevision
+      log("LEARNING_SAVE bytes=%d records=%d revision=%d",
+        #payload, recordCount, savedRevision)
     end
   end, true)
   if not ok then
@@ -133,7 +147,7 @@ function Learning.limit(track, carId, progress, fallback)
   return clamp(selected.grip, MIN_GRIP, MAX_GRIP)
 end
 
-function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
+function Learning.observe(track, carId, progress, routeLength, curvature, p)
   if not finite(progress) or not finite(curvature) or not p then return end
   local previous = p.learningPreviousProgress
   local delta = previous and (progress - previous) or 0
@@ -141,7 +155,6 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     delta = delta + routeLength
   end
   if delta < 0 or delta > 40 then delta = 0 end
-  p.learningDistance = (p.learningDistance or 0) + delta
   p.learningPreviousProgress = progress
   p.learningSampleCountdown = (p.learningSampleCountdown or 0) - delta
   if p.learningSampleCountdown > 0 then return end
@@ -152,18 +165,15 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   local slipAngle = math.abs(finite(p.slipAngle) and p.slipAngle or 0)
   local wheelSlip = math.max(0, finite(p.wheelSlip) and p.wheelSlip or 0)
   local yawRate = math.abs(finite(p.yawRate) and p.yawRate or 0)
-  local cornering = math.abs(curvature) > 0.0008 and speed > 8.0
-  if not cornering then return end
+  if math.abs(curvature) <= 0.0008 or speed <= 8.0 then return end
 
   local bucket = bucketAt(progress)
   local trackKey = cleanKey(track or trackTag)
-  local sharedKey = makeKey(trackKey, bucket, "*")
-  local carKey = makeKey(trackKey, bucket, carId or "unknown")
-  local shared = getRecord(sharedKey, 12.0)
-  local specific = getRecord(carKey, shared.grip)
-
+  local shared = getRecord(makeKey(trackKey, bucket, "*"), 12.0)
+  local specific = getRecord(makeKey(trackKey, bucket, carId or "unknown"), shared.grip)
   local risk = slipAngle > 0.16 or wheelSlip > 0.34 or
     (yawRate > 1.8 and lateral > 5.0) or p.offTrackRecovering == true
+
   if risk then
     local observed = lateral > 2.0 and lateral or math.min(shared.grip, specific.grip)
     local reduced = clamp(math.min(shared.grip, specific.grip, observed * 0.92),
@@ -175,9 +185,8 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     log("LEARNING_RISK track=%s bucket=%d car=%s slip=%.3f wheel=%.3f lat=%.2f grip=%.2f",
       trackKey, bucket, cleanKey(carId), slipAngle, wheelSlip, lateral, specific.grip)
   else
-    -- Promotion requires a real cornering sample at meaningful lateral load.
-    -- The bounded update increases the speed envelope gradually, not by elapsed
-    -- stable time or frame count.
+    -- Raise the usable cornering envelope only when the car actually sustains
+    -- lateral load in this section without excessive slip or wheelspin.
     if lateral > shared.grip * 0.58 then
       local gain = clamp((lateral - shared.grip * 0.58) * 0.006, 0.001, 0.05)
       shared.grip = clamp(shared.grip + gain, MIN_GRIP, MAX_GRIP)
@@ -186,11 +195,11 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   end
   shared.samples = shared.samples + 1
   specific.samples = specific.samples + 1
-  dirty = true
-  if countRecords() > MAX_RECORDS then
-    -- Evict one oldest-insertion approximation without a full scan in the
-    -- control update: defer bounded compaction until the next save.
-    p.learningCompactionNeeded = true
+  markDirty()
+  if specific.samples % 10 == 0 then
+    log("LEARNING_SECTION track=%s bucket=%d car=%s grip=%.2f risks=%d samples=%d",
+      trackKey, bucket, cleanKey(carId), specific.grip,
+      specific.risks, specific.samples)
   end
 end
 
