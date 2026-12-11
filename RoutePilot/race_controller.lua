@@ -70,6 +70,7 @@ function Race.sync(context)
 end
 
 function Race.invalidateRoute()
+  runtime.trackAnalysis = nil
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   runtime.routeMetricCount = nil
@@ -118,6 +119,7 @@ function Race.stop(releaseCar)
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
   runtime.rescueWatch = {}
+  runtime.trackAnalysis = nil
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   runtime.routeMetricCount = nil
