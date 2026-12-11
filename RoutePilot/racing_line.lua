@@ -178,7 +178,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     return delta*delta*stabilityWeight
   end
 
-  -- Dynamic programming over pairs of lateral candidates.  -- Dynamic programming over pairs of lateral candidates. Each transition
+  -- Dynamic programming over pairs of lateral candidates. Each transition
     -- evaluates the curvature of the real offset path, so the search can
     -- compare outside-in-out lines globally instead of getting trapped by
     -- one-point coordinate-descent minima.
@@ -304,7 +304,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   for i = 1, n do
     points[i] = pointAt(samples[i], offsets[i])
   end
-  local curvatures = {}  local curvatures = {}
+  local curvatures = {}
   for i = 2, n - 1 do
     curvatures[i] = curvature(points[i - 1], points[i], points[i + 1])
   end
