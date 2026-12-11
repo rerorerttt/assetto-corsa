@@ -107,6 +107,7 @@ if Learning then
   if okLearningInit and learningInstance then
     state.learning = learningInstance
     state.learningTrackTag = getTrackTag()
+    writeLog("LEARNING_INIT file=%s track=%s", getLearningFilePath(), state.learningTrackTag)
   else
     writeLog("LEARNING_INIT_ERROR err=%s", tostring(learningInstance))
   end
