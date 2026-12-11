@@ -176,6 +176,7 @@ local function createRaceRailShared()
       targetSpeed = ac.StructItem.float(),
       mass = ac.StructItem.float(),
       wheelbase = ac.StructItem.float(),
+      resetCounter = ac.StructItem.uint32(),
       actualLongSpeed = ac.StructItem.float(),
       longitudinalError = ac.StructItem.float(),
       lateralError = ac.StructItem.float(),
@@ -266,6 +267,7 @@ local function publishRaceRailTarget(carIndex, p, car)
       slot.mass = clamp(safeNumber(car.mass, 1300.0), 300.0, 4000.0)
       slot.wheelbase = clamp(safeNumber(p.measuredWheelbase,
         safeNumber(car.aabbSize and car.aabbSize.z, 4.5) * 0.62), 1.8, 3.8)
+      slot.resetCounter = math.max(0, math.floor(safeNumber(car.resetCounter)))
       slot.active = true
     end
   end
