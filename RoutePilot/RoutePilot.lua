@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.26 Full-width racing line (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.27 Immediate power-on corner exit (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -2656,5 +2656,5 @@ state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.20 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("ROUTEPILOT 0.9.27 POWER_ON_EXIT INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
