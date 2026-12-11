@@ -366,6 +366,9 @@ function VehicleLearning.commitBestLap(p, lapTimeMs, trackIdentity)
     return false, previousBest, "NOT_FASTER"
   end
   for key, value in pairs(p.learningPendingStore or {}) do
+    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
+      value = math.max(number(tonumber(p.learningStore[key]), 0), value)
+    end
     p.learningStore[key] = value
   end
   section.best_clean_lap_ms = lapTimeMs
