@@ -2693,7 +2693,7 @@ state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 1.43 CSP_POINT_TOW INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("ROUTEPILOT 1.44 CSP_FORCE_RAIL INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 if state.racePerfProbeEnabled then
   createRacePerfLogger()
   writeRacePerfLog("SESSION track=%s points=%d loop=%s cars_expected=single_car_first",
