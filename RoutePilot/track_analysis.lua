@@ -85,15 +85,17 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- A corner must have both meaningful curvature and meaningful accumulated
   -- heading change over a physical distance. A single sharp sample or a
   -- sequence of shallow bends can never seed a corner on its own.
-  local localTurn = {}
+  local localTurn, turnSign = {}, {}
   for i = 1, count do
-    local angle = 0
-    for delta = -4, 4 do
-      angle = angle + magnitude[indexAt(i + delta, count, loop)] * spacing
+    local signedAngle = 0
+    for delta = -5, 5 do
+      signedAngle = signedAngle +
+        smooth[indexAt(i + delta, count, loop)] * spacing
     end
-    localTurn[i] = angle
-    seed[i] = (magnitude[i] >= 0.018 and angle >= 0.34) or
-      (magnitude[i] >= 0.030 and angle >= 0.24)
+    localTurn[i] = math.abs(signedAngle)
+    turnSign[i] = signedAngle >= 0 and 1 or -1
+    seed[i] = (magnitude[i] >= 0.018 and localTurn[i] >= 0.34) or
+      (magnitude[i] >= 0.030 and localTurn[i] >= 0.24)
     corner[i] = seed[i] == true
   end
 
@@ -104,7 +106,10 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     if seed[i] then
       for delta = -3, 3 do
         local j = indexAt(i + delta, count, loop)
-        if magnitude[j] >= 0.0055 then corner[j] = true end
+        if smooth[j] * turnSign[i] >= 0.0055 then
+          corner[j] = true
+          turnSign[j] = turnSign[i]
+        end
       end
     end
   end
@@ -121,7 +126,14 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       while scan <= count and not corner[scan] do scan = scan + 1 end
       local gap = scan - first
       if first > 1 and scan <= count and gap <= maxGap then
-        for j = first, scan - 1 do corner[j] = true end
+        local leftSign = turnSign[first - 1]
+        local rightSign = turnSign[scan]
+        if leftSign ~= 0 and leftSign == rightSign then
+          for j = first, scan - 1 do
+            corner[j] = true
+            turnSign[j] = leftSign
+          end
+        end
       end
     end
   end
@@ -155,13 +167,17 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       processed = processed + 1
     end
     if isCorner then
-      local peak, angle = 0, 0
+      local peak, angle, signedAngle = 0, 0, 0
       for _, j in ipairs(indices) do
         peak = math.max(peak, magnitude[j])
         angle = angle + magnitude[j] * spacing
+        signedAngle = signedAngle + smooth[j] * spacing
       end
       local length = #indices * spacing
-      if peak < 0.018 or angle < 0.38 or length < 16.0 then
+      -- A cyan zone is one sustained turn in one direction. Opposite bends
+      -- are separate turns; short wiggles cannot survive this component test.
+      if peak < 0.018 or math.abs(signedAngle) < 0.38 or
+          length < 24.0 or math.abs(signedAngle) < angle * 0.58 then
         for _, j in ipairs(indices) do corner[j] = false end
       end
     end
@@ -248,7 +264,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
-  local brakeThreshold = nominalTop * 0.85
+  local brakeThreshold = nominalTop * 0.72
   for i = 1, count do
     if mapKind[i] == "STRAIGHT" and previewSpeed[i] < brakeThreshold then
       mapKind[i] = "BRAKE"
@@ -256,19 +272,55 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
-  -- Remove isolated one-station brake specks; a braking zone must have a
-  -- visible continuous length and be associated with an upcoming corner.
+  -- Merge tiny gaps in a braking approach, then reject short isolated blue
+  -- fragments. Blue is a single continuous approach to a detected cyan turn.
   local brakeMask = {}
   for i = 1, count do brakeMask[i] = mapKind[i] == "BRAKE" end
-  for i = 1, count do
-    if brakeMask[i] then
-      local before = indexAt(i - 1, count, loop)
-      local after = indexAt(i + 1, count, loop)
-      if not brakeMask[before] and not brakeMask[after] then
-        mapKind[i] = "STRAIGHT"
-        points[i].kind = "STRAIGHT"
+  local maxBrakeGap = math.max(1, math.floor(16.0 / spacing + 0.5))
+  local scanBrake = 1
+  while scanBrake <= count do
+    if brakeMask[scanBrake] then
+      scanBrake = scanBrake + 1
+    else
+      local first = scanBrake
+      while scanBrake <= count and not brakeMask[scanBrake] do
+        scanBrake = scanBrake + 1
+      end
+      local gap = scanBrake - first
+      if first > 1 and scanBrake <= count and gap <= maxBrakeGap then
+        for j = first, scanBrake - 1 do brakeMask[j] = true end
       end
     end
+  end
+  local i = 1
+  while i <= count do
+    if not brakeMask[i] then
+      i = i + 1
+    else
+      local first = i
+      while i <= count and brakeMask[i] do i = i + 1 end
+      if (i - first) * spacing < 24.0 then
+        for j = first, i - 1 do brakeMask[j] = false end
+      end
+    end
+  end
+  local mapSectionId, mapSectionCount = {}, 0
+  local previousMapKind = nil
+  for i = 1, count do
+    if brakeMask[i] then
+      mapKind[i] = "BRAKE"
+    elseif corner[i] then
+      mapKind[i] = "CORNER"
+    else
+      mapKind[i] = "STRAIGHT"
+    end
+    points[i].kind = mapKind[i]
+    if mapKind[i] ~= previousMapKind then
+      mapSectionCount = mapSectionCount + 1
+      previousMapKind = mapKind[i]
+    end
+    mapSectionId[i] = mapSectionCount
+    points[i].mapSectionId = mapSectionCount
   end
 
   local mapCounts = {STRAIGHT=0,CORNER=0,BRAKE=0}
@@ -286,7 +338,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   return {
     count=count, spacing=spacing, total=total, loop=loop,
     rawCurvature=raw, curvature=smooth, magnitude=magnitude,
-    kind=kind, mapKind=mapKind, points=points,
+    kind=kind, mapKind=mapKind, mapSectionId=mapSectionId, points=points,
     sectionId=sectionId, sections=sections, counts=mapCounts
   }
 end
@@ -309,7 +361,7 @@ function TrackAnalysis.signature(route, sampleFn)
     if p then mix(p.x) mix(p.z) end
     distance = distance + stride
   end
-  return string.format("RPTA6_%d_%d_%d", math.floor(safe(route.total) * 10),
+  return string.format("RPTA7_%d_%d_%d", math.floor(safe(route.total) * 10),
     route.loop and 1 or 0, hash)
 end
 
@@ -339,7 +391,7 @@ function TrackAnalysis.parse(raw, expectedSignature)
       not spacing or spacing <= 0 or not total then return nil end
   local result = {count=count, spacing=spacing, total=total,
     loop=loop=="1", kind={}, mapKind={}, sectionId={}, curvature={},
-    points={}, sections={}, counts={}}
+    mapSectionId={}, points={}, sections={}, counts={}}
   local lineIndex = 0
   for line in string.gmatch(raw, "[^\r\n]+") do
     if lineIndex > 0 then
@@ -352,6 +404,8 @@ function TrackAnalysis.parse(raw, expectedSignature)
       result.kind[i], result.mapKind[i] = kind, mapKind
       result.sectionId[i], result.curvature[i] = sid, k
       result.points[i] = {x=x,z=z,kind=mapKind,sectionId=sid}
+      result.mapSectionId[i] = sid
+      result.points[i].mapSectionId = sid
     end
     lineIndex = lineIndex + 1
   end
