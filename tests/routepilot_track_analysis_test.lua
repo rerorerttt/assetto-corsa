@@ -1,13 +1,14 @@
 package.path = package.path .. ";../RoutePilot/?.lua;RoutePilot/?.lua"
 -- Regression test for continuous segment boundaries and persisted cache round-trips.
--- Includes the RPTA4 cache signature version, semantic planner, steering anchors, and heavy-braking overlay.
+-- Includes the RPTA5 cache signature version, semantic planner, steering anchors, and heavy-braking overlay.
 local TrackAnalysis = require("track_analysis")
 
 local route = { total = 1200.0, loop = false }
 local function sample(_, s)
   local k = 0.0
-  if s >= 300.0 and s <= 420.0 then k = 0.020
-  elseif s >= 650.0 and s <= 1000.0 then k = 0.004 end
+  if s >= 300.0 and s <= 420.0 then k = 0.026
+  elseif s >= 650.0 and s <= 1000.0 then k = 0.004
+  elseif s >= 1050.0 and s <= 1070.0 then k = 0.010 end
   return {x=s, z=0, k=k}
 end
 
@@ -25,6 +26,13 @@ for i=1,analysis.count do
   previousKind=kind
 end
 assert(cornerCount >= 10, "continuous corner was not detected")
+for i=1,analysis.count do
+  local s=(i-1)*analysis.spacing
+  if s>=1050.0 and s<=1070.0 then
+    assert(analysis.mapKind[i]=="STRAIGHT",
+      "a short isolated curvature spike became a false corner")
+  end
+end
 assert(brakeCount >= 1, "braking approach was not detected")
 assert(straightCount >= 1, "straight sections were not retained")
 for i=1,analysis.count do
