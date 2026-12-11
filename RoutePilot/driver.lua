@@ -222,8 +222,8 @@ local function readVehicleDynamics(car, p, dt)
   if p.previousSpeed ~= nil and dt > 0.002 then
     if p.brake > 0.15 and speed < p.previousSpeed then
       local measured = (p.previousSpeed - speed) / dt
-      if measured >= 1.5 and measured <= (CFG.MAX_BRAKE_ACCEL or 35.0) then
-        local estimate = clamp(measured, 2.5, CFG.MAX_BRAKE_ACCEL or 35.0)
+      if measured >= 1.5 and measured <= (CFG.MAX_BRAKE_ACCEL or 50.0) then
+        local estimate = clamp(measured, 2.5, CFG.MAX_BRAKE_ACCEL or 50.0)
         p.brakeAccelEstimate = lerp(
           safeNumber(p.brakeAccelEstimate, CFG.BRAKE_ACCEL), estimate, 0.12)
       end
@@ -241,7 +241,7 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccel = math.abs(gripYawRate * speed)
   -- Learn usable cornering grip from actual vehicle response. Increase the
   -- limit only while the car is stable; reduce it when slip indicates loss.
-  local gripCeiling=CFG.MAX_LATERAL_ACCEL_LIMIT or 32.0
+  local gripCeiling=CFG.MAX_LATERAL_ACCEL_LIMIT or 50.0
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,gripCeiling)
   local frontUtil=math.max(0,safeNumber(p.frontNdSlip))
   local rearUtil=math.max(0,safeNumber(p.rearNdSlip))
@@ -282,7 +282,7 @@ local function planTargetSpeed(p,speed)
   p.cornerCapDistance=nil
   p.corridorCapSpeed=nil
   p.corridorCapDistance=nil
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,CFG.MAX_BRAKE_ACCEL or 35.0)
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,CFG.MAX_BRAKE_ACCEL or 50.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
   local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
@@ -299,7 +299,7 @@ local function planTargetSpeed(p,speed)
   -- uses the full road width to reduce that curvature.
   local curvatureGate=math.max(CFG.CURVE_MIN,0.012)
   local lateralLimit=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,CFG.MAX_LATERAL_ACCEL_LIMIT or 32.0)
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,CFG.MAX_LATERAL_ACCEL_LIMIT or 50.0)
   local currentCorner=false
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -824,7 +824,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- In OPEN running the optimizer uses the complete road width.
   -- Only explicit PASS/RETURN/YIELD reservations constrain the path.
 
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,CFG.MAX_BRAKE_ACCEL or 35.0)
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,CFG.MAX_BRAKE_ACCEL or 50.0)
   local v=math.max(0,speed)
   local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
   local planFailure=nil
@@ -918,7 +918,7 @@ end
 
 local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
   local available=math.max(0,gap-math.max(0,safeNumber(state.followGap,8)))
-  local decel=clamp(safeNumber(brakeAccel,CFG.BRAKE_ACCEL),2.5,CFG.MAX_BRAKE_ACCEL or 35.0)
+  local decel=clamp(safeNumber(brakeAccel,CFG.BRAKE_ACCEL),2.5,CFG.MAX_BRAKE_ACCEL or 50.0)
   local reactionTerm=decel*0.45
   local leader=safeNumber(leaderSpeed)
   if leader<0 then
@@ -1868,7 +1868,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   p.tractionScale=desiredScale
 
   -- Lateral grip is handled by the speed planner and the tyre-slip learner.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,CFG.MAX_LATERAL_ACCEL_LIMIT or 32.0)
+  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,CFG.MAX_LATERAL_ACCEL_LIMIT or 50.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   -- Lateral acceleration is not itself a reason to cut engine torque:
