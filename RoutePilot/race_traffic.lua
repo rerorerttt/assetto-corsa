@@ -1,0 +1,381 @@
+-- RoutePilot/race_traffic.lua
+-- Predictive, full-width passing and collision separation for Race mode.
+-- Lateral positions are continuous offsets inside the recorded road corridor;
+-- there are no predefined lanes or ghost-collision settings.
+
+local Geometry = require("route_geometry")
+local Traffic = {}
+
+local PASS_MARGIN = 0.85
+local COLLISION_MARGIN_LONG = 1.7
+local COLLISION_MARGIN_SIDE = 0.65
+local CHECK_STEP = 4.0
+local PASS_SCAN_STEP = 0.45
+local PASS_RANGE = 125.0
+
+local function clamp(v, lo, hi)
+  return math.max(lo, math.min(hi, v))
+end
+
+local function safe(v, fallback)
+  if type(v) ~= "number" or v ~= v or
+      v == math.huge or v == -math.huge then
+    return fallback or 0
+  end
+  return v
+end
+
+local function smooth01(t)
+  t = clamp(t, 0, 1)
+  return t * t * (3 - 2 * t)
+end
+
+local function lerp(a, b, t)
+  return a + (b - a) * clamp(t, 0, 1)
+end
+
+local function forwardGap(fromS, toS, route)
+  local delta = toS - fromS
+  if route.loop then
+    if delta < 0 then delta = delta + route.total end
+    if delta > route.total then delta = delta % route.total end
+  end
+  return delta
+end
+
+local function signedGap(fromS, toS, route)
+  local delta = toS - fromS
+  if route.loop then
+    if delta > route.total * 0.5 then delta = delta - route.total end
+    if delta < -route.total * 0.5 then delta = delta + route.total end
+  end
+  return delta
+end
+
+local function pathOffset(pass, distanceAhead, baseOffset)
+  if not pass or not pass.passState or pass.passState == "CLEAR" then
+    return baseOffset
+  end
+  local startOffset = safe(pass.passStartOffset, baseOffset)
+  local targetOffset = safe(pass.passTargetOffset, baseOffset)
+  local outDistance = math.max(1.0, safe(pass.passOutDistance, 25.0))
+  local returnDistance = math.max(1.0, safe(pass.passReturnDistance, 20.0))
+  if pass.passState == "RETURN" then
+    return lerp(startOffset, baseOffset,
+      smooth01(distanceAhead / returnDistance))
+  end
+  local clearDistance = math.max(outDistance,
+    safe(pass.passClearDistance, outDistance + 10.0))
+  if distanceAhead < outDistance then
+    return lerp(startOffset, targetOffset,
+      smooth01(distanceAhead / outDistance))
+  end
+  if distanceAhead < clearDistance then return targetOffset end
+  return lerp(targetOffset, baseOffset,
+    smooth01((distanceAhead - clearDistance) / returnDistance))
+end
+
+local function predictedOtherLateral(other, states, callbacks, timeAhead, distanceAhead)
+  local lateral = safe(other.projection.lateral)
+  local state = other.controlled and states[other.index] or nil
+  if state then
+    local base = callbacks.baseOffset(other.index, distanceAhead)
+    if base ~= nil then
+      local planned = pathOffset(state, distanceAhead, base)
+      lateral = lerp(lateral, planned, smooth01(distanceAhead / 12.0))
+    end
+  end
+  return lateral + clamp(safe(other.lateralSpeed), -3.0, 3.0) * timeAhead * 0.45
+end
+
+local function predictPosition(route, progress, lateral)
+  local sample = Geometry.sample(route, progress)
+  if not sample then return nil end
+  return sample.x - sample.tz * lateral,
+    sample.z + sample.tx * lateral, sample
+end
+
+local function maneuverOffset(fromOffset, targetOffset, outDistance,
+    clearDistance, returnDistance, distanceAhead, baseOffset)
+  if distanceAhead < outDistance then
+    return lerp(fromOffset, targetOffset,
+      smooth01(distanceAhead / math.max(1.0, outDistance)))
+  end
+  if distanceAhead < clearDistance then return targetOffset end
+  return lerp(targetOffset, baseOffset,
+    smooth01((distanceAhead - clearDistance) / math.max(1.0, returnDistance)))
+end
+
+local function candidatePathSafe(route, own, entries, states, callbacks,
+    candidate, gap, clearDistance, outDistance, returnDistance)
+  local ownState = states[own.index]
+  local fromOffset = safe(ownState.offsetCurrent, own.projection.lateral)
+  local ownSpeed = math.max(8.0, safe(own.speedAlong))
+  local endDistance = clearDistance + returnDistance
+  local distanceAhead = 0.0
+
+  while distanceAhead <= endDistance + 0.01 do
+    local baseOffset = callbacks.baseOffset(own.index, distanceAhead)
+    local safeMin, safeMax = callbacks.safeBounds(own.index, distanceAhead)
+    if baseOffset == nil or safeMin == nil or safeMax == nil or safeMin > safeMax then
+      return false
+    end
+    local ownOffset = maneuverOffset(fromOffset, candidate,
+      outDistance, clearDistance, returnDistance, distanceAhead, baseOffset)
+    if ownOffset < safeMin - 0.02 or ownOffset > safeMax + 0.02 then
+      return false
+    end
+
+    local ownProgress = own.projection.s + distanceAhead
+    local ownX, ownZ, ownSample = predictPosition(route, ownProgress, ownOffset)
+    if not ownSample then return false end
+    local timeAhead = distanceAhead / ownSpeed
+
+    for otherIndex, other in pairs(entries) do
+      if otherIndex ~= own.index and other.projection then
+        local otherTimeDistance = timeAhead * safe(other.speedAlong)
+        local otherProgress = other.projection.s + otherTimeDistance
+        local otherDistanceAhead = math.max(0, otherTimeDistance)
+        local otherLateral = predictedOtherLateral(other, states,
+          callbacks, timeAhead, otherDistanceAhead)
+        local otherX, otherZ = predictPosition(route, otherProgress, otherLateral)
+        if otherX and otherZ then
+          local dx, dz = otherX - ownX, otherZ - ownZ
+          local longitudinal = dx * ownSample.tx + dz * ownSample.tz
+          local lateral = dx * (-ownSample.tz) + dz * ownSample.tx
+          local longClearance = own.halfLength + other.halfLength +
+            COLLISION_MARGIN_LONG
+          local sideClearance = own.halfWidth + other.halfWidth +
+            COLLISION_MARGIN_SIDE
+          if math.abs(longitudinal) < longClearance and
+              math.abs(lateral) < sideClearance then
+            return false
+          end
+        end
+      end
+    end
+    distanceAhead = distanceAhead + CHECK_STEP
+  end
+  return true
+end
+
+local function choosePass(route, own, leader, entries, states, callbacks,
+    brakingLimit)
+  local ownState = states[own.index]
+  local gap = forwardGap(own.projection.s, leader.projection.s, route)
+  local lengthSum = own.halfLength + leader.halfLength
+  local clearDistance = gap + lengthSum + 5.5
+  local speed = math.max(0, safe(own.speedAlong))
+  local outDistance = clamp(speed * 0.62, 22.0, 52.0)
+  local returnDistance = clamp(speed * 0.42, 17.0, 38.0)
+  local scanDistance = math.max(0, gap)
+  local lo, hi = callbacks.safeBounds(own.index, scanDistance)
+  if lo == nil or hi == nil or lo > hi then return nil end
+
+  local leaderTime = gap / math.max(8.0, speed)
+  local leaderLateral = predictedOtherLateral(leader, states, callbacks,
+    leaderTime, math.max(0, leaderTime * safe(leader.speedAlong)))
+  local separation = own.halfWidth + leader.halfWidth + PASS_MARGIN
+  local base = callbacks.baseOffset(own.index, gap) or own.projection.lateral
+  local best, bestCost = nil, math.huge
+  local candidate = lo
+
+  while candidate <= hi + 0.001 do
+    if math.abs(candidate - leaderLateral) >= separation and
+        candidatePathSafe(route, own, entries, states, callbacks, candidate,
+          gap, clearDistance, outDistance, returnDistance) then
+      local edge = math.max(0.1, math.min(candidate - lo, hi - candidate))
+      local shift = math.abs(candidate - base)
+      local cost = shift + 0.22 / (edge + 0.35)
+      if cost < bestCost then
+        bestCost, best = cost, candidate
+      end
+    end
+    candidate = candidate + PASS_SCAN_STEP
+  end
+
+  if best ~= nil then
+    ownState.passState = "PASS"
+    ownState.passLeaderIndex = leader.index
+    ownState.passStartOffset = safe(ownState.offsetCurrent, own.projection.lateral)
+    ownState.passTargetOffset = best
+    ownState.passOutDistance = outDistance
+    ownState.passReturnDistance = returnDistance
+    ownState.passClearDistance = clearDistance
+    ownState.trafficReason = best > leaderLateral and "PASS_LEFT" or "PASS_RIGHT"
+    ownState.overtakeSide = best > leaderLateral and 1 or -1
+    return true
+  end
+  return false
+end
+
+local function nearestBlockingCar(route, own, entries, callbacks)
+  local best, bestGap = nil, math.huge
+  local baseSpeed = math.max(0, safe(own.speedAlong))
+  for index, other in pairs(entries) do
+    if index ~= own.index and other.projection then
+      local gap = forwardGap(own.projection.s, other.projection.s, route)
+      if gap > 0.8 and gap < PASS_RANGE then
+        local base = callbacks.baseOffset(own.index, gap)
+        if base ~= nil then
+          local futureTime = gap / math.max(8.0, baseSpeed)
+          local otherLat = predictedOtherLateral(other, {}, callbacks,
+            futureTime, math.max(0, futureTime * safe(other.speedAlong)))
+          local overlap = math.abs(otherLat - base) <
+            own.halfWidth + other.halfWidth + 3.2
+          local closing = baseSpeed - safe(other.speedAlong)
+          if overlap and (closing > 0.45 or gap < 22.0) and gap < bestGap then
+            best, bestGap = other, gap
+          end
+        end
+      end
+    end
+  end
+  return best, bestGap
+end
+
+local function followSpeed(own, leader, gap, brakingLimit)
+  local ownSpeed = math.max(0, safe(own.speedAlong))
+  local leadSpeed = math.max(0, safe(leader.speedAlong))
+  local physicalGap = math.max(0, gap - own.halfLength - leader.halfLength - 2.0)
+  local desiredGap = own.halfLength + leader.halfLength + 4.5 + ownSpeed * 0.58
+  local closingLimit = leadSpeed + math.sqrt(
+    math.max(0, 2.0 * math.max(3.0, brakingLimit) * physicalGap))
+  local gapControl = leadSpeed + clamp((gap - desiredGap) * 0.72, -10.0, 4.0)
+  return math.max(0, math.min(closingLimit, gapControl))
+end
+
+function Traffic.offsetAt(state, distanceAhead, baseOffset)
+  return pathOffset(state, distanceAhead, baseOffset)
+end
+
+function Traffic.prepare(route, driveOrder, entries, states, callbacks, dt)
+  if not route or not entries or not states or not callbacks then return end
+  local order = {}
+  for _, index in ipairs(driveOrder or {}) do
+    if entries[index] and entries[index].projection then
+      order[#order + 1] = index
+    end
+  end
+  table.sort(order, function(a, b)
+    local sa = entries[a].projection.s
+    local sb = entries[b].projection.s
+    if sa ~= sb then return sa < sb end
+    return a < b
+  end)
+
+  for _, index in ipairs(order) do
+    local own = entries[index]
+    local p = states[index]
+    local gap = -1
+    local leader = nil
+    local existingLeader = entries[p.passLeaderIndex]
+    local signedLeaderGap = existingLeader and
+      signedGap(own.projection.s, existingLeader.projection.s, route) or nil
+
+    if p.passState == "PASS" then
+      if not existingLeader or signedLeaderGap <=
+          -(own.halfLength + existingLeader.halfLength + 5.0) then
+        p.passState = "RETURN"
+        p.passStartOffset = safe(p.offsetCurrent, own.projection.lateral)
+        p.passLeaderIndex = -1
+        p.passClearDistance = 0
+        p.trafficReason = "PASS_RETURN"
+      else
+        leader = existingLeader
+        gap = forwardGap(own.projection.s, leader.projection.s, route)
+      end
+    end
+
+    if not leader then
+      leader, gap = nearestBlockingCar(route, own, entries, callbacks)
+    end
+
+    p.trafficLeaderIndex = leader and leader.index or -1
+    p.trafficGap = leader and gap or -1
+    p.trafficLeaderSpeed = leader and safe(leader.speedAlong) or 0
+    p.followSpeed = nil
+    p.safetySpeed = nil
+    if p.passState ~= "PASS" and p.passState ~= "RETURN" then
+      p.passState = "CLEAR"
+      p.passLeaderIndex = -1
+      p.overtakeSide = 0
+      p.trafficReason = "CLEAR"
+    end
+
+    if leader then
+      local ownSpeed = math.max(0, safe(own.speedAlong))
+      local leaderSpeed = math.max(0, safe(leader.speedAlong))
+      local needsPass = gap < math.max(42.0, ownSpeed * 0.92) and
+        (ownSpeed > leaderSpeed + 0.45 or gap < 18.0)
+      local passSafe = false
+
+      if p.passState == "PASS" and p.passLeaderIndex == leader.index then
+        local currentCandidate = safe(p.passTargetOffset, own.projection.lateral)
+        local clearDistance = gap + own.halfLength + leader.halfLength + 5.5
+        passSafe = candidatePathSafe(route, own, entries, states, callbacks,
+          currentCandidate, gap, clearDistance,
+          safe(p.passOutDistance, 25), safe(p.passReturnDistance, 20))
+        if passSafe then p.passClearDistance = clearDistance end
+      end
+
+      if needsPass and not passSafe and p.passState ~= "RETURN" then
+        p.passState = "CLEAR"
+        p.passLeaderIndex = -1
+        passSafe = choosePass(route, own, leader, entries, states,
+          callbacks, own.model and own.model.baseBrake or 7.0) == true
+      end
+
+      if not passSafe and p.passState ~= "PASS" and p.passState ~= "RETURN" then
+        p.followSpeed = followSpeed(own, leader, gap,
+          own.model and own.model.baseBrake or 7.0)
+        p.trafficReason = "FOLLOW"
+      end
+    elseif p.passState == "PASS" then
+      p.passState = "RETURN"
+      p.passStartOffset = safe(p.offsetCurrent, own.projection.lateral)
+      p.passLeaderIndex = -1
+      p.trafficReason = "PASS_RETURN"
+    end
+
+    if p.passState == "RETURN" then
+      local base = callbacks.baseOffset(index, 0) or own.projection.lateral
+      if math.abs(safe(p.offsetCurrent, base) - base) < 0.22 then
+        p.passState = "CLEAR"
+        p.passLeaderIndex = -1
+        p.passTargetOffset = base
+        p.overtakeSide = 0
+        p.trafficReason = "CLEAR"
+      end
+    end
+
+    -- Independent safety envelope for a car appearing directly on the
+    -- currently planned trajectory (including manually controlled cars).
+    local baseNow = callbacks.baseOffset(index, 0) or own.projection.lateral
+    local ownSpeed = math.max(0, safe(own.speedAlong))
+    for otherIndex, other in pairs(entries) do
+      if otherIndex ~= index and other.projection then
+        local otherGap = forwardGap(own.projection.s, other.projection.s, route)
+        if otherGap > 0.5 and otherGap < 85 then
+          local otherLat = other.projection.lateral
+          local laneOverlap = math.abs(otherLat - baseNow) <
+            own.halfWidth + other.halfWidth + 2.4
+          if laneOverlap then
+            local physicalGap = math.max(0,
+              otherGap - own.halfLength - other.halfLength - 2.0)
+            local safeClosing = math.sqrt(math.max(0,
+              2.0 * math.max(3.0, own.model and own.model.baseBrake or 7.0) *
+              physicalGap))
+            local limit = math.max(0, safe(other.speedAlong) + safeClosing)
+            if limit < ownSpeed then
+              p.safetySpeed = p.safetySpeed and
+                math.min(p.safetySpeed, limit) or limit
+            end
+          end
+        end
+      end
+    end
+  end
+end
+
+return Traffic
