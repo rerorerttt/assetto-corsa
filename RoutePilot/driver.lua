@@ -154,6 +154,16 @@ local function applyRaceAIGrip(carIndex, p, resetCounter)
   if ok then
     p.raceGripApplied = true
     p.raceGripResetCounter = safeNumber(resetCounter)
+    -- The speed planner starts from the same grip multiplier that CSP has
+    -- actually accepted. Keep loaded per-car learning intact; otherwise use
+    -- the AI-adjusted prior instead of spending several laps underestimating it.
+    if safeNumber(p.lateralGripSamples)<=0 then
+      local baseGrip=math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL)
+      local adjustedGrip=clamp(baseGrip*RACE_PACE.AI_GRIP_MULTIPLIER,10.0,20.0)
+      p.lateralAccelLimit=adjustedGrip
+      p.lateralGripPersisted=adjustedGrip
+    end
     if H and H.log then
       H.log("RACE_AI_GRIP id=%d multiplier=%.2f reset=%d",
         carIndex,RACE_PACE.AI_GRIP_MULTIPLIER,
@@ -325,11 +335,11 @@ local function newPersonality(carIndex, car)
     -- AI-grip-adjusted limit from clean cornering and confirmed tyre slip.
     lateralAccelLimit = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_RESET,10.0,20.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
     lateralGripSamples = 0,
     lateralGripPersisted = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_RESET,10.0,20.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
