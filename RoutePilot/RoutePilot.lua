@@ -365,6 +365,7 @@ local function loadBounds()
           state.boundsRecorded=hasHeader or legacyRecorded
           invalidateArrowCornerCache()
           writeLog("BOUNDS_LOADED points=%d recorded=%s",n,tostring(state.boundsRecorded))
+          if RaceController then RaceController.invalidateRoute() end
           return state.boundsRecorded
         end
       end
@@ -1099,6 +1100,7 @@ finishBoundsRecording = function()
   state.recBoundsSeg=0
   invalidateDriftPath()
   saveBounds()
+  if RaceController then RaceController.invalidateRoute() end
   state.status="Границы записаны и сохранены"
   writeLog("BOUNDS_REC_STOP start=%.1f end=%.1f keys=%d auto_saved=true",edit.startS,edit.endS,#edit.keys)
   flushLog()
