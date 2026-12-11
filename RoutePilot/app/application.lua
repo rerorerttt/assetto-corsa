@@ -939,7 +939,6 @@ local driverReady=false
 local function ensureDriver()
   raceState.nodes = state.nodes
   raceState.loopRoute = state.loopRoute
-  raceState.spawnHints = raceState.spawnHints
   raceState.logsEnabled = state.logsEnabled
   raceState.steeringDiagnostics = state.steeringDiagnostics
   raceState.followGap = state.followGap
