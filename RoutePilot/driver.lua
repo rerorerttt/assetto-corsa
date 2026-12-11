@@ -253,9 +253,9 @@ local function readVehicleDynamics(car, p, dt)
   return speed, fx, fz
 end
 
--- Estimate curvature from three points on the path actually driven.
--- A 20 m chord filters isolated spline/optimizer kinks that must not trigger
--- braking, while retaining sustained bends and hairpins.
+-- Estimate local curvature from the path actually driven. Use the median
+-- of three overlapping short windows: this rejects a single bad line sample
+-- without averaging opposite sides of an S-bend into a false straight.
 local function plannedPathPoint(p,route,distance,planAdvance)
   local planDistance=distance+math.max(0,planAdvance or 0)
   if p.racingPlan and planDistance<=p.racingPlan.horizon then
@@ -265,9 +265,9 @@ local function plannedPathPoint(p,route,distance,planAdvance)
   return Geometry.sample(route,p.routeProgress+distance)
 end
 
-local function stablePathCurvature(p,route,distance,planAdvance)
-  local beforeDistance=math.max(0,distance-10.0)
-  local afterDistance=distance+10.0
+local function localPathCurvature(p,route,distance,planAdvance)
+  local beforeDistance=math.max(0,distance-5.0)
+  local afterDistance=distance+5.0
   local middleDistance=(beforeDistance+afterDistance)*0.5
   local a=plannedPathPoint(p,route,beforeDistance,planAdvance)
   local b=plannedPathPoint(p,route,middleDistance,planAdvance)
@@ -279,9 +279,19 @@ local function stablePathCurvature(p,route,distance,planAdvance)
   local ab=math.sqrt(abx*abx+abz*abz)
   local bc=math.sqrt(bcx*bcx+bcz*bcz)
   local ac=math.sqrt(acx*acx+acz*acz)
-  if ab<1.0 or bc<1.0 or ac<1.0 then return 0 end
+  if ab<0.5 or bc<0.5 or ac<0.5 then return 0 end
   local cross=abx*bcz-abz*bcx
   return 2.0*math.abs(cross)/math.max(0.001,ab*bc*ac)
+end
+
+local function stablePathCurvature(p,route,distance,planAdvance)
+  local a=localPathCurvature(p,route,math.max(0,distance-5.0),planAdvance)
+  local b=localPathCurvature(p,route,distance,planAdvance)
+  local c=localPathCurvature(p,route,distance+5.0,planAdvance)
+  if a>b then a,b=b,a end
+  if b>c then b,c=c,b end
+  if a>b then a,b=b,a end
+  return b
 end
 
 local CORNER_BRAKE_MIN_CURVATURE=0.0032
