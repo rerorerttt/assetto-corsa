@@ -152,7 +152,7 @@ function TrackAnalysis.build(route,sampleFn,requestedIntervals)
   local referenceSpeed,referenceGrip,referenceBrake=55.0,12.0,8.5
   local fitHalfWindow=12.0
   local fitStep=math.max(2.0,math.min(4.0,spacing))
-  local minRadius,maxRadius=12.0,280.0
+  local minRadius,maxRadius=5.0,math.max(280.0,total*2.0)
   local maxRelativeRms,maxRelativePeak=0.012,0.025
   local minArcLength,minArcSweep=18.0,0.42
 
