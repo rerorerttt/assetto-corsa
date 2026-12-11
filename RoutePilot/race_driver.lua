@@ -1,4 +1,5 @@
 -- RoutePilot/race_driver.lua
+-- Temporary PR validation marker; no runtime effect.
 -- Clean-sheet Race controller. Every car keeps native AC physics, engine,
 -- gearbox, tyres and collisions; only steering, throttle and brake are commanded.
 -- Racing line, limits and traffic plans are rebuilt from measured car state.
