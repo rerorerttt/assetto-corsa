@@ -1,7 +1,7 @@
 -- RoutePilot/map_track_analysis.lua
--- Shared race-performance model: geometry segmentation for the map and
--- vehicle-specific speed/braking primitives for the Race driver.
--- This module does not own spawn, recovery, route projection or controls.
+-- Robust track geometry classification and reusable per-car speed primitives.
+-- Purple is the default. Cyan is reserved for sustained tight corner bodies.
+-- Blue is only the calculated braking approach before a cyan corner.
 local TrackAnalysis = {}
 
 local function clamp(v, lo, hi)
@@ -20,6 +20,14 @@ end
 local function indexAt(index, count, loop)
   if loop then return ((index - 1) % count) + 1 end
   return clamp(index, 1, count)
+end
+
+local function median(values)
+  table.sort(values)
+  local n = #values
+  if n == 0 then return 0 end
+  if n % 2 == 1 then return values[(n + 1) * 0.5] end
+  return (values[n * 0.5] + values[n * 0.5 + 1]) * 0.5
 end
 
 local function collectRuns(mask, signs, count, loop)
@@ -50,6 +58,13 @@ local function collectRuns(mask, signs, count, loop)
   return runs
 end
 
+local function signedHeadingChange(a, b)
+  if not a or not b then return 0 end
+  local cross = safe(a.tx) * safe(b.tz) - safe(a.tz) * safe(b.tx)
+  local dot = safe(a.tx) * safe(b.tx) + safe(a.tz) * safe(b.tz)
+  return math.atan2(cross, dot)
+end
+
 -- Reusable per-car performance primitives. All values use SI units.
 function TrackAnalysis.cornerSpeed(curvature, lateralAccel, safety)
   local k = math.abs(safe(curvature))
@@ -65,9 +80,6 @@ function TrackAnalysis.brakingSpeed(targetSpeed, distance, brakeDecel)
   return math.sqrt(target * target + 2.0 * decel * room)
 end
 
--- Reserve longitudinal grip when the car is already cornering. This is a
--- friction-circle approximation; it prevents the planner from assuming the
--- full measured straight-line brake deceleration while heavily loaded laterally.
 function TrackAnalysis.availableBraking(brakeDecel, speed, curvature, lateralAccel)
   local decel = math.max(0.1, safe(brakeDecel, 8.0))
   local grip = math.max(0.1, safe(lateralAccel, 10.0))
@@ -88,97 +100,107 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   local spacing = total / intervals
   if count < 3 or spacing <= 0 then return nil end
 
-  -- Map colours use a fixed, documented reference envelope only for display.
-  -- The Race driver does NOT use these constants: it supplies each car's
-  -- measured grip and braking capability to the functions above.
+  -- Reference values are used only to explain map colours. Race control uses
+  -- the individual car's measured grip and braking estimates.
   local referenceSpeed = 55.0
   local referenceGrip = 12.0
   local referenceBrake = 8.5
-  local cornerDemand = referenceGrip * 1.02
-  local minCornerLength = 16.0
-  local minCornerAngle = 0.22
-  local brakeDelta = 0.75
+
+  -- Corner-body gate: radius <= 118 m, sustained for >= 18 m and >= 0.25 rad.
+  -- This deliberately rejects ordinary sweeping bends and spline noise.
+  local cornerEnterCurvature = 1.0 / 118.0
+  local minCornerLength = 18.0
+  local minCornerAngle = 0.25
+  local headingWindow = 9.0
+  local brakeSafety = 1.08
 
   local raw, smooth, magnitude, signs = {}, {}, {}, {}
   for i = 1, count do
-    local sample = sampleFn(route, (i - 1) * spacing)
-    raw[i] = safe(sample and sample.k)
+    local distance = (i - 1) * spacing
+    local before = sampleFn(route, distance - headingWindow)
+    local after = sampleFn(route, distance + headingWindow)
+    raw[i] = signedHeadingChange(before, after) / (2.0 * headingWindow)
   end
 
-  -- Distance-based smoothing removes Catmull-Rom sampling noise. The window
-  -- scales with route sample spacing and never merges opposite turn directions.
+  -- Median filter suppresses isolated spline/recording kinks without smearing
+  -- the beginning and end of a real turn over a long distance.
   for i = 1, count do
-    local weighted, weightSum = 0, 0
-    for delta = -3, 3 do
-      local j = indexAt(i + delta, count, loop)
-      local weight = 4 - math.abs(delta)
-      weighted = weighted + raw[j] * weight
-      weightSum = weightSum + weight
+    local window = {}
+    for delta = -2, 2 do
+      window[#window + 1] = raw[indexAt(i + delta, count, loop)]
     end
-    smooth[i] = weighted / math.max(1, weightSum)
+    smooth[i] = median(window)
     magnitude[i] = math.abs(smooth[i])
     signs[i] = smooth[i] > 1e-5 and 1 or (smooth[i] < -1e-5 and -1 or 0)
   end
 
-  -- A real corner must be a sustained, same-direction bend with enough
-  -- integrated heading change AND enough lateral demand at the reference
-  -- speed. Tiny spline kinks and shallow steering corrections remain purple.
   local candidate, corner = {}, {}
   for i = 1, count do
-    candidate[i] = magnitude[i] * referenceSpeed * referenceSpeed >= cornerDemand
+    candidate[i] = magnitude[i] >= cornerEnterCurvature
     corner[i] = false
   end
 
+  local turnRuns = {}
   for _, run in ipairs(collectRuns(candidate, signs, count, loop)) do
     if run.active then
-      local totalAngle, peakDemand = 0, 0
+      local integratedAngle, peakCurvature = 0, 0
       for _, j in ipairs(run.indices) do
-        totalAngle = totalAngle + magnitude[j] * spacing
-        peakDemand = math.max(peakDemand,
-          magnitude[j] * referenceSpeed * referenceSpeed)
+        integratedAngle = integratedAngle + magnitude[j] * spacing
+        peakCurvature = math.max(peakCurvature, magnitude[j])
       end
       local length = #run.indices * spacing
-      if length >= minCornerLength and totalAngle >= minCornerAngle and
-          peakDemand >= cornerDemand then
+      if length >= minCornerLength and integratedAngle >= minCornerAngle then
+        run.length = length
+        run.peakCurvature = peakCurvature
+        run.cornerSpeed = TrackAnalysis.cornerSpeed(
+          peakCurvature, referenceGrip, 0.90)
+        turnRuns[#turnRuns + 1] = run
         for _, j in ipairs(run.indices) do corner[j] = true end
       end
     end
   end
 
-  -- Only corner bodies create speed targets. The backward pass identifies
-  -- the approach where braking is required; the corner itself stays cyan.
-  local targetSpeed, previewSpeed = {}, {}
-  for i = 1, count do
-    local limit = referenceSpeed
-    if corner[i] and magnitude[i] > 1e-7 then
-      limit = TrackAnalysis.cornerSpeed(magnitude[i], referenceGrip, 0.90)
-    end
-    targetSpeed[i] = math.min(referenceSpeed, limit)
-    previewSpeed[i] = targetSpeed[i]
-  end
-
-  local passes = loop and 3 or 1
-  for _ = 1, passes do
-    for step = 1, (loop and count or count - 1) do
-      local i = loop and (count - step + 1) or (count - step)
-      local j = i + 1
-      if j > count then j = 1 end
-      local allowed = TrackAnalysis.brakingSpeed(
-        previewSpeed[j], spacing, referenceBrake)
-      if allowed < previewSpeed[i] then previewSpeed[i] = allowed end
+  -- Braking is a separate approach interval, never the turn body itself.
+  -- For each corner, calculate the start point from the kinematic equation
+  -- d=(Vref^2-Ventry^2)/(2*a), with a small map-only safety allowance.
+  local brake = {}
+  for i = 1, count do brake[i] = false end
+  for _, run in ipairs(turnRuns) do
+    local entrySpeed = run.cornerSpeed
+    local required = math.max(0,
+      (referenceSpeed * referenceSpeed - entrySpeed * entrySpeed) /
+      (2.0 * referenceBrake)) * brakeSafety
+    if loop then required = math.min(required, total * 0.45) end
+    local travelled = 0
+    local cursor = run.indices[1] - 1
+    while travelled < required and travelled < total do
+      if loop then
+        cursor = indexAt(cursor, count, true)
+      elseif cursor < 1 then
+        break
+      end
+      if corner[cursor] then break end
+      brake[cursor] = true
+      travelled = travelled + spacing
+      cursor = cursor - 1
     end
   end
 
   local mapKind, points = {}, {}
+  local targetSpeed, brakingStartDistance = {}, {}
   for i = 1, count do
-    local sample = sampleFn(route, (i - 1) * spacing)
     if corner[i] then
       mapKind[i] = "CORNER"
-    elseif previewSpeed[i] < referenceSpeed - brakeDelta then
+      targetSpeed[i] = TrackAnalysis.cornerSpeed(
+        magnitude[i], referenceGrip, 0.90)
+    elseif brake[i] then
       mapKind[i] = "BRAKE"
+      targetSpeed[i] = referenceSpeed
     else
       mapKind[i] = "STRAIGHT"
+      targetSpeed[i] = referenceSpeed
     end
+    local sample = sampleFn(route, (i - 1) * spacing)
     points[i] = {
       x=safe(sample and sample.x),
       z=safe(sample and sample.z),
@@ -187,24 +209,22 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     }
   end
 
-  local sectionId, sections = {}, {}
-  local finalRuns = collectRuns(mapKind, nil, count, loop)
-  for _, run in ipairs(finalRuns) do
+  local sections, sectionId = {}, {}
+  for _, run in ipairs(collectRuns(mapKind, nil, count, loop)) do
     local indices = run.indices
     local firstIndex = indices[1]
-    local peak, angle, netAngle = 0, 0, 0
+    local peak, angle = 0, 0
     for _, j in ipairs(indices) do
       peak = math.max(peak, magnitude[j])
       angle = angle + magnitude[j] * spacing
-      netAngle = netAngle + smooth[j] * spacing
     end
     local id = #sections + 1
     sections[#sections + 1] = {
       id=id, kind=mapKind[firstIndex],
       startDistance=(firstIndex - 1) * spacing,
       endDistance=(indices[#indices] - 1) * spacing,
-      length=#indices * spacing, peakCurvature=peak,
-      totalAngle=angle, netAngle=netAngle
+      length=#indices * spacing,
+      peakCurvature=peak, totalAngle=angle
     }
     for _, j in ipairs(indices) do
       sectionId[j] = id
@@ -212,25 +232,15 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
-  local mapCounts = {STRAIGHT=0,CORNER=0,BRAKE=0}
-  local previousKind = nil
-  for i = 1, count do
-    if mapKind[i] ~= previousKind then
-      mapCounts[mapKind[i]] = mapCounts[mapKind[i]] + 1
-      previousKind = mapKind[i]
-    end
-  end
-  if loop and count > 1 and mapKind[1] == mapKind[count] and
-      mapCounts[mapKind[1]] > 1 then
-    mapCounts[mapKind[1]] = mapCounts[mapKind[1]] - 1
-  end
+  local counts = {STRAIGHT=0,CORNER=0,BRAKE=0}
+  for i = 1, count do counts[mapKind[i]] = counts[mapKind[i]] + 1 end
 
   return {
     count=count, spacing=spacing, total=total, loop=loop,
     rawCurvature=raw, curvature=smooth, magnitude=magnitude,
-    corner=corner, kind=mapKind, mapKind=mapKind, points=points,
-    sectionId=sectionId, sections=sections, counts=mapCounts,
-    targetSpeed=targetSpeed, previewSpeed=previewSpeed,
+    corner=corner, brake=brake, kind=mapKind, mapKind=mapKind,
+    points=points, sectionId=sectionId, sections=sections, counts=counts,
+    targetSpeed=targetSpeed, turnRuns=turnRuns,
     referenceSpeed=referenceSpeed, referenceGrip=referenceGrip,
     referenceBrake=referenceBrake
   }
