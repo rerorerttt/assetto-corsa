@@ -1432,7 +1432,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       p.emergencyTargetOffset=nil
       p.emergencyObstacleIndex=nil
       p.emergencySteerFullLock=false
-      p.emergencyUntil=0
       p.racingPlan=nil
       p.racingPlanTimer=0
     end
@@ -1683,8 +1682,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
 
-  -- In clear air, use a cached, full-lap optimized racing line. When any car
-  -- is close, return to the coordinator's reserved lane and local traffic plan.
+  -- Solo cars and ordinary group running use the same cached, full-width line.
+  -- A local lane corridor exists only while a pass, yield or escape is active.
   local trafficNear=hasNearbyRaceTraffic(carIndex,car,p,dt)
   if not trafficNear then
     local fullTrackPlan=getFullTrackRacingLine(car,p)
@@ -1707,8 +1706,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
 
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- The coordinator supplies a discrete lane centre for every managed car.
-  -- The trajectory planner smooths the transition but does not choose lanes.
+  -- A discrete lane centre is a temporary target for an explicit maneuver,
+  -- never the default path for a car merely because it belongs to a group.
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
@@ -2743,8 +2742,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     end
   end
 
-  -- Complete passes and return yielding cars only after the faster vehicle
-  -- has cleared the full pair of vehicle lengths and the home slot is free.
+  -- End pass/yield reservations after physical clearance. Do not send cars
+  -- back to an arbitrary home slot; the full-width racing-line optimizer resumes.
   for _,rec in ipairs(records) do
     local p=rec.p
     if rec.managed and not p.emergencyEscape and p.passTargetIndex~=nil then
