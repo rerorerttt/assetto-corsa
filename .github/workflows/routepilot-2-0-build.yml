@@ -7,6 +7,9 @@ on:
     paths:
       - 'RoutePilot/**'
       - '.github/workflows/routepilot-2-0-build.yml'
+  pull_request:
+    branches:
+      - RoutePilot-2.0-Race-Rebuild
   workflow_dispatch:
 
 permissions:
@@ -91,6 +94,8 @@ jobs:
             rg -q -- "@field $field " "$SDK_DIR/ac_tools/lib.lua"
           done
           rg -q 'carData' "$SDK_DIR/ac_tools/lib.lua"
+          rg -q 'preventAIFromRetiring' "$SDK_DIR"
+          rg -q 'transformPointTo' "$SDK_DIR"
 
       - name: Compile every Lua module
         shell: bash
