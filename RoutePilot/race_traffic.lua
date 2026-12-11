@@ -394,10 +394,13 @@ local function futureCollisionSpeedLimit(route, own, other, states,
     if ownX and otherX and futureOBBOverlap(own, other,
         {x = ownX, z = ownZ}, ownSample,
         {x = otherX, z = otherZ}, otherSample) then
-      if t <= 0.30 then return 0 end
-      local responseTime = math.max(0, t - 0.18)
+      local reactionTime = 0.18
       local decel = math.max(3.0, safe(brakingAcceleration, 7.0))
-      return math.max(0, ownSpeed - decel * responseTime * 0.68)
+      local availableBrakingDistance = ownSpeed *
+        math.max(0, t - reactionTime) - own.halfLength - 2.5
+      if availableBrakingDistance <= 0 then return 0 end
+      local safeSpeed = math.sqrt(2.0 * decel * availableBrakingDistance)
+      return clamp(safeSpeed, 0, ownSpeed)
     end
   end
   return nil
