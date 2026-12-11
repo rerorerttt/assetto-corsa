@@ -1,0 +1,96 @@
+name: RoutePilot 2.0 clean-sheet Race build
+
+on:
+  push:
+    branches:
+      - RoutePilot-2.0-Race-Rebuild
+    paths:
+      - 'RoutePilot/**'
+      - '.github/workflows/routepilot-2-0-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+
+      - name: Install LuaJIT and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit rsync zip unzip ripgrep
+
+      - name: Verify the Race rebuild is isolated from legacy controllers
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f RoutePilot/race_driver.lua
+          test -f RoutePilot/race_controller.lua
+          test -f RoutePilot/route_geometry.lua
+          test ! -e RoutePilot/driver.lua
+          test ! -e RoutePilot/racing_line.lua
+          test ! -e RoutePilot/race_rail_worker.lua
+          test ! -e RoutePilot/track_analysis.lua
+          test ! -e RoutePilot/vehicle_dynamics.lua
+          grep -Fq 'require("race_driver")' RoutePilot/race_controller.lua
+          grep -Fq 'ac.overrideCarControls' RoutePilot/race_driver.lua
+          grep -Fq 'controls.steer' RoutePilot/race_driver.lua
+          grep -Fq 'controls.gas' RoutePilot/race_driver.lua
+          grep -Fq 'controls.brake' RoutePilot/race_driver.lua
+          grep -Fq 'Driver.prepareTraffic' RoutePilot/race_controller.lua
+          grep -Fq 'laneCandidateSafe' RoutePilot/race_driver.lua
+          grep -Fq 'pathSpeed' RoutePilot/race_driver.lua
+          ! grep -Eq 'physics\.(addForce|setCarPosition|setCarVelocity|setAICarPosition)' RoutePilot/race_driver.lua
+          ! grep -Eq 'require\(["'\''](driver|racing_line|track_analysis|vehicle_dynamics)["'\'']\)' RoutePilot/race_controller.lua RoutePilot/race_driver.lua
+
+      - name: Audit the bundled CSP SDK snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          if test -f internal.zip; then
+            mkdir -p /tmp/routepilot-csp-sdk
+            unzip -q internal.zip -d /tmp/routepilot-csp-sdk
+            SDK_DIR="$(find /tmp/routepilot-csp-sdk -type d -path '*/lua-sdk' -print -quit)"
+            test -n "$SDK_DIR"
+            echo "CSP SDK snapshot found: $SDK_DIR"
+            rg -n -m 5 'overrideCarControls|setAICarPosition|StructItem' "$SDK_DIR" || true
+          else
+            echo "Bundled internal.zip not present; CSP API usage is restricted to the established StateCar/ac.overrideCarControls surface."
+          fi
+
+      - name: Compile every Lua module
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r -d '' file; do
+            luajit -b "$file" /tmp/routepilot-check.luac
+            count=$((count + 1))
+          done < <(find RoutePilot -type f -name '*.lua' -print0)
+          echo "LuaJIT compiled $count Lua files."
+
+      - name: Assemble installable app
+        run: |
+          set -euo pipefail
+          mkdir -p dist/RoutePilot
+          rsync -a \
+            --exclude='*.md' \
+            --exclude='README*' \
+            --exclude='routepilot_trace.txt*' \
+            --exclude='race_perf_probe.txt*' \
+            RoutePilot/ dist/RoutePilot/
+          cd dist
+          zip -qr ../RoutePilot-2.0.zip RoutePilot
+          unzip -t ../RoutePilot-2.0.zip
+
+      - name: Upload installable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoutePilot-2.0
+          path: RoutePilot-2.0.zip
+          if-no-files-found: error
+          retention-days: 30
