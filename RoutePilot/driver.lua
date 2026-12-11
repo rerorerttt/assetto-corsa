@@ -144,7 +144,7 @@ local function buildTrackAnalysis()
   return analysis
 end
 
--- CSP physics.setExtraAIGrip(value) is global and has no car-index
+-- CSP ac.setExtraAIGrip(value) is global and has no car-index
 -- parameter. Per-car calls here used to pass the car index as the grip value,
 -- giving cars different and unintended grip multipliers. Keep CSP's default
 -- AI grip; do not change a global physics setting from this per-car driver.
