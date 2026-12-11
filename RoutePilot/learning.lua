@@ -103,7 +103,7 @@ local function save()
       log("LEARNING_SAVE_FAILED err=%s", tostring(problem))
     else
       dirty = false
-      log("LEARNING_SAVE bytes=%d records=%d", #payload, countRecords())
+      log("LEARNING_SAVE bytes=%d records=%d", #payload, recordCount)
     end
   end, true)
   if not ok then
