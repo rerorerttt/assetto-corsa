@@ -42,7 +42,44 @@ for i=1,analysis.count do
       "a gentle sweep was incorrectly classified as a tight corner")
   end
 end
+
 assert(transitions <= 3, "classification fragmented into false segments")
+
+-- A long shallow S-shaped section must stay purple: opposite bends do not
+-- become a cyan corner merely because their absolute angles accumulate.
+local shallowRoute = { total = 900.0, loop = false }
+local function shallowSample(_, distance)
+  local k = 0.0035 * math.sin(distance / 24.0)
+  return {x=distance,z=0,k=k}
+end
+local shallowAnalysis = assert(TrackAnalysis.build(shallowRoute, shallowSample, 112))
+for i=1,shallowAnalysis.count do
+  assert(shallowAnalysis.mapKind[i] ~= "CORNER",
+    "small alternating bends were incorrectly grouped into a steep corner")
+end
+
+-- Two genuinely steep corners separated by a long straight must remain two
+-- complete cyan zones with one continuous purple gap between them.
+local pairRoute = { total = 1500.0, loop = false }
+local function pairSample(_, distance)
+  local k = 0
+  if (distance >= 250 and distance <= 350) or
+      (distance >= 950 and distance <= 1050) then k = 0.024 end
+  return {x=distance,z=0,k=k}
+end
+local pairAnalysis = assert(TrackAnalysis.build(pairRoute, pairSample, 188))
+local firstCorner, secondCorner = false, false
+for i=1,pairAnalysis.count do
+  local distance=(i-1)*pairAnalysis.spacing
+  if distance>=250 and distance<=350 and pairAnalysis.mapKind[i]=="CORNER" then firstCorner=true end
+  if distance>=950 and distance<=1050 and pairAnalysis.mapKind[i]=="CORNER" then secondCorner=true end
+  if distance>=500 and distance<=800 then
+    assert(pairAnalysis.mapKind[i]=="STRAIGHT",
+      "separate corners were incorrectly joined across a long straight")
+  end
+end
+assert(firstCorner and secondCorner, "both steep corners must be detected")
+
 
 local signature=assert(TrackAnalysis.signature(route,sample))
 local serialized=assert(TrackAnalysis.serialize(analysis,signature))
