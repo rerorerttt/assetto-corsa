@@ -2653,7 +2653,7 @@ function Driver.update(carIndex, car, dt)
       local lv=car.localVelocity
       local acc=car.acceleration
       H.racePerfLog(
-        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f gasDemand=%.4f tc=%.3f headroom=%.3f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f limitCornerDist=%.2f limitCornerK=%.6f limitCornerV=%.2f limitCornerI=%d slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s",
+        "SAMPLE id=%d dt=%.4f pos=(%.2f,%.2f,%.2f) v=%.3f accel=(%.3f,%.3f,%.3f) localV=(%.3f,%.3f,%.3f) route=%.2f seg=%d projLost=%d projDist=%.2f lateral=%.3f cross=%.3f heading=%.4f roadK=%.6f planK=%.6f look=%.2f targetXY=(%.2f,%.2f) targetDist=%.2f steerTarget=%.5f steerOut=%.5f gas=%.4f gasDemand=%.4f tc=%.3f headroom=%.3f brake=%.4f targetSpeed=%.3f speedLimit=%s limitDist=%.2f limitK=%.6f limitCornerDist=%.2f limitCornerK=%.6f limitCornerV=%.2f limitCornerI=%d slip=%.5f yaw=%.5f yawPhys=%.5f latAccel=%.3f grip=%.3f frontAxle=%.5f rearAxle=%.5f frontTire=%.3f rearTire=%.3f wheelSlip=%.4f brakeEst=%.3f accelEst=%.3f controlOK=%d traffic=%s trafficReason=%s planMode=%s pathSteer=%.5f desiredK=%.6f latG=%.4f latSource=%s pedalState=%.3f launchFactor=%.3f cornerFactor=%.3f slipFactor=%.3f",
         carIndex,safeNumber(dt),
         safeNumber(pos and pos.x),safeNumber(pos and pos.y),safeNumber(pos and pos.z),
         speed,safeNumber(acc and acc.x),safeNumber(acc and acc.y),safeNumber(acc and acc.z),
@@ -2679,7 +2679,7 @@ function Driver.update(carIndex, car, dt)
         p.controlWriteOk and 1 or 0,tostring(p.trafficAction or "NONE"),
         tostring(p.trafficReason or "NONE"),tostring(p.racingPlanMode or "NONE"),
         safeNumber(p.pathSteer),safeNumber(p.steerCurvature),
-        safeNumber(p.lateralAccelG),tostring(p.lateralAccelSource or "UNKNOWN"))
+        safeNumber(p.lateralAccelG),tostring(p.lateralAccelSource or "UNKNOWN"),\n        safeNumber(p.throttleCommand),safeNumber(p.throttleLaunchFactor,1.0),\n        safeNumber(p.throttleCornerFactor,1.0),safeNumber(p.throttleSlipFactor,1.0))
     end
   end
 end
