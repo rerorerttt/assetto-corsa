@@ -734,21 +734,33 @@ local function planTargetSpeed(p,speed)
   local brakeAccel=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)*0.94,3.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
-  local driveKind,driveSectionId,driveTargetSpeed,driveSection=nil,nil,nil,nil
+  local driveKind,driveSectionId,driveCornerSpeed,driveSection,driveDistanceToTurn=nil,nil,nil,nil,nil
   if TrackAnalysis and type(TrackAnalysis.sampleAtDistance)=="function" then
-    driveKind,driveSectionId,driveTargetSpeed,driveSection=
+    driveKind,driveSectionId,driveCornerSpeed,driveSection,driveDistanceToTurn=
       TrackAnalysis.sampleAtDistance(state.trackAnalysis,p.routeProgress)
   end
   p.driveSection=driveKind or "ACCEL"
   p.driveSectionId=driveSectionId or 0
-  p.sectionTargetSpeed=driveTargetSpeed or 90.0
+  p.sectionCornerSpeed=driveCornerSpeed or 90.0
+  p.sectionDistanceToTurn=math.max(0,safeNumber(driveDistanceToTurn))
+  -- A braking section is a distance-dependent speed envelope, not an
+  -- instruction to reach corner speed at the beginning of the blue zone.
+  -- This keeps full braking continuous and prevents slowing early then
+  -- accelerating again before the turn.
+  local sectionTargetSpeed=p.sectionCornerSpeed
+  if p.driveSection=="BRAKE" then
+    sectionTargetSpeed=math.sqrt(sectionTargetSpeed*sectionTargetSpeed+
+      2.0*brakeAccel*p.sectionDistanceToTurn)
+  end
+  p.sectionTargetSpeed=sectionTargetSpeed
   if (p.driveSection=="BRAKE" or p.driveSection=="TURN") and
       p.sectionTargetSpeed>0 then
     target=math.min(target,p.sectionTargetSpeed)
   end
   p.speedLimitSource=(p.driveSection=="BRAKE" and "SECTION_BRAKE") or
     (p.driveSection=="TURN" and "SECTION_TURN") or "NONE"
-  p.speedLimitDistance=(p.driveSection=="BRAKE" or p.driveSection=="TURN") and 0 or -1
+  p.speedLimitDistance=(p.driveSection=="BRAKE" and p.sectionDistanceToTurn) or
+    ((p.driveSection=="TURN") and 0 or -1)
   p.speedLimitCurvature=0
   p.speedLimitCurveSpeed=-1
   p.speedLimitSection=p.driveSection
