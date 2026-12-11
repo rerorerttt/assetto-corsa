@@ -1733,26 +1733,37 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
 
-  -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
-  local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
-    math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
-  p.tractionScale=p.tractionScale or 1.0
-  if desiredScale<p.tractionScale then
-    p.tractionScale=desiredScale
+  -- Above 100 km/h, remove all artificial torque cuts. When the route
+  -- controller requests acceleration, deliver full throttle; keep target-speed
+  -- braking intact so corners and traffic still control when acceleration ends.
+  if speed>= (100.0/3.6) then
+    p.tractionScale=1.0
+    if error>0 then
+      gas=CFG.MAX_GAS
+    else
+      gas=0
+    end
   else
-    p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
-  end
+    -- Below 100 km/h retain the original wheelspin and corner-grip protection.
+    local slip=math.max(0,safeNumber(p.wheelSlip))
+    local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
+      math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
+    local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
+    p.tractionScale=p.tractionScale or 1.0
+    if desiredScale<p.tractionScale then
+      p.tractionScale=desiredScale
+    else
+      p.tractionScale=math.min(desiredScale,
+        p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
+    end
 
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
-  local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  gas=gas*p.tractionScale*cornerScale
+    -- Leave grip reserve for cornering at lower speeds.
+    local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
+    local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
+      math.max(0.1,lateralLimit),0,1)
+    local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
+    gas=gas*p.tractionScale*cornerScale
+  end
 
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
