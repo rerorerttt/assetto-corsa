@@ -252,54 +252,129 @@ local function startRaceRailWorker()
   return true
 end
 
-local function publishRaceRailTarget(carIndex, p, car)
-  local shared = state and state.raceRailShared
-  if not shared or carIndex < 0 or carIndex >= RACE_RAIL_MAX_CARS then return false end
-
-  local slot = shared.cars[carIndex]
-  if not slot then return false end
-  slot.active = false
-  slot.workerApplied = false
-
-  local valid = p and car and p.forcePathValid == true and
-    p.routeLocked == true and
-    (not p.projectionLost or p.forcePathFallback == true) and
-    type(p.forcePathAnchorX) == "number" and
-    type(p.forcePathAnchorZ) == "number"
-  if valid then
-    local tx, tz = normalize2(safeNumber(p.forcePathTangentX),
-      safeNumber(p.forcePathTangentZ))
-    if tx * tx + tz * tz > 0.5 then
-      slot.anchorX = safeNumber(p.forcePathAnchorX)
-      slot.anchorZ = safeNumber(p.forcePathAnchorZ)
-      slot.tangentX = tx
-      slot.tangentZ = tz
-      slot.curvature = clamp(safeNumber(p.forcePathCurvature), -0.25, 0.25)
-      slot.targetSpeed = clamp(safeNumber(p.targetSpeed, 0), 0, 100)
-      slot.mass = clamp(safeNumber(car.mass, 1300.0), 300.0, 4000.0)
-      slot.wheelbase = clamp(safeNumber(p.measuredWheelbase,
-        safeNumber(car.aabbSize and car.aabbSize.z, 4.5) * 0.62), 1.8, 3.8)
-      slot.resetCounter = math.max(0, math.floor(safeNumber(car.resetCounter)))
-      slot.active = true
-    end
+local function applyRaceRailForce(carIndex, p, car, dt, speed)
+  if not p or not car or not car.position or not car.velocity or
+      p.forcePathValid ~= true or p.routeLocked ~= true or
+      (p.projectionLost and p.forcePathFallback ~= true) then
+    if p then p.forceRailApplied = false end
+    return false, 0
+  end
+  if type(physics) ~= "table" or type(physics.addForce) ~= "function" then
+    p.forceRailApplied = false
+    p.forceRailError = "addForce_unavailable"
+    return false, 0
+  end
+  local allowed = true
+  if type(physics.allowed) == "function" then
+    local ok, value = pcall(physics.allowed)
+    allowed = ok and value == true
+  end
+  if not allowed then
+    p.forceRailApplied = false
+    p.forceRailError = "physics_not_allowed"
+    return false, 0
   end
 
-  if shared.count < carIndex + 1 then shared.count = carIndex + 1 end
-  if ac.memoryBarrier then pcall(ac.memoryBarrier) end
-  if shared.workerReady and not state.raceRailWorkerReadyLogged then
-    state.raceRailWorkerReadyLogged = true
-    if H and H.log then H.log("RACE_RAIL_WORKER_READY heartbeat=%d allowed=%d error=%d",
-      math.floor(safeNumber(shared.heartbeat)),
-      shared.workerAllowed and 1 or 0,
-      math.floor(safeNumber(shared.workerErrorCode))) end
+  dt = clamp(safeNumber(dt, 1 / 60), 1 / 240, 0.05)
+  local tx, tz = normalize2(safeNumber(p.forcePathTangentX),
+    safeNumber(p.forcePathTangentZ))
+  local nx, nz = -tz, tx
+  local vx, vz = safeNumber(car.velocity.x), safeNumber(car.velocity.z)
+  local px, pz = safeNumber(car.position.x), safeNumber(car.position.z)
+  local vLong = vx * tx + vz * tz
+  local vLat = vx * nx + vz * nz
+  local longError = (safeNumber(p.forcePathAnchorX) - px) * tx +
+    (safeNumber(p.forcePathAnchorZ) - pz) * tz
+  local lateralError = (px - safeNumber(p.forcePathAnchorX)) * nx +
+    (pz - safeNumber(p.forcePathAnchorZ)) * nz
+  local targetSpeed = clamp(safeNumber(p.targetSpeed, speed or 0), 0, 100)
+  local curvature = clamp(safeNumber(p.forcePathCurvature), -0.25, 0.25)
+
+  -- Estimate the acceleration already produced by the engine, brakes and tyres.
+  -- CSP receives only the missing acceleration, avoiding a fight with the drivetrain.
+  local measuredLong, measuredSide = 0, 0
+  if p.forceRailPrevVx ~= nil and p.forceRailPrevVz ~= nil then
+    local rawAX = (vx - p.forceRailPrevVx) / dt
+    local rawAZ = (vz - p.forceRailPrevVz) / dt
+    local rawLong = rawAX * tx + rawAZ * tz
+    local rawSide = rawAX * nx + rawAZ * nz
+    local alpha = clamp(dt / (0.025 + dt), 0, 1)
+    measuredLong = safeNumber(p.forceRailMeasuredLong) +
+      (rawLong - safeNumber(p.forceRailMeasuredLong)) * alpha
+    measuredSide = safeNumber(p.forceRailMeasuredSide) +
+      (rawSide - safeNumber(p.forceRailMeasuredSide)) * alpha
   end
-  return slot.active == true
+  p.forceRailPrevVx, p.forceRailPrevVz = vx, vz
+  p.forceRailMeasuredLong, p.forceRailMeasuredSide = measuredLong, measuredSide
+
+  local desiredLong = clamp(8.0 * (targetSpeed - vLong) +
+    5.0 * longError, -90.0, 90.0)
+  local desiredSide = clamp(vLong * math.abs(vLong) * curvature -
+    60.0 * lateralError - 28.0 * vLat, -110.0, 110.0)
+  local externalLong = clamp(desiredLong - measuredLong, -200.0, 200.0)
+  local externalSide = clamp(desiredSide - measuredSide, -240.0, 240.0)
+
+  local lookX, lookZ = normalize2(safeNumber(car.look and car.look.x),
+    safeNumber(car.look and car.look.z, 1.0))
+  local bodyNX, bodyNZ = -lookZ, lookX
+  local headingError = signedAngle(lookX, lookZ, tx, tz)
+  local yawRate = safeNumber(p.measuredYawRate, safeNumber(p.yawRate))
+  local yawTarget = vLong * curvature +
+    clamp(headingError * 8.0, -8.0, 8.0)
+  local yawAccel = clamp((yawTarget - yawRate) * 16.0, -55.0, 55.0)
+
+  local mass = clamp(safeNumber(car.mass, 1300.0), 300.0, 4000.0)
+  local wheelbase = clamp(safeNumber(p.measuredWheelbase,
+    safeNumber(car.aabbSize and car.aabbSize.z, 4.5) * 0.62), 1.8, 3.8)
+  local centreForce = vec3(
+    mass * (tx * externalLong + nx * externalSide) * dt,
+    0,
+    mass * (tz * externalLong + nz * externalSide) * dt)
+  local yawForce = mass * wheelbase * yawAccel / 12.0 * dt
+  local yawForceX, yawForceZ = bodyNX * yawForce, bodyNZ * yawForce
+
+  -- Same CSP call contract as the working Armageddon impulses:
+  -- car index, local application point, local-position flag, force vector,
+  -- world-force flag, and -1 for the whole rigid body.
+  if not p.forceRailAwake and type(physics.awakeCar) == "function" then
+    pcall(physics.awakeCar, carIndex)
+    p.forceRailAwake = true
+  end
+  local calls, ok = 0, true
+  if math.max(math.abs(centreForce.x), math.abs(centreForce.z)) > 0.0001 then
+    calls = calls + 1
+    local callOK = pcall(physics.addForce, carIndex, vec3(0, 0, 0), true,
+      centreForce, false, -1)
+    ok = ok and callOK
+  end
+  if math.max(math.abs(yawForceX), math.abs(yawForceZ)) > 0.0001 then
+    local frontOK = pcall(physics.addForce, carIndex,
+      vec3(0, 0, wheelbase * 0.5), true,
+      vec3(yawForceX, 0, yawForceZ), false, -1)
+    local rearOK = pcall(physics.addForce, carIndex,
+      vec3(0, 0, -wheelbase * 0.5), true,
+      vec3(-yawForceX, 0, -yawForceZ), false, -1)
+    calls = calls + 2
+    ok = ok and frontOK and rearOK
+  end
+
+  p.forceRailApplied = ok and calls > 0
+  p.forceRailError = ok and nil or "addForce_call_failed"
+  p.forceRailLongError = longError
+  p.forceRailLateralError = lateralError
+  p.forceRailDesiredLong = desiredLong
+  p.forceRailDesiredSide = desiredSide
+  p.forceRailExternalLong = externalLong
+  p.forceRailExternalSide = externalSide
+  p.forceRailYawRate = yawRate
+  p.forceRailYawAccel = yawAccel
+  p.forceRailCalls = calls
+  return p.forceRailApplied, calls
 end
-
 
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
-  startRaceRailWorker()
+  if H and H.log then H.log("RACE_FORCE_MODE mode=ARMAGEDDON_ADD_FORCE rate=render_update") end
   state.racingLineTrackPlansByModel = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
@@ -2836,7 +2911,7 @@ function Driver.update(carIndex, car, dt)
 
   -- The Race rail worker runs at physics rate and owns only lateral/yaw
   -- stabilization. Speed and braking remain under the existing pedal planner.
-  publishRaceRailTarget(carIndex, p, car)
+  applyRaceRailForce(carIndex, p, car, dt, speed)
 
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost and not p.forcePathFallback then p.gas=0; p.brake=1 end
@@ -2866,27 +2941,20 @@ function Driver.update(carIndex, car, dt)
   p.railTowLogT=safeNumber(p.railTowLogT)+math.max(0,dt)
   if p.railTowLogT>=1.0 then
     p.railTowLogT=0
-    local rail=state.raceRailShared and state.raceRailShared.cars[carIndex]
-    if rail and H and H.log then
-      local wheels=car.wheels
-      local wheel0=wheels and wheels[0]
-      local shared=state.raceRailShared
-      H.log("RACE_POINT_TOW id=%d active=%d path=%d locked=%d worker=%d allowed=%d error=%d heartbeat=%d cars=%d calls=%d speed=%.2f target=%.2f rpm=%.0f gear=%d steer=%.3f gas=%.2f brake=%.2f wheel0=%.2f longErr=%.3f latErr=%.3f wantLong=%.2f wantSide=%.2f measuredLong=%.2f measuredSide=%.2f pullLong=%.2f pullSide=%.2f yaw=%.3f yawAccel=%.2f",
-        carIndex,rail.active and 1 or 0,p.forcePathValid and 1 or 0,
-        p.routeLocked and 1 or 0,rail.workerApplied and 1 or 0,
-        shared.workerAllowed and 1 or 0,
-        math.floor(safeNumber(shared.workerErrorCode)),
-        math.floor(safeNumber(shared.heartbeat)),
-        math.floor(safeNumber(shared.workerCarsProcessed)),
-        math.floor(safeNumber(shared.workerForceCalls)),
+    if H and H.log then
+      H.log("RACE_FORCE_APPLY id=%d active=%d allowed=%d calls=%d applied=%d error=%s speed=%.2f target=%.2f rpm=%.0f gear=%d steer=%.3f gas=%.2f brake=%.2f longErr=%.3f latErr=%.3f wantLong=%.2f wantSide=%.2f pullLong=%.2f pullSide=%.2f yaw=%.3f yawAccel=%.2f",
+        carIndex,p.forcePathValid and 1 or 0,
+        (type(physics)=="table" and type(physics.allowed)=="function" and
+          select(2,pcall(physics.allowed))==true) and 1 or 0,
+        math.floor(safeNumber(p.forceRailCalls)),
+        p.forceRailApplied and 1 or 0,tostring(p.forceRailError or "none"),
         speed,safeNumber(p.targetSpeed),safeNumber(car.rpm),
         math.floor(safeNumber(car.gear)),steer,safeNumber(p.gas),
-        safeNumber(p.brake),safeNumber(wheel0 and wheel0.angularSpeed),
-        safeNumber(rail.longitudinalError),safeNumber(rail.lateralError),
-        safeNumber(rail.desiredLongAccel),safeNumber(rail.desiredSideAccel),
-        safeNumber(rail.measuredLongAccel),safeNumber(rail.measuredSideAccel),
-        safeNumber(rail.externalLongAccel),safeNumber(rail.externalSideAccel),
-        safeNumber(rail.yawRate),safeNumber(rail.yawAccel))
+        safeNumber(p.brake),safeNumber(p.forceRailLongError),
+        safeNumber(p.forceRailLateralError),safeNumber(p.forceRailDesiredLong),
+        safeNumber(p.forceRailDesiredSide),safeNumber(p.forceRailExternalLong),
+        safeNumber(p.forceRailExternalSide),safeNumber(p.forceRailYawRate),
+        safeNumber(p.forceRailYawAccel))
     end
   end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
