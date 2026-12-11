@@ -345,13 +345,13 @@ function TrackAnalysis.signature(route, sampleFn)
     if p then mix(p.x) mix(p.z) end
     distance = distance + stride
   end
-  return string.format("RPTA3_%d_%d_%d", math.floor(safe(route.total) * 10),
+  return string.format("RPTA4_%d_%d_%d", math.floor(safe(route.total) * 10),
     route.loop and 1 or 0, hash)
 end
 
 function TrackAnalysis.serialize(analysis, signature)
   if not analysis or not analysis.points or not signature then return nil end
-  local out = {string.format("RPTA3 %s %d %.5f %.3f %d",
+  local out = {string.format("RPTA4 %s %d %.5f %.3f %d",
     signature, analysis.count, analysis.spacing, analysis.total,
     analysis.loop and 1 or 0)}
   for i = 1, analysis.count do
@@ -370,7 +370,7 @@ function TrackAnalysis.parse(raw, expectedSignature)
   local version, signature, count, spacing, total, loop =
     string.match(header or "", "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.%-]+)%s+([%d%.%-]+)%s+(%d+)$")
   count, spacing, total = tonumber(count), tonumber(spacing), tonumber(total)
-  if version ~= "RPTA3" or signature ~= expectedSignature or
+  if version ~= "RPTA4" or signature ~= expectedSignature or
       not count or count < 3 or count > 1801 or
       not spacing or spacing <= 0 or not total then return nil end
   local result = {count=count, spacing=spacing, total=total,
