@@ -195,7 +195,8 @@ function Learning:observe(carIndex, car, p, dt, trackTag, progress, leftBound, r
   end
 
   -- Shared experience is the safety floor; the vehicle-specific model refines it.
-  return clamp(math.min(shared.scale, specific.scale), 0.78, 1.025),\n    clamp(((shared.offsetBias or 0) + (specific.offsetBias or 0)) * 0.5, -0.75, 0.75)
+  return clamp(math.min(shared.scale, specific.scale), 0.78, 1.025),
+    clamp(((shared.offsetBias or 0) + (specific.offsetBias or 0)) * 0.5, -0.75, 0.75)
 end
 
 function Learning:serialize()
