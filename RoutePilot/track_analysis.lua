@@ -372,10 +372,11 @@ function TrackAnalysis.serialize(analysis, signature)
     analysis.loop and 1 or 0)}
   for i = 1, analysis.count do
     local p = analysis.points[i]
-    out[#out + 1] = string.format("%s %s %d %.7f %.3f %.3f",
+    out[#out + 1] = string.format("%s %s %d %d %.7f %.3f %.3f",
       analysis.kind[i] or "STRAIGHT", analysis.mapKind[i] or "STRAIGHT",
-      math.floor(safe(analysis.sectionId[i])), safe(analysis.curvature[i]),
-      safe(p and p.x), safe(p and p.z))
+      math.floor(safe(analysis.sectionId[i])),
+      math.floor(safe(analysis.mapSectionId and analysis.mapSectionId[i])),
+      safe(analysis.curvature[i]), safe(p and p.x), safe(p and p.z))
   end
   return table.concat(out, "\n") .. "\n"
 end
@@ -395,17 +396,18 @@ function TrackAnalysis.parse(raw, expectedSignature)
   local lineIndex = 0
   for line in string.gmatch(raw, "[^\r\n]+") do
     if lineIndex > 0 then
-      local kind, mapKind, sid, k, x, z =
-        string.match(line, "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)$")
-      sid, k, x, z = tonumber(sid), tonumber(k), tonumber(x), tonumber(z)
-      if not kind or not mapKind or not sid or not finite(k) or
+      local kind, mapKind, sid, mapSid, k, x, z =
+        string.match(line, "^(%S+)%s+(%S+)%s+(%d+)%s+(%d+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)$")
+      sid, mapSid, k, x, z = tonumber(sid), tonumber(mapSid),
+        tonumber(k), tonumber(x), tonumber(z)
+      if not kind or not mapKind or not sid or not mapSid or not finite(k) or
           not finite(x) or not finite(z) then return nil end
       local i = lineIndex
       result.kind[i], result.mapKind[i] = kind, mapKind
-      result.sectionId[i], result.curvature[i] = sid, k
-      result.points[i] = {x=x,z=z,kind=mapKind,sectionId=sid}
-      result.mapSectionId[i] = sid
-      result.points[i].mapSectionId = sid
+      result.sectionId[i], result.mapSectionId[i] = sid, mapSid
+      result.curvature[i] = k
+      result.points[i] = {x=x,z=z,kind=mapKind,
+        sectionId=sid,mapSectionId=mapSid}
     end
     lineIndex = lineIndex + 1
   end
