@@ -265,6 +265,8 @@ local function attachVehicleLearning(p, car, carIndex)
     local accelSamples=0
     for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples and p.accelBandSamples[i]) end
     p.learningAttachRetryTimer=0
+    -- Ignore stale per-model wheelspin thresholds from older controllers.
+    p.wheelspinSlipStart=RACE_PACE.TC_SLIP_START
     H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f attempts=%d",
       carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
       tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
@@ -1222,8 +1224,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.oversteerRisk=clamp(
     rearDominance*0.45+bodySlipRisk*0.35+yawRisk*0.20,0,1)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
-  local wheelspinStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+  local wheelspinStart=RACE_PACE.TC_SLIP_START
   -- Do not learn a higher "safe" slip threshold from sustained wheelspin:
   -- that feedback loop previously taught the controller to accept spinning.
   -- Keep the longitudinal threshold fixed and independent of lateral yaw/slip.
