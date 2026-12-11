@@ -103,7 +103,7 @@ local function forwardGap(fromS, toS, route)
   return delta
 end
 
-local function projectCar(index, car, p, dt, route)
+local function projectCar(index, car, p, dt, route, updateOffTrack)
   if not car or not car.position or not route then return nil end
   local speed = math.abs(safe(car.speedMs))
   local hint = p.routeProgress
@@ -140,11 +140,13 @@ local function projectCar(index, car, p, dt, route)
   local headingError = signedAngle(hx, hz, projection.tx, projection.tz)
   local bodyEnvelope = halfWidth + BODY_MARGIN +
     halfLength * math.abs(math.sin(headingError))
-  if projection.lateral < left + bodyEnvelope or
-      projection.lateral > right - bodyEnvelope then
-    p.offTrackT = safe(p.offTrackT) + math.max(0, dt)
-  else
-    p.offTrackT = math.max(0, safe(p.offTrackT) - math.max(0, dt) * 2.0)
+  if updateOffTrack == true then
+    if projection.lateral < left + bodyEnvelope or
+        projection.lateral > right - bodyEnvelope then
+      p.offTrackT = safe(p.offTrackT) + math.max(0, dt)
+    else
+      p.offTrackT = math.max(0, safe(p.offTrackT) - math.max(0, dt) * 2.0)
+    end
   end
   return projection
 end
@@ -277,7 +279,7 @@ function Driver.prepareTraffic(sim, driveOrder, dt)
         end
       end
 
-      local projection = projectCar(index, car, p, dt, route)
+      local projection = projectCar(index, car, p, dt, route, false)
       if projection then
         local model = isControlled and p.model or nil
         local entry = makeEntry(index, car, projection, isControlled, p, model)
@@ -345,7 +347,7 @@ function Driver.update(index, car, dt)
     return
   end
 
-  local projection = projectCar(index, car, p, dt, route)
+  local projection = projectCar(index, car, p, dt, route, true)
   if not projection then
     p.steer, p.gas, p.brake, p.targetSpeed = 0, 0, 1, 0
     writeBrake(index, p)
@@ -489,7 +491,7 @@ function Driver.observePlayer(car, dt, steerInput)
   local p = state.playerTelemetry or {
     routeLocked = false, routeProgress = nil, projectionLostTime = 0
   }
-  local projection = projectCar(0, car, p, dt or 0.016, route)
+  local projection = projectCar(0, car, p, dt or 0.016, route, false)
   if projection then
     p.speed = safe(car.speedMs)
     p.steer = safe(steerInput)
