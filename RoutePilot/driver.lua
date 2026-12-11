@@ -2822,10 +2822,11 @@ function Driver.update(carIndex, car, dt)
   if projectionHint==nil then allowGlobal=true end
   local progress, projectedLateral, projectedSeg, _, projectionDistance =
     routeProjection(car,p.segIdx,allowGlobal,projectionHint,speed,dt,recovering)
-  if progress==nil and not p.spawnSeeded and previousRouteProgress~=nil then
-    -- Off-track recovery may use a nearby global projection, but only when
-    -- heading and route-progress continuity agree. This avoids jumping to a
-    -- different branch at a crossing while still allowing a car to rejoin.
+  if progress==nil and previousRouteProgress~=nil then
+    -- A spawn hint is only an initial estimate: its segment parameter comes
+    -- from the spawn sampler and can differ slightly from the smoothed route
+    -- geometry used by the controller. Never let that estimate permanently
+    -- lock a freshly teleported car into PROJECTION_LOST/full brake.
     local candidate=Geometry.project(state.routeGeometry,car.position,nil,
       car.look,speed,dt,false)
     if candidate and candidate.distance<=30.0 then
@@ -2838,19 +2839,19 @@ function Driver.update(carIndex, car, dt)
         if total>0 and delta< -total*0.5 then delta=delta+total end
       end
       local continuityLimit=math.max(25.0,speed*dt*6.0+12.0)
-      if alignment>=0.0 and math.abs(delta)<=continuityLimit then
+      local spawnReacquire=p.spawnSeeded==true and candidate.distance<=30.0 and alignment>=-0.15
+      if spawnReacquire or (alignment>=0.0 and math.abs(delta)<=continuityLimit) then
         progress=candidate.s
         projectedLateral=candidate.lateral
         projectedSeg=candidate.seg
         projectionDistance=candidate.distance
         p.routeReacquired=true
+        p.spawnSeeded=false
       end
     end
   end
-  if p.spawnSeeded and not recovering and
-     (projectionDistance==nil or projectionDistance>8.0) then
-    progress=nil
-  end
+  -- Do not impose the old 8 m spawn-hint gate after a valid nearby global
+  -- projection has reacquired the car. A failed projection still fails safe.
   if progress ~= nil then
     p.frameProgressDelta=previousRouteProgress~=nil and routeGap(previousRouteProgress,progress) or 0
     p.routeLocked = true
