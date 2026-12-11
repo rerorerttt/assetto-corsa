@@ -59,16 +59,19 @@ local RACE_PACE = {
   CURVE_GRIP_UTILIZATION = 0.90,
   -- Allow up to 1.2 m/s (4.3 km/h) overspeed as coast margin.
   BRAKE_COAST_BAND = 1.20,
-  -- Slip-only traction control; corner speed is handled by the curvature planner.
+  -- Curvature planning sets the speed target; throttle follows its error
+  -- progressively and is rate-limited to avoid abrupt full-torque steps.
   STABLE_GRIP_LEARN_RATE = 0.014,
   SLIP_GRIP_DROP_PER_SECOND = 0.80,
   SLIP_GRIP_CONFIRM_TIME = 0.25,
-  -- Do not choke corner exits on normal tyre slip. Cut torque only when
-  -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.35,
-  TC_SLIP_FULL = 1.00,
-  TC_MAX_CUT = 0.28,
-  TC_RECOVERY_RATE = 6.00,
+  THROTTLE_GAIN_SCALE = 0.75,
+  THROTTLE_RISE_RATE = 2.40,
+  THROTTLE_FALL_RATE = 5.00,
+  -- Reduce engine torque earlier when the driven axle starts spinning.
+  TC_SLIP_START = 0.20,
+  TC_SLIP_FULL = 0.75,
+  TC_MAX_CUT = 0.55,
+  TC_RECOVERY_RATE = 3.50,
 }
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
@@ -177,10 +180,12 @@ function Driver.setup(cfg, st, helpers)
     else
       H.log("VEHICLE_LEARNING_MODULE_READY version_api=2 clean_lap_commit=1")
     end
-    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f",
+    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f throttle_gain=%.2f throttle_rise=%.2f throttle_fall=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
       RACE_PACE.CURVE_GRIP_UTILIZATION,
+      RACE_PACE.THROTTLE_GAIN_SCALE,RACE_PACE.THROTTLE_RISE_RATE,
+      RACE_PACE.THROTTLE_FALL_RATE,
       RACE_PACE.TC_SLIP_START,RACE_PACE.TC_SLIP_FULL,
       RACE_PACE.TC_MAX_CUT,RACE_PACE.TC_RECOVERY_RATE)
     H.log("RACE_CONTROLLER_SIMPLE path=PURE_PURSUIT speed=CURVATURE_BRAKE offset=TEMPORARY_OVERTAKE ai_grip=%.2f",
@@ -325,7 +330,7 @@ local function newPersonality(carIndex, car)
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
         RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
-    steer = 0, steerFiltered = 0, gas = 0, brake = 0,
+    steer = 0, steerFiltered = 0, gas = 0, gasDemand = 0, gasCommand = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     raceGripApplied = false, raceGripResetCounter = 0,
     carIndex = carIndex,
@@ -2245,17 +2250,17 @@ end
 local function calculateThrottle(p,speed,targetSpeed,dt)
   local error=targetSpeed-speed
   p.throttleHeadroom=error
-  local gas
-  if error>0.20 then
-    gas=CFG.MAX_GAS
-  else
-    gas=clamp(error*CFG.GAS_GAIN*1.12,0,CFG.MAX_GAS)
-  end
+  -- Never jump to full throttle merely because the target is 0.2 m/s away.
+  -- A proportional demand plus a bounded rise rate prevents abrupt torque
+  -- application while still reaching full throttle on a genuinely large gap.
+  local gasDemand=clamp(
+    error*CFG.GAS_GAIN*RACE_PACE.THROTTLE_GAIN_SCALE,0,CFG.MAX_GAS)
   local overspeed=math.max(0,-error)
   local brakeError=math.max(0,overspeed-RACE_PACE.BRAKE_COAST_BAND)
   local brake=clamp(brakeError*CFG.BRAKE_GAIN*1.05,0,CFG.MAX_BRAKE)
 
-  -- One driven-wheel-slip traction limiter; no second corner torque controller.
+  -- Driven-axle traction control cuts torque progressively from the first
+  -- sustained wheelspin; torque recovery is deliberately slower than the cut.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipAmount=clamp(
     (slip-RACE_PACE.TC_SLIP_START)/
@@ -2271,8 +2276,16 @@ local function calculateThrottle(p,speed,targetSpeed,dt)
   p.wheelspinRisk=slipAmount
   p.wheelspinState=slipAmount<0.05 and "NONE" or
     (slipAmount<0.35 and "MANAGEABLE" or "UNSTABLE")
-  p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
-  p.gas=clamp(gas*p.tractionScale,0,CFG.MAX_GAS)
+
+  -- Smooth the commanded pedal independently of the traction limiter. A
+  -- torque cut is immediate; restoring requested throttle is rate-limited.
+  local previousCommand=clamp(safeNumber(p.gasCommand),0,CFG.MAX_GAS)
+  local commandDelta=gasDemand-previousCommand
+  local rise=RACE_PACE.THROTTLE_RISE_RATE*math.max(0,dt or 0)
+  local fall=RACE_PACE.THROTTLE_FALL_RATE*math.max(0,dt or 0)
+  p.gasCommand=clamp(previousCommand+clamp(commandDelta,-fall,rise),0,CFG.MAX_GAS)
+  p.gasDemand=gasDemand
+  p.gas=clamp(p.gasCommand*p.tractionScale,0,CFG.MAX_GAS)
   if error>=0 then brake=0 end
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
@@ -2289,9 +2302,10 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s limit_dist=%.1f curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f wheel_slip=%.3f traffic=%s offset=%.2f",
+  H.log("RACE_SPEED_PLAN id=%d speed=%.2f target=%.2f delta=%.2f gas_demand=%.2f gas_command=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s limit_dist=%.1f curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f wheel_slip=%.3f traffic=%s offset=%.2f",
     carIndex,safeNumber(speed),safeNumber(targetSpeed),targetDelta,
-    safeNumber(p.gas),safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
+    safeNumber(p.gasDemand),safeNumber(p.gasCommand),safeNumber(p.gas),
+    safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
     tostring(p.speedLimitSource or "UNKNOWN"),safeNumber(p.speedLimitDistance,-1),
     safeNumber(p.speedLimitCurvature),safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),safeNumber(p.wheelSlip),
@@ -2602,7 +2616,9 @@ function Driver.update(carIndex, car, dt)
   local steer = filterSteering(p, steerTarget, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
-  if p.projectionLost then p.gas=0; p.brake=1 end
+  if p.projectionLost then
+    p.gasDemand=0;p.gasCommand=0;p.gas=0;p.brake=1
+  end
   logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
@@ -2800,9 +2816,10 @@ function Driver.telemetryLine(i, car, p)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f GAS_DEMAND=%.3f GAS_CMD=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f",
     i, car.position.x, car.position.y, car.position.z,
-    safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
+    safeNumber(car.speedMs), p.steer, p.gas,
+    safeNumber(p.gasDemand),safeNumber(p.gasCommand),p.brake,p.targetSpeed,
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
     p.crossTrackError or 0, p.headingError or 0, p.pathCurvature or 0,
     p.routeProgress or 0, p.laneOffsetCurrent or 0,
