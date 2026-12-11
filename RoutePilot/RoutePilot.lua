@@ -332,22 +332,10 @@ local function loadBounds()
           end
         end
         if valid and #L==n then
-          local legacyRecorded=false
-          if not hasHeader then
-            local matchesPreset=false
-            for _,width in ipairs(WIDTH_PRESETS) do
-              local half=width*0.5
-              local uniform=true
-              for i=1,n do
-                if math.abs(L[i]+half)>0.06 or math.abs(R[i]-half)>0.06 then
-                  uniform=false
-                  break
-                end
-              end
-              if uniform then matchesPreset=true break end
-            end
-            legacyRecorded=not matchesPreset
-          end
+          -- Before the V2 header, complete bounds files were written only
+          -- by the boundary-recording workflow. Accept a complete legacy file
+          -- even when the real track width happens to match a preset.
+          local legacyRecorded=not hasHeader
           state.boundsL,state.boundsR=L,R
           state.boundsRecorded=hasHeader or legacyRecorded
           invalidateArrowCornerCache()
