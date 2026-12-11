@@ -1,0 +1,156 @@
+package.path = "./RoutePilot/?.lua;" .. package.path
+
+local Geometry = require("route_geometry")
+local VehicleModel = require("race_vehicle_model")
+local Trajectory = require("race_trajectory")
+local Traffic = require("race_traffic")
+
+local function assertNumber(value, label)
+  assert(type(value) == "number" and value == value and
+    value ~= math.huge and value ~= -math.huge, label .. " is not finite")
+end
+
+local function close(a, b, epsilon)
+  return math.abs(a - b) <= (epsilon or 1e-4)
+end
+
+-- A closed 240 m radius test circuit gives the optimizer a long horizon,
+-- straights and continuously curving sections.
+local nodes = {}
+for i = 0, 71 do
+  local angle = 2 * math.pi * i / 72
+  local radius = 120 + 9 * math.sin(angle * 3)
+  nodes[#nodes + 1] = {
+    x = radius * math.sin(angle),
+    y = 0,
+    z = radius * math.cos(angle)
+  }
+end
+
+local route = assert(Geometry.build(nodes, true, 20), "route geometry failed")
+assert(route.total > 600, "test route unexpectedly short")
+local start = assert(Geometry.sample(route, 0), "route sample missing")
+
+local car = {
+  aabbSize = {x = 2.0, y = 1.2, z = 4.5},
+  steerLock = 450,
+  mass = 800,
+  position = {x = 0, y = 0, z = 0},
+  look = {x = 0, y = 0, z = 1},
+  side = {x = 1, y = 0, z = 0},
+  up = {x = 0, y = 1, z = 0},
+  localVelocity = {x = 0, y = 0, z = 40},
+  localAngularVelocity = {x = 0, y = 0, z = 0},
+  acceleration = {x = 0, y = 0, z = 0},
+  gas = 1,
+  brake = 0,
+  speedMs = 40,
+  wheels = {
+    [0] = {position = {x = -0.8, y = 0, z = 1.4}, slipAngle = 1.5, ndSlip = 0.1, load = 3500, surfaceGrip = 1, tyreWear = 0.05},
+    [1] = {position = {x =  0.8, y = 0, z = 1.4}, slipAngle = 2.0, ndSlip = 0.1, load = 3500, surfaceGrip = 1, tyreWear = 0.05},
+    [2] = {position = {x = -0.8, y = 0, z = -1.4}, slipAngle = 0.5, ndSlip = 0.1, load = 3300, surfaceGrip = 1, tyreWear = 0.05},
+    [3] = {position = {x =  0.8, y = 0, z = -1.4}, slipAngle = 1.0, ndSlip = 0.1, load = 3300, surfaceGrip = 1, tyreWear = 0.05}
+  },
+  isRacingCar = true
+}
+
+local model = VehicleModel.new(1, car)
+VehicleModel.update(1, car, model, 1 / 333)
+assert(close(model.wheelbase, 2.8, 0.08), "wheelbase was not measured from wheel positions")
+assert(model.frontSlip > 1.0, "front tyre slip average was not measured")
+assert(model.surfaceGrip > 0.8, "surface grip estimate is invalid")
+assert(model.maxRoadAngle > 0.1, "steering lock estimate is invalid")
+
+-- The full-width optimizer must return a continuous, boundary-safe base plan.
+local function boundsAt()
+  return -8.0, 8.0
+end
+local plan, planError = Trajectory.build(route, 0, car, model, boundsAt,
+  #nodes, 0, 40)
+assert(plan, "trajectory planner failed: " .. tostring(planError))
+assert(#plan.samples >= 20, "trajectory horizon is too short")
+for i = 1, #plan.samples do
+  local point = plan.samples[i]
+  assertNumber(point.x, "trajectory x")
+  assertNumber(point.z, "trajectory z")
+  assertNumber(point.baseOffset, "trajectory offset")
+  assert(point.baseOffset >= point.safeMin - 1e-4 and
+    point.baseOffset <= point.safeMax + 1e-4, "trajectory crossed its body-safe boundary")
+end
+
+-- Rolling shift/rebuild previously depended on path coordinates that were
+-- missing from the base optimizer result. Exercise that exact path.
+local shifted, shiftError = Trajectory.shift(plan, 12.0)
+assert(shifted, "trajectory shift failed: " .. tostring(shiftError))
+local rebuilt = assert(Trajectory.rebuildPath(shifted, model, 40),
+  "shifted trajectory rebuild failed")
+local sample = assert(Trajectory.sample(rebuilt, 0), "rebuilt plan sample missing")
+assertNumber(sample.speed, "current target speed")
+assert(sample.speed > 5 and sample.speed <= 180,
+  "target speed is outside planner limits")
+
+-- A clearly faster car must select a continuous overtaking corridor, rather
+-- than remain trapped behind a slower car on a fictitious fixed lane.
+local ownProjection = assert(Geometry.sample(route, 0))
+ownProjection.lateral = 0
+local leaderProjection = assert(Geometry.sample(route, 30))
+leaderProjection.lateral = 0
+local ownCar = {
+  position = {x = ownProjection.x, y = 0, z = ownProjection.z},
+  look = {x = ownProjection.tx, y = 0, z = ownProjection.tz},
+  velocity = {x = ownProjection.tx * 40, y = 0, z = ownProjection.tz * 40}
+}
+local leaderCar = {
+  position = {x = leaderProjection.x, y = 0, z = leaderProjection.z},
+  look = {x = leaderProjection.tx, y = 0, z = leaderProjection.tz},
+  velocity = {x = leaderProjection.tx * 25, y = 0, z = leaderProjection.tz * 25}
+}
+local ownEntry = {
+  index = 1, car = ownCar, projection = ownProjection, controlled = true,
+  speedAlong = 40, lateralSpeed = 0, halfWidth = 1, halfLength = 2,
+  model = {baseBrake = 10}
+}
+local leaderEntry = {
+  index = 2, car = leaderCar, projection = leaderProjection, controlled = false,
+  speedAlong = 25, lateralSpeed = 0, halfWidth = 1, halfLength = 2
+}
+local states = {
+  [1] = {
+    routeLateral = 0, offsetCurrent = 0, passState = "CLEAR",
+    trafficLeaderIndex = -1, passLeaderIndex = -1
+  }
+}
+local entries = {[1] = ownEntry, [2] = leaderEntry}
+local callbacks = {
+  baseOffset = function() return 0 end,
+  safeBounds = function() return -6, 6 end
+}
+Traffic.prepare(route, {1}, entries, states, callbacks, 1 / 60)
+assert(states[1].passState == "PASS", "safe full-width pass was not selected")
+assert(math.abs(states[1].passTargetOffset) > 2.0 and
+  math.abs(states[1].passTargetOffset) <= 6.0,
+  "pass target is not separated from leader or exceeds the boundary")
+
+-- A near-equal-speed leader cannot be safely cleared in the pass horizon:
+-- the controller must follow/brake rather than start an impossible pass.
+local slowOwn = {
+  index = 3, car = ownCar, projection = ownProjection, controlled = true,
+  speedAlong = 40, lateralSpeed = 0, halfWidth = 1, halfLength = 2,
+  model = {baseBrake = 10}
+}
+local slowLeader = {
+  index = 4, car = leaderCar, projection = leaderProjection, controlled = false,
+  speedAlong = 39.5, lateralSpeed = 0, halfWidth = 1, halfLength = 2
+}
+local slowStates = {
+  [3] = {routeLateral = 0, offsetCurrent = 0, passState = "CLEAR"}
+}
+Traffic.prepare(route, {3}, {[3] = slowOwn, [4] = slowLeader},
+  slowStates, {
+    baseOffset = function() return 0 end,
+    safeBounds = function() return -6, 6 end
+  }, 1 / 60)
+assert(slowStates[3].passState ~= "PASS",
+  "controller started a pass without a usable relative-speed margin")
+
+print("RoutePilot Race unit tests: PASS")
