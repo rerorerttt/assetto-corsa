@@ -318,14 +318,37 @@ function VehicleLearning.saveMany(p, updates)
     end
   end
   local storage = p.learningStore
+  local changed = false
   for key, value in pairs(updates) do
-    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
-      local previous = math.max(0, number(tonumber(storage[key]), 0))
-      if value <= previous then value = previous + 1 end
+    local previous = number(tonumber(storage[key]), 0)
+    local isSampleCount = string.match(key, "_n$") or
+      string.match(key, "^accel_n_%d+$")
+    local isPerformanceMetric =
+      key == "brake" or key == "steer" or key == "steer_rate" or
+      key == "grip" or key == "wheelspin_start" or
+      string.match(key, "^accel_%d+$")
+
+    if isPerformanceMetric then
+      -- Every persisted channel is a capability limit: larger is better.
+      -- Never replace a known best result with a lower or equal measurement.
+      if value > previous then
+        storage[key] = value
+        changed = true
+      end
+    elseif isSampleCount then
+      -- Counts may grow, but never move backwards or fabricate an extra sample.
+      if value > previous then
+        storage[key] = value
+        changed = true
+      end
+    else
+      if value ~= previous then
+        storage[key] = value
+        changed = true
+      end
     end
-    storage[key] = value
   end
-  p.learningDirty = true
+  if changed then p.learningDirty = true end
   return true
 end
 
