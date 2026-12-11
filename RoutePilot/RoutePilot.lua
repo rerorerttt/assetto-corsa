@@ -84,7 +84,7 @@ local state = {
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
   surfacePointCache={},
-  boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
+  boundsL={}, boundsR={}, boundsRecorded=false, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
@@ -324,27 +324,37 @@ local function saveBounds()
 end
 local function loadBounds()
   local n=#state.nodes
-  if n<2 then return false end
+  state.boundsRecorded=false
+  if n<2 then
+    state.boundsL,state.boundsR={},{}
+    return false
+  end
   if io and io.open then
     local ok,f=pcall(io.open,getBoundsFilePath(),"r")
     if ok and f then
       local success,raw=pcall(function()
-        local c=f:read("*all"); f:close(); return c
+        local value=f:read("*all"); f:close(); return value
       end)
       if success and type(raw)=="string" and raw~="" then
         local L,R={},{}
         local firstLine=string.match(raw,"^([^\r\n]+)")
         local hasHeader=firstLine=="ROUTEPILOT_BOUNDS_V2 RECORDED"
+        local valid=true
         for line in string.gmatch(raw,"[^\r\n]+") do
           if not (hasHeader and line==firstLine) then
             local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-            if ls and rs then
-              L[#L+1]=tonumber(ls) or -1.5
-              R[#R+1]=tonumber(rs) or 1.5
+            local left,right=tonumber(ls),tonumber(rs)
+            if not left or not right or left~=left or right~=right or
+                left==math.huge or right==math.huge or
+                left==-math.huge or right==-math.huge or
+                right<=left or right-left<1.0 or right-left>60.0 then
+              valid=false
+              break
             end
+            L[#L+1],R[#R+1]=left,right
           end
         end
-        if #L==n then
+        if valid and #L==n then
           local legacyRecorded=false
           if not hasHeader then
             local matchesPreset=false
@@ -365,18 +375,16 @@ local function loadBounds()
           state.boundsRecorded=hasHeader or legacyRecorded
           invalidateArrowCornerCache()
           writeLog("BOUNDS_LOADED points=%d recorded=%s",n,tostring(state.boundsRecorded))
-          if RaceController then RaceController.invalidateRoute() end
           return state.boundsRecorded
         end
       end
     end
   end
   state.boundsL,state.boundsR={},{}
-  state.boundsRecorded=false
   invalidateArrowCornerCache()
   local half=WIDTH_PRESETS[state.widthPreset]/2
-  for i=1,n do state.boundsL[i]=-half state.boundsR[i]=half end
-  writeLog("BOUNDS_DEFAULT points=%d",n)
+  for i=1,n do state.boundsL[i],state.boundsR[i]=-half,half end
+  writeLog("BOUNDS_DEFAULT points=%d recorded=false",n)
   return false
 end
 -- Shared forward-facing closure connector: every mode, map and renderer use these nodes.
@@ -1093,16 +1101,35 @@ finishBoundsRecording = function()
   edit.endS=math.max(edit.startS,edit.currentS)
   edit.blendDistance=math.min(WIDTH_BLEND_DISTANCE,
     math.max(0.5,(edit.endS-edit.startS)*0.25))
-  applyBoundsEditRange(edit,1,true)
+  local covered=math.max(0,edit.endS-edit.startS)
+  local fullCoverage=(edit.metrics.loop and
+      covered>=edit.metrics.total*0.92) or
+    (not edit.metrics.loop and edit.startS<=8.0 and
+      edit.endS>=edit.metrics.total-8.0)
+
+  if edit.baseValid then
+    applyBoundsEditRange(edit,1,true)
+    state.boundsRecorded=true
+  else
+    -- The recording pass updates samples as the car moves.
+    -- Do not interpolate a partial pass over untouched fallback widths.
+    state.boundsRecorded=fullCoverage==true
+  end
+
   state.recBounds=false
-  state.boundsRecorded=true
   state.boundsEdit=nil
   state.recBoundsSeg=0
   invalidateDriftPath()
-  saveBounds()
+  if state.boundsRecorded then
+    saveBounds()
+    state.status="Полные границы трассы записаны и сохранены"
+  else
+    state.status="Границы записаны частично — проедь полный круг или весь маршрут"
+  end
   if RaceController then RaceController.invalidateRoute() end
-  state.status="Границы записаны и сохранены"
-  writeLog("BOUNDS_REC_STOP start=%.1f end=%.1f keys=%d auto_saved=true",edit.startS,edit.endS,#edit.keys)
+  writeLog("BOUNDS_REC_STOP start=%.1f end=%.1f coverage=%.1f total=%.1f verified=%d keys=%d",
+    edit.startS,edit.endS,covered,edit.metrics.total,
+    state.boundsRecorded and 1 or 0,#edit.keys)
   flushLog()
 end
 
@@ -1122,6 +1149,7 @@ end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
   stopDriftMode("Drift Mode остановлен: запись границ")
+  if RaceController then RaceController.stop(releaseCar) end
   invalidateDriftPath()
   if #state.nodes<2 then state.status="Сначала запишите линию ИИ"; return end
   local seg,t=findNearestSeg(player.position,1,true,player.look)
@@ -1133,7 +1161,7 @@ local function startBoundsRecording(player)
     baseR[i]=safeNumber(state.boundsR[i],3.5)
   end
   local edit={metrics=metrics,startS=startS,currentS=startS,lastRawS=startS,lastSeg=seg,
-    blendDistance=0.5,baseL=baseL,baseR=baseR,
+    blendDistance=0.5,baseL=baseL,baseR=baseR,baseValid=state.boundsRecorded==true,
     keys={{s=startS,width=WIDTH_PRESETS[state.widthPreset]}}}
   state.boundsEdit=edit
   state.recBounds=true; state.recBoundsSeg=seg
@@ -2536,7 +2564,7 @@ function windowMain(dt)
             if state.recBounds then finishBoundsRecording() end
             state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; RaceController.resetCars(); state.arrowFocusSegment=1
             RaceController.clearPlayerTelemetry(); state.routeGeometry=nil; if RaceController then RaceController.invalidateRoute() end
-            state.boundsL={}; state.boundsR={}
+            state.boundsL={}; state.boundsR={}; state.boundsRecorded=false
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
             state.recordDistance=0.0
             state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
@@ -2612,7 +2640,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; RaceController.resetCars(); state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; RaceController.resetCars(); state.boundsL={}; state.boundsR={}; state.boundsRecorded=false; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
