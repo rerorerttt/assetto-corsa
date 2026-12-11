@@ -552,8 +552,9 @@ function Driver.update(index, car, dt)
   if p.safetySpeed ~= nil then targetSpeed = math.min(targetSpeed, p.safetySpeed) end
   if headingDot < -0.25 and speed > 3.0 then targetSpeed = 0 end
   if car.up and safe(car.up.y, 1) < 0.65 then targetSpeed = 0 end
-  if math.abs(corridorError) > 0.4 then targetSpeed = math.min(targetSpeed, 13.0) end
-  if safe(p.offTrackT) > 0.15 then targetSpeed = math.min(targetSpeed, 12.0) end
+  -- Do not impose a fixed low-speed ceiling for recoverable lateral error.
+  -- The full-width trajectory already plans a boundary-safe return path;
+  -- speed is limited by its curvature/braking envelope and traffic constraints.
   if safeMax and safeMin and safeMax - safeMin < 0.12 then targetSpeed = 0 end
 
   local speedError = targetSpeed - speed
