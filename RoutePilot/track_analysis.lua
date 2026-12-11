@@ -253,9 +253,12 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       local cornerSpeed = clamp(math.sqrt(13.5 / peak), 19.4, 45.0)
       -- Use a conservative nominal deceleration so the visible blue zone
       -- begins before the weaker-braking cars reach their stopping point.
+      -- Cover the full 90 m/s RoutePilot speed envelope (324 km/h).
+      -- A short fixed cap would colour too little road blue and start
+      -- braking too late for high-speed cars.
       local brakeDistance = clamp(
-        (55.0 * 55.0 - cornerSpeed * cornerSpeed) / (2.0 * 6.0),
-        35.0, 225.0)
+        (90.0 * 90.0 - cornerSpeed * cornerSpeed) / (2.0 * 6.0),
+        35.0, 650.0)
 
       for index = 1, count do
         if sectionId[index] == section.id then
