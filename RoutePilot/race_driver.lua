@@ -3,7 +3,7 @@
 -- No force/position/velocity writes: AC keeps its engine, gearbox, tyres and
 -- steering physics; only the SDK control override is written here.
 -- Vehicle dimensions and kinematics are read from ac.StateCar.
--- Control fields are returned by ac.overrideCarControls.
+-- Control fields are returned by ac.overrideCarControls (ac.CarControlsInput).
 -- steering physics. RoutePilot supplies only steering, throttle and brake.
 
 local Driver = {}
