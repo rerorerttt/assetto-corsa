@@ -53,7 +53,7 @@ jobs:
           grep -Fq 'VehicleModel.new' RoutePilot/race_driver.lua
           grep -Fq 'Traffic.prepare' RoutePilot/race_driver.lua
           grep -Fq 'boundsRecorded=state.boundsRecorded==true' RoutePilot/RoutePilot.lua
-          grep -Fq 'runtime.boundsRecorded = context.boundsRecorded == true' RoutePilot/race_controller.lua
+          grep -Fq 'runtime.boundsRecorded = nextBoundsRecorded' RoutePilot/race_controller.lua
           grep -Fq 'state.boundsRecorded ~= true' RoutePilot/race_driver.lua
           grep -Fq 'ROUTEPILOT_BOUNDS_V2 RECORDED' RoutePilot/RoutePilot.lua
           ! grep -Eq 'physics\.(addForce|setCarPosition|setCarVelocity|setAICarPosition)' RoutePilot/race_driver.lua
