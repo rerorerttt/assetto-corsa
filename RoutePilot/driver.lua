@@ -280,7 +280,7 @@ local function planTargetSpeed(p,speed)
   -- uses the full road width to reduce that curvature.
   local curvatureGate=math.max(CFG.CURVE_MIN,0.012)
   local lateralLimit=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.95
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local currentCorner=false
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -315,7 +315,7 @@ local function planTargetSpeed(p,speed)
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       -- Speed is planned before the corner. Once committed, the controller
       -- coasts/lifts instead of using service brakes mid-corner.
-      local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
+      local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.10)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
       if safeSpeed<target then
@@ -331,7 +331,7 @@ local function planTargetSpeed(p,speed)
   local currentSample=Geometry.sample(route,p.routeProgress)
   local currentK=math.abs(safeNumber(currentSample and currentSample.k))
   p.cornerCommitted=currentCorner or
-    (p.cornerCommitted==true and currentK>0.0048)
+    (p.cornerCommitted==true and currentK>0.0090)
   if p.cornerCapSpeed~=nil and
       p.cornerCapSpeed<=safeNumber(p.corridorCapSpeed,math.huge) then
     p.speedLimitReason="CORNER_CAP"
@@ -1821,9 +1821,19 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   -- Do not use a weak proportional pedal command on open track. Once the
   -- planned speed is meaningfully above current speed, request full engine
   -- torque; taper only in the final 0.25 m/s before the target.
-  local gas=error>0.25 and
-    clamp(0.75+error*0.25,0.75,CFG.MAX_GAS) or
-    clamp(error*3.0,0,0.75)
+  -- On the approach and on straights, never coast while the speed plan
+  -- still permits acceleration: keep full throttle until the braking limit
+  -- is actually reached. During a committed corner, retain the speed-cap
+  -- controller; as soon as curvature releases the commitment, power is
+  -- restored in this same update, without waiting for a speed-error margin.
+  local gas
+  if error>=0 and not p.cornerCommitted then
+    gas=CFG.MAX_GAS
+  elseif error>0.25 then
+    gas=clamp(0.75+error*0.25,0.75,CFG.MAX_GAS)
+  else
+    gas=clamp(error*3.0,0,0.75)
+  end
   p.gasDemand=gas
   p.allowServiceBrake=allowServiceBrake==true
   -- A committed corner is negotiated with lift/coast and available grip.
