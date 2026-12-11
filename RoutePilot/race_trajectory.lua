@@ -269,9 +269,13 @@ local function interpolatePlan(samples, distanceAhead)
   local a, b = samples[i], samples[i + 1]
   local span = math.max(1e-6, b.d - a.d)
   local t = clamp((d - a.d) / span, 0, 1)
+  local aTx = safe(a.tx, safe(a.sample and a.sample.tx))
+  local aTz = safe(a.tz, safe(a.sample and a.sample.tz, 1))
+  local bTx = safe(b.tx, safe(b.sample and b.sample.tx, aTx))
+  local bTz = safe(b.tz, safe(b.sample and b.sample.tz, aTz))
   local tx, tz = normalize(
-    a.tx + (b.tx - a.tx) * t,
-    a.tz + (b.tz - a.tz) * t)
+    aTx + (bTx - aTx) * t,
+    aTz + (bTz - aTz) * t)
   local result = {}
   for _, key in ipairs({"x", "z", "offset", "curvature", "speed",
       "safeMin", "safeMax", "baseOffset"}) do
@@ -406,8 +410,9 @@ function Planner.shift(plan, distanceAdvanced)
 
   local samples = {{
     d = 0, s = routeSample.s, sample = routeSample,
-    x = first.x, z = first.z, offset = first.baseOffset,
-    baseOffset = first.baseOffset,
+    x = first.x, z = first.z, tx = first.tx, tz = first.tz,
+    offset = first.baseOffset, curvature = first.curvature,
+    speed = first.speed, baseOffset = first.baseOffset,
     safeMin = first.safeMin, safeMax = first.safeMax, fits = true
   }}
   for i = 1, #plan.samples do
@@ -415,8 +420,9 @@ function Planner.shift(plan, distanceAdvanced)
     if source.d > advance + 0.05 then
       samples[#samples + 1] = {
         d = source.d - advance, s = source.s, sample = source.sample,
-        x = source.x, z = source.z, offset = source.baseOffset,
-        baseOffset = source.baseOffset,
+        x = source.x, z = source.z, tx = source.tx, tz = source.tz,
+        offset = source.baseOffset, curvature = source.curvature,
+        speed = source.speed, baseOffset = source.baseOffset,
         safeMin = source.safeMin, safeMax = source.safeMax,
         fits = source.fits
       }

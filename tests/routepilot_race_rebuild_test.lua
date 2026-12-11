@@ -83,6 +83,16 @@ end
 -- missing from the base optimizer result. Exercise that exact path.
 local shifted, shiftError = Trajectory.shift(plan, 12.0)
 assert(shifted, "trajectory shift failed: " .. tostring(shiftError))
+local shiftedProbe = assert(Trajectory.sample(shifted, 5.0),
+  "shifted plan could not interpolate its first segment")
+assertNumber(shiftedProbe.tx, "shifted plan tangent X")
+assertNumber(shiftedProbe.tz, "shifted plan tangent Z")
+assertNumber(assert(Trajectory.baseOffsetAt(shifted, 5.0)),
+  "shifted plan base offset")
+local shiftedMin, shiftedMax = Trajectory.safeBoundsAt(shifted, 5.0)
+assertNumber(shiftedMin, "shifted plan safe minimum")
+assertNumber(shiftedMax, "shifted plan safe maximum")
+
 local rebuilt = assert(Trajectory.rebuildPath(shifted, model, 40),
   "shifted trajectory rebuild failed")
 local sample = assert(Trajectory.sample(rebuilt, 0), "rebuilt plan sample missing")
