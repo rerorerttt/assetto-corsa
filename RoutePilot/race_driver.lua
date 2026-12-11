@@ -1,6 +1,7 @@
 -- RoutePilot/race_driver.lua — 2.0 clean-sheet Race controller
 -- Race mode rebuilt around one route-frame controller.
 -- No force/position/velocity writes: AC keeps its engine, gearbox, tyres and
+-- steering physics; only the documented control override is written here.
 -- steering physics. RoutePilot supplies only steering, throttle and brake.
 
 local Driver = {}
