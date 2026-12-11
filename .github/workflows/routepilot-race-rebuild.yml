@@ -29,7 +29,7 @@ jobs:
                'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
       - name: Verify install package contents
         run: |
-          unzip -l RoutePilot-2.0-Race-Rebuild-From-1.38.zip > /tmp/routepilot-package-files.txt
+          unzip -l RoutePilot-2.1-Track-Segments.zip > /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/Tracks/line_' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/driver.lua' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/race_controller.lua' /tmp/routepilot-package-files.txt
@@ -38,5 +38,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: RoutePilot-2.1-Track-Segments
-          path: RoutePilot-2.0-Race-Rebuild-From-1.38.zip
+          path: RoutePilot-2.1-Track-Segments.zip
           if-no-files-found: error
