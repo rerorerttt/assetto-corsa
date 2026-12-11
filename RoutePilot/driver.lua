@@ -283,9 +283,10 @@ local function attachVehicleLearning(p, car, carIndex)
     local accelSamples=0
     for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples and p.accelBandSamples[i]) end
     p.learningAttachRetryTimer=0
-    H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f attempts=%d",
+    H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d write=%s accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f attempts=%d",
       carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
       tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
+      p.learningReadOnly and "DISABLED" or "ENABLED",
       math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
       math.floor(safeNumber(p.steerResponseSamples)),
       math.floor(safeNumber(p.lateralGripSamples)),
