@@ -21,7 +21,8 @@ jobs:
       - name: Assemble installable package
         run: |
           zip -r RoutePilot-2.0-Race-Rebuild-From-1.38.zip RoutePilot \
-            -x 'RoutePilot/*.txt' 'RoutePilot/*.txt.bak' 'RoutePilot/DEVELOPMENT_STATUS.md' \
+            -x 'RoutePilot/routepilot_trace.txt' 'RoutePilot/routepilot_trace.txt.bak' \
+               'RoutePilot/race_perf_probe.txt' 'RoutePilot/DEVELOPMENT_STATUS.md' \
                'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
       - uses: actions/upload-artifact@v4
         with:
