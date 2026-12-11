@@ -68,10 +68,12 @@ local RACE_PACE = {
   SLIP_GRIP_CONFIRM_TIME = 0.25,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
   -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.35,
-  TC_SLIP_FULL = 1.00,
-  TC_MAX_CUT = 0.28,
-  TC_RECOVERY_RATE = 6.00,
+  -- Longitudinal wheelspin is a traction fault even when the chassis is
+  -- perfectly straight. Start cutting early and recover torque progressively.
+  TC_SLIP_START = 0.18,
+  TC_SLIP_FULL = 0.60,
+  TC_MAX_CUT = 0.72,
+  TC_RECOVERY_RATE = 2.50,
   TC_CORNER_CUT = 0.0,
 }
 
@@ -1222,39 +1224,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
   local wheelspinStart=clamp(
     safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
-  -- Learn how much driven-wheel slip this particular vehicle can sustain.
-  -- Clean, stable acceleration raises the tolerated window; slip combined
-  -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
-  if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
-      bodySlipRisk<0.12 and yawRisk<0.25 then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
-  elseif wheelSlipNow>wheelspinStart and
-      (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
-  end
+  -- Do not learn a higher "safe" slip threshold from sustained wheelspin:
+  -- that feedback loop previously taught the controller to accept spinning.
+  -- Keep the longitudinal threshold fixed and independent of lateral yaw/slip.
+  wheelspinStart=RACE_PACE.TC_SLIP_START
   p.wheelspinSlipStart=wheelspinStart
-  if VehicleLearning and p.learningStore and
-      math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
-        RACE_PACE.TC_SLIP_START))>=0.015 then
-    local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
-    if saved then
-      p.wheelspinSlipPersisted=wheelspinStart
-      p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
-      VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
-      if H and H.log then
-        H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
-      end
-    end
-  end
   local wheelSlipAmount=clamp(
     (wheelSlipNow-wheelspinStart)/
       math.max(0.01,RACE_PACE.TC_SLIP_FULL-wheelspinStart),0,1)
-  p.wheelspinRisk=clamp(wheelSlipAmount*
-    math.max(rearDominance,bodySlipRisk,yawRisk),0,1)
+  p.wheelspinRisk=wheelSlipAmount
   local wheelspinState=wheelSlipAmount<0.05 and "NONE" or
     (p.wheelspinRisk<0.25 and "MANAGEABLE" or "UNSTABLE")
   if wheelspinState~=p.wheelspinState then
@@ -2713,19 +2691,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local brake=clamp(
     brakeError*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
-  -- Let the tyres use a wider traction window before intervening. The old
-  -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
+  -- Longitudinal wheelspin is measured directly at the driven axle. It
+  -- must reduce engine torque even on a straight with zero yaw/side slip.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+  local slipStart=RACE_PACE.TC_SLIP_START
   local slipAmount=clamp((slip-slipStart)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-slipStart),0,1)
-  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
-  -- when the car is tracking cleanly; apply the full traction cut only when
-  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
-  local instabilityAuthority=0.25+
-    0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
-  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
+  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
