@@ -881,6 +881,12 @@ local function planTargetSpeed(p,speed)
   local horizon=math.max(CFG.PLAN_HORIZON,
     currentSpeed*currentSpeed/(2*brakeAccel)+currentSpeed*1.5+35.0)
   local distance=0
+  -- The complete-lap profile already contains the braking envelope for this
+  -- exact path. Do not apply a second, more conservative curvature pass to it;
+  -- only evaluate a distinct temporary traffic path (or the spline fallback).
+  local duplicateRacePlan=p.racingPlan~=nil and
+    pacePlan~=nil and p.racingPlan==pacePlan
+  if not duplicateRacePlan then
   while distance<=horizon do
     local planAdvance=p.racingPlanGlobal and p.routeProgress or
       (p.racingPlanStartProgress and
@@ -925,6 +931,7 @@ local function planTargetSpeed(p,speed)
     end
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
+  end
   end
   return math.max(0,target)
 end
