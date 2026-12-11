@@ -21,6 +21,7 @@ local Application = {}
 
 local ModeRuntime = require("mode_runtime")
 local RaceRuntimeState = require("race_runtime_state")
+local RaceRuntime = require("race_runtime")
 local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okDriver, Driver = pcall(require, "driver")
@@ -106,11 +107,10 @@ local state = {
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
-  spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
-  spawnHints={}, nodes={}, status="Готов", logAccum=0, loaded=false,
+  nodes={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
   logsEnabled=uiPreferences.logsEnabled==true,
-  activeTrackTag=nil, endTeleportCooldown={},
+  activeTrackTag=nil,
   arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
@@ -395,7 +395,7 @@ local function closeLoopGap()
     count,#nodes-count,gap,steps)
   raceState.routeGeometry=nil
   raceState.routeMetricCount=nil
-  state.endRouteMetrics=nil
+  raceState.endRouteMetrics=nil
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   return true
 end
@@ -410,7 +410,7 @@ local function restoreLoopSource()
   state.loopClosureOriginalCount=nil
   raceState.routeGeometry=nil
   raceState.routeMetricCount=nil
-  state.endRouteMetrics=nil
+  raceState.endRouteMetrics=nil
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   return true
 end
@@ -467,10 +467,10 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; raceState.p={}; state.spawnHints={}; raceState.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
-    state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
-    if not state.spawnPerformed then
-      state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; raceState.p={}; raceState.spawnHints={}; raceState.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    raceState.endRouteMetrics=nil; raceState.endRouteMetricCount=nil; raceState.endTeleportCooldown={}
+    if not raceState.spawnPerformed then
+      raceState.spawnDone=false; raceState.spawnWait=0; raceState.spawnStable=0; raceState.spawnLastRoster=""
     end
     state.status=string.format("Загружено: %d точек",#loaded)
     writeLog("LOAD_ROUTE points=%d track=%s",#loaded,getTrackTag())
@@ -733,296 +733,6 @@ end
 -- On an open route, reaching the final segment wraps the AI to a clear
 -- point near the beginning, preserving the recorded forward direction.
 -- This is shared by normal driving and Drift Mode.
-local function tryEndTeleport(sim,dt)
-  if modeRuntime:isActive("Armageddon") or state.loopRoute or not state.loaded or #state.nodes<2 or
-     type(physics)~="table" or type(physics.setAICarPosition)~="function" then return end
-  state.endTeleportCooldown=state.endTeleportCooldown or {}
-  local metrics=state.endRouteMetrics
-  if not metrics or state.endRouteMetricCount~=#state.nodes or
-     state.endRouteMetricLoop~=state.loopRoute then
-    metrics=buildSpawnRouteMetrics()
-    state.endRouteMetrics=metrics
-    state.endRouteMetricCount=#state.nodes
-    state.endRouteMetricLoop=state.loopRoute
-  end
-  if not metrics or metrics.loop or metrics.length<25 then return end
-  local last=state.nodes[#state.nodes]
-  local before=state.nodes[#state.nodes-1]
-  local tx,tz=normalize2(last.x-before.x,last.z-before.z)
-  for carIndex=0,sim.carsCount-1 do
-    local car=ac.getCar(carIndex)
-    if car and car.isActive and car.isAIControlled then
-      local cooldown=math.max(0,(state.endTeleportCooldown[carIndex] or 0)-dt)
-      state.endTeleportCooldown[carIndex]=cooldown
-      if cooldown<=0 then
-        local vx,vz=last.x-before.x,last.z-before.z
-        local lenSq=vx*vx+vz*vz
-        local t=0
-        if lenSq>0.0001 then
-          t=clamp(((car.position.x-before.x)*vx+(car.position.z-before.z)*vz)/lenSq,0,1)
-        end
-        local px,pz=before.x+vx*t,before.z+vz*t
-        local dx,dz=car.position.x-px,car.position.z-pz
-        local endDistance=math.sqrt(dx*dx+dz*dz)
-        local hx,hz=normalize2(car.look.x,car.look.z)
-        local heading=hx*tx+hz*tz
-        if t>=0.88 and endDistance<=8.0 and heading>=0.15 then
-          local moved=false
-          for routeDistance=12,96,6 do
-            local position,direction,routeSegment,routeParameter=sampleSpawnRoute(metrics,routeDistance)
-            if position and direction and routeSegment and routeParameter and
-                spotIsClear(position,carIndex) then
-              local safePos=vec3(position.x,position.y+0.15,position.z)
-              local ok,result=pcall(physics.setAICarPosition,carIndex,safePos,
-                vec3(-direction.x,0,-direction.z))
-              if ok and result~=false then
-                -- Endpoint wrapping is Race-owned; seed only Race projection state.
-                state.spawnHints=state.spawnHints or {}
-                state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
-                raceState.p[carIndex]=nil
-                state.endTeleportCooldown[carIndex]=3.0
-                state.rescueWatch=state.rescueWatch or {}
-                state.rescueWatch[carIndex]={cooldown=2.0}
-                writeLog("END_WRAP_TELEPORT id=%d route_distance=%.1f direction=RECORDED_FORWARD pos=(%.2f,%.2f,%.2f)",
-                  carIndex,routeDistance,safePos.x,safePos.y,safePos.z)
-                moved=true
-                break
-              end
-            end
-          end
-          if not moved then state.endTeleportCooldown[carIndex]=0.5 end
-        end
-      end
-    end
-  end
-end
--- Spawn teleport runs when the roster is stable; it NEVER blocks driving.
-local function trySpawnTeleport(sim,dt)
-  if state.spawnDone then return end
-  if not state.loaded or state.recLine or #state.nodes<2 then return end
-  state.spawnWait=state.spawnWait+dt
-  local aiCars={}
-  for i=1,sim.carsCount-1 do
-    local car=ac.getCar(i)
-    if car and car.isActive and car.isAIControlled then aiCars[#aiCars+1]=i end
-  end
-  local roster=table.concat(aiCars,",")
-  if #aiCars==0 then
-    if state.spawnWait>=CFG.SPAWN_WAIT_TIMEOUT then
-      state.spawnDone=true
-    end
-    return
-  end
-  if roster~=state.spawnLastRoster then
-    state.spawnLastRoster=roster
-    state.spawnStable=0
-    return
-  end
-  state.spawnStable=state.spawnStable+dt
-  if state.spawnStable<CFG.SPAWN_STABLE_TIME then return end
-  -- teleport (in parallel with driving; adopted cars keep their personality)
-  if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
-    state.spawnDone=true; return
-  end
-  local metrics=buildSpawnRouteMetrics()
-  if not metrics then state.spawnDone=true; return end
-  local count=#aiCars
-  local gap=math.min(CFG.SPAWN_GAP,metrics.length/(count+1))
-  if gap<CFG.SPAWN_MIN_GAP then state.spawnDone=true; return end
-  local startDistance=0
-  if metrics.loop then
-    local player=ac.getCar(0)
-    if player then
-      local routeDistance,routeError=findRouteDistanceAtPosition(
-        player.position,metrics,player.look)
-      startDistance=routeDistance+gap
-      writeLog("SPAWN_REFERENCE route=%.1f error=%.2f heading=(%.3f,%.3f)",
-        routeDistance,routeError,player.look.x,player.look.z)
-    else startDistance=gap end
-  end
-  local moved,failed=0,0
-  for order=1,count do
-    local carIndex=aiCars[order]
-    local position,direction,routeSegment,routeParameter=
-      sampleSpawnRoute(metrics,startDistance+(order-1)*gap)
-    if position and direction then
-      -- Keep the previously user-verified orientation. The SDK documents
-      -- an explicit direction vector but does not define its sign convention.
-      local ok,result=pcall(physics.setAICarPosition,carIndex,
-        position,vec3(-direction.x,-direction.y,-direction.z))
-      if ok and result~=false then
-        moved=moved+1
-        raceState.p[carIndex]=nil
-        state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
-        writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f",
-          carIndex,position.x,position.y,position.z,direction.x,direction.z,
-          routeSegment,routeParameter)
-      else failed=failed+1 end
-    else failed=failed+1 end
-  end
-  state.spawnDone=true
-  writeLog("SPAWN_FINISH moved=%d failed=%d gap=%.2f",moved,failed,gap)
-  flushLog()
-end
-local function walkLineSigned(startSeg,startT,distance,sign)
-  local segs=segmentCount()
-  if segs<1 then return nil end
-  local seg=startSeg
-  local t=startT
-  local remaining=distance
-  for _=1,segs+2 do
-    local a=state.nodes[seg]
-    local b=segEnd(seg)
-    local length=flatDist(a,b)
-    if length>=0.0001 then
-      local room=sign>=0 and length*(1-t) or length*t
-      if room>=remaining then
-        local nt=(length*t+sign*remaining)/length
-        return vec3(lerp(a.x,b.x,nt),lerp(a.y,b.y,nt),lerp(a.z,b.z,nt)),seg,nt
-      end
-      remaining=remaining-room
-      if sign>=0 then
-        if state.loopRoute then seg=(seg%segs)+1
-        elseif seg<segs then seg=seg+1 else return nil end
-        t=0
-      else
-        if state.loopRoute then seg=((seg-2)%segs)+1
-        elseif seg>1 then seg=seg-1 else return nil end
-        t=1
-      end
-    else
-      if sign>=0 then
-        if state.loopRoute then seg=(seg%segs)+1
-        elseif seg<segs then seg=seg+1 else return nil end
-        t=0
-      else
-        if state.loopRoute then seg=((seg-2)%segs)+1
-        elseif seg>1 then seg=seg-1 else return nil end
-        t=1
-      end
-    end
-  end
-  return nil
-end
-local function teleportHome(carIndex,car)
-  if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
-    writeLog("RESCUE_FAILED id=%d reason=no_teleport_api",carIndex)
-    return false
-  end
-  if #state.nodes<2 or not car or not car.position then return false end
-
-  -- Recovery direction is fixed by Race's recorded line order.
-  local driverState=raceState.p and raceState.p[carIndex]
-  local hintSeg=driverState and driverState.segIdx or 1
-  local allowGlobal=not (driverState and driverState.routeLocked and driverState.segIdx)
-  local seg,t,routeError=findNearestSeg(car.position,hintSeg,allowGlobal,nil)
-  if not allowGlobal and routeError>15.0 then
-    seg,t,routeError=findNearestSeg(car.position,hintSeg,true,nil)
-  end
-  local sign=1
-  if routeError>250 then
-    writeLog("RESCUE_FAILED id=%d reason=route_too_far error=%.1f",carIndex,routeError)
-    return false
-  end
-
-  -- Never search backward along the recorded line. Candidate points are
-  -- sampled strictly in increasing route-node order, beyond the obstruction.
-  for distance=20,320,10 do
-    local pos,sampleSeg,sampleT=walkLineSigned(seg,t,distance,sign)
-    if pos then
-      local nextPos=walkLineSigned(sampleSeg,sampleT,3.0,sign)
-      if nextPos then
-        local dx,dz=normalize2(nextPos.x-pos.x,nextPos.z-pos.z)
-        local safePos=vec3(pos.x,pos.y+0.15,pos.z)
-        if spotIsClear(safePos,carIndex) then
-          local ok,result=pcall(physics.setAICarPosition,carIndex,
-            safePos,vec3(-dx,0,-dz))
-          if ok and result~=false then
-            -- Preserve Race's forward route location through reacquisition.
-            state.spawnHints=state.spawnHints or {}
-            state.spawnHints[carIndex]={segment=sampleSeg,parameter=sampleT}
-            raceState.p[carIndex]=nil
-            state.rescueWatch=state.rescueWatch or {}
-            state.rescueWatch[carIndex]={cooldown=3.0}
-            writeLog("RESCUE_FORWARD id=%d distance=%.1f route_error=%.1f direction=RECORDED_LINE_FORWARD sign=%d pos=(%.2f,%.2f,%.2f)",
-              carIndex,distance,routeError,sign,safePos.x,safePos.y,safePos.z)
-            flushLog()
-            return true
-          end
-          writeLog("RESCUE_FORWARD_FAILED id=%d distance=%.1f error=%s",
-            carIndex,distance,tostring(result))
-        end
-      end
-    end
-  end
-  writeLog("RESCUE_FAILED id=%d reason=no_clear_forward_point route_error=%.1f",
-    carIndex,routeError)
-  flushLog()
-  return false
-end
-
-local function updateRescueWatchdog(carIndex,car,dt)
-  if not car or not car.isActive or not car.isAIControlled then
-    if state.rescueWatch then state.rescueWatch[carIndex]=nil end
-    return false
-  end
-  state.rescueWatch=state.rescueWatch or {}
-  local w=state.rescueWatch[carIndex]
-  if not w then
-    w={rolloverT=0,gasStallT=0,lastPosition=vec3(car.position.x,car.position.y,car.position.z),progressPositionX=car.position.x,progressPositionZ=car.position.z,progressCheckT=0,cooldown=0}
-    state.rescueWatch[carIndex]=w
-  end
-  w.cooldown=math.max(0,(w.cooldown or 0)-dt)
-  if w.cooldown>0 then
-    w.lastPosition=vec3(car.position.x,car.position.y,car.position.z)
-    w.gasStallT=0
-    w.rolloverT=0
-    return false
-  end
-
-  local upY=car.up and safeNumber(car.up.y,1) or 1
-  if upY<0.55 then w.rolloverT=w.rolloverT+dt else w.rolloverT=0 end
-
-  local gas=safeNumber(car.gas)
-  local speed=math.abs(safeNumber(car.speedMs))
-  local p=raceState.p and raceState.p[carIndex]
-  local trafficWaiting=p and
-    (safeNumber(p.emergencyBlockedT)>0 or p.trafficAction=="EMERGENCY_WAIT")
-  w.progressCheckT=safeNumber(w.progressCheckT)+dt
-  if w.progressCheckT>=1.0 then
-    local px=car.position.x-safeNumber(w.progressPositionX,car.position.x)
-    local pz=car.position.z-safeNumber(w.progressPositionZ,car.position.z)
-    local progress=math.sqrt(px*px+pz*pz)
-    if not trafficWaiting and gas>=0.55 and progress<0.5 then
-      w.gasStallT=w.gasStallT+w.progressCheckT
-    else
-      w.gasStallT=0
-    end
-    w.progressPositionX=car.position.x
-    w.progressPositionZ=car.position.z
-    w.progressCheckT=0
-  end
-  w.lastPosition=vec3(car.position.x,car.position.y,car.position.z)
-
-  local offTrackT=safeNumber(p and p.offTrackT)
-  local reason=nil
-  if w.rolloverT>=10.0 then reason="rollover_10s"
-  elseif offTrackT>=10.0 then reason="offtrack_10s"
-  elseif w.gasStallT>=10.0 then reason="gas_no_progress_10s" end
-  w.retryT=math.max(0,safeNumber(w.retryT)-dt)
-  if reason and w.retryT<=0 then
-    local rescued=teleportHome(carIndex,car)
-    writeLog("RESCUE_WATCHDOG id=%d reason=%s success=%s rollover=%.1f offtrack=%.1f gas_stall=%.1f speed=%.2f gas=%.2f",
-      carIndex,reason,tostring(rescued),w.rolloverT,offTrackT,w.gasStallT,speed,gas)
-    if rescued then
-      state.rescueWatch[carIndex]={cooldown=3.0}
-      return true
-    end
-    -- Keep the fault timers, but retry the forward-point scan only every two seconds.
-    w.retryT=2.0
-  end
-  return false
-end
 local WIDTH_BLEND_DISTANCE = 4.0
 local function buildBoundsMetrics()
   local n=#state.nodes
@@ -1216,11 +926,19 @@ local function releaseCar(carIndex)
   end
   raceState.p[carIndex]=nil
 end
+RaceRuntime.setup({
+  appState=state, runtimeState=raceState, CFG=CFG,
+  clamp=clamp, lerp=lerp, flatDist=flatDist, normalize2=normalize2,
+  safeNumber=safeNumber, segmentCount=segmentCount, segEnd=segEnd,
+  findNearestSeg=findNearestSeg, buildSpawnRouteMetrics=buildSpawnRouteMetrics,
+  sampleSpawnRoute=sampleSpawnRoute, spotIsClear=spotIsClear,
+  log=writeLog, flushLog=flushLog,
+})
 local driverReady=false
 local function ensureDriver()
   raceState.nodes = state.nodes
   raceState.loopRoute = state.loopRoute
-  raceState.spawnHints = state.spawnHints
+  raceState.spawnHints = raceState.spawnHints
   raceState.logsEnabled = state.logsEnabled
   raceState.steeringDiagnostics = state.steeringDiagnostics
   raceState.followGap = state.followGap
@@ -1230,7 +948,7 @@ local function ensureDriver()
     segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
     findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
     getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
-    teleportHome=teleportHome, log=writeLog,
+    teleportHome=RaceRuntime.teleportHome, log=writeLog,
   })
   driverReady=true
   return true
@@ -1251,7 +969,7 @@ function Application.update(dt)
       state.activeTrackTag=currentTrackTag
       loadLoopPreference(currentTrackTag)
       raceState.p={}; raceState.routeGeometry=nil; raceState.routeMetricCount=nil
-      state.endRouteMetrics=nil; state.endRouteMetricCount=nil
+      raceState.endRouteMetrics=nil; raceState.endRouteMetricCount=nil
       state.loaded=false
       loadLine()
       loadBounds()
@@ -1263,8 +981,8 @@ function Application.update(dt)
     -- use their own recovery controllers and must never receive Race teleports.
     if state.enabled and state.loaded and #state.nodes>=2 and
         not modeRuntime:isActive("Drift") and not modeRuntime:isActive("Armageddon") then
-      trySpawnTeleport(sim,dt)
-      tryEndTeleport(sim,dt)
+      RaceRuntime.trySpawnTeleport(sim,dt)
+      RaceRuntime.tryEndTeleport(sim,dt)
     end
     -- Ctrl+8 switches the player car into Assetto Corsa's native AI state.
     -- RoutePilot adopts car 0 only in that state and runs the same route,
@@ -1348,7 +1066,7 @@ function Application.update(dt)
         for _,i in ipairs(driveOrder) do
           local car=ac.getCar(i)
           if car and car.isActive and car.isAIControlled then
-            local rescued=updateRescueWatchdog(i,car,dt)
+            local rescued=RaceRuntime.updateRescueWatchdog(i,car,dt)
             if not rescued then
               local okc,erc=pcall(Driver.update,i,car,dt)
               if not okc then
@@ -2527,8 +2245,8 @@ function Application.windowMain(dt)
           end
           raceState.p={}; raceState.routeGeometry=nil; raceState.routeMetricCount=nil
           state.arrowRouteMetrics=nil; state.arrowProgress=nil
-          state.endRouteMetrics=nil; state.endRouteMetricCount=nil
-          state.endTeleportCooldown={}
+          raceState.endRouteMetrics=nil; raceState.endRouteMetricCount=nil
+          raceState.endTeleportCooldown={}
           saveLoopPreference()
         end
 

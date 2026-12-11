@@ -1,0 +1,317 @@
+-- Race-only spawn and recovery lifecycle.
+-- This module owns its watchdog/spawn timers and controller re-anchoring.
+local RaceRuntime = {}
+local state, runtime, CFG
+local clamp, lerp, flatDist, normalize2, safeNumber
+local segmentCount, segEnd, findNearestSeg
+local buildSpawnRouteMetrics, sampleSpawnRoute, spotIsClear
+local writeLog, flushLog
+
+function RaceRuntime.setup(ctx)
+  assert(type(ctx) == "table" and ctx.appState and ctx.runtimeState and ctx.CFG,
+    "RaceRuntime.setup requires appState, runtimeState and CFG")
+  state, runtime, CFG = ctx.appState, ctx.runtimeState, ctx.CFG
+  clamp, lerp, flatDist = ctx.clamp, ctx.lerp, ctx.flatDist
+  normalize2, safeNumber = ctx.normalize2, ctx.safeNumber
+  segmentCount, segEnd, findNearestSeg = ctx.segmentCount, ctx.segEnd, ctx.findNearestSeg
+  buildSpawnRouteMetrics, sampleSpawnRoute, spotIsClear =
+    ctx.buildSpawnRouteMetrics, ctx.sampleSpawnRoute, ctx.spotIsClear
+  writeLog, flushLog = ctx.log, ctx.flushLog
+end
+
+local function tryEndTeleport(sim,dt)
+  if state.loopRoute or not state.loaded or #state.nodes<2 or
+     type(physics)~="table" or type(physics.setAICarPosition)~="function" then return end
+  runtime.endTeleportCooldown=runtime.endTeleportCooldown or {}
+  local metrics=runtime.endRouteMetrics
+  if not metrics or runtime.endRouteMetricCount~=#state.nodes or
+     runtime.endRouteMetricLoop~=state.loopRoute then
+    metrics=buildSpawnRouteMetrics()
+    runtime.endRouteMetrics=metrics
+    runtime.endRouteMetricCount=#state.nodes
+    runtime.endRouteMetricLoop=state.loopRoute
+  end
+  if not metrics or metrics.loop or metrics.length<25 then return end
+  local last=state.nodes[#state.nodes]
+  local before=state.nodes[#state.nodes-1]
+  local tx,tz=normalize2(last.x-before.x,last.z-before.z)
+  for carIndex=0,sim.carsCount-1 do
+    local car=ac.getCar(carIndex)
+    if car and car.isActive and car.isAIControlled then
+      local cooldown=math.max(0,(runtime.endTeleportCooldown[carIndex] or 0)-dt)
+      runtime.endTeleportCooldown[carIndex]=cooldown
+      if cooldown<=0 then
+        local vx,vz=last.x-before.x,last.z-before.z
+        local lenSq=vx*vx+vz*vz
+        local t=0
+        if lenSq>0.0001 then
+          t=clamp(((car.position.x-before.x)*vx+(car.position.z-before.z)*vz)/lenSq,0,1)
+        end
+        local px,pz=before.x+vx*t,before.z+vz*t
+        local dx,dz=car.position.x-px,car.position.z-pz
+        local endDistance=math.sqrt(dx*dx+dz*dz)
+        local hx,hz=normalize2(car.look.x,car.look.z)
+        local heading=hx*tx+hz*tz
+        if t>=0.88 and endDistance<=8.0 and heading>=0.15 then
+          local moved=false
+          for routeDistance=12,96,6 do
+            local position,direction,routeSegment,routeParameter=sampleSpawnRoute(metrics,routeDistance)
+            if position and direction and routeSegment and routeParameter and
+                spotIsClear(position,carIndex) then
+              local safePos=vec3(position.x,position.y+0.15,position.z)
+              local ok,result=pcall(physics.setAICarPosition,carIndex,safePos,
+                vec3(-direction.x,0,-direction.z))
+              if ok and result~=false then
+                -- Endpoint wrapping is Race-owned; seed only Race projection state.
+                runtime.spawnHints=runtime.spawnHints or {}
+                runtime.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
+                runtime.p[carIndex]=nil
+                runtime.endTeleportCooldown[carIndex]=3.0
+                runtime.rescueWatch=runtime.rescueWatch or {}
+                runtime.rescueWatch[carIndex]={cooldown=2.0}
+                writeLog("END_WRAP_TELEPORT id=%d route_distance=%.1f direction=RECORDED_FORWARD pos=(%.2f,%.2f,%.2f)",
+                  carIndex,routeDistance,safePos.x,safePos.y,safePos.z)
+                moved=true
+                break
+              end
+            end
+          end
+          if not moved then runtime.endTeleportCooldown[carIndex]=0.5 end
+        end
+      end
+    end
+  end
+end
+-- Spawn teleport runs when the roster is stable; it NEVER blocks driving.
+local function trySpawnTeleport(sim,dt)
+  if runtime.spawnDone then return end
+  if not state.loaded or state.recLine or #state.nodes<2 then return end
+  runtime.spawnWait=runtime.spawnWait+dt
+  local aiCars={}
+  for i=1,sim.carsCount-1 do
+    local car=ac.getCar(i)
+    if car and car.isActive and car.isAIControlled then aiCars[#aiCars+1]=i end
+  end
+  local roster=table.concat(aiCars,",")
+  if #aiCars==0 then
+    if runtime.spawnWait>=CFG.SPAWN_WAIT_TIMEOUT then
+      runtime.spawnDone=true
+    end
+    return
+  end
+  if roster~=runtime.spawnLastRoster then
+    runtime.spawnLastRoster=roster
+    runtime.spawnStable=0
+    return
+  end
+  runtime.spawnStable=runtime.spawnStable+dt
+  if runtime.spawnStable<CFG.SPAWN_STABLE_TIME then return end
+  -- teleport (in parallel with driving; adopted cars keep their personality)
+  if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
+    runtime.spawnDone=true; return
+  end
+  local metrics=buildSpawnRouteMetrics()
+  if not metrics then runtime.spawnDone=true; return end
+  local count=#aiCars
+  local gap=math.min(CFG.SPAWN_GAP,metrics.length/(count+1))
+  if gap<CFG.SPAWN_MIN_GAP then runtime.spawnDone=true; return end
+  local startDistance=0
+  if metrics.loop then
+    local player=ac.getCar(0)
+    if player then
+      local routeDistance,routeError=findRouteDistanceAtPosition(
+        player.position,metrics,player.look)
+      startDistance=routeDistance+gap
+      writeLog("SPAWN_REFERENCE route=%.1f error=%.2f heading=(%.3f,%.3f)",
+        routeDistance,routeError,player.look.x,player.look.z)
+    else startDistance=gap end
+  end
+  local moved,failed=0,0
+  for order=1,count do
+    local carIndex=aiCars[order]
+    local position,direction,routeSegment,routeParameter=
+      sampleSpawnRoute(metrics,startDistance+(order-1)*gap)
+    if position and direction then
+      -- Keep the previously user-verified orientation. The SDK documents
+      -- an explicit direction vector but does not define its sign convention.
+      local ok,result=pcall(physics.setAICarPosition,carIndex,
+        position,vec3(-direction.x,-direction.y,-direction.z))
+      if ok and result~=false then
+        moved=moved+1
+        runtime.p[carIndex]=nil
+        runtime.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
+        writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f",
+          carIndex,position.x,position.y,position.z,direction.x,direction.z,
+          routeSegment,routeParameter)
+      else failed=failed+1 end
+    else failed=failed+1 end
+  end
+  runtime.spawnDone=true
+  writeLog("SPAWN_FINISH moved=%d failed=%d gap=%.2f",moved,failed,gap)
+  flushLog()
+end
+local function walkLineSigned(startSeg,startT,distance,sign)
+  local segs=segmentCount()
+  if segs<1 then return nil end
+  local seg=startSeg
+  local t=startT
+  local remaining=distance
+  for _=1,segs+2 do
+    local a=state.nodes[seg]
+    local b=segEnd(seg)
+    local length=flatDist(a,b)
+    if length>=0.0001 then
+      local room=sign>=0 and length*(1-t) or length*t
+      if room>=remaining then
+        local nt=(length*t+sign*remaining)/length
+        return vec3(lerp(a.x,b.x,nt),lerp(a.y,b.y,nt),lerp(a.z,b.z,nt)),seg,nt
+      end
+      remaining=remaining-room
+      if sign>=0 then
+        if state.loopRoute then seg=(seg%segs)+1
+        elseif seg<segs then seg=seg+1 else return nil end
+        t=0
+      else
+        if state.loopRoute then seg=((seg-2)%segs)+1
+        elseif seg>1 then seg=seg-1 else return nil end
+        t=1
+      end
+    else
+      if sign>=0 then
+        if state.loopRoute then seg=(seg%segs)+1
+        elseif seg<segs then seg=seg+1 else return nil end
+        t=0
+      else
+        if state.loopRoute then seg=((seg-2)%segs)+1
+        elseif seg>1 then seg=seg-1 else return nil end
+        t=1
+      end
+    end
+  end
+  return nil
+end
+local function teleportHome(carIndex,car)
+  if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
+    writeLog("RESCUE_FAILED id=%d reason=no_teleport_api",carIndex)
+    return false
+  end
+  if #state.nodes<2 or not car or not car.position then return false end
+
+  -- Recovery direction is fixed by Race's recorded line order.
+  local driverState=runtime.p and runtime.p[carIndex]
+  local hintSeg=driverState and driverState.segIdx or 1
+  local allowGlobal=not (driverState and driverState.routeLocked and driverState.segIdx)
+  local seg,t,routeError=findNearestSeg(car.position,hintSeg,allowGlobal,nil)
+  if not allowGlobal and routeError>15.0 then
+    seg,t,routeError=findNearestSeg(car.position,hintSeg,true,nil)
+  end
+  local sign=1
+  if routeError>250 then
+    writeLog("RESCUE_FAILED id=%d reason=route_too_far error=%.1f",carIndex,routeError)
+    return false
+  end
+
+  -- Never search backward along the recorded line. Candidate points are
+  -- sampled strictly in increasing route-node order, beyond the obstruction.
+  for distance=20,320,10 do
+    local pos,sampleSeg,sampleT=walkLineSigned(seg,t,distance,sign)
+    if pos then
+      local nextPos=walkLineSigned(sampleSeg,sampleT,3.0,sign)
+      if nextPos then
+        local dx,dz=normalize2(nextPos.x-pos.x,nextPos.z-pos.z)
+        local safePos=vec3(pos.x,pos.y+0.15,pos.z)
+        if spotIsClear(safePos,carIndex) then
+          local ok,result=pcall(physics.setAICarPosition,carIndex,
+            safePos,vec3(-dx,0,-dz))
+          if ok and result~=false then
+            -- Preserve Race's forward route location through reacquisition.
+            runtime.spawnHints=runtime.spawnHints or {}
+            runtime.spawnHints[carIndex]={segment=sampleSeg,parameter=sampleT}
+            runtime.p[carIndex]=nil
+            runtime.rescueWatch=runtime.rescueWatch or {}
+            runtime.rescueWatch[carIndex]={cooldown=3.0}
+            writeLog("RESCUE_FORWARD id=%d distance=%.1f route_error=%.1f direction=RECORDED_LINE_FORWARD sign=%d pos=(%.2f,%.2f,%.2f)",
+              carIndex,distance,routeError,sign,safePos.x,safePos.y,safePos.z)
+            flushLog()
+            return true
+          end
+          writeLog("RESCUE_FORWARD_FAILED id=%d distance=%.1f error=%s",
+            carIndex,distance,tostring(result))
+        end
+      end
+    end
+  end
+  writeLog("RESCUE_FAILED id=%d reason=no_clear_forward_point route_error=%.1f",
+    carIndex,routeError)
+  flushLog()
+  return false
+end
+
+local function updateRescueWatchdog(carIndex,car,dt)
+  if not car or not car.isActive or not car.isAIControlled then
+    if runtime.rescueWatch then runtime.rescueWatch[carIndex]=nil end
+    return false
+  end
+  runtime.rescueWatch=runtime.rescueWatch or {}
+  local w=runtime.rescueWatch[carIndex]
+  if not w then
+    w={rolloverT=0,gasStallT=0,lastPosition=vec3(car.position.x,car.position.y,car.position.z),progressPositionX=car.position.x,progressPositionZ=car.position.z,progressCheckT=0,cooldown=0}
+    runtime.rescueWatch[carIndex]=w
+  end
+  w.cooldown=math.max(0,(w.cooldown or 0)-dt)
+  if w.cooldown>0 then
+    w.lastPosition=vec3(car.position.x,car.position.y,car.position.z)
+    w.gasStallT=0
+    w.rolloverT=0
+    return false
+  end
+
+  local upY=car.up and safeNumber(car.up.y,1) or 1
+  if upY<0.55 then w.rolloverT=w.rolloverT+dt else w.rolloverT=0 end
+
+  local gas=safeNumber(car.gas)
+  local speed=math.abs(safeNumber(car.speedMs))
+  local p=runtime.p and runtime.p[carIndex]
+  local trafficWaiting=p and
+    (safeNumber(p.emergencyBlockedT)>0 or p.trafficAction=="EMERGENCY_WAIT")
+  w.progressCheckT=safeNumber(w.progressCheckT)+dt
+  if w.progressCheckT>=1.0 then
+    local px=car.position.x-safeNumber(w.progressPositionX,car.position.x)
+    local pz=car.position.z-safeNumber(w.progressPositionZ,car.position.z)
+    local progress=math.sqrt(px*px+pz*pz)
+    if not trafficWaiting and gas>=0.55 and progress<0.5 then
+      w.gasStallT=w.gasStallT+w.progressCheckT
+    else
+      w.gasStallT=0
+    end
+    w.progressPositionX=car.position.x
+    w.progressPositionZ=car.position.z
+    w.progressCheckT=0
+  end
+  w.lastPosition=vec3(car.position.x,car.position.y,car.position.z)
+
+  local offTrackT=safeNumber(p and p.offTrackT)
+  local reason=nil
+  if w.rolloverT>=10.0 then reason="rollover_10s"
+  elseif offTrackT>=10.0 then reason="offtrack_10s"
+  elseif w.gasStallT>=10.0 then reason="gas_no_progress_10s" end
+  w.retryT=math.max(0,safeNumber(w.retryT)-dt)
+  if reason and w.retryT<=0 then
+    local rescued=teleportHome(carIndex,car)
+    writeLog("RESCUE_WATCHDOG id=%d reason=%s success=%s rollover=%.1f offtrack=%.1f gas_stall=%.1f speed=%.2f gas=%.2f",
+      carIndex,reason,tostring(rescued),w.rolloverT,offTrackT,w.gasStallT,speed,gas)
+    if rescued then
+      runtime.rescueWatch[carIndex]={cooldown=3.0}
+      return true
+    end
+    -- Keep the fault timers, but retry the forward-point scan only every two seconds.
+    w.retryT=2.0
+  end
+  return false
+end
+
+RaceRuntime.tryEndTeleport = tryEndTeleport
+RaceRuntime.trySpawnTeleport = trySpawnTeleport
+RaceRuntime.teleportHome = teleportHome
+RaceRuntime.updateRescueWatchdog = updateRescueWatchdog
+return RaceRuntime

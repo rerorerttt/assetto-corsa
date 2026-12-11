@@ -3,6 +3,17 @@ local RaceRuntimeState = {}
 function RaceRuntimeState.new()
   return {
     p = {},
+    spawnDone = false,
+    spawnPerformed = false,
+    spawnWait = 0.0,
+    spawnStable = 0.0,
+    spawnLastRoster = "",
+    spawnHints = {},
+    endTeleportCooldown = {},
+    endRouteMetrics = nil,
+    endRouteMetricCount = nil,
+    endRouteMetricLoop = nil,
+    rescueWatch = {},
     routeGeometry = nil,
     routeLength = 0.0,
     routeMetricCount = nil,
