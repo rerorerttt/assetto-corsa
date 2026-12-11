@@ -736,7 +736,8 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccelLimit=grip
   end -- p.learningTracked
 
-  if VehicleLearning and p.learningStore and p.learningDirty then
+  if VehicleLearning and p.learningStore and p.learningDirty and
+      state.groupDriveActive~=true then
     p.learningFlushTimer=safeNumber(p.learningFlushTimer)+math.max(0,dt)
     if p.learningFlushTimer>=1.0 then
       p.learningFlushTimer=p.learningFlushTimer-1.0
@@ -2215,6 +2216,25 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       end
     end
   end
+  -- A multi-car pass is a coordinated group run. Keep the ordinary race
+  -- controller and its clean lane-change/overtake reservations, but suspend
+  -- every adaptive measurement while two or more AI cars are being managed.
+  local managedCount=#records
+  local groupDrive=managedCount>1
+  if state.groupDriveActive~=groupDrive then
+    state.groupDriveActive=groupDrive
+    H.log("GROUP_DRIVE_LEARNING_%s managed_cars=%d",
+      groupDrive and "SUSPENDED" or "RESUMED",managedCount)
+  end
+  for _,record in ipairs(records) do
+    record.p.learningTracked=not groupDrive
+    if groupDrive then
+      record.p.accelLearningWindow=nil
+      record.p.brakeLearningWindow=nil
+      record.p.lateralGripSampleTimer=0
+    end
+  end
+
   -- Include the manually controlled player and any non-managed active car as
   -- read-only obstacles. The coordinator may route AI around them, never move them.
   for index=0,sim.carsCount-1 do
@@ -2981,6 +3001,9 @@ function Driver.update(carIndex, car, dt)
     applyRaceAIGrip(carIndex,p,car.resetCounter)
   end
 
+  -- Existing CarSpecs may still seed the car's controller, but group
+  -- driving must not collect or persist new self-learning observations.
+  p.learningTracked=state.groupDriveActive~=true
   local speed, fx, fz = readVehicleDynamics(car, p, dt)
   local previousRouteProgress=p.routeProgress
   local recovering=p.offTrackRecovering==true or safeNumber(p.offTrackT)>0
