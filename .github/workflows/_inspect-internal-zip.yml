@@ -16,24 +16,35 @@ jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Read exact CSP API documentation and sample worker
+      - uses: actions/checkout@v4
+      - name: Inspect getBodyTransform matrix API
         shell: bash
         run: |
           python3 - <<'PY'
-          import zipfile
+          import zipfile, re
           z = zipfile.ZipFile("internal.zip")
-          def dump(name, start, end):
-              lines = z.read(name).decode("utf-8-sig").splitlines()
-              print(f"\\n=== {name}:{start}-{end} ===")
-              for i in range(start-1, min(end, len(lines))):
+          files = [
+            "internal/lua-sdk/ac_background_pw/README.md",
+            "internal/lua-sdk/ac_background_pw/lib.lua",
+            "internal/lua-sdk/ac_apps/README.md",
+            "internal/lua-apps/CspDebug/CarDebugWorker.lua",
+          ]
+          for name in files:
+              try: lines = z.read(name).decode("utf-8-sig").splitlines()
+              except Exception as e:
+                  print(f"READ ERROR {name}: {e}")
+                  continue
+              print(f"\\n=== {name} ===")
+              hits=[]
+              for i,line in enumerate(lines):
+                  if re.search(r"getBodyTransform|transformPointTo|transformVectorTo|mat4x4.*translation|mat4x4.*look|---@return.*mat4x4",line,re.I):
+                      hits.append(i)
+              shown=set()
+              for i in hits:
+                  shown.update(range(max(0,i-10),min(len(lines),i+17)))
+              last=-2
+              for i in sorted(shown):
+                  if i != last+1: print("...")
                   print(f"{i+1}: {lines[i]}")
-          dump("internal/lua-sdk/ac_apps/README.md", 17590, 17730)
-          dump("internal/lua-sdk/ac_apps/README.md", 17600, 17640)
-          dump("internal/lua-sdk/ac_background_pw/README.md", 10510, 10620)
-          dump("internal/lua-apps/CspDebug/CarDebugWorker.lua", 1, 140)
-          dump("internal/lua-apps/CspDebug/CspDebug.lua", 550, 580)
-          dump("internal/lua-apps/CspDebug/CspDebug.lua", 645, 670)
-          dump("internal/lua-apps/CspDebug/CspDebug.lua", 1490, 1520)
+                  last=i
           PY
