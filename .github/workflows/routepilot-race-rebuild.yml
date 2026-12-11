@@ -15,7 +15,7 @@ jobs:
           sudo apt-get install -y luajit zip
       - name: Compile every RoutePilot Lua module
         run: |
-          find RoutePilot -type f -name '*.lua' -print0 | while IFS= read -r -d '' file; do luajit -e 'assert(loadfile(arg[1]))' "$file"; done
+          find RoutePilot -type f -name '*.lua' -print0 | while IFS= read -r -d '' file; do luajit -b "$file" /tmp/routepilot-check.luac || exit 1; done
       - name: Test race speed envelope
         run: luajit tests/routepilot_race_speed_profile_test.lua
       - name: Assemble installable package
