@@ -222,7 +222,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- The map and the race planner share these exact section labels. Purple is
   -- every non-corner zone (including gentle curves); cyan is the complete
   -- connected steep corner. Blue is only the straight approach whose reference
-  -- speed envelope must already be below the full-speed threshold.
+  -- speed envelope must already be below the heavy-braking threshold.
   local mapKind, points = {}, {}
   local nominalTop, nominalGrip, nominalBrake = 55.0, 15.0, 12.0
   local previewSpeed = {}
@@ -248,7 +248,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
-  local brakeThreshold = nominalTop - 2.0
+  local brakeThreshold = nominalTop * 0.85
   for i = 1, count do
     if mapKind[i] == "STRAIGHT" and previewSpeed[i] < brakeThreshold then
       mapKind[i] = "BRAKE"
