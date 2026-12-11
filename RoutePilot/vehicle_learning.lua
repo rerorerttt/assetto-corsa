@@ -3,7 +3,7 @@
 -- Public API intentionally matches the 1.31 driver (attach/save/speedBand/accelerationFor).
 
 local VehicleLearning = {}
-local VERSION = 3
+local VERSION = 4
 local BAND_LIMITS = {8.0, 16.0, 26.0, 38.0, 52.0}
 local BAND_CENTERS = {4.0, 12.0, 21.0, 32.0, 45.0, 66.0}
 local ACCEL_PRIOR = {5.0, 4.2, 3.5, 2.8, 2.1, 1.45}
@@ -293,19 +293,37 @@ function VehicleLearning.attach(p, car)
     loaded = true
   end
 
-  local saved, saveErr = persist(data, filename)
-  if not saved then return nil, false, saveErr end
+  -- Loading a profile must never rewrite it. Persistent writes are committed
+  -- only after a faster, clean lap has been completed on this track.
   p.learningStore = values
   p.learningFileData = data
   p.learningFilePath = filename
   p.learningModelKey = tostring(identity)
   p.learningFileToken = token
+  p.learningPendingStore = p.learningPendingStore or {}
   p.learningDirty = false
   return token, loaded
 end
 
--- Keep file I/O out of every individual measurement callback. The driver
--- batches all channel updates in memory and flushes once per second.
+function VehicleLearning.snapshotPending(p)
+  local copy = {}
+  for key, value in pairs(p and p.learningPendingStore or {}) do
+    copy[key] = value
+  end
+  return copy
+end
+
+function VehicleLearning.restorePending(p, snapshot)
+  if not p then return false end
+  p.learningPendingStore = {}
+  for key, value in pairs(snapshot or {}) do
+    p.learningPendingStore[key] = value
+  end
+  return true
+end
+
+-- Measurements are staged in memory. They cannot alter the on-disk CarSpecs
+-- profile until commitBestLap accepts a new clean lap record.
 function VehicleLearning.saveMany(p, updates)
   if not p or type(p.learningStore) ~= "table" or
       type(p.learningFileData) ~= "table" or not p.learningFilePath or
@@ -318,15 +336,59 @@ function VehicleLearning.saveMany(p, updates)
     end
   end
   local storage = p.learningStore
+  local pending = p.learningPendingStore or {}
+  p.learningPendingStore = pending
   for key, value in pairs(updates) do
     if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
-      local previous = math.max(0, number(tonumber(storage[key]), 0))
+      local previous = math.max(
+        number(tonumber(storage[key]), 0),
+        number(tonumber(pending[key]), 0))
       if value <= previous then value = previous + 1 end
     end
-    storage[key] = value
+    pending[key] = value
   end
-  p.learningDirty = true
   return true
+end
+
+function VehicleLearning.commitBestLap(p, lapTimeMs, trackIdentity)
+  if not p or type(p.learningStore) ~= "table" or
+      type(p.learningFileData) ~= "table" or not p.learningFilePath then
+    return false, 0, "NO_PROFILE"
+  end
+  lapTimeMs = number(lapTimeMs, 0)
+  if lapTimeMs <= 0 then return false, 0, "INVALID_LAP_TIME" end
+  local trackToken = modelToken(trackIdentity)
+  if not trackToken then return false, 0, "TRACK_ID_UNAVAILABLE" end
+  local sectionName = "TRACK_" .. trackToken
+  local section = p.learningFileData.sections[sectionName] or {}
+  local previousBest = number(tonumber(section.best_clean_lap_ms), 0)
+  if previousBest <= 0 then
+    -- The first clean lap establishes a comparison baseline only. Existing
+    -- CarSpecs values remain untouched until a later clean lap is faster.
+    section.best_clean_lap_ms = lapTimeMs
+    section.best_clean_lap_updates = 0
+    p.learningFileData.sections[sectionName] = section
+    p.learningBestLapMs = lapTimeMs
+    p.learningDirty = true
+    return false, 0, "BASELINE_ESTABLISHED"
+  end
+  if lapTimeMs >= previousBest then
+    return false, previousBest, "NOT_FASTER"
+  end
+  for key, value in pairs(p.learningPendingStore or {}) do
+    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
+      value = math.max(number(tonumber(p.learningStore[key]), 0), value)
+    end
+    p.learningStore[key] = value
+  end
+  section.best_clean_lap_ms = lapTimeMs
+  section.best_clean_lap_updates =
+    math.max(0, number(tonumber(section.best_clean_lap_updates), 0)) + 1
+  p.learningFileData.sections[sectionName] = section
+  p.learningPendingStore = {}
+  p.learningBestLapMs = lapTimeMs
+  p.learningDirty = true
+  return true, previousBest, "NEW_BEST"
 end
 
 function VehicleLearning.save(p, key, value)
