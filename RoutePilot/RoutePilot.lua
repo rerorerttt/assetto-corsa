@@ -2124,7 +2124,7 @@ local function drawMapInRect(q0,q1)
   -- Race section overlay: purple = straight/gentle, cyan = connected tight
   -- corner, blue = braking approach. Draw one continuous sampled route, not
   -- separate short fragments per recorded node.
-  if not state.driftMode and RaceController and
+  if state.selectedMode=="Race" and not state.driftMode and not state.armageddonMode and RaceController and
       type(RaceController.getTrackAnalysis)=="function" then
     local analysis=RaceController.getTrackAnalysis()
     local points=analysis and analysis.points
