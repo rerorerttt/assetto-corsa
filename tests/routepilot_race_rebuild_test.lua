@@ -62,6 +62,24 @@ assert(model.frontSlip > 1.0, "front tyre slip average was not measured")
 assert(model.surfaceGrip > 0.8, "surface grip estimate is invalid")
 assert(model.maxRoadAngle > 0.1, "steering lock estimate is invalid")
 
+-- Open-wheel cars must use their high-downforce envelope, while remaining
+-- constrained by the model's absolute lateral-acceleration ceiling.
+local openWheelCar = {}
+for key, value in pairs(car) do openWheelCar[key] = value end
+openWheelCar.isOpenWheeler = true
+local openWheelModel = VehicleModel.new(1, openWheelCar)
+assert(close(openWheelModel.baseLateral, 13.0),
+  "open-wheel baseline lateral grip was not selected")
+assert(close(openWheelModel.maxLateral, 52.0),
+  "open-wheel absolute lateral limit was not selected")
+local openWheelPlan = assert(Trajectory.build(route, 0, openWheelCar,
+  openWheelModel, boundsAt, #nodes, 0, 40),
+  "open-wheel high-speed trajectory failed")
+local openWheelStart = assert(Trajectory.sample(openWheelPlan, 0),
+  "open-wheel start sample missing")
+assert(openWheelStart.speed > 40,
+  "open-wheel planner imposed an unexpectedly low straight-line speed")
+
 -- The full-width optimizer must return a continuous, boundary-safe base plan.
 local function boundsAt()
   return -8.0, 8.0
