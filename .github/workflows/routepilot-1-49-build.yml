@@ -34,7 +34,7 @@ jobs:
           grep -q 'RACE_HYBRID_TOW_STATUS' RoutePilot/driver.lua
           grep -q 'ac.overrideCarControls' RoutePilot/driver.lua
           ! grep -q 'applyDirectLineTow' RoutePilot/driver.lua
-          ! grep -q 'vec3(tx\*speed,0,tz\*speed)' RoutePilot/driver.lua
+          ! grep -Fq 'vec3(tx*speed,0,tz*speed)' RoutePilot/driver.lua
           count=0
           while IFS= read -r -d '' file; do
             luajit -b "$file" /tmp/routepilot-check.luac
