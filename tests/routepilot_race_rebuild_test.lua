@@ -62,6 +62,11 @@ assert(model.frontSlip > 1.0, "front tyre slip average was not measured")
 assert(model.surfaceGrip > 0.8, "surface grip estimate is invalid")
 assert(model.maxRoadAngle > 0.1, "steering lock estimate is invalid")
 
+-- The full-width optimizer must return a continuous, boundary-safe base plan.
+local function boundsAt()
+  return -8.0, 8.0
+end
+
 -- Open-wheel cars must use their high-downforce envelope, while remaining
 -- constrained by the model's absolute lateral-acceleration ceiling.
 local openWheelCar = {}
@@ -80,10 +85,6 @@ local openWheelStart = assert(Trajectory.sample(openWheelPlan, 0),
 assert(openWheelStart.speed > 40,
   "open-wheel planner imposed an unexpectedly low straight-line speed")
 
--- The full-width optimizer must return a continuous, boundary-safe base plan.
-local function boundsAt()
-  return -8.0, 8.0
-end
 local plan, planError = Trajectory.build(route, 0, car, model, boundsAt,
   #nodes, 0, 40)
 assert(plan, "trajectory planner failed: " .. tostring(planError))
