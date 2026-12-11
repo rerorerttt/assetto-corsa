@@ -1849,13 +1849,21 @@ local function coordinatorLaneGeometry(seg,car)
   local width=right-left
   if width<=0.1 then return {left=(left+right)*0.5,right=(left+right)*0.5,
     count=1,centers={(left+right)*0.5}} end
-  local count=clamp(math.floor((width+1.0)/4.0),1,4)
+  -- Lane 1 is the shared racing line (zero offset). Additional slots are
+  -- reserved for an actual pass/evasion; merely running in a pack must not
+  -- force every car onto a different off-centre trajectory.
+  local passingSlots=clamp(math.floor((width+1.0)/4.0),1,4)
   local carWidth=math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.x,2.0))
-  while count>1 and width/count<carWidth+0.55 do count=count-1 end
-  local slotWidth=width/count
-  local centers={}
-  for lane=1,count do centers[lane]=left+(lane-0.5)*slotWidth end
-  return {left=left,right=right,count=count,slotWidth=slotWidth,centers=centers}
+  while passingSlots>1 and width/passingSlots<carWidth+0.55 do
+    passingSlots=passingSlots-1
+  end
+  local slotWidth=width/passingSlots
+  local centers={[1]=0.0}
+  for slot=1,passingSlots do
+    centers[slot+1]=left+(slot-0.5)*slotWidth
+  end
+  return {left=left,right=right,count=passingSlots+1,
+    slotWidth=slotWidth,centers=centers}
 end
 
 local function coordinatorTravelSign(record)
@@ -2246,52 +2254,21 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     if rec.managed then rec.p.coordinatorConflictSpeed=nil end
   end
 
-  -- Initialise the field by measured acceleration rank, then place nearby
-  -- cars in the least-conflicted slot. This is not tied to car IDs or spawn order.
-  local unassigned={}
+  -- Every car starts on the same centre racing line as the solo driver.
+  -- Group size, spawn order and measured acceleration must not distribute cars
+  -- across permanent side lanes. Side slots are selected only after a real
+  -- same-lane conflict has been detected below.
   for _,rec in ipairs(records) do
     if rec.managed and rec.p.coordinatedLane==nil then
-      unassigned[#unassigned+1]=rec
+      rec.p.coordinatedLane=1
+      rec.p.homeLane=1
+      rec.p.coordinatorOffset=0.0
+      rec.p.baseLaneOffset=0.0
+      rec.p.laneOffset=0.0
+      rec.p.coordinatorTargetLane=1
+      H.log("TRAFFIC_LANE_INIT id=%d lane=CENTERLINE slots=%d accel=%.2f",
+        rec.index,rec.lanes.count-1,rec.accel)
     end
-  end
-  table.sort(unassigned,function(a,b)
-    if math.abs(a.accel-b.accel)>0.08 then return a.accel>b.accel end
-    return a.p.routeProgress<b.p.routeProgress
-  end)
-  local assigned={}
-  for _,rec in ipairs(records) do
-    if not rec.managed or rec.p.coordinatedLane~=nil then
-      assigned[#assigned+1]=rec
-    end
-  end
-  for rank,rec in ipairs(unassigned) do
-    local preferred=rec.lanes.count
-    if #unassigned>1 then
-      preferred=clamp(rec.lanes.count-
-        math.floor((rank-1)*rec.lanes.count/#unassigned),1,rec.lanes.count)
-    end
-    local bestLane,bestCost=preferred,math.huge
-    for lane=1,rec.lanes.count do
-      local nearby=0
-      for _,other in ipairs(assigned) do
-        if other.p.coordinatedLane==lane then
-          local gap=coordinatorGap(rec,other)
-          if gap and math.abs(gap)<32.0 then nearby=nearby+1 end
-        end
-      end
-      local cost=nearby*100.0+math.abs(lane-preferred)*1.5
-      if lane==rec.p.coordinatedLane then cost=cost-0.5 end
-      if cost<bestCost then bestCost=cost;bestLane=lane end
-    end
-    rec.p.coordinatedLane=bestLane
-    rec.p.homeLane=bestLane
-    rec.p.coordinatorOffset=rec.lanes.centers[bestLane]
-    rec.p.baseLaneOffset=rec.p.coordinatorOffset
-    rec.p.laneOffset=rec.p.coordinatorOffset
-    rec.p.coordinatorTargetLane=bestLane
-    assigned[#assigned+1]=rec
-    H.log("TRAFFIC_LANE_INIT id=%d lane=%d/%d accel=%.2f",
-      rec.index,bestLane,rec.lanes.count,rec.accel)
   end
 
   -- Existing assignments are retained unless a real predicted conflict exists.
