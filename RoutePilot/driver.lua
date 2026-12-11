@@ -246,6 +246,7 @@ local function publishRaceRailTarget(carIndex, p, car)
   local slot = shared.cars[carIndex]
   if not slot then return false end
   slot.active = false
+  slot.workerApplied = false
 
   local valid = p and car and p.forcePathValid == true and
     p.routeLocked == true and
