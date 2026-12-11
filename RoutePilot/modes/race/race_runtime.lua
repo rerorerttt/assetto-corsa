@@ -7,7 +7,7 @@ if not okDriver or type(Driver) ~= "table" or type(Driver.update) ~= "function" 
   Driver = nil
 end
 
-local state, runtime, CFG
+local getAppInputs, runtime, CFG
 local clamp, lerp, flatDist, normalize2, safeNumber
 local segmentCount, segEnd, findNearestSeg
 local walkLine, lateralOf, boundsAt, getVertexCurvature, carAheadFull
@@ -16,18 +16,23 @@ local writeLog, flushLog
 local driverReady = false
 
 local function syncInputs()
-  if not state or not runtime then return end
-  runtime.nodes = state.nodes
-  runtime.loopRoute = state.loopRoute
-  runtime.logsEnabled = state.logsEnabled
-  runtime.steeringDiagnostics = state.steeringDiagnostics
-  runtime.followGap = state.followGap
+  if not getAppInputs or not runtime then return end
+  local inputs = getAppInputs()
+  if type(inputs) ~= "table" then return end
+  runtime.nodes = inputs.nodes or {}
+  runtime.loopRoute = inputs.loopRoute ~= false
+  runtime.loaded = inputs.loaded == true
+  runtime.recLine = inputs.recLine == true
+  runtime.enabled = inputs.enabled ~= false
+  runtime.logsEnabled = inputs.logsEnabled == true
+  runtime.steeringDiagnostics = inputs.steeringDiagnostics == true
+  runtime.followGap = safeNumber(inputs.followGap, 8.0)
 end
 
 function RaceRuntime.setup(ctx)
-  assert(type(ctx) == "table" and ctx.appState and ctx.CFG,
-    "RaceRuntime.setup requires appState and CFG")
-  state, runtime, CFG = ctx.appState, RaceRuntimeState.new(), ctx.CFG
+  assert(type(ctx) == "table" and type(ctx.getAppInputs) == "function" and ctx.CFG,
+    "RaceRuntime.setup requires getAppInputs and CFG")
+  getAppInputs, runtime, CFG = ctx.getAppInputs, RaceRuntimeState.new(), ctx.CFG
   clamp, lerp, flatDist = ctx.clamp, ctx.lerp, ctx.flatDist
   normalize2, safeNumber = ctx.normalize2, ctx.safeNumber
   segmentCount, segEnd, findNearestSeg = ctx.segmentCount, ctx.segEnd, ctx.findNearestSeg
@@ -54,20 +59,20 @@ local function ensureDriver()
 end
 
 local function tryEndTeleport(sim,dt)
-  if state.loopRoute or not state.loaded or #state.nodes<2 or
+  if runtime.loopRoute or not runtime.loaded or #runtime.nodes<2 or
      type(physics)~="table" or type(physics.setAICarPosition)~="function" then return end
   runtime.endTeleportCooldown=runtime.endTeleportCooldown or {}
   local metrics=runtime.endRouteMetrics
-  if not metrics or runtime.endRouteMetricCount~=#state.nodes or
-     runtime.endRouteMetricLoop~=state.loopRoute then
+  if not metrics or runtime.endRouteMetricCount~=#runtime.nodes or
+     runtime.endRouteMetricLoop~=runtime.loopRoute then
     metrics=buildSpawnRouteMetrics()
     runtime.endRouteMetrics=metrics
-    runtime.endRouteMetricCount=#state.nodes
-    runtime.endRouteMetricLoop=state.loopRoute
+    runtime.endRouteMetricCount=#runtime.nodes
+    runtime.endRouteMetricLoop=runtime.loopRoute
   end
   if not metrics or metrics.loop or metrics.length<25 then return end
-  local last=state.nodes[#state.nodes]
-  local before=state.nodes[#state.nodes-1]
+  local last=runtime.nodes[#runtime.nodes]
+  local before=runtime.nodes[#runtime.nodes-1]
   local tx,tz=normalize2(last.x-before.x,last.z-before.z)
   for carIndex=0,sim.carsCount-1 do
     local car=ac.getCar(carIndex)
@@ -119,7 +124,7 @@ end
 -- Spawn teleport runs when the roster is stable; it NEVER blocks driving.
 local function trySpawnTeleport(sim,dt)
   if runtime.spawnDone then return end
-  if not state.loaded or state.recLine or #state.nodes<2 then return end
+  if not runtime.loaded or runtime.recLine or #runtime.nodes<2 then return end
   runtime.spawnWait=runtime.spawnWait+dt
   local aiCars={}
   for i=1,sim.carsCount-1 do
@@ -191,7 +196,7 @@ local function walkLineSigned(startSeg,startT,distance,sign)
   local t=startT
   local remaining=distance
   for _=1,segs+2 do
-    local a=state.nodes[seg]
+    local a=runtime.nodes[seg]
     local b=segEnd(seg)
     local length=flatDist(a,b)
     if length>=0.0001 then
@@ -202,21 +207,21 @@ local function walkLineSigned(startSeg,startT,distance,sign)
       end
       remaining=remaining-room
       if sign>=0 then
-        if state.loopRoute then seg=(seg%segs)+1
+        if runtime.loopRoute then seg=(seg%segs)+1
         elseif seg<segs then seg=seg+1 else return nil end
         t=0
       else
-        if state.loopRoute then seg=((seg-2)%segs)+1
+        if runtime.loopRoute then seg=((seg-2)%segs)+1
         elseif seg>1 then seg=seg-1 else return nil end
         t=1
       end
     else
       if sign>=0 then
-        if state.loopRoute then seg=(seg%segs)+1
+        if runtime.loopRoute then seg=(seg%segs)+1
         elseif seg<segs then seg=seg+1 else return nil end
         t=0
       else
-        if state.loopRoute then seg=((seg-2)%segs)+1
+        if runtime.loopRoute then seg=((seg-2)%segs)+1
         elseif seg>1 then seg=seg-1 else return nil end
         t=1
       end
@@ -229,7 +234,7 @@ local function teleportHome(carIndex,car)
     writeLog("RESCUE_FAILED id=%d reason=no_teleport_api",carIndex)
     return false
   end
-  if #state.nodes<2 or not car or not car.position then return false end
+  if #runtime.nodes<2 or not car or not car.position then return false end
 
   -- Recovery direction is fixed by Race's recorded line order.
   local driverState=runtime.p and runtime.p[carIndex]
@@ -491,7 +496,7 @@ function RaceRuntime.update(sim, dt, playerAI)
   if not runtime or not sim then return false end
   syncInputs()
   -- Spawn and open-route wrapping are owned by Race and run before controls.
-  if state.enabled and state.loaded and #state.nodes >= 2 then
+  if runtime.enabled and runtime.loaded and #runtime.nodes >= 2 then
     trySpawnTeleport(sim, dt)
     tryEndTeleport(sim, dt)
   end

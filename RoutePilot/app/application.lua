@@ -886,7 +886,19 @@ local function applyWidthPreset(preset)
   end
 end
 RaceRuntime.setup({
-  appState=state, CFG=CFG,
+  getAppInputs=function()
+    return {
+      nodes=state.nodes,
+      loopRoute=state.loopRoute,
+      loaded=state.loaded,
+      recLine=state.recLine,
+      enabled=state.enabled,
+      logsEnabled=state.logsEnabled,
+      steeringDiagnostics=state.steeringDiagnostics,
+      followGap=state.followGap,
+    }
+  end,
+  CFG=CFG,
   clamp=clamp, lerp=lerp, flatDist=flatDist, normalize2=normalize2,
   safeNumber=safeNumber, segmentCount=segmentCount, segEnd=segEnd,
   findNearestSeg=findNearestSeg, walkLine=walkLine, lateralOf=lateralOf,

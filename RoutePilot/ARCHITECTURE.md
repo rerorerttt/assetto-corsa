@@ -14,7 +14,7 @@
 
 1. A mode may import `core/` and modules from its own mode directory. It must not import another mode.
 2. App alone selects the active mode. Exactly one controller is dispatched to write car controls in a frame. `map_view.lua` is presentation-only. RaceRuntime creates and owns its private runtime state and Driver instance, including spawn, recovery, telemetry and AI update sequencing.
-3. Controllers do not receive a write-through proxy to App state. Race creates and owns its private runtime table inside `race_runtime.lua`; recorded track arrays are App-owned inputs. App never reads or mutates per-car Race state directly.
+3. Controllers do not receive a write-through proxy to App state. Race creates and owns its private runtime table inside `race_runtime.lua`; App passes only a snapshot of named route/config inputs and narrow track-service callbacks. App never shares its state table with Race or reads/mutates per-car Race state directly.
 4. App may pass explicit service callbacks at controller setup, but modes do not invoke another mode's controller API.
 5. Race spawn and recovery helpers are invoked only from the Race dispatch path. Drift has its own forward recovery policy and calls only the neutral `core/vehicle_recovery.lua` placement primitive; it cannot call Race spawn/recovery. Armageddon retains its own recovery state machines.
 6. Track data remains in `Tracks/`; images and GIFs remain in `Images/` relative to the unchanged app directory.
