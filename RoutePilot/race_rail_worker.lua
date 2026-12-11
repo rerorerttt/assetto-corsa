@@ -6,19 +6,19 @@
 -- No setCarPosition()/setCarVelocity() teleporting and no fake RPM/wheel spin.
 
 local MAX_CARS = 64
-local MAX_NET_LONG_ACCEL = 65.0
-local MAX_NET_SIDE_ACCEL = 55.0
-local MAX_EXTERNAL_LONG_ACCEL = 130.0
-local MAX_EXTERNAL_SIDE_ACCEL = 110.0
-local LONG_SPEED_GAIN = 3.0
-local LONG_POSITION_GAIN = 1.5
-local SIDE_POSITION_GAIN = 24.0
-local SIDE_VELOCITY_GAIN = 15.0
-local YAW_RATE_GAIN = 10.0
-local HEADING_GAIN = 4.5
-local MAX_YAW_ACCEL = 35.0
-local ACCEL_FILTER_TAU = 0.018
-local YAW_FILTER_TAU = 0.025
+local MAX_NET_LONG_ACCEL = 90.0
+local MAX_NET_SIDE_ACCEL = 110.0
+local MAX_EXTERNAL_LONG_ACCEL = 200.0
+local MAX_EXTERNAL_SIDE_ACCEL = 240.0
+local LONG_SPEED_GAIN = 8.0
+local LONG_POSITION_GAIN = 5.0
+local SIDE_POSITION_GAIN = 60.0
+local SIDE_VELOCITY_GAIN = 28.0
+local YAW_RATE_GAIN = 16.0
+local HEADING_GAIN = 8.0
+local MAX_YAW_ACCEL = 55.0
+local ACCEL_FILTER_TAU = 0.010
+local YAW_FILTER_TAU = 0.012
 
 local shared = nil
 local previous = {}
@@ -55,9 +55,13 @@ local function connectShared()
     return nil
   end
   local layout = {
-    ac.StructItem.key("RoutePilot.RacePointTow.v1"),
+    ac.StructItem.key("RoutePilot.RacePointTow.v2"),
     count = ac.StructItem.uint32(),
     workerReady = ac.StructItem.boolean(),
+    workerAllowed = ac.StructItem.boolean(),
+    workerErrorCode = ac.StructItem.uint32(),
+    workerForceCalls = ac.StructItem.uint32(),
+    workerCarsProcessed = ac.StructItem.uint32(),
     heartbeat = ac.StructItem.uint32(),
     cars = ac.StructItem.array(ac.StructItem.struct({
       active = ac.StructItem.boolean(),
@@ -75,6 +79,10 @@ local function connectShared()
       lateralError = ac.StructItem.float(),
       externalLongAccel = ac.StructItem.float(),
       externalSideAccel = ac.StructItem.float(),
+      desiredLongAccel = ac.StructItem.float(),
+      desiredSideAccel = ac.StructItem.float(),
+      measuredLongAccel = ac.StructItem.float(),
+      measuredSideAccel = ac.StructItem.float(),
       yawRate = ac.StructItem.float(),
       yawAccel = ac.StructItem.float(),
       workerApplied = ac.StructItem.boolean()
@@ -162,23 +170,29 @@ local function applyTow(carIndex, body, velocity, target, dt, old)
   local yawImpulseX = bodyNX * yawForce * dt
   local yawImpulseZ = bodyNZ * yawForce * dt
 
+  -- CSP addForce() accepts force in newtons but applies a per-step impulse;
+  -- the SDK explicitly requires scaling by dt. Translation is applied at the
+  -- rigid-body origin; a separate front/rear couple controls heading.
   local ok = true
-  if math.max(math.abs(centreImpulse.x), math.abs(centreImpulse.z)) > 0.01 then
+  local forceCalls = 0
+  if math.max(math.abs(centreImpulse.x), math.abs(centreImpulse.z)) > 0.0001 then
+    forceCalls = forceCalls + 1
     ok = pcall(physics.addForce, carIndex, vec3(0, 0, 0), true,
       centreImpulse, false, -1)
   end
-  if ok and math.max(math.abs(yawImpulseX), math.abs(yawImpulseZ)) > 0.01 then
+  if ok and math.max(math.abs(yawImpulseX), math.abs(yawImpulseZ)) > 0.0001 then
     local frontOK = pcall(physics.addForce, carIndex,
       vec3(0, 0, wheelbase * 0.5), true,
       vec3(yawImpulseX, 0, yawImpulseZ), false, -1)
     local rearOK = pcall(physics.addForce, carIndex,
       vec3(0, 0, -wheelbase * 0.5), true,
       vec3(-yawImpulseX, 0, -yawImpulseZ), false, -1)
+    forceCalls = forceCalls + 2
     ok = frontOK and rearOK
   end
   if not ok then
     target.workerApplied = false
-    return nil
+    return nil, forceCalls, 4
   end
 
   target.actualLongSpeed = vLong
@@ -186,9 +200,13 @@ local function applyTow(carIndex, body, velocity, target, dt, old)
   target.lateralError = lateralError
   target.externalLongAccel = externalLong
   target.externalSideAccel = externalSide
+  target.desiredLongAccel = desiredLong
+  target.desiredSideAccel = desiredSide
+  target.measuredLongAccel = measuredLong
+  target.measuredSideAccel = measuredSide
   target.yawRate = yawRate
   target.yawAccel = yawAccel
-  target.workerApplied = true
+  target.workerApplied = forceCalls > 0
 
   return {
     valid = true,
@@ -200,7 +218,7 @@ local function applyTow(carIndex, body, velocity, target, dt, old)
     filteredSide = measuredSide,
     filteredYaw = yawRate,
     resetCounter = safe(target.resetCounter)
-  }
+  }, forceCalls, 0
 end
 
 function script.update(dt)
@@ -218,16 +236,30 @@ function script.update(dt)
   end
 
   if ac.memoryBarrier then pcall(ac.memoryBarrier) end
-  local allowed = true
+  local allowed = false
   if type(physics.allowed) == "function" then
-    local ok, result = pcall(physics.allowed)
-    allowed = ok and result == true
+    local allowedOK, allowedResult = pcall(physics.allowed)
+    allowed = allowedOK and allowedResult == true
   end
+  shared.workerAllowed = allowed
+  shared.workerErrorCode = allowed and 0 or 1
+  shared.workerForceCalls = 0
+  shared.workerCarsProcessed = 0
   if not allowed then
     previous = {}
+    local deniedCount = clamp(math.floor(safe(shared.count)), 0, MAX_CARS)
+    for carIndex = 0, deniedCount - 1 do
+      local target = shared.cars[carIndex]
+      if target then target.workerApplied = false end
+    end
+    shared.heartbeat = safe(shared.heartbeat) + 1
+    if ac.memoryBarrier then pcall(ac.memoryBarrier) end
     return
   end
 
+  local forceCallsTotal = 0
+  local carsProcessed = 0
+  local workerErrorCode = 0
   local count = clamp(math.floor(safe(shared.count)), 0, MAX_CARS)
   if count < previousCount then previous = {} end
   previousCount = count
@@ -244,26 +276,37 @@ function script.update(dt)
           if old and old.resetCounter ~= safe(target.resetCounter) then
             old = nil
           end
-          local nextState = applyTow(carIndex, body, velocity, target,
-            dt, old)
+          if not old and type(physics.awakeCar) == "function" then
+            pcall(physics.awakeCar, carIndex)
+          end
+          local nextState, calls, applyError = applyTow(carIndex, body, velocity,
+            target, dt, old)
+          forceCallsTotal = forceCallsTotal + safe(calls)
           if nextState then
             previous[carIndex] = nextState
+            carsProcessed = carsProcessed + 1
           else
             previous[carIndex] = nil
+            workerErrorCode = applyError or 4
           end
         else
           target.workerApplied = false
           previous[carIndex] = nil
+          workerErrorCode = 3
         end
       else
         target.workerApplied = false
         previous[carIndex] = nil
+        workerErrorCode = 2
       end
     else
       if target then target.workerApplied = false end
       previous[carIndex] = nil
     end
   end
+  shared.workerErrorCode = workerErrorCode
+  shared.workerForceCalls = forceCallsTotal
+  shared.workerCarsProcessed = carsProcessed
   shared.heartbeat = safe(shared.heartbeat) + 1
   if ac.memoryBarrier then pcall(ac.memoryBarrier) end
 end
