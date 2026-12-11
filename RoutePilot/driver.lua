@@ -722,11 +722,16 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
   local mode="LANE"
-  local fixedOffset=base
+  -- While changing reserved traffic lanes, hold the transition target. Once
+  -- the manoeuvre is complete, let the time-cost optimizer choose a smooth
+  -- path inside the assigned lane instead of pinning the car to its centre.
+  local laneTransition=p.coordinatorFromLane~=nil
+  local fixedOffset=laneTransition and base or nil
   local fixedTransitionDistance=22.0
-  if p.racingPlanTimer>0 and p.racingPlanMode==mode and
-      p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
+  local sameTarget=(p.racingPlanTargetOffset==nil and fixedOffset==nil) or
+    (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
+      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05)
+  if p.racingPlanTimer>0 and p.racingPlanMode==mode and sameTarget then
     return
   end
   if fixedOffset~=nil then
@@ -756,8 +761,22 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- Fixed lane offset is the preferred path; the optimiser may smooth its
   -- geometry but cannot move the car into another logical lane.
   local preferredOffset=base
+  local function planningBoundsAtSample(sample)
+    local left,right=routeBoundsAtSample(sample)
+    if laneTransition or not p.coordinatedLane or
+        not p.coordinatorLaneCount or p.coordinatorLaneCount<1 then
+      return left,right
+    end
+    local laneCount=math.max(1,math.floor(p.coordinatorLaneCount))
+    local lane=clamp(math.floor(p.coordinatedLane),1,laneCount)
+    local laneWidth=(right-left)/laneCount
+    if laneWidth<=0 then return left,right end
+    local laneCenter=left+(lane-0.5)*laneWidth
+    return math.max(left,laneCenter-laneWidth*0.5),
+      math.min(right,laneCenter+laneWidth*0.5)
+  end
   nextPlan,planFailure=RacingLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
+    state.routeGeometry,Geometry.sample,p.routeProgress,car,planningBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,5.0,
     previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
 
