@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — RoutePilot 1.42 Race Rail Lock (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — RoutePilot 1.43 CSP Point Tow (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -162,7 +162,7 @@ local function createRaceRailShared()
     return nil, "shared_struct_api_missing"
   end
   local layout = {
-    ac.StructItem.key("RoutePilot.RaceRailLock.v1"),
+    ac.StructItem.key("RoutePilot.RacePointTow.v1"),
     count = ac.StructItem.uint32(),
     workerReady = ac.StructItem.boolean(),
     heartbeat = ac.StructItem.uint32(),
@@ -173,8 +173,17 @@ local function createRaceRailShared()
       tangentX = ac.StructItem.float(),
       tangentZ = ac.StructItem.float(),
       curvature = ac.StructItem.float(),
+      targetSpeed = ac.StructItem.float(),
       mass = ac.StructItem.float(),
-      wheelbase = ac.StructItem.float()
+      wheelbase = ac.StructItem.float(),
+      actualLongSpeed = ac.StructItem.float(),
+      longitudinalError = ac.StructItem.float(),
+      lateralError = ac.StructItem.float(),
+      externalLongAccel = ac.StructItem.float(),
+      externalSideAccel = ac.StructItem.float(),
+      yawRate = ac.StructItem.float(),
+      yawAccel = ac.StructItem.float(),
+      workerApplied = ac.StructItem.boolean()
     }), RACE_RAIL_MAX_CARS)
   }
   local ok, shared
@@ -252,6 +261,7 @@ local function publishRaceRailTarget(carIndex, p, car)
       slot.tangentX = tx
       slot.tangentZ = tz
       slot.curvature = clamp(safeNumber(p.forcePathCurvature), -0.25, 0.25)
+      slot.targetSpeed = clamp(safeNumber(p.targetSpeed, 0), 0, 100)
       slot.mass = clamp(safeNumber(car.mass, 1300.0), 300.0, 4000.0)
       slot.wheelbase = clamp(safeNumber(p.measuredWheelbase,
         safeNumber(car.aabbSize and car.aabbSize.z, 4.5) * 0.62), 1.8, 3.8)
@@ -281,7 +291,7 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
-    H.log("RACE_PACE_PROFILE mode=F1 rail_worker=333Hz accel=55.0 brake=65.0 lateral=55.0 self_learning=OFF")
+    H.log("RACE_POINT_TOW mode=CSP_PHYSICS_SERVO worker=333Hz controls=STEER_GAS_BRAKE engine=LIVE wheels=LIVE self_learning=OFF")
   end
 end
 
@@ -2836,6 +2846,24 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
+  p.railTowLogT=safeNumber(p.railTowLogT)+math.max(0,dt)
+  if p.railTowLogT>=1.0 then
+    p.railTowLogT=0
+    local rail=state.raceRailShared and state.raceRailShared.cars[carIndex]
+    if rail and rail.active and H and H.log then
+      local wheels=car.wheels
+      local wheel0=wheels and wheels[0]
+      H.log("RACE_POINT_TOW id=%d active=%d worker=%d heartbeat=%d speed=%.2f target=%.2f rpm=%.0f gear=%d steer=%.3f gas=%.2f brake=%.2f wheel0=%.2f longErr=%.3f latErr=%.3f pullLong=%.2f pullSide=%.2f yaw=%.3f yawAccel=%.2f",
+        carIndex,rail.active and 1 or 0,rail.workerApplied and 1 or 0,
+        math.floor(safeNumber(state.raceRailShared.heartbeat)),
+        speed,safeNumber(p.targetSpeed),safeNumber(car.rpm),
+        math.floor(safeNumber(car.gear)),steer,safeNumber(p.gas),
+        safeNumber(p.brake),safeNumber(wheel0 and wheel0.angularSpeed),
+        safeNumber(rail.longitudinalError),safeNumber(rail.lateralError),
+        safeNumber(rail.externalLongAccel),safeNumber(rail.externalSideAccel),
+        safeNumber(rail.yawRate),safeNumber(rail.yawAccel))
+    end
+  end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
 
