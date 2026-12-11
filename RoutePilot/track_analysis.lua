@@ -295,4 +295,91 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   }
 end
 
+
+-- Stable route signature: invalidate the cached map only when route geometry,
+-- length, loop state or recorded centreline changes.
+function TrackAnalysis.signature(route, sampleFn)
+  if not route or type(sampleFn) ~= "function" then return nil end
+  local hash = 5381
+  local function mix(value)
+    local n = math.floor(safe(value) * 10.0 + 0.5)
+    hash = (hash * 33 + n) % 2147483647
+  end
+  mix(route.total)
+  mix(route.loop and 1 or 0)
+  local stride = math.max(12.0, safe(route.total) / 96.0)
+  local distance = 0
+  while distance < route.total do
+    local p = sampleFn(route, distance)
+    if p then mix(p.x) mix(p.z) end
+    distance = distance + stride
+  end
+  return string.format("RPTA2_%d_%d_%d", math.floor(safe(route.total) * 10),
+    route.loop and 1 or 0, hash)
+end
+
+function TrackAnalysis.serialize(analysis, signature)
+  if not analysis or not analysis.points or not signature then return nil end
+  local out = {string.format("RPTA2 %s %d %.5f %.3f %d",
+    signature, analysis.count, analysis.spacing, analysis.total,
+    analysis.loop and 1 or 0)}
+  for i = 1, analysis.count do
+    local p = analysis.points[i]
+    out[#out + 1] = string.format("%s %s %d %.7f %.3f %.3f",
+      analysis.kind[i] or "STRAIGHT", analysis.mapKind[i] or "STRAIGHT",
+      math.floor(safe(analysis.sectionId[i])), safe(analysis.curvature[i]),
+      safe(p and p.x), safe(p and p.z))
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+function TrackAnalysis.parse(raw, expectedSignature)
+  if type(raw) ~= "string" or raw == "" then return nil end
+  local header = string.match(raw, "^([^\r\n]+)")
+  local version, signature, count, spacing, total, loop =
+    string.match(header or "", "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.%-]+)%s+([%d%.%-]+)%s+(%d+)$")
+  count, spacing, total = tonumber(count), tonumber(spacing), tonumber(total)
+  if version ~= "RPTA2" or signature ~= expectedSignature or
+      not count or count < 3 or count > 1801 or
+      not spacing or spacing <= 0 or not total then return nil end
+  local result = {count=count, spacing=spacing, total=total,
+    loop=loop=="1", kind={}, mapKind={}, sectionId={}, curvature={},
+    points={}, sections={}, counts={}}
+  local lineIndex = 0
+  for line in string.gmatch(raw, "[^\r\n]+") do
+    if lineIndex > 0 then
+      local kind, mapKind, sid, k, x, z =
+        string.match(line, "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)%s+([%d%.eE%+%-]+)$")
+      sid, k, x, z = tonumber(sid), tonumber(k), tonumber(x), tonumber(z)
+      if not kind or not mapKind or not sid or not finite(k) or
+          not finite(x) or not finite(z) then return nil end
+      local i = lineIndex
+      result.kind[i], result.mapKind[i] = kind, mapKind
+      result.sectionId[i], result.curvature[i] = sid, k
+      result.points[i] = {x=x,z=z,kind=mapKind,sectionId=sid}
+    end
+    lineIndex = lineIndex + 1
+  end
+  if lineIndex - 1 ~= count then return nil end
+  for i = 1, count do
+    local p = result.points[i]
+    local last = result.sections[#result.sections]
+    if not last or last.id ~= p.sectionId then
+      last = {id=p.sectionId,kind=result.kind[i],mapKind=p.kind,
+        startDistance=(i-1)*spacing,endDistance=(i-1)*spacing,length=spacing}
+      result.sections[#result.sections+1] = last
+    else
+      last.endDistance=(i-1)*spacing
+      last.length=last.length+spacing
+    end
+  end
+  result.counts.STRAIGHT, result.counts.CORNER, result.counts.BRAKE = 0,0,0
+  for i=1,count do
+    local k=result.mapKind[i]
+    result.counts[k]=(result.counts[k] or 0)+1
+  end
+  return result
+end
+
+
 return TrackAnalysis
