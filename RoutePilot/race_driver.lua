@@ -301,7 +301,7 @@ local function proximitySpeedLimit(ownIndex, ownCar, projections, cars)
     safe(ownCar.look and ownCar.look.x),
     safe(ownCar.look and ownCar.look.z, 1))
   local ownVelocity = ownCar.velocity
-  local ownVx = safe(ownVelocity and ownVelocity.x, ownLookX * safe(ownCar.speedMs))
+  local ownVx = safe(ownVelocity and ownVelocity.x, ownLookX * math.abs(safe(ownCar.speedMs)))
   local ownVz = safe(ownVelocity and ownVelocity.z, ownLookZ * safe(ownCar.speedMs))
   local ownSpeed = math.max(0, safe(ownCar.speedMs))
   local limit = nil
@@ -511,7 +511,7 @@ function Driver.update(index, car, dt)
     return
   end
 
-  local speed = math.max(0, safe(car.speedMs))
+  local speed = math.abs(safe(car.speedMs))
   local left, right = boundsForSample(projection)
   local halfWidth, halfLength = carDimensions(car)
   local headingX, headingZ = normalize(safe(car.look and car.look.x),
