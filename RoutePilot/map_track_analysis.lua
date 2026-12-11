@@ -1,5 +1,7 @@
 -- RoutePilot/map_track_analysis.lua
--- Precise map-only segmentation. This module never changes AI control.
+-- Shared race-performance model: geometry segmentation for the map and
+-- vehicle-specific speed/braking primitives for the Race driver.
+-- This module does not own spawn, recovery, route projection or controls.
 local TrackAnalysis = {}
 
 local function clamp(v, lo, hi)
@@ -20,20 +22,19 @@ local function indexAt(index, count, loop)
   return clamp(index, 1, count)
 end
 
-local function runStart(mask, signs, count, loop)
-  if not loop then return 1 end
-  for i = 1, count do
-    local previous = indexAt(i - 1, count, true)
-    if mask[i] ~= mask[previous] or
-        (mask[i] and signs and signs[i] ~= signs[previous]) then
-      return i
+local function collectRuns(mask, signs, count, loop)
+  local start = 1
+  if loop then
+    for i = 1, count do
+      local previous = indexAt(i - 1, count, true)
+      if mask[i] ~= mask[previous] or
+          (mask[i] and signs and signs[i] ~= signs[previous]) then
+        start = i
+        break
+      end
     end
   end
-  return 1
-end
-
-local function collectRuns(mask, signs, count, loop)
-  local runs, cursor, processed = {}, runStart(mask, signs, count, loop), 0
+  local runs, cursor, processed = {}, start, 0
   while processed < count do
     local value = mask[cursor]
     local active, sign = value == true, signs and signs[cursor] or 0
@@ -49,6 +50,32 @@ local function collectRuns(mask, signs, count, loop)
   return runs
 end
 
+-- Reusable per-car performance primitives. All values use SI units.
+function TrackAnalysis.cornerSpeed(curvature, lateralAccel, safety)
+  local k = math.abs(safe(curvature))
+  if k < 1e-7 then return math.huge end
+  local grip = math.max(0.1, safe(lateralAccel, 10.0))
+  return math.sqrt(grip * clamp(safe(safety, 0.90), 0.1, 1.0) / k)
+end
+
+function TrackAnalysis.brakingSpeed(targetSpeed, distance, brakeDecel)
+  local target = math.max(0, safe(targetSpeed))
+  local room = math.max(0, safe(distance))
+  local decel = math.max(0.1, safe(brakeDecel, 8.0))
+  return math.sqrt(target * target + 2.0 * decel * room)
+end
+
+-- Reserve longitudinal grip when the car is already cornering. This is a
+-- friction-circle approximation; it prevents the planner from assuming the
+-- full measured straight-line brake deceleration while heavily loaded laterally.
+function TrackAnalysis.availableBraking(brakeDecel, speed, curvature, lateralAccel)
+  local decel = math.max(0.1, safe(brakeDecel, 8.0))
+  local grip = math.max(0.1, safe(lateralAccel, 10.0))
+  local lateralDemand = safe(speed) * safe(speed) * math.abs(safe(curvature))
+  local use = clamp(lateralDemand / grip, 0, 0.92)
+  return decel * math.sqrt(math.max(0.15, 1.0 - use * use))
+end
+
 function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   if not route or type(sampleFn) ~= "function" then return nil end
   local total = safe(route.total)
@@ -56,20 +83,20 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
 
   local loop = route.loop == true
   local intervals = clamp(math.floor(safe(requestedIntervals,
-    math.floor(total / 8.0 + 0.5)) + 0.5), 80, 1800)
+    math.floor(total / 5.0 + 0.5)) + 0.5), 80, 2400)
   local count = loop and intervals or intervals + 1
   local spacing = total / intervals
   if count < 3 or spacing <= 0 then return nil end
 
-  -- Reference envelope is aligned with the Race controller's conservative
-  -- lateral-acceleration and braking assumptions, not a curvature-only colour
-  -- heuristic. Gentle curves stay purple while the car can hold full speed.
-  local nominalTop = 55.0
-  local lateralLimit = 12.0
-  local brakeDecel = 8.5
-  local cornerDemand = lateralLimit * 1.02
-  local minimumCornerLength = 16.0
-  local minimumCornerAngle = 0.12
+  -- Map colours use a fixed, documented reference envelope only for display.
+  -- The Race driver does NOT use these constants: it supplies each car's
+  -- measured grip and braking capability to the functions above.
+  local referenceSpeed = 55.0
+  local referenceGrip = 12.0
+  local referenceBrake = 8.5
+  local cornerDemand = referenceGrip * 1.02
+  local minCornerLength = 16.0
+  local minCornerAngle = 0.22
   local brakeDelta = 0.75
 
   local raw, smooth, magnitude, signs = {}, {}, {}, {}
@@ -78,69 +105,66 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     raw[i] = safe(sample and sample.k)
   end
 
-  -- A short distance-based filter removes spline noise without growing a
-  -- corner into its entry/exit shoulders. No gap-bridging is performed.
+  -- Distance-based smoothing removes Catmull-Rom sampling noise. The window
+  -- scales with route sample spacing and never merges opposite turn directions.
   for i = 1, count do
     local weighted, weightSum = 0, 0
-    for delta = -2, 2 do
+    for delta = -3, 3 do
       local j = indexAt(i + delta, count, loop)
-      local weight = 3 - math.abs(delta)
+      local weight = 4 - math.abs(delta)
       weighted = weighted + raw[j] * weight
       weightSum = weightSum + weight
     end
     smooth[i] = weighted / math.max(1, weightSum)
     magnitude[i] = math.abs(smooth[i])
-    signs[i] = smooth[i] > 0 and 1 or (smooth[i] < 0 and -1 or 0)
+    signs[i] = smooth[i] > 1e-5 and 1 or (smooth[i] < -1e-5 and -1 or 0)
   end
 
-  -- A cyan corner is only the portion of a sustained, same-direction turn
-  -- whose lateral demand exceeds the full-speed limit. Opposite directions
-  -- are separate turns; isolated spikes and shallow bends are rejected.
+  -- A real corner must be a sustained, same-direction bend with enough
+  -- integrated heading change AND enough lateral demand at the reference
+  -- speed. Tiny spline kinks and shallow steering corrections remain purple.
   local candidate, corner = {}, {}
   for i = 1, count do
-    candidate[i] = magnitude[i] * nominalTop * nominalTop >= cornerDemand
+    candidate[i] = magnitude[i] * referenceSpeed * referenceSpeed >= cornerDemand
     corner[i] = false
   end
 
-  local candidateRuns = collectRuns(candidate, signs, count, loop)
-  for _, run in ipairs(candidateRuns) do
+  for _, run in ipairs(collectRuns(candidate, signs, count, loop)) do
     if run.active then
-      local peakDemand, totalAngle, netAngle = 0, 0, 0
+      local totalAngle, peakDemand = 0, 0
       for _, j in ipairs(run.indices) do
-        local k = smooth[j]
-        peakDemand = math.max(peakDemand, magnitude[j] * nominalTop * nominalTop)
         totalAngle = totalAngle + magnitude[j] * spacing
-        netAngle = netAngle + k * spacing
+        peakDemand = math.max(peakDemand,
+          magnitude[j] * referenceSpeed * referenceSpeed)
       end
       local length = #run.indices * spacing
-      if peakDemand >= cornerDemand and length >= minimumCornerLength and
-          (totalAngle >= minimumCornerAngle or math.abs(netAngle) >= minimumCornerAngle) then
+      if length >= minCornerLength and totalAngle >= minCornerAngle and
+          peakDemand >= cornerDemand then
         for _, j in ipairs(run.indices) do corner[j] = true end
       end
     end
   end
 
-  -- Speed envelope: corner speed limits are propagated backwards using the
-  -- available braking distance. This makes blue begin exactly where braking
-  -- must start to reach the next corner's safe entry speed.
+  -- Only corner bodies create speed targets. The backward pass identifies
+  -- the approach where braking is required; the corner itself stays cyan.
   local targetSpeed, previewSpeed = {}, {}
   for i = 1, count do
-    local limit = nominalTop
-    if corner[i] and magnitude[i] > 1e-6 then
-      limit = math.sqrt(lateralLimit / magnitude[i])
+    local limit = referenceSpeed
+    if corner[i] and magnitude[i] > 1e-7 then
+      limit = TrackAnalysis.cornerSpeed(magnitude[i], referenceGrip, 0.90)
     end
-    targetSpeed[i] = math.min(nominalTop, limit)
+    targetSpeed[i] = math.min(referenceSpeed, limit)
     previewSpeed[i] = targetSpeed[i]
   end
 
-  local passes = loop and 2 or 1
+  local passes = loop and 3 or 1
   for _ = 1, passes do
     for step = 1, (loop and count or count - 1) do
       local i = loop and (count - step + 1) or (count - step)
       local j = i + 1
       if j > count then j = 1 end
-      local allowed = math.sqrt(previewSpeed[j] * previewSpeed[j] +
-        2.0 * brakeDecel * spacing)
+      local allowed = TrackAnalysis.brakingSpeed(
+        previewSpeed[j], spacing, referenceBrake)
       if allowed < previewSpeed[i] then previewSpeed[i] = allowed end
     end
   end
@@ -150,7 +174,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     local sample = sampleFn(route, (i - 1) * spacing)
     if corner[i] then
       mapKind[i] = "CORNER"
-    elseif previewSpeed[i] < nominalTop - brakeDelta then
+    elseif previewSpeed[i] < referenceSpeed - brakeDelta then
       mapKind[i] = "BRAKE"
     else
       mapKind[i] = "STRAIGHT"
@@ -163,15 +187,11 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     }
   end
 
-  -- Rebuild section IDs from the final displayed classes. This keeps metadata
-  -- consistent with the actual purple/blue/cyan boundaries, including loops.
   local sectionId, sections = {}, {}
   local finalRuns = collectRuns(mapKind, nil, count, loop)
   for _, run in ipairs(finalRuns) do
     local indices = run.indices
-    local firstIndex, lastIndex = indices[1], indices[#indices]
-    local startDistance = (firstIndex - 1) * spacing
-    local endDistance = (lastIndex - 1) * spacing
+    local firstIndex = indices[1]
     local peak, angle, netAngle = 0, 0, 0
     for _, j in ipairs(indices) do
       peak = math.max(peak, magnitude[j])
@@ -181,7 +201,8 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     local id = #sections + 1
     sections[#sections + 1] = {
       id=id, kind=mapKind[firstIndex],
-      startDistance=startDistance, endDistance=endDistance,
+      startDistance=(firstIndex - 1) * spacing,
+      endDistance=(indices[#indices] - 1) * spacing,
       length=#indices * spacing, peakCurvature=peak,
       totalAngle=angle, netAngle=netAngle
     }
@@ -192,11 +213,11 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   end
 
   local mapCounts = {STRAIGHT=0,CORNER=0,BRAKE=0}
-  local lastMapKind = nil
+  local previousKind = nil
   for i = 1, count do
-    if mapKind[i] ~= lastMapKind then
+    if mapKind[i] ~= previousKind then
       mapCounts[mapKind[i]] = mapCounts[mapKind[i]] + 1
-      lastMapKind = mapKind[i]
+      previousKind = mapKind[i]
     end
   end
   if loop and count > 1 and mapKind[1] == mapKind[count] and
@@ -207,9 +228,11 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   return {
     count=count, spacing=spacing, total=total, loop=loop,
     rawCurvature=raw, curvature=smooth, magnitude=magnitude,
-    kind=mapKind, mapKind=mapKind, points=points,
+    corner=corner, kind=mapKind, mapKind=mapKind, points=points,
     sectionId=sectionId, sections=sections, counts=mapCounts,
-    targetSpeed=targetSpeed, previewSpeed=previewSpeed
+    targetSpeed=targetSpeed, previewSpeed=previewSpeed,
+    referenceSpeed=referenceSpeed, referenceGrip=referenceGrip,
+    referenceBrake=referenceBrake
   }
 end
 
