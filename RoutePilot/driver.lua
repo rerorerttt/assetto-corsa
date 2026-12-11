@@ -432,6 +432,8 @@ local function updateLearningLapState(car,p,dt,speed,longVel,latVel)
     local lastLapValid=car.isLastLapValid
     local clean=p.learningLapClean and lastLapValid~=false and cuts<=0
     if clean and lapTimeMs>0 then
+      local stagedCount=0
+      for _ in pairs(p.learningPendingStore or {}) do stagedCount=stagedCount+1 end
       local committed,previousBest,reason=VehicleLearning.commitBestLap(
         p,lapTimeMs,state and state.activeTrackTag)
       if H and H.log then
@@ -439,7 +441,7 @@ local function updateLearningLapState(car,p,dt,speed,longVel,latVel)
           H.log("CARSPECS_BEST_CLEAN_LAP id=%d model=%s track=%s lap_ms=%.0f previous_best_ms=%.0f staged=%d",
             math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
             tostring(state and state.activeTrackTag or "UNKNOWN"),lapTimeMs,
-            safeNumber(previousBest),#(p.learningPendingStore or {}))
+            safeNumber(previousBest),stagedCount)
         elseif reason=="NOT_FASTER" then
           H.log("CARSPECS_LAP_NOT_FASTER id=%d model=%s track=%s lap_ms=%.0f best_ms=%.0f",
             math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
@@ -1444,12 +1446,8 @@ end
 local function filterSteering(p, target, dt)
   local alpha = clamp(dt / (CFG.STEER_FILTER + dt), 0, 1)
   p.steerFiltered = lerp(p.steerFiltered, target, alpha)
-  -- Emergency evasion temporarily increases steering slew rate; the normal
-  -- steering target, stability limits and absolute steering limit remain active.
-  local emergencyActive=safeNumber(p.emergencyUntil)>0
-  if emergencyActive then
-    p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
-  end
+  -- Every car uses the same steering slew controller. Emergency avoidance
+  -- changes only the planned path, never the steering actuator law.
   local requestedChange=p.steerFiltered-p.steer
   local steerRate=clamp(
     safeNumber(p.steerRateCapability,CFG.STEER_RATE),
@@ -1485,8 +1483,7 @@ local function filterSteering(p, target, dt)
       end
     end
   end
-  local maxChange=steerRate*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
+  local maxChange=steerRate*dt
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
   p.steerRateLimitDemand=requestedChange
@@ -1896,8 +1893,9 @@ local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
 end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
-  local laneOffset=safeNumber(p.raceOffsetCurrent,
-    safeNumber(p.latOff,p.coordinatorOffset or 0))
+  local laneOffset=p.racingPlan and
+    safeNumber(p.raceOffsetCurrent,safeNumber(p.latOff,p.coordinatorOffset or 0)) or
+    safeNumber(p.latOff,p.coordinatorOffset or 0)
   -- Collision checks follow the exact path used by the steering controller,
   -- whether it is the solo full-track line or a temporary overtake corridor.
   if p.racingPlan and p.routeProgress~=nil then
@@ -3192,8 +3190,10 @@ function Driver.update(carIndex, car, dt)
   end
   local blockingGap=nil
   if not p.projectionLost then
-    blockingGap=select(1,carAheadInLane(carIndex,car,
-      safeNumber(p.raceOffsetCurrent,p.latOff or 0)))
+    local activePathOffset=p.racingPlan and
+      safeNumber(p.raceOffsetCurrent,safeNumber(p.latOff,0)) or
+      safeNumber(p.latOff,0)
+    blockingGap=select(1,carAheadInLane(carIndex,car,activePathOffset))
   end
   local trafficBlocked=blockingGap~=nil and blockingGap<18.0
   if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
