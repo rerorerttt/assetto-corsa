@@ -4,7 +4,7 @@ on:
     branches:
       - RoutePilot-2.0-Race-Rebuild-From-1.38
       - RoutePilot-2.1-Track-Segments
-      - RoutePilot-2.3-Corner-Hysteresis-Map
+      - RoutePilot-2.2-PerCar-Braking-Shared-Map
       - RoutePilot-2.3-Corner-Hysteresis-Map
   workflow_dispatch:
 jobs:
