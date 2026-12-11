@@ -324,6 +324,85 @@ local function collisionSpeedLimit(own, other, brakingAcceleration)
   return math.max(0, ownSpeed - (closing - safeClosing))
 end
 
+local function futureOBBOverlap(own, other, ownPosition, ownSample,
+    otherPosition, otherSample)
+  local dx = otherPosition.x - ownPosition.x
+  local dz = otherPosition.z - ownPosition.z
+  local axes = {
+    {ownSample.tx, ownSample.tz},
+    {-ownSample.tz, ownSample.tx},
+    {otherSample.tx, otherSample.tz},
+    {-otherSample.tz, otherSample.tx}
+  }
+  local ownNX, ownNZ = -ownSample.tz, ownSample.tx
+  local otherNX, otherNZ = -otherSample.tz, otherSample.tx
+  for i = 1, 4 do
+    local ax, az = axes[i][1], axes[i][2]
+    local ownRadius = own.halfLength *
+      math.abs(ownSample.tx * ax + ownSample.tz * az) +
+      own.halfWidth * math.abs(ownNX * ax + ownNZ * az)
+    local otherRadius = other.halfLength *
+      math.abs(otherSample.tx * ax + otherSample.tz * az) +
+      other.halfWidth * math.abs(otherNX * ax + otherNZ * az)
+    local separation = math.abs(dx * ax + dz * az)
+    if separation > ownRadius + otherRadius + 0.55 then
+      return false
+    end
+  end
+  return true
+end
+
+local function plannedLateral(entry, p, callbacks, distanceAhead, timeAhead)
+  local lateral = safe(entry.projection.lateral)
+  if p then
+    local base = callbacks.baseOffset(entry.index, distanceAhead)
+    if base ~= nil then
+      if p.passState == "PASS" or p.passState == "RETURN" then
+        lateral = pathOffset(p, distanceAhead, base)
+      else
+        lateral = lerp(lateral, base, smooth01(distanceAhead / 12.0))
+      end
+    end
+  else
+    lateral = lateral +
+      clamp(safe(entry.lateralSpeed), -4.0, 4.0) * timeAhead * 0.55
+  end
+  return lateral
+end
+
+local function futureCollisionSpeedLimit(route, own, other, states,
+    callbacks, brakingAcceleration)
+  local ownSpeed = math.max(0, safe(own.speedAlong))
+  if ownSpeed < 1.0 then return nil end
+  local otherSpeed = safe(other.speedAlong)
+  local ownState = states[own.index]
+  local otherState = other.controlled and states[other.index] or nil
+  local times = {0.25, 0.45, 0.70, 1.0, 1.4, 1.9}
+  for i = 1, #times do
+    local t = times[i]
+    local ownDistance = ownSpeed * t
+    local otherDistance = otherSpeed * t
+    local ownProgress = own.projection.s + ownDistance
+    local otherProgress = other.projection.s + otherDistance
+    local ownOffset = plannedLateral(own, ownState, callbacks, ownDistance, t)
+    local otherOffset = plannedLateral(other, otherState, callbacks,
+      math.abs(otherDistance), t)
+    local ownX, ownZ, ownSample =
+      predictPosition(route, ownProgress, ownOffset)
+    local otherX, otherZ, otherSample =
+      predictPosition(route, otherProgress, otherOffset)
+    if ownX and otherX and futureOBBOverlap(own, other,
+        {x = ownX, z = ownZ}, ownSample,
+        {x = otherX, z = otherZ}, otherSample) then
+      if t <= 0.30 then return 0 end
+      local responseTime = math.max(0, t - 0.18)
+      local decel = math.max(3.0, safe(brakingAcceleration, 7.0))
+      return math.max(0, ownSpeed - decel * responseTime * 0.68)
+    end
+  end
+  return nil
+end
+
 function Traffic.offsetAt(state, distanceAhead, baseOffset)
   return pathOffset(state, distanceAhead, baseOffset)
 end
@@ -387,8 +466,13 @@ function Traffic.prepare(route, driveOrder, entries, states, callbacks, dt)
     local ownSpeed = math.max(0, safe(own.speedAlong))
     for otherIndex, other in pairs(entries) do
       if otherIndex ~= index and other.projection then
-        local limit = collisionSpeedLimit(own, other,
-          own.model and own.model.baseBrake or 7.0)
+        local braking = own.model and own.model.baseBrake or 7.0
+        local limit = collisionSpeedLimit(own, other, braking)
+        local futureLimit = futureCollisionSpeedLimit(route, own, other,
+          states, callbacks, braking)
+        if futureLimit ~= nil then
+          limit = limit and math.min(limit, futureLimit) or futureLimit
+        end
         if limit ~= nil and limit < ownSpeed then
           p.safetySpeed = p.safetySpeed and
             math.min(p.safetySpeed, limit) or limit
