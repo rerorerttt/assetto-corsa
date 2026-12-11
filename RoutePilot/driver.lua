@@ -880,6 +880,24 @@ local function planTargetSpeed(p,speed)
       curvatureSource="ROAD_FALLBACK"
     end
 
+    -- The saved semantic map is the authority for classifying gentle bends.
+    -- Do not turn purple straight/sweep sections into false local brake events.
+    local analysis=state.trackAnalysis
+    if analysis and analysis.mapKind and analysis.spacing and analysis.count then
+      local routeDistance=p.routeProgress+distance
+      if route.loop then
+        routeDistance=((routeDistance%route.total)+route.total)%route.total
+      else
+        routeDistance=clamp(routeDistance,0,route.total)
+      end
+      local ai=math.floor(routeDistance/math.max(0.1,analysis.spacing))+1
+      if analysis.loop then ai=((ai-1)%analysis.count)+1
+      else ai=clamp(ai,1,analysis.count) end
+      if analysis.mapKind[ai]=="STRAIGHT" and curvature<0.0105 then
+        curvature=0
+      end
+    end
+
     if curvature>math.max(CFG.CURVE_MIN,0.0005) then
       -- The AI receives extra physics grip. Keep speed planning above the
       -- nominal AI baseline even when a noisy slip sample temporarily lowers
