@@ -359,7 +359,7 @@ local function applyRaceRailForce(carIndex, p, car, dt, speed)
   end
 
   p.forceRailApplied = ok and calls > 0
-  p.forceRailError = ok and nil or "addForce_call_failed"
+  if ok then p.forceRailError = nil else p.forceRailError = "addForce_call_failed" end
   p.forceRailLongError = longError
   p.forceRailLateralError = lateralError
   p.forceRailDesiredLong = desiredLong
