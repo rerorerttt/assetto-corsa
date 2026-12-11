@@ -103,22 +103,40 @@ local function buildTrackAnalysis()
   state.trackAnalysis = nil
   if not TrackAnalysis or not state.routeGeometry then return nil end
   local intervals = clamp(math.floor((state.routeLength or 0) / 8.0 + 0.5), 80, 1800)
-  local analysis = TrackAnalysis.build(
-    state.routeGeometry, Geometry.sample, intervals)
+  local signature = TrackAnalysis.signature(state.routeGeometry, Geometry.sample)
+  local analysis = nil
+  if signature and H and type(H.loadTrackAnalysis)=="function" then
+    local ok, raw = pcall(H.loadTrackAnalysis, signature)
+    if ok and type(raw)=="string" then
+      analysis = TrackAnalysis.parse(raw, signature)
+      if analysis and H.log then
+        H.log("RACE_TRACK_ANALYSIS_CACHE_HIT signature=%s samples=%d sections=%d",
+          signature,analysis.count,#analysis.sections)
+      end
+    end
+  end
+  if not analysis then
+    analysis = TrackAnalysis.build(state.routeGeometry, Geometry.sample, intervals)
+    if analysis and signature and H and type(H.saveTrackAnalysis)=="function" then
+      local serialized = TrackAnalysis.serialize(analysis, signature)
+      if serialized then
+        local ok, saved = pcall(H.saveTrackAnalysis, serialized)
+        if H.log then H.log("RACE_TRACK_ANALYSIS_CACHE_SAVE signature=%s bytes=%d ok=%d",
+          signature,#serialized,ok and saved and 1 or 0) end
+      end
+    end
+  end
   state.trackAnalysis = analysis
   if not analysis then return nil end
 
   local counts = analysis.counts or {}
   if H and H.log then
-    H.log("RACE_TRACK_ANALYSIS_READY length=%.1f spacing=%.2f samples=%d sections=%d straight=%d gentle=%d sweep=%d corner=%d tight=%d linked=%d loop=%d",
+    H.log("RACE_TRACK_ANALYSIS_READY length=%.1f spacing=%.2f samples=%d sections=%d straight=%d corner=%d brake=%d loop=%d",
       safeNumber(analysis.total),safeNumber(analysis.spacing),
       math.floor(safeNumber(analysis.count)),#analysis.sections,
       math.floor(safeNumber(counts.STRAIGHT)),
-      math.floor(safeNumber(counts.GENTLE)),
-      math.floor(safeNumber(counts.SWEEP)),
       math.floor(safeNumber(counts.CORNER)),
-      math.floor(safeNumber(counts.TIGHT_CORNER)),
-      math.floor(safeNumber(counts.LINKED)),analysis.loop and 1 or 0)
+      math.floor(safeNumber(counts.BRAKE)),analysis.loop and 1 or 0)
     for _, section in ipairs(analysis.sections) do
       H.log("RACE_TRACK_SECTION id=%d type=%s start=%.1f end=%.1f length=%.1f peak_k=%.5f angle=%.3f net=%.3f direction_changes=%d linked=%d",
         math.floor(safeNumber(section.id)),tostring(section.kind),
