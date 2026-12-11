@@ -260,26 +260,94 @@ local function choosePassOffset(route, ownIndex, ownCar, ownProjection,
   local ownWidth = carDimensions(ownCar)
   local leaderWidth = carDimensions(leaderCar)
   local separation = ownWidth + leaderWidth + PASS_MARGIN
-  local leftCandidate = leaderProjection.lateral + separation
-  local rightCandidate = leaderProjection.lateral - separation
   local ownOffset = safe(state.p[ownIndex].offsetCurrent, ownProjection.lateral)
   local passGap = forwardGap(ownProjection.s, leaderProjection.s, route)
-  local leftOK = laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
-    ownOffset, leftCandidate, passGap, projections, cars)
-  local rightOK = laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
-    ownOffset, rightCandidate, passGap, projections, cars)
-  if not leftOK and not rightOK then return nil end
-  if leftOK and not rightOK then return leftCandidate, 1 end
-  if rightOK and not leftOK then return rightCandidate, -1 end
   local lo, hi = safeBoundsAt(route, ownProjection.s, ownCar, 0)
-  local leftRoom = hi - leftCandidate
-  local rightRoom = rightCandidate - lo
-  if math.abs(leftRoom - rightRoom) < 0.25 then
-    local side = ownIndex % 2 == 0 and -1 or 1
-    return side > 0 and leftCandidate or rightCandidate, side
+  if not lo or not hi or lo > hi then return nil end
+
+  local bestCandidate, bestSide, bestScore = nil, 0, -math.huge
+  for _, side in ipairs({-1, 1}) do
+    local base = leaderProjection.lateral + side * separation
+    local extraRoom = side > 0 and (hi - base) or (base - lo)
+    if extraRoom >= 0 then
+      local steps = math.floor(extraRoom / 0.75)
+      for step = 0, steps do
+        local candidate = base + side * step * 0.75
+        if laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
+            ownOffset, candidate, passGap, projections, cars) then
+          local edgeClearance = math.min(candidate - lo, hi - candidate)
+          local score = edgeClearance + step * 0.75 * 0.12 -
+            math.abs(candidate - ownOffset) * 0.03
+          local preferredSide = ownIndex % 2 == 0 and -1 or 1
+          if side == preferredSide then score = score + 0.08 end
+          if score > bestScore then
+            bestCandidate, bestSide, bestScore = candidate, side, score
+          end
+        end
+      end
+    end
   end
-  if leftRoom > rightRoom then return leftCandidate, 1 end
-  return rightCandidate, -1
+  if bestCandidate then return bestCandidate, bestSide end
+  return nil
+end
+
+local function proximitySpeedLimit(ownIndex, ownCar, projections, cars)
+  local ownWidth, ownLength = carDimensions(ownCar)
+  local ownLookX, ownLookZ = normalize(
+    safe(ownCar.look and ownCar.look.x),
+    safe(ownCar.look and ownCar.look.z, 1))
+  local ownVelocity = ownCar.velocity
+  local ownVx = safe(ownVelocity and ownVelocity.x, ownLookX * safe(ownCar.speedMs))
+  local ownVz = safe(ownVelocity and ownVelocity.z, ownLookZ * safe(ownCar.speedMs))
+  local ownSpeed = math.max(0, safe(ownCar.speedMs))
+  local limit = nil
+
+  for otherIndex, otherCar in pairs(cars) do
+    if otherIndex ~= ownIndex and otherCar and otherCar.position then
+      local dx = safe(otherCar.position.x) - safe(ownCar.position.x)
+      local dz = safe(otherCar.position.z) - safe(ownCar.position.z)
+      local distance = math.sqrt(dx * dx + dz * dz)
+      if distance > 0.1 and distance < 110 then
+        local forward = dx * ownLookX + dz * ownLookZ
+        local lateral = math.abs(dx * (-ownLookZ) + dz * ownLookX)
+        local otherWidth, otherLength = carDimensions(otherCar)
+        local safeDistance = ownLength + otherLength + 3.5
+        if forward > -safeDistance and forward < 105 and
+            lateral < ownWidth + otherWidth + 2.0 then
+          local otherVelocity = otherCar.velocity
+          local otherSpeed = math.max(0, safe(otherCar.speedMs))
+          local otherLookX, otherLookZ = normalize(
+            safe(otherCar.look and otherCar.look.x),
+            safe(otherCar.look and otherCar.look.z, 1))
+          local otherVx = safe(otherVelocity and otherVelocity.x,
+            otherLookX * otherSpeed)
+          local otherVz = safe(otherVelocity and otherVelocity.z,
+            otherLookZ * otherSpeed)
+          local invDistance = 1 / distance
+          local dirX, dirZ = dx * invDistance, dz * invDistance
+          local closing = (ownVx - otherVx) * dirX +
+            (ownVz - otherVz) * dirZ
+          if closing > 0 then
+            local available = math.max(0, distance - safeDistance)
+            local safeClosing = math.sqrt(2 * BRAKE_ACCEL * available)
+            local headingDot = ownLookX * otherLookX + ownLookZ * otherLookZ
+            local candidate
+            if headingDot < -0.25 then
+              candidate = math.max(0, safeClosing - otherSpeed)
+            elseif headingDot > 0.65 then
+              candidate = otherSpeed + safeClosing
+            else
+              candidate = math.max(0, ownSpeed - math.max(0, closing - safeClosing))
+            end
+            if candidate < ownSpeed then
+              limit = limit and math.min(limit, candidate) or candidate
+            end
+          end
+        end
+      end
+    end
+  end
+  return limit
 end
 
 function Driver.setup(config, sharedState, helpers)
@@ -362,6 +430,7 @@ function Driver.prepareTraffic(sim, driveOrder, dt)
     p.targetOffset = 0
     p.trafficReason = "CLEAR"
     p.followSpeed = nil
+    p.safetySpeed = proximitySpeedLimit(index, car, projections, cars)
 
     if bestIndex and bestProjection and bestCar then
       local desiredStartGap = math.max(MIN_PASS_GAP, speed * 0.95)
@@ -485,6 +554,9 @@ function Driver.update(index, car, dt)
       end
       if p.followSpeed then
         p.targetSpeed = math.min(p.targetSpeed, p.followSpeed)
+      end
+      if p.safetySpeed then
+        p.targetSpeed = math.min(p.targetSpeed, p.safetySpeed)
       end
       if safeMax - safeMin < 0.35 then p.targetSpeed = math.min(p.targetSpeed, 5.0) end
       if p.offTrackT > 0.15 then p.targetSpeed = math.min(p.targetSpeed, 24.0) end
