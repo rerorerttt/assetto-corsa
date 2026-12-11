@@ -226,7 +226,8 @@ end
 local function laneCandidateSafe(route, ownIndex, ownCar, ownProjection,
     ownOffset, candidate, passGap, projections, cars)
   local ownWidth, ownLength = carDimensions(ownCar)
-  local checks = {0, 12, 24, 36, 48, 60}
+  local checks = {}
+  for distance = 0, 60, 4 do checks[#checks + 1] = distance end
   if passGap and passGap > 0 then
     checks[#checks + 1] = math.max(0, passGap - 6)
     checks[#checks + 1] = passGap
