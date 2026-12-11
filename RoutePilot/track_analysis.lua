@@ -228,6 +228,57 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
+  -- Collapse the geometric section labels into the three driving states
+  -- used by both the map and the race controller.
+  local driveKind, driveTargetSpeed, driveSectionId = {}, {}, {}
+  local sectionById = {}
+  for _, section in ipairs(sections) do
+    sectionById[section.id] = section
+  end
+  for index = 1, count do
+    driveKind[index] = "ACCEL"
+    driveTargetSpeed[index] = 90.0
+    driveSectionId[index] = sectionId[index] or 0
+  end
+
+  for _, section in ipairs(sections) do
+    local kindName = section.kind or "STRAIGHT"
+    local isTurn = kindName == "CORNER" or kindName == "TIGHT_CORNER" or
+      kindName == "LINKED_S" or kindName == "LINKED_CORNER" or
+      kindName == "LINKED_TIGHT_CORNER"
+    if isTurn then
+      local peak = math.max(0.001, safe(section.peakCurvature))
+      -- Keep the nominal turn speed conservative and consistent across car
+      -- models; runtime physics and the corridor planner remain safety limits.
+      local cornerSpeed = clamp(math.sqrt(13.5 / peak), 19.4, 45.0)
+      local brakeDistance = clamp(
+        (55.0 * 55.0 - cornerSpeed * cornerSpeed) / (2.0 * 9.0),
+        35.0, 155.0)
+
+      for index = 1, count do
+        if sectionId[index] == section.id then
+          driveKind[index] = "TURN"
+          driveTargetSpeed[index] = cornerSpeed
+          driveSectionId[index] = section.id
+        end
+      end
+
+      -- Mark the approach to this corner as a full-braking zone. Existing
+      -- corner sections always take precedence when two zones overlap.
+      for index = 1, count do
+        local distance = (index - 1) * spacing
+        local gap = section.startDistance - distance
+        if loop and gap < 0 then gap = gap + total end
+        if gap >= 0 and gap <= brakeDistance and
+            driveKind[index] ~= "TURN" then
+          driveKind[index] = "BRAKE"
+          driveTargetSpeed[index] = cornerSpeed
+          driveSectionId[index] = section.id
+        end
+      end
+    end
+  end
+
   return {
     count = count,
     spacing = spacing,
@@ -239,8 +290,36 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     kind = kind,
     sectionId = sectionId,
     sections = sections,
+    sectionById = sectionById,
+    driveKind = driveKind,
+    driveTargetSpeed = driveTargetSpeed,
+    driveSectionId = driveSectionId,
     counts = counts
   }
+end
+
+function TrackAnalysis.sampleAtDistance(analysis, distance)
+  if not analysis or not analysis.count or analysis.count < 1 then
+    return nil
+  end
+  local total = math.max(0.001, safe(analysis.total))
+  local spacing = math.max(0.001, safe(analysis.spacing, 1.0))
+  local s = safe(distance)
+  if analysis.loop then
+    s = ((s % total) + total) % total
+  else
+    s = clamp(s, 0, total)
+  end
+  local index = clamp(math.floor(s / spacing) + 1, 1, analysis.count)
+  local sectionId = analysis.driveSectionId and
+    analysis.driveSectionId[index] or
+    (analysis.sectionId and analysis.sectionId[index]) or 0
+  local section = analysis.sectionById and analysis.sectionById[sectionId] or nil
+  return analysis.driveKind and analysis.driveKind[index] or "ACCEL",
+    sectionId,
+    analysis.driveTargetSpeed and analysis.driveTargetSpeed[index] or 90.0,
+    section,
+    index
 end
 
 return TrackAnalysis
