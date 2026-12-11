@@ -67,10 +67,12 @@ local RACE_PACE = {
   STABLE_GRIP_LEARN_RATE = 0.014,
   SLIP_GRIP_DROP_PER_SECOND = 0.80,
   SLIP_GRIP_CONFIRM_TIME = 0.25,
-  -- Do not choke corner exits on normal tyre slip. Cut torque only when
-  -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.35,
-  TC_SLIP_FULL = 1.00,
+  -- Any sustained driven-wheel slip above 10% forbids full throttle.
+  -- Torque is progressively capped as slip grows, independently of yaw risk.
+  TC_SLIP_START = 0.10,
+  TC_SLIP_FULL = 0.45,
+  TC_SLIP_GAS_CAP_START = 0.90,
+  TC_SLIP_GAS_CAP_MIN = 0.45,
   TC_MAX_CUT = 0.28,
   TC_RECOVERY_RATE = 6.00,
   TC_CORNER_CUT = 0.0,
@@ -2753,10 +2755,17 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- Let the tyres use a wider traction window before intervening. The old
   -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+  -- Do not let a learned threshold move the intervention point upward:
+  -- wheelspin must always limit the pedal at the same physical slip ratio.
+  local slipStart=RACE_PACE.TC_SLIP_START
   local slipAmount=clamp((slip-slipStart)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-slipStart),0,1)
+  local slipGasCap=CFG.MAX_GAS
+  if slip>slipStart then
+    slipGasCap=lerp(RACE_PACE.TC_SLIP_GAS_CAP_START,
+      RACE_PACE.TC_SLIP_GAS_CAP_MIN,slipAmount)
+  end
+  p.slipGasCap=slipGasCap
   -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
   -- when the car is tracking cleanly; apply the full traction cut only when
   -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
@@ -2773,6 +2782,9 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
   gas=gas*p.tractionScale
+  -- Hard pedal ceiling: full throttle is impossible while driven wheels slip.
+  -- The ceiling falls smoothly from 90% to 45% across the calibrated slip band.
+  if slip>slipStart then gas=math.min(gas,slipGasCap) end
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
