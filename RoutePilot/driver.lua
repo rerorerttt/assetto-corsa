@@ -1024,7 +1024,10 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
   local current=safeNumber(other.p.latOff,targetCenter)
   local target=current
-  if other.managed and other.lanes then
+  local maneuverActive=other.managed and
+    (other.p.passTargetIndex~=nil or other.p.yieldingFor~=nil or
+      other.p.coordinatorFromLane~=nil or other.p.emergencyEscape==true)
+  if maneuverActive and other.lanes then
     local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
     target=safeNumber(other.lanes.centers[targetLane],current)
   end
@@ -1366,7 +1369,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     end
   end
   if #records==0 then return end
-  -- Clear the per-frame coordinator safety cap before resolving this frame.  -- Clear the per-frame coordinator safety cap before resolving this frame.
+  -- Clear the per-frame coordinator safety cap before resolving this frame.
   for _,rec in ipairs(records) do
     if rec.managed then rec.p.coordinatorConflictSpeed=nil end
   end
@@ -1472,7 +1475,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         -- overlap must not revoke lane ownership or stop the trailing car.
         local distinctReservedLanes=sameDirection and
           follower.managed and leader.managed and
-          follower.p.racingPlanMode=="RESERVED" and
+          follower.p.racingPlanMode=="MANEUVER" and
           leader.p.racingPlanMode=="RESERVED" and
           follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
           follower.p.coordinatedLane~=leader.p.coordinatedLane
@@ -1748,8 +1751,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         safeNumber(rec.car.aabbSize and rec.car.aabbSize.z,4.5)*0.5+
         safeNumber(target and target.car.aabbSize and target.car.aabbSize.z,4.5)*0.5+3.0)
       if not target or (gap and gap< -clearance) then
-        p.passTargetIndex=nil;p.overtakeSide=0
-        p.coordinatorReturn=true
+        p.passTargetIndex=nil
+        p.yieldingFor=nil
+        p.coordinatorReturn=false
+        p.coordinatorFromLane=nil
+        p.overtakeSide=0
+        p.racingPlanTargetOffset=nil
+        p.racingPlanTimer=0
       end
     end
     if rec.managed and not p.emergencyEscape and p.yieldingFor~=nil then
@@ -1757,18 +1765,14 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       for _,other in ipairs(records) do
         if other.index==p.yieldingFor then faster=other;break end
       end
-      local gap=faster and coordinatorGap(rec,faster) or nil
+      local gap=faster and coordinatorGap(rec,target) or nil
       if not faster or (gap and gap>8.0) then
-        p.yieldingFor=nil;p.coordinatorReturn=true
+        p.yieldingFor=nil
+        p.coordinatorReturn=false
+        p.coordinatorFromLane=nil
+        p.racingPlanTargetOffset=nil
+        p.racingPlanTimer=0
       end
-    end
-    if rec.managed and not p.emergencyEscape and p.coordinatorReturn and p.homeLane and
-        p.coordinatedLane~=p.homeLane and p.coordinatorChangeT<=0 then
-      local step=p.homeLane>p.coordinatedLane and 1 or -1
-      if coordinatorLaneFree(rec,p.coordinatedLane+step,records,8.0) then
-        coordinatorMove(rec,p.coordinatedLane+step,records,"RETURN",nil)
-      end
-      if p.coordinatedLane==p.homeLane then p.coordinatorReturn=false end
     end
     if rec.managed then
       p.coordinatorOffset=rec.lanes.centers[p.coordinatedLane] or p.coordinatorOffset
