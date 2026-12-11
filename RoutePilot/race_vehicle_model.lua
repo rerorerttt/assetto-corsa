@@ -206,8 +206,9 @@ function Model.update(index, car, model, dt)
     model.measuredLateral = lerp(model.measuredLateral, lateralG, clamp(dt * 1.4, 0, 0.08))
   end
 
-  local slipAlert = model.frontSlip > 10.0 or model.rearSlip > 12.0 or
-    model.maxNdSlip > 1.35
+  -- ND slip can rise from longitudinal wheelspin; it is not a reliable
+  -- standalone indicator that lateral cornering grip has fallen.
+  local slipAlert = model.frontSlip > 10.0 or model.rearSlip > 12.0
   if slipAlert and lateralG > 2.0 then
     model.baseLateral = math.max(5.5,
       model.baseLateral - dt * clamp((lateralG - model.baseLateral * 0.55) * 0.18, 0.15, 2.0))
