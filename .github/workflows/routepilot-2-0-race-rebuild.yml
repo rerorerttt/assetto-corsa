@@ -1,0 +1,73 @@
+name: RoutePilot 2.0 Race Rebuild
+
+on:
+  push:
+    branches:
+      - RoutePilot-2.0-Race-Rebuild
+    paths:
+      - "RoutePilot/**"
+      - ".github/workflows/routepilot-2-0-race-rebuild.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install LuaJIT and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit zip unzip
+
+      - name: Verify clean Race module ownership
+        shell: bash
+        run: |
+          set -euo pipefail
+          test ! -e RoutePilot/driver.lua
+          test ! -e RoutePilot/racing_line.lua
+          test ! -e RoutePilot/vehicle_dynamics.lua
+          grep -q 'require("race_controller")' RoutePilot/RoutePilot.lua
+          grep -q 'require("race_driver")' RoutePilot/race_controller.lua
+          grep -q 'require("race_trajectory")' RoutePilot/race_driver.lua
+          grep -q 'require("race_vehicle_model")' RoutePilot/race_driver.lua
+          grep -q 'require("race_traffic")' RoutePilot/race_driver.lua
+          grep -q 'boundsRecorded' RoutePilot/race_controller.lua
+          grep -q 'physics' RoutePilot/race_driver.lua
+          if grep -nE 'setCarPosition|setCarVelocity|disableCarCollisions|addForce' \
+              RoutePilot/race_controller.lua RoutePilot/race_driver.lua \
+              RoutePilot/race_trajectory.lua RoutePilot/race_vehicle_model.lua \
+              RoutePilot/race_traffic.lua; then
+            echo "Race mode must not teleport cars, overwrite velocity or disable collisions"
+            exit 1
+          fi
+
+      - name: Compile every Lua source file
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            output="/tmp/$(printf '%s' "$file" | tr '/.' '__').ljbc"
+            luajit -b "$file" "$output"
+          done < <(find RoutePilot -type f -name '*.lua' -print0)
+
+      - name: Assemble installable package
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          zip -qr dist/RoutePilot-2.0-Race-Rebuild.zip RoutePilot \
+            -x 'RoutePilot/routepilot_trace.txt*' \
+               'RoutePilot/race_perf_probe.txt'
+          unzip -t dist/RoutePilot-2.0-Race-Rebuild.zip
+
+      - name: Upload installable package
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoutePilot-2.0-Race-Rebuild
+          path: dist/RoutePilot-2.0-Race-Rebuild.zip
+          if-no-files-found: error
+          retention-days: 30
