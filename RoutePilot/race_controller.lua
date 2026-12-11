@@ -91,6 +91,7 @@ function Race.invalidateRoute()
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   runtime.playerTelemetry = nil
+  runtime.spawnHints = {}
   runtime.trafficObservers = {}
   runtime.trafficEntries = {}
   for _, p in pairs(runtime.p) do
@@ -284,6 +285,7 @@ end
 function Race.removeCar(index)
   if Driver and Driver.releaseCar then pcall(Driver.releaseCar, index) end
   runtime.p[index] = nil
+  runtime.spawnHints[index] = nil
   if runtime.rescueWatch then runtime.rescueWatch[index] = nil end
   if runtime.trafficObservers then runtime.trafficObservers[index] = nil end
   if runtime.trafficEntries then runtime.trafficEntries[index] = nil end

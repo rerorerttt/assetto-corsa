@@ -75,7 +75,10 @@ local function getCarState(index)
     steer = 0, gas = 0, brake = 0, targetSpeed = 0,
     trafficLeaderIndex = -1, passLeaderIndex = -1, overtakeSide = 0,
     trafficReason = "CLEAR", planBase = nil, shiftedPlan = nil,
-    activePlan = nil, planAge = 999, planBuildSpeed = 0, retireTimer = 0
+    activePlan = nil, planAge = 999, planBuildSpeed = 0, retireTimer = 0,
+    projectionRetryTime = 0, seedAcquireAge = 0, seededAcquisition = false,
+    projectionDistance = -1, projectionHeightError = 0, projectionHeadingDot = 1,
+    projectionLostReason = "NONE", controlWriteOk = false
   }
   state.p[index] = p
   return p
@@ -103,29 +106,140 @@ local function forwardGap(fromS, toS, route)
   return delta
 end
 
-local function projectCar(index, car, p, dt, route, updateOffTrack)
+local function applySpawnHint(index, p, route)
+  local hints = state and state.spawnHints
+  local hint = hints and hints[index]
+  if not hint then return end
+  local progress = Geometry.distanceAt(route, hint.segment, hint.parameter)
+  if progress == nil then
+    p.spawnSeedError = "INVALID_SEGMENT_PARAMETER"
+    hints[index] = nil
+    return
+  end
+  p.routeProgress = progress
+  p.routeLocked = true
+  p.seededAcquisition = true
+  p.seedAcquireAge = 0
+  p.projectionLostTime = 0
+  p.projectionRetryTime = 0
+  p.spawnSeedApplied = true
+  p.planBase, p.shiftedPlan, p.activePlan = nil, nil, nil
+  hints[index] = nil
+  if H and type(H.log) == "function" then
+    pcall(H.log, "RACE_ROUTE_SEED_APPLIED id=%d route=%.2f seg=%d t=%.4f",
+      index, progress, math.floor(safe(hint.segment, 0)),
+      safe(hint.parameter))
+  end
+end
+
+local function projectionDistanceLimit(projection)
+  local left, right = segmentBounds(projection)
+  local roadExtent = math.max(math.abs(safe(left)), math.abs(safe(right)))
+  return clamp(roadExtent + 12.0, 18.0, 48.0)
+end
+
+local function validateProjection(p, projection)
+  if not projection then return nil end
+  local limit = projectionDistanceLimit(projection)
+  if safe(projection.distance, math.huge) > limit then
+    p.projectionRejectReason = "DISTANCE"
+    p.projectionRejectedDistance = safe(projection.distance, -1)
+    return nil
+  end
+  if math.abs(safe(projection.heightError)) > 12.0 then
+    p.projectionRejectReason = "HEIGHT"
+    p.projectionRejectedDistance = safe(projection.distance, -1)
+    return nil
+  end
+  if safe(projection.headingDot, 1) < -0.20 then
+    p.projectionRejectReason = "DIRECTION"
+    p.projectionRejectedDistance = safe(projection.distance, -1)
+    return nil
+  end
+  p.projectionDistanceLimit = limit
+  return projection
+end
+
+local function progressDelta(fromS, toS, route)
+  local delta = toS - fromS
+  if route.loop then
+    if delta > route.total * 0.5 then delta = delta - route.total end
+    if delta < -route.total * 0.5 then delta = delta + route.total end
+  end
+  return delta
+end
+
+local function projectCar(index, car, p, dt, route, updateOffTrack, advanceTimers)
   if not car or not car.position or not route then return nil end
+  applySpawnHint(index, p, route)
+  local elapsed = math.max(0, safe(dt))
+  if advanceTimers == nil then advanceTimers = updateOffTrack == true end
+  if advanceTimers then
+    p.projectionRetryTime = math.max(0,
+      safe(p.projectionRetryTime) - elapsed)
+    if p.seededAcquisition then
+      p.seedAcquireAge = safe(p.seedAcquireAge) + elapsed
+    end
+  end
+
   local speed = math.abs(safe(car.speedMs))
   local hint = p.routeProgress
   local locked = p.routeLocked == true and hint ~= nil
-  local projection = Geometry.project(route, car.position, hint, car.look,
-    speed, dt, locked)
-
-  if not projection and locked then
-    p.projectionLostTime = safe(p.projectionLostTime) + math.max(0, dt)
-    if p.projectionLostTime >= PROJECTION_REACQUIRE_TIME then
-      projection = Geometry.project(route, car.position, nil, car.look,
-        speed, dt, false)
+  local projection
+  if locked then
+    projection = validateProjection(p, Geometry.project(route, car.position,
+      hint, car.look, speed, dt, true))
+    if not projection then
+      if advanceTimers then
+        p.projectionLostTime = safe(p.projectionLostTime) + elapsed
+      end
+      local seedCanReacquire = not p.seededAcquisition or
+        safe(p.seedAcquireAge) >= 1.0
+      if p.projectionLostTime >= PROJECTION_REACQUIRE_TIME and
+          p.projectionRetryTime <= 0 and seedCanReacquire then
+        p.projectionLostTime = 0
+        local candidate = validateProjection(p, Geometry.project(route,
+          car.position, nil, car.look, speed, dt, false))
+        if candidate then
+          local delta = progressDelta(hint, candidate.s, route)
+          local continuityLimit = math.max(30.0, speed * elapsed * 8.0 + 12.0)
+          if math.abs(delta) > continuityLimit then
+            p.projectionRejectReason = "PROGRESS_JUMP"
+            p.projectionRejectedDistance = safe(candidate.distance, -1)
+            candidate = nil
+          end
+        end
+        projection = candidate
+        if not projection then p.projectionRetryTime = 0.25 end
+      end
     end
+  elseif p.projectionRetryTime <= 0 then
+    projection = validateProjection(p, Geometry.project(route,
+      car.position, nil, car.look, speed, dt, false))
+    if not projection then p.projectionRetryTime = 0.25 end
   end
+
   if not projection then
     p.projectionLost = true
-    p.offTrackT = safe(p.offTrackT) + math.max(0, dt)
+    p.projectionLostReason = p.projectionRejectReason or "NO_VALID_PROJECTION"
+    p.projectionDistance = safe(p.projectionRejectedDistance, -1)
+    if updateOffTrack == true then
+      p.offTrackT = safe(p.offTrackT) + elapsed
+    end
     return nil
   end
 
   p.projectionLost = false
+  p.projectionLostReason = "NONE"
+  p.projectionRejectReason = nil
+  p.projectionRejectedDistance = nil
+  p.projectionRetryTime = 0
   p.projectionLostTime = 0
+  p.projectionDistance = safe(projection.distance, -1)
+  p.projectionHeightError = safe(projection.heightError)
+  p.projectionHeadingDot = safe(projection.headingDot, 1)
+  p.seededAcquisition = false
+  p.seedAcquireAge = 0
   p.routeLocked = true
   p.routeProgress = projection.s
   p.segIdx = projection.seg
@@ -143,9 +257,9 @@ local function projectCar(index, car, p, dt, route, updateOffTrack)
   if updateOffTrack == true then
     if projection.lateral < left + bodyEnvelope or
         projection.lateral > right - bodyEnvelope then
-      p.offTrackT = safe(p.offTrackT) + math.max(0, dt)
+      p.offTrackT = safe(p.offTrackT) + elapsed
     else
-      p.offTrackT = math.max(0, safe(p.offTrackT) - math.max(0, dt) * 2.0)
+      p.offTrackT = math.max(0, safe(p.offTrackT) - elapsed * 2.0)
     end
   end
   return projection
@@ -230,7 +344,13 @@ local function writeBrake(index, p)
     controls.gas = 0
     controls.brake = 1
     controls.handbrake = 0
+    p.controlWriteOk = true
+    p.controlError = nil
+    return true
   end
+  p.controlWriteOk = false
+  p.controlError = ok and "CONTROL_OVERRIDE_RETURNED_NIL" or tostring(controls)
+  return false
 end
 
 function Driver.setup(config, sharedState, helpers)
@@ -279,7 +399,8 @@ function Driver.prepareTraffic(sim, driveOrder, dt)
         end
       end
 
-      local projection = projectCar(index, car, p, dt, route, false)
+      local projection = projectCar(index, car, p, dt, route, false,
+        not isControlled)
       if projection then
         local model = isControlled and p.model or nil
         local entry = makeEntry(index, car, projection, isControlled, p, model)
@@ -473,6 +594,10 @@ function Driver.update(index, car, dt)
     controls.brake = clamp(brake, 0, 1)
     controls.handbrake = 0
     p.controlWriteOk = true
+    p.controlError = nil
+  else
+    p.controlWriteOk = false
+    p.controlError = ok and "CONTROL_OVERRIDE_RETURNED_NIL" or tostring(controls)
   end
 
   p.retireTimer = safe(p.retireTimer) + math.max(0, dt)
@@ -491,7 +616,7 @@ function Driver.observePlayer(car, dt, steerInput)
   local p = state.playerTelemetry or {
     routeLocked = false, routeProgress = nil, projectionLostTime = 0
   }
-  local projection = projectCar(0, car, p, dt or 0.016, route, false)
+  local projection = projectCar(0, car, p, dt or 0.016, route, false, true)
   if projection then
     p.speed = safe(car.speedMs)
     p.steer = safe(steerInput)
@@ -505,10 +630,14 @@ end
 function Driver.telemetryLine(index, car, p)
   if not p then return nil end
   return string.format(
-    "CAR=%d SPEED=%.2f TARGET=%.2f ROUTE=%.2f LAT=%.2f STEER=%.3f GAS=%.2f BRAKE=%.2f LEADER=%d GAP=%.1f PASS=%s OFFSET=%.2f OFFTRACK=%.2f",
+    "CAR=%d SPEED=%.2f TARGET=%.2f ROUTE=%.2f LAT=%.2f PROJ_DIST=%.2f PROJ_H=%.2f PROJ_DIR=%.2f LOCK=%d LOST=%d REASON=%s STEER=%.3f GAS=%.2f BRAKE=%.2f CONTROL_OK=%d CONTROL_ERR=%s PLAN_ERR=%s LEADER=%d GAP=%.1f PASS=%s OFFSET=%.2f OFFTRACK=%.2f",
     index, safe(car and car.speedMs), safe(p.targetSpeed),
-    safe(p.routeProgress), safe(p.latOff), safe(p.steer),
-    safe(p.gas), safe(p.brake),
+    safe(p.routeProgress), safe(p.latOff), safe(p.projectionDistance, -1),
+    safe(p.projectionHeightError), safe(p.projectionHeadingDot, 1),
+    p.routeLocked and 1 or 0, p.projectionLost and 1 or 0,
+    tostring(p.projectionLostReason or "NONE"), safe(p.steer),
+    safe(p.gas), safe(p.brake), p.controlWriteOk and 1 or 0,
+    tostring(p.controlError or "NONE"), tostring(p.planError or "NONE"),
     math.floor(safe(p.trafficLeaderIndex, -1)),
     safe(p.trafficGap, -1), tostring(p.trafficReason or "CLEAR"),
     safe(p.targetOffset), safe(p.offTrackT))

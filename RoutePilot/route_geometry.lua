@@ -166,11 +166,20 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
       if delta < -back or delta > maxForward then return end
     end
     local tx,tz=normalize(vx,vz)
-    local score=dSq
+    local heightError=0
+    if type(position.y)=="number" and
+        type(a.y)=="number" and type(b.y)=="number" then
+      local py=a.y+(b.y-a.y)*t
+      heightError=position.y-py
+    end
+    -- Resolve crossings using route elevation and vehicle direction, rather
+    -- than selecting a nearby branch solely because it is a little closer in X/Z.
+    local score=dSq+4.0*heightError*heightError
+    local alignment=1
     if heading then
       local hx,hz=normalize(heading.x,heading.z)
-      local alignment=hx*tx+hz*tz
-      score=score+2.0*(1-alignment)*(1-alignment)
+      alignment=hx*tx+hz*tz
+      score=score+24.0*(1-alignment)*(1-alignment)
     end
     if score<bestScore then
       bestScore=score
@@ -182,7 +191,8 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
       else
         seg,segT=b.seg,b.t
       end
-      best={s=s,distance=math.sqrt(dSq),lateral=dx*(-tz)+dz*tx,
+      best={s=s,distance=math.sqrt(dSq),heightError=heightError,
+        headingDot=alignment,lateral=dx*(-tz)+dz*tx,
         seg=seg,t=segT,tx=tx,tz=tz}
     end
   end
