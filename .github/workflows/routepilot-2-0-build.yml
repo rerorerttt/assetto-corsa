@@ -51,16 +51,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if test -f internal.zip; then
-            mkdir -p /tmp/routepilot-csp-sdk
-            unzip -q internal.zip -d /tmp/routepilot-csp-sdk
-            SDK_DIR="$(find /tmp/routepilot-csp-sdk -type d -path '*/lua-sdk' -print -quit)"
-            test -n "$SDK_DIR"
-            echo "CSP SDK snapshot found: $SDK_DIR"
-            rg -n -m 5 'overrideCarControls|setAICarPosition|StructItem' "$SDK_DIR" || true
-          else
-            echo "Bundled internal.zip not present; CSP API usage is restricted to the established StateCar/ac.overrideCarControls surface."
+          SDK_ARCHIVE="internal.zip"
+          if ! test -f "$SDK_ARCHIVE"; then
+            SDK_ARCHIVE="/tmp/routepilot-internal.zip"
+            curl -fsSL "https://raw.githubusercontent.com/rerorerttt/assetto-corsa/main/internal.zip" -o "$SDK_ARCHIVE"
           fi
+          mkdir -p /tmp/routepilot-csp-sdk
+          unzip -q "$SDK_ARCHIVE" -d /tmp/routepilot-csp-sdk
+          SDK_DIR="$(find /tmp/routepilot-csp-sdk -type d -path '*/lua-sdk' -print -quit)"
+          test -n "$SDK_DIR"
+          echo "CSP SDK snapshot found: $SDK_DIR"
+          rg -n -m 10 'overrideCarControls|setAICarPosition|StructItem|StateCar' "$SDK_DIR" || true
 
       - name: Compile every Lua module
         shell: bash
