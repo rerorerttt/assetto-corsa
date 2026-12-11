@@ -284,8 +284,10 @@ local function planTargetSpeed(p,speed)
   -- radius below about 83 m is a speed-limiting corner; the optimizer first
   -- uses the full road width to reduce that curvature.
   local curvatureGate=math.max(CFG.CURVE_MIN,0.012)
+  -- Reserve part of the measured grip for drive force instead of planning
+  -- every corner at the absolute lateral limit.
   local lateralLimit=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
   local currentCorner=false
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -1845,8 +1847,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   -- This is a smooth torque envelope inside the common speed/steering system.
   local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,0.98)
-  local cornerScale=math.sqrt(math.max(0.04,1.0-lateralUse*lateralUse))
+    math.max(0.1,lateralLimit),0,1.0)
+  local cornerScale=math.sqrt(math.max(0.0,1.0-lateralUse*lateralUse))
   local rearSlip=math.abs(safeNumber(p.rearTireSlipDeg))
   local rearSlipRisk=clamp((rearSlip-3.5)/8.5,0,1)
   local rearStabilityScale=1.0-0.55*rearSlipRisk
