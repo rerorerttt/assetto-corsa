@@ -4,7 +4,8 @@ local function create(ctx)
   assert(type(ctx) == "table" and ctx.state and ctx.CFG,
     "MapView requires state and CFG")
   local state, CFG = ctx.state, ctx.CFG
-  local Drift, modeRuntime, RaceRuntime = ctx.Drift, ctx.modeRuntime, ctx.RaceRuntime
+  local isModeActive, isCarOvertaking = ctx.isModeActive, ctx.isCarOvertaking
+  local getDriftRoute = ctx.getDriftRoute
   local clamp, lerp, flatDist, normalize2 = ctx.clamp, ctx.lerp, ctx.flatDist, ctx.normalize2
   local segmentCount, segEnd, findNearestSeg = ctx.segmentCount, ctx.segEnd, ctx.findNearestSeg
   local boundsAt = ctx.boundsAt
@@ -741,7 +742,7 @@ local function drawMapInRect(q0,q1)
     end
   end
   -- Colored map-only section overlay from the 2.4 classifier.
-  if state.selectedMode=="Race" and not modeRuntime:isActive("Drift") and not modeRuntime:isActive("Armageddon") then
+  if state.selectedMode=="Race" and not isModeActive("Drift") and not isModeActive("Armageddon") then
     local analysis=getMapTrackAnalysis()
     local points=analysis and analysis.points
     if points and #points>=2 then
@@ -770,8 +771,8 @@ local function drawMapInRect(q0,q1)
   end
   -- Drift path preview: decimated for a bounded UI cost, never drawn in
   -- the per-frame 3D render callback.
-  if modeRuntime:isActive("Drift") and Drift then
-    local driftRoute=Drift.getRoute()
+  if isModeActive("Drift") then
+    local driftRoute=getDriftRoute and getDriftRoute()
     local points=driftRoute and driftRoute.generatedPoints
     if points and #points>=2 then
       local stride=math.max(1,math.ceil(#points/600))
@@ -809,7 +810,7 @@ local function drawMapInRect(q0,q1)
           if i==0 then
             ui.drawCircleFilled(s,5,rgbm(0.0,0.8,1.0,1.0),12)
           else
-            local isOvertaking=RaceRuntime.isOvertaking(i)
+            local isOvertaking=isCarOvertaking(i)
             if isOvertaking then
               ui.drawCircleFilled(s,4,rgbm(0.2,1.0,0.4,1.0),10)
             else

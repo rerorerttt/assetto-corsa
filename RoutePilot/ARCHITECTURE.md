@@ -4,7 +4,7 @@
 
 - `RoutePilot.lua` is the stable CSP entrypoint. It registers module directories and forwards host callbacks.
 - `app/application.lua` is the composition root. It owns application lifecycle, the App-level track model, recording/editing and mode dispatch.
-- `app/map_view.lua` owns map, boundary, arrow and world-line rendering. It reads App/Mode presentation state and never writes vehicle controls.
+- `app/map_view.lua` owns map, boundary, arrow and world-line rendering. It receives named read-only callbacks for mode state, overtake status and Drift preview; it does not import mode controllers.
 - `core/` contains mode-neutral infrastructure: route geometry, logging and low-level AI placement.
 - `modes/race/` owns Race driving, racing-line planning, vehicle-dynamics measurements, map-section analysis and private Race state.
 - `modes/drift/` owns Drift route/control/progress and recovery policy.

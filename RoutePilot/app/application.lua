@@ -909,7 +909,10 @@ RaceRuntime.setup({
   log=writeLog, flushLog=flushLog,
 })
 local mapView = MapViewFactory({
-  state=state, CFG=CFG, Drift=Drift, modeRuntime=modeRuntime, RaceRuntime=RaceRuntime,
+  state=state, CFG=CFG,
+  isModeActive=function(mode) return modeRuntime:isActive(mode) end,
+  isCarOvertaking=RaceRuntime.isOvertaking,
+  getDriftRoute=function() return Drift and Drift.getRoute() end,
   clamp=clamp, lerp=lerp, flatDist=flatDist, normalize2=normalize2,
   segmentCount=segmentCount, segEnd=segEnd, findNearestSeg=findNearestSeg,
   boundsAt=boundsAt, writeLog=writeLog, flushLog=flushLog,
