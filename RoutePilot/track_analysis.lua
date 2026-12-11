@@ -104,7 +104,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- proven by sustained curvature and accumulated turn.
   for i = 1, count do
     if seed[i] then
-      for delta = -3, 3 do
+      for delta = -1, 1 do
         local j = indexAt(i + delta, count, loop)
         if smooth[j] * turnSign[i] >= 0.0055 then
           corner[j] = true
@@ -116,7 +116,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
 
   -- Bridge only tiny gaps inside an already established corner. This joins
   -- noisy spline samples without joining two distinct bends across a straight.
-  local maxGap = math.max(1, math.floor(20.0 / spacing + 0.5))
+  local maxGap = math.max(1, math.floor(12.0 / spacing + 0.5))
   local scan = 1
   while scan <= count do
     if corner[scan] then
@@ -264,7 +264,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
-  local brakeThreshold = nominalTop * 0.72
+  local brakeThreshold = nominalTop * 0.80
   for i = 1, count do
     if mapKind[i] == "STRAIGHT" and previewSpeed[i] < brakeThreshold then
       mapKind[i] = "BRAKE"
