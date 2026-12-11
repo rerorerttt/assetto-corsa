@@ -1210,6 +1210,7 @@ function script.update(dt)
       stopArmageddonMode("Armageddon остановлен: смена трассы")
       stopDriftMode("Drift Mode остановлен: смена трассы")
       invalidateDriftPath()
+      if Driver and Driver.flushLearning then pcall(Driver.flushLearning) end
       state.activeTrackTag=currentTrackTag
       loadLoopPreference(currentTrackTag)
       state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil
@@ -1344,6 +1345,12 @@ function script.update(dt)
     else
       for idx in pairs(state.p) do releaseCar(idx) end
       if Drift then Drift.releaseAll() end
+    end
+    if Driver and Driver.updateLearning then
+      local okLearningUpdate, learningUpdateError = pcall(Driver.updateLearning, dt)
+      if not okLearningUpdate then
+        writeLog("LEARNING_UPDATE_ERROR err=%s", tostring(learningUpdateError))
+      end
     end
     if state.logsEnabled then
       state.logAccum=state.logAccum+dt
