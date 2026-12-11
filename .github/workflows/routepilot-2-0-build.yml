@@ -71,6 +71,7 @@ jobs:
           echo "Control override API declaration:"
           sed -n '15675,15690p' "$SDK_DIR/ac_tools/lib.lua"
           sed -n '18720,18750p' "$SDK_DIR/ac_tools/README.md"
+          rg -n -A 30 '---@class ac.CarControlsInput' "$SDK_DIR/ac_tools/lib.lua" || true
 
       - name: Compile every Lua module
         shell: bash
