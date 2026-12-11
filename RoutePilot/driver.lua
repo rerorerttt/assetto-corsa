@@ -713,7 +713,7 @@ local function readVehicleDynamics(car, p, dt)
   -- steering actually follows. Only when no optimized sample exists do we
   -- fall back to the recorded road spline.
   local horizon=math.max(CFG.PLAN_HORIZON,
-    currentSpeed*currentSpeed/(2*brakeAccel)+currentSpeed*1.5+35.0)
+    speed*speed/(2*brakeAccel)+speed*1.5+35.0)
   local distance=0
   while distance<=horizon do
     local planAdvance=p.racingPlanGlobal and p.routeProgress or
@@ -749,7 +749,7 @@ local function readVehicleDynamics(car, p, dt)
       local lateralLimit=clamp(plannerGrip,7.5,20.0)*
         RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
-      local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
+      local brakingDistanceAvailable=math.max(0,distance-speed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
       if safeSpeed<target then
