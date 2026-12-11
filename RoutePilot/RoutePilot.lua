@@ -20,6 +20,8 @@
 
 local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
+local okLearning, Learning = pcall(require, "learning")
+if not okLearning or type(Learning) ~= "table" or type(Learning.new) ~= "function" then Learning = nil end
 local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 
@@ -94,6 +96,20 @@ local function getLineFilePath()
 end
 local function getBoundsFilePath()
   return string.gsub(getLineFilePath(),"%.txt$","_bounds.txt")
+end
+local function getLearningFilePath()
+  return string.gsub(getLineFilePath(),"line_[^/\\]+%.txt$","learning_global_v1.dat")
+end
+if Learning then
+  local okLearningInit, learningInstance = pcall(function()
+    return Learning.new(getLearningFilePath(), writeLog)
+  end)
+  if okLearningInit and learningInstance then
+    state.learning = learningInstance
+    state.learningTrackTag = getTrackTag()
+  else
+    writeLog("LEARNING_INIT_ERROR err=%s", tostring(learningInstance))
+  end
 end
 local function serializeNodes(nodes)
   local out={}
@@ -1136,6 +1152,9 @@ end
 if ac.onRelease then
   ac.onRelease(function()
     for idx in pairs(state.p) do releaseCar(idx) end
+    if state.learning and state.learning.flush then
+      pcall(state.learning.flush, state.learning)
+    end
     if logger and logger.shutdown then
       pcall(logger.shutdown,logger,"RoutePilot released")
     end
