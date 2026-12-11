@@ -1,23 +1,6 @@
--- RoutePilot.lua — RoutePilot 2.0 clean-sheet Race controller (CSP 0.3.2-preview2)
--- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
--- cars were never adopted (the spawn gate blocked driving forever) and drove
--- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
--- and ignoring the player came from. Fixes:
---  * INSTANT ADOPTION: every active AI car is adopted from the very first
---    update, unconditionally. Spawn teleport runs in parallel and never
---    blocks driving. Telemetry (CAR= lines) returns to the trace.
---  * UI errors are LOGGED now (were silently swallowed) — any windowMain
---    failure lands in routepilot_trace.txt as UI_ERROR.
---  * Recording render: line/bounds shown 30 m AHEAD of the player only
---    (data still written only under the car); loop closing segment is
---    never drawn far away. Finished track ("Показать линии"): the whole
---    route renders at long distance (600 m from camera).
---  * Map: bigger scale (padding 16 -> 6), thicker lines (3 px), bounds
---    drawn with a minimum 10 px offset from the AI line so they are
---    clearly separate. Every AI car is also drawn as a labeled dot.
---  * Bounds re-record button "Запись границ" works from anywhere (denied
---    only if the player starts outside the current bounds), smooth joints.
-
+-- RoutePilot.lua — RoutePilot app shell (CSP 0.3.2-preview2)
+-- Race uses a dedicated trajectory/vehicle/traffic controller.
+-- Drift and Armageddon remain independent mode implementations.
 local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okModeManager, ModeManager = pcall(require, "mode_manager")
@@ -33,17 +16,11 @@ if not okArmageddon or type(Armageddon) ~= "table" or
 end
 
 local CFG = {
-  LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
-  CURVATURE_STEER_GAIN=4.5,
-  STEER_LIMIT=1.0, STEER_RATE=4.5, STEER_FILTER=0.08,
-  MAX_LATERAL_ACCEL=12.0, BRAKE_ACCEL=8.5, PLAN_HORIZON=95.0,
-  CURVE_MIN=0.002, GAS_GAIN=0.45, BRAKE_GAIN=0.60, MAX_GAS=1.0, MAX_BRAKE=1.0,
-  SLIP_START=0.09, SLIP_FULL=0.45, SLIP_DAMP_MIN_SPEED=8.0,
-  SLIP_DAMP_MIN_ANGLE=4.0*math.pi/180,
-  SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
+  SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0,
+  SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
   PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
-  BOUNDS_MIN_PASS=3.0, SAFE_RESPAWN_CLEAR=8.0,
+  SAFE_RESPAWN_CLEAR=8.0,
   MAP_TOP=205.0, MAP_PAD=6.0, MAP_MIN_OFFSET=10.0,
 }
 local WIDTH_PRESETS = {3, 7, 11, 15}
