@@ -154,4 +154,29 @@ Traffic.prepare(route, {3}, {[3] = slowOwn, [4] = slowLeader},
 assert(slowStates[3].passState ~= "PASS",
   "controller started a pass without a usable relative-speed margin")
 
+-- On a narrow road the AI must not force a pass. It must see the
+-- predicted longitudinal overlap and lower speed before the cars touch.
+local blockedOwn = {
+  index = 5, car = ownCar, projection = ownProjection, controlled = true,
+  speedAlong = 40, lateralSpeed = 0, halfWidth = 1, halfLength = 2,
+  model = {baseBrake = 10}
+}
+local blockedLeader = {
+  index = 6, car = leaderCar, projection = leaderProjection, controlled = false,
+  speedAlong = 25, lateralSpeed = 0, halfWidth = 1, halfLength = 2
+}
+local blockedStates = {
+  [5] = {routeLateral = 0, offsetCurrent = 0, passState = "CLEAR"}
+}
+Traffic.prepare(route, {5}, {[5] = blockedOwn, [6] = blockedLeader},
+  blockedStates, {
+    baseOffset = function() return 0 end,
+    safeBounds = function() return -1, 1 end
+  }, 1 / 60)
+assert(blockedStates[5].passState ~= "PASS",
+  "controller forced an unsafe pass through a narrow corridor")
+assert(blockedStates[5].safetySpeed ~= nil and
+  blockedStates[5].safetySpeed < blockedOwn.speedAlong,
+  "controller did not brake for a predicted vehicle overlap")
+
 print("RoutePilot Race unit tests: PASS")
