@@ -24,6 +24,16 @@ local okModeManager, ModeManager = pcall(require, "mode_manager")
 if not okModeManager or type(ModeManager) ~= "table" then ModeManager = nil end
 local okRaceController, RaceController = pcall(require, "race_controller")
 if not okRaceController or type(RaceController) ~= "table" or not RaceController.start then RaceController = nil end
+local okMapGeometry, MapGeometry = pcall(require, "route_geometry")
+if not okMapGeometry or type(MapGeometry) ~= "table" or
+    type(MapGeometry.build) ~= "function" or type(MapGeometry.sample) ~= "function" then
+  MapGeometry = nil
+end
+local okMapAnalysis, MapAnalysis = pcall(require, "track_analysis")
+if not okMapAnalysis or type(MapAnalysis) ~= "table" or
+    type(MapAnalysis.build) ~= "function" or type(MapAnalysis.sampleAtDistance) ~= "function" then
+  MapAnalysis = nil
+end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.prepare or not Drift.updateAll then Drift = nil end
 local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
@@ -101,6 +111,7 @@ local state = {
   armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
+local mapSectionCache=nil
 -- Independent race-performance probe. It never writes to routepilot_trace.txt
 -- and never participates in control calculations.
 local racePerfLogger=nil
@@ -2018,6 +2029,33 @@ local function computeMapBounds()
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
 end
+local function getMapSectionData()
+  if not MapGeometry or not MapAnalysis or state.recLine or #state.nodes<3 then
+    return nil,nil
+  end
+  local cache=mapSectionCache
+  if cache and cache.nodes==state.nodes and cache.count==#state.nodes and
+      cache.loop==(state.loopRoute==true) then
+    return cache.route,cache.analysis
+  end
+  local route=MapGeometry.build(state.nodes,state.loopRoute,8)
+  if not route then
+    mapSectionCache=nil
+    return nil,nil
+  end
+  local intervals=clamp(math.floor(route.total/8.0+0.5),80,1800)
+  local analysis=MapAnalysis.build(route,MapGeometry.sample,intervals)
+  mapSectionCache={nodes=state.nodes,count=#state.nodes,
+    loop=state.loopRoute==true,route=route,analysis=analysis}
+  return route,analysis
+end
+
+local function sectionMapColor(kind)
+  if kind=="BRAKE" then return rgbm(0.05,0.28,1.0,1.0) end
+  if kind=="TURN" then return rgbm(0.0,0.86,1.0,1.0) end
+  return rgbm(0.68,0.12,1.0,1.0)
+end
+
 local function drawMapInRect(q0,q1)
   local b=computeMapBounds()
   if not b then return end
@@ -2085,21 +2123,51 @@ local function drawMapInRect(q0,q1)
       end
     end
   end
-  -- AI line: yellow, thick
+  -- The recorded AI route is coloured by the same section analysis that
+  -- drives every AI car: purple=full acceleration, blue=braking approach,
+  -- cyan=the complete sharp-turn section. Map scale and bounds are unchanged.
   do
-    local prev=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-    for i=2,n do
-      local sx=mx+(state.nodes[i].x-cx)*scale
-      local sy=my+(state.nodes[i].z-cz)*scale
-      if segVisible(prev.x,prev.y,sx,sy) then
-        ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
+    local route,analysis=getMapSectionData()
+    if route and analysis then
+      local previous=nil
+      for i=1,analysis.count do
+        local distance=(i-1)*analysis.spacing
+        local sample=MapGeometry.sample(route,distance)
+        if sample then
+          local point=vec2(mx+(sample.x-cx)*scale,my+(sample.z-cz)*scale)
+          if previous and segVisible(previous.x,previous.y,point.x,point.y) then
+            local kind=analysis.driveKind[i] or "ACCEL"
+            ui.drawLine(previous,point,sectionMapColor(kind),4)
+          end
+          previous=point
+        end
       end
-      prev=vec2(sx,sy)
-    end
-    if state.loopRoute then
-      local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-      if segVisible(prev.x,prev.y,first.x,first.y) then
-        ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
+      if analysis.loop and analysis.count>2 then
+        local last=MapGeometry.sample(route,(analysis.count-1)*analysis.spacing)
+        local first=MapGeometry.sample(route,0)
+        if last and first then
+          local p1=vec2(mx+(last.x-cx)*scale,my+(last.z-cz)*scale)
+          local p2=vec2(mx+(first.x-cx)*scale,my+(first.z-cz)*scale)
+          if segVisible(p1.x,p1.y,p2.x,p2.y) then
+            ui.drawLine(p1,p2,sectionMapColor(analysis.driveKind[1] or "ACCEL"),4)
+          end
+        end
+      end
+    else
+      local prev=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
+      for i=2,n do
+        local sx=mx+(state.nodes[i].x-cx)*scale
+        local sy=my+(state.nodes[i].z-cz)*scale
+        if segVisible(prev.x,prev.y,sx,sy) then
+          ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
+        end
+        prev=vec2(sx,sy)
+      end
+      if state.loopRoute then
+        local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
+        if segVisible(prev.x,prev.y,first.x,first.y) then
+          ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
+        end
       end
     end
   end
