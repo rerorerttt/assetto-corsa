@@ -1906,16 +1906,12 @@ end
 
 local function coordinatorGap(a,b)
   if not a or not b or a.p.routeProgress==nil or b.p.routeProgress==nil then return nil end
-  local ownSample=Geometry.sample(state.routeGeometry,a.p.routeProgress)
-  if not ownSample then return nil end
   local ownSign,ownKnown=coordinatorTravelSign(a)
-  local otherSign,otherKnown=coordinatorTravelSign(b)
-  if ownKnown and otherKnown and ownSign~=otherSign then
-    local longitudinal=relativeToRoute(b.car.position,ownSample)
-    return longitudinal*ownSign
-  end
-  -- Unknown direction is deliberately treated as ordinary same-direction
-  -- spacing. It can cause conservative following, never a head-on escape.
+  -- Route progress is already projected onto the same continuous route for
+  -- both cars. Keep the signed gap in that shared coordinate system even for
+  -- opposing traffic; projecting the other car onto a's local tangent made
+  -- the result asymmetric on bends and could invert an approaching pair.
+  -- Unknown direction is ordinary same-direction spacing, never head-on.
   return routeGap(a.p.routeProgress,b.p.routeProgress)*(ownKnown and ownSign or 1)
 end
 
