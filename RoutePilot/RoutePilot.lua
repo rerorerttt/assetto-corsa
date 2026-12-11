@@ -1,4 +1,4 @@
--- RoutePilot.lua — RoutePilot 1.43 CSP Point Tow (CSP 0.3.2-preview2)
+-- RoutePilot.lua — RoutePilot 1.45 Armageddon CSP Force Rail (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -2693,7 +2693,7 @@ state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 1.44 CSP_FORCE_RAIL INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("ROUTEPILOT 1.45 ARMAGEDDON_ADD_FORCE INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 if state.racePerfProbeEnabled then
   createRacePerfLogger()
   writeRacePerfLog("SESSION track=%s points=%d loop=%s cars_expected=single_car_first",
