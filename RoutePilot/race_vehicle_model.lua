@@ -219,17 +219,25 @@ function Model.update(index, car, model, dt)
   local brake = safe(car.brake)
   local longitudinalG = safe(acceleration and acceleration.z)
   local observedBrake = -longitudinalG * G
-  if brake > 0.22 and speed > 12 and observedBrake > 2.0 and observedBrake < 28 then
-    model.measuredBrake = lerp(model.measuredBrake, observedBrake, clamp(dt * 0.8, 0, 0.05))
-    model.baseBrake = clamp(lerp(model.baseBrake, model.measuredBrake, dt * 0.045),
-      4.0, model.maxBrake)
+  if brake > 0.22 and speed > 12 and observedBrake > 2.0 and observedBrake < 38 then
+    -- Remove the already-modelled aerodynamic component before learning the
+    -- tyre/brake baseline, otherwise downforce would be counted twice.
+    local measuredBaseBrake = clamp(
+      observedBrake - model.aeroBrake * speed * speed, 3.5, model.maxBrake)
+    model.measuredBrake = lerp(model.measuredBrake, measuredBaseBrake,
+      clamp(dt * 1.0, 0, 0.05))
+    model.baseBrake = clamp(lerp(model.baseBrake, model.measuredBrake, dt * 0.12),
+      3.5, model.maxBrake)
   end
 
-  if safe(car.gas) > 0.72 and brake < 0.08 and longitudinalG > 0.15 then
-    local observedAccel = longitudinalG * G
-    if observedAccel < 18 then
-      model.measuredAccel = lerp(model.measuredAccel, observedAccel, clamp(dt * 0.5, 0, 0.035))
-      model.baseAccel = clamp(lerp(model.baseAccel, model.measuredAccel, dt * 0.025),
+  if safe(car.gas) > 0.72 and brake < 0.08 and longitudinalG > 0.10 then
+    -- Convert measured net acceleration back to the planner's low-speed
+    -- baseline before applying its speed-dependent fade.
+    local observedBaseAccel = longitudinalG * G * (1.0 + speed * 0.006)
+    if observedBaseAccel < 20 then
+      model.measuredAccel = lerp(model.measuredAccel, observedBaseAccel,
+        clamp(dt * 0.9, 0, 0.05))
+      model.baseAccel = clamp(lerp(model.baseAccel, model.measuredAccel, dt * 0.12),
         2.5, model.maxAccel)
     end
   end
