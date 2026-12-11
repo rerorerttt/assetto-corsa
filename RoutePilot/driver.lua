@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — v0.9.1 (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — v0.9.4 Drive-control audit (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -140,6 +140,10 @@ local function newPersonality(carIndex)
     accelEstimate = 4.0, lateralAccelLimit = CFG.MAX_LATERAL_ACCEL,
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
+    gasDemand = 0, gasAfterLimits = 0, cornerScale = 1,
+    rearStabilityScale = 1, brakeDemand = 0,
+    allowServiceBrake = false, brakeReason = "INIT",
+    targetSpeedReason = "INIT",
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     slipAngle = 0, lateralAccel = 0, yawRate = 0,
     previousFx = nil, previousFz = nil,
@@ -254,6 +258,9 @@ local function planTargetSpeed(p,speed)
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
+  p.cornerCapSpeed=nil
+  p.cornerCapCurvature=nil
+  p.cornerCapDistance=nil
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
@@ -307,7 +314,12 @@ local function planTargetSpeed(p,speed)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
-      if safeSpeed<target then target=safeSpeed end
+      if safeSpeed<target then
+        target=safeSpeed
+        p.cornerCapSpeed=safeSpeed
+        p.cornerCapCurvature=curvature
+        p.cornerCapDistance=distance
+      end
     end
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
@@ -1766,6 +1778,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local gas=error>0.25 and
     clamp(0.75+error*0.25,0.75,CFG.MAX_GAS) or
     clamp(error*3.0,0,0.75)
+  p.gasDemand=gas
+  p.allowServiceBrake=allowServiceBrake==true
   -- A committed corner is negotiated with lift/coast and available grip.
   -- Service braking is reserved for the straight approach or real traffic.
   local brake=allowServiceBrake and
@@ -1790,16 +1804,34 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  -- Reduce engine torque when rear tyre slip rises, before yaw develops into
-  -- a spin. This is a throttle intervention, never an in-corner brake pulse.
+  -- Lateral tyre slip angle is not longitudinal wheelspin. Keep it as a
+  -- diagnostic/stability signal, but do not silently remove up to 55% engine
+  -- torque from a car that is still accelerating cleanly through a bend.
+  -- Longitudinal wheelspin remains handled by p.tractionScale above.
   local rearSlip=math.abs(safeNumber(p.rearTireSlipDeg))
   local rearSlipRisk=clamp((rearSlip-6.0)/10.0,0,1)
-  local rearStabilityScale=1.0-0.55*rearSlipRisk
+  local rearStabilityScale=1.0
+  p.cornerScale=cornerScale
+  p.rearStabilityScale=rearStabilityScale
+  p.rearSlipRisk=rearSlipRisk
   gas=gas*p.tractionScale*cornerScale*rearStabilityScale
+  p.gasAfterLimits=gas
 
   -- No artificial launch cap: use the same available drive torque from
   -- standstill, with wheel-slip control remaining the only launch limiter.
   if error>=0 then brake=0 end
+  p.brakeDemand=brake
+  if brake<=0.001 then
+    p.brakeReason="NONE"
+  elseif p.trafficBrakeRequired then
+    p.brakeReason=tostring(p.trafficReason or "TRAFFIC")
+  elseif p.cornerCommitted then
+    p.brakeReason="CORNER_COMMITTED_BRAKE_GATE"
+  elseif p.cornerCapSpeed~=nil then
+    p.brakeReason="CORNER_APPROACH"
+  else
+    p.brakeReason="TARGET_SPEED"
+  end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
@@ -2075,10 +2107,18 @@ function Driver.update(carIndex, car, dt)
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  local targetSpeedReason=p.projectionLost and "PROJECTION_LOST" or
+    (p.racingPlanBlocked and "PLAN_NO_FIT" or
+    (p.cornerCapSpeed~=nil and "CORNER_CAP" or "OPEN_ROUTE"))
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
+    targetSpeedReason="OFFTRACK_RECOVERY"
   end
+  local targetBeforeTraffic=targetSpeed
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
+  if targetSpeed<targetBeforeTraffic-1.0 then targetSpeedReason="TRAFFIC_LIMIT" end
+  p.targetSpeedReason=targetSpeedReason
+  p.targetSpeedBeforeTraffic=targetBeforeTraffic
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- Overtake state can change in this frame; rebuild the steering path before
   -- issuing controls so the first lateral movement follows the reserved side.
@@ -2088,7 +2128,10 @@ function Driver.update(carIndex, car, dt)
   p.boundaryEmergency=false
   local steerTarget = calculateSteering(car, p, speed, fx, fz, dt)
   p.steerTarget = steerTarget
-  if p.projectionLost then targetSpeed=0 end
+  if p.projectionLost then
+    targetSpeed=0
+    p.targetSpeedReason="PROJECTION_LOST"
+  end
   -- Boundary correction is a steering task, not a reason to stop.
   -- The predictive footprint guard already bends the target path back into
   -- the corridor. Do not convert lateral correction magnitude into a speed
@@ -2098,7 +2141,11 @@ function Driver.update(carIndex, car, dt)
 
   local allowServiceBrake=not p.cornerCommitted or p.trafficBrakeRequired
   calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
-  if p.projectionLost then p.gas=0; p.brake=1 end
+  if p.projectionLost then
+    p.gas=0; p.brake=1
+    p.gasAfterLimits=0; p.brakeDemand=1
+    p.brakeReason="PROJECTION_LOST"
+  end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   if ok and controls then
@@ -2224,7 +2271,7 @@ function Driver.telemetryLine(i, car, p)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f GAS_DEMAND=%.3f GAS_AFTER_LIMITS=%.3f GAS_TRACTION=%.3f GAS_CORNER=%.3f GAS_REAR=%.3f REAR_SLIP_RISK=%.3f BRAKE_DEMAND=%.3f BRAKE_ALLOWED=%d BRAKE_REASON=%s CORNER=%d CORNER_CAP=%.2f CAP_K=%.5f CAP_DIST=%.1f SPEED_REASON=%s TRAFFIC_BRAKE=%d PLAN_FALLBACK=%s",
     i, car.position.x, car.position.y, car.position.z,
     safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
@@ -2256,7 +2303,15 @@ function Driver.telemetryLine(i, car, p)
     safeNumber(p.trafficLeaderSpeed),safeNumber(p.trafficPriority),
     safeNumber(p.trafficTargetOffset),tostring(p.trafficReason or "unknown"),mode,
     safeNumber(p.coordinatedLane,-1),safeNumber(p.coordinatorLaneCount,1),
-    safeNumber(p.offTrackT))
+    safeNumber(p.offTrackT),
+    safeNumber(p.gasDemand),safeNumber(p.gasAfterLimits),
+    safeNumber(p.tractionScale,1),safeNumber(p.cornerScale,1),
+    safeNumber(p.rearStabilityScale,1),safeNumber(p.rearSlipRisk),
+    safeNumber(p.brakeDemand),p.allowServiceBrake and 1 or 0,
+    tostring(p.brakeReason or "UNKNOWN"),p.cornerCommitted and 1 or 0,
+    safeNumber(p.cornerCapSpeed,-1),safeNumber(p.cornerCapCurvature),
+    safeNumber(p.cornerCapDistance,-1),tostring(p.targetSpeedReason or "UNKNOWN"),
+    p.trafficBrakeRequired and 1 or 0,tostring(p.racingPlanFallback or "NONE"))
 end
 
 return Driver
