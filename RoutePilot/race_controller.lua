@@ -67,10 +67,15 @@ function Race.start(config, context, helpers)
     initialized = false
     return false, "RACE_RECORDED_BOUNDARIES_REQUIRED"
   end
-  local ok, result = pcall(Driver.setup, config or {}, runtime, helpers or {})
-  if not ok or result == false then
+  local ok, result, setupReason = pcall(Driver.setup,
+    config or {}, runtime, helpers or {})
+  if not ok then
     initialized = false
-    return false, ok and "RACE_DRIVER_SETUP_REJECTED" or tostring(result)
+    return false, tostring(result)
+  end
+  if result == false then
+    initialized = false
+    return false, tostring(setupReason or "RACE_DRIVER_SETUP_REJECTED")
   end
   initialized = true
   return true
