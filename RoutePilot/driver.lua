@@ -1828,8 +1828,6 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local gas
   if error>=0 then
     gas=CFG.MAX_GAS
-  elseif error>0.25 then
-    gas=clamp(0.75+error*0.25,0.75,CFG.MAX_GAS)
   else
     gas=clamp(error*3.0,0,0.75)
   end
