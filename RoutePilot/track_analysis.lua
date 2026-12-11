@@ -251,9 +251,11 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       -- Keep the nominal turn speed conservative and consistent across car
       -- models; runtime physics and the corridor planner remain safety limits.
       local cornerSpeed = clamp(math.sqrt(13.5 / peak), 19.4, 45.0)
+      -- Use a conservative nominal deceleration so the visible blue zone
+      -- begins before the weaker-braking cars reach their stopping point.
       local brakeDistance = clamp(
-        (55.0 * 55.0 - cornerSpeed * cornerSpeed) / (2.0 * 9.0),
-        35.0, 155.0)
+        (55.0 * 55.0 - cornerSpeed * cornerSpeed) / (2.0 * 6.0),
+        35.0, 225.0)
 
       for index = 1, count do
         if sectionId[index] == section.id then
