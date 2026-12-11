@@ -45,7 +45,7 @@ jobs:
           grep -Fq 'laneCandidateSafe' RoutePilot/race_driver.lua
           grep -Fq 'pathSpeed' RoutePilot/race_driver.lua
           ! grep -Eq 'physics\.(addForce|setCarPosition|setCarVelocity|setAICarPosition)' RoutePilot/race_driver.lua
-          ! grep -Eq 'require\(["'\''](driver|racing_line|track_analysis|vehicle_dynamics)["'\'']\)' RoutePilot/race_controller.lua RoutePilot/race_driver.lua
+          ! grep -Eq 'require\("(driver|racing_line|track_analysis|vehicle_dynamics)"\)' RoutePilot/race_controller.lua RoutePilot/race_driver.lua
 
       - name: Audit the bundled CSP SDK snapshot
         shell: bash
