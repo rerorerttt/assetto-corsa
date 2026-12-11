@@ -40,6 +40,9 @@ local CFG = {
   CURVATURE_STEER_GAIN=4.5,
   STEER_LIMIT=1.0, STEER_RATE=4.5, STEER_FILTER=0.08,
   MAX_LATERAL_ACCEL=12.0, MAX_LATERAL_ACCEL_LIMIT=50.0,
+  -- Conservative cornering envelope for coordinated multi-car running.
+  -- Solo mode retains the individually learned grip limit.
+  GROUP_MAX_LATERAL_ACCEL=12.0,
   BRAKE_ACCEL=8.5, MAX_BRAKE_ACCEL=50.0, PLAN_HORIZON=95.0,
   CURVE_MIN=0.002, GAS_GAIN=0.45, BRAKE_GAIN=0.60, MAX_GAS=1.0, MAX_BRAKE=1.0,
   SLIP_START=0.09, SLIP_FULL=0.45, SLIP_DAMP_MIN_SPEED=8.0,
@@ -2659,5 +2662,5 @@ state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.29 PHYSICS_GRIP_LEARNING INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("ROUTEPILOT 0.9.30 GROUP_CORRIDOR_STABILITY INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
