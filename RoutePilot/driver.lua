@@ -843,12 +843,13 @@ local function planTargetSpeed(p,speed)
     end
   end
 
-  -- A full-lap line and its speed envelope are one plan. The braking pass is
-  -- computed over the complete closed path, so every bend constrains the
-  -- approach before the car reaches it, including bends across start/finish.
-  if p.racingPlanGlobal and p.racingPlan and
-     p.racingPlan.fullTrack==true then
-    local profile=ensureRaceSpeedProfile(p,p.racingPlan)
+  -- Race pace belongs to the independent full-track plan, even while the
+  -- steering controller temporarily follows a reserved passing corridor.
+  local pacePlan=p.fullTrackRacingPlan or
+    (p.racingPlanGlobal and p.racingPlan and p.racingPlan.fullTrack==true and
+      p.racingPlan or nil)
+  if pacePlan and pacePlan.fullTrack==true then
+    local profile=ensureRaceSpeedProfile(p,pacePlan)
     local profileSpeed,profileCurvature,index,profileSection,localCurveSpeed,
       profileLimitDistance,profileCornerCurvature,profileCornerSpeed,profileCornerIndex,
       profileTargetSection,profileSectionId,profileTargetSectionId=
@@ -871,13 +872,12 @@ local function planTargetSpeed(p,speed)
         p.speedLimitSource="FULL_LAP_PROFILE"
         p.speedLimitDistance=p.profileLimitDistance
       end
-      return math.max(0,target)
     end
   end
 
-  -- Passing and local corridor plans must be evaluated using the path that
-  -- steering actually follows. Only when no optimized sample exists do we
-  -- fall back to the recorded road spline.
+  -- A passing corridor is checked below as a secondary physical safety
+  -- constraint. It cannot replace the complete-lap race pace profile.
+  -- Local plans are evaluated using the path that steering actually follows.
   local horizon=math.max(CFG.PLAN_HORIZON,
     currentSpeed*currentSpeed/(2*brakeAccel)+currentSpeed*1.5+35.0)
   local distance=0
@@ -1063,13 +1063,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local bodyEnvelope=halfWidth+BOUND_MARGIN
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
-  -- Ordinary driving and the post-pass return target the racing corridor,
-  -- not the legacy left-lane slot. A discrete lane offset is active only
-  -- while a pass or an explicit yield reservation is in progress.
-  p.baseLaneOffset=safeNumber(p.coordinatorOffset,
-    p.baseLaneOffset or roadCenter)
-  p.laneOffset=p.baseLaneOffset
-  local laneTarget=p.laneOffset or roadCenter
+  -- The coordinator has no authority over the normal racing line.
+  -- Only a live pass/yield/return reservation supplies a temporary lane target.
+  local laneReservationActive=p.passTargetIndex~=nil or
+    p.yieldingFor~=nil or p.coordinatorReturn or
+    p.coordinatorFromLane~=nil
+  local laneTarget=laneReservationActive and
+    safeNumber(p.coordinatorOffset,roadCenter) or roadCenter
+  p.baseLaneOffset=laneTarget
+  p.laneOffset=laneTarget
   local corridorMin,corridorMax=safeCorridorForPreview(
     route,projection.s,ahead,car,fx,fz)
   if corridorMin and corridorMax then
@@ -1486,15 +1488,12 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
+  -- Only a committed lane reservation changes the steering path. A rejected
+  -- reservation may impose a longitudinal safety cap, but it must not replace
+  -- the racing line or make the car steer away from an empty road.
   return p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.emergencyEscape or p.coordinatorReturn or
-    safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil
+    p.coordinatorFromLane~=nil
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -1609,11 +1608,13 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
 
-  -- In clear air, use a cached, full-lap optimized racing line. When any car
-  -- is close, return to the coordinator's reserved lane and local traffic plan.
+  -- Keep the full-width race line cached independently from traffic state.
+  -- The coordinator may select a temporary passing path, but it never owns
+  -- or destroys the underlying racing plan.
+  local fullTrackPlan=getFullTrackRacingLine(car,p)
+  p.fullTrackRacingPlan=fullTrackPlan
   local trafficNear=hasNearbyRaceTraffic(carIndex,car,p,dt)
   if not trafficNear then
-    local fullTrackPlan=getFullTrackRacingLine(car,p)
     if fullTrackPlan then
       if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then
         p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
@@ -1633,9 +1634,14 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
 
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- The coordinator supplies a discrete lane centre for every managed car.
-  -- The trajectory planner smooths the transition but does not choose lanes.
-  local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
+  local laneReservationActive=p.passTargetIndex~=nil or
+    p.yieldingFor~=nil or p.coordinatorReturn or
+    p.coordinatorFromLane~=nil
+  -- The race planner remains free to use the whole road. A lane centre
+  -- constrains the path only during a committed pass/yield/return.
+  local base=laneReservationActive and
+    safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid) or
+    safeNumber(p.latOff,mid)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
@@ -1650,6 +1656,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   local function reservedLaneBounds(sample)
     local roadLeft,roadRight=routeBoundsAtSample(sample)
+    if not laneReservationActive then return roadLeft,roadRight end
     local width=math.max(0.1,roadRight-roadLeft)
     -- Match coordinatorLaneGeometry() exactly when choosing the reserved slot;
     -- its lane index is based on the recorded road bounds, not spline width.
@@ -1862,23 +1869,25 @@ local function coordinatorTravelSign(record)
   if not record or not record.p or record.p.routeProgress==nil then return 1 end
   local sample=Geometry.sample(state.routeGeometry,record.p.routeProgress)
   if not sample then return 1 end
-  -- Direction is a property of the car's orientation relative to the route,
-  -- not its instantaneous velocity. In a tight bend, lateral slip can make
-  -- velocity project backwards onto the local tangent even while the car is
-  -- facing and driving along the route. That false sign change classifies two
-  -- same-direction cars as head-on and makes the coordinator stop both.
-  local look=record.car and record.car.look
-  if look then
-    local along=safeNumber(look.x)*sample.tx+safeNumber(look.z)*sample.tz
-    if math.abs(along)>0.25 then return along>0 and 1 or -1 end
-  end
+  -- Use measured route travel first. Heading can point across the tangent
+  -- during a corner, slide or recovery; treating that transient angle as
+  -- reverse travel creates false head-on conflicts and emergency steering.
   local stored=record.p.routeTravelSign
   if stored==1 or stored==-1 then return stored end
   local velocity=record.car and record.car.velocity
   if velocity then
     local along=safeNumber(velocity.x)*sample.tx+
       safeNumber(velocity.z)*sample.tz
-    if math.abs(along)>1.0 then return along>0 and 1 or -1 end
+    if math.abs(along)>1.0 then
+      local sign=along>0 and 1 or -1
+      record.p.routeTravelSign=sign
+      return sign
+    end
+  end
+  local look=record.car and record.car.look
+  if look then
+    local along=safeNumber(look.x)*sample.tx+safeNumber(look.z)*sample.tz
+    if math.abs(along)>0.25 then return along>0 and 1 or -1 end
   end
   return 1
 end
@@ -2246,52 +2255,27 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     if rec.managed then rec.p.coordinatorConflictSpeed=nil end
   end
 
-  -- Initialise the field by measured acceleration rank, then place nearby
-  -- cars in the least-conflicted slot. This is not tied to car IDs or spawn order.
-  local unassigned={}
+  -- Do not distribute the whole field across lanes at race start. That
+  -- creates permanent lane ownership even when nobody is close enough to pass.
+  -- Seed each car in the lane it physically occupies; change lanes only after
+  -- a real predicted interaction with another vehicle.
   for _,rec in ipairs(records) do
     if rec.managed and rec.p.coordinatedLane==nil then
-      unassigned[#unassigned+1]=rec
-    end
-  end
-  table.sort(unassigned,function(a,b)
-    if math.abs(a.accel-b.accel)>0.08 then return a.accel>b.accel end
-    return a.p.routeProgress<b.p.routeProgress
-  end)
-  local assigned={}
-  for _,rec in ipairs(records) do
-    if not rec.managed or rec.p.coordinatedLane~=nil then
-      assigned[#assigned+1]=rec
-    end
-  end
-  for rank,rec in ipairs(unassigned) do
-    local preferred=rec.lanes.count
-    if #unassigned>1 then
-      preferred=clamp(rec.lanes.count-
-        math.floor((rank-1)*rec.lanes.count/#unassigned),1,rec.lanes.count)
-    end
-    local bestLane,bestCost=preferred,math.huge
-    for lane=1,rec.lanes.count do
-      local nearby=0
-      for _,other in ipairs(assigned) do
-        if other.p.coordinatedLane==lane then
-          local gap=coordinatorGap(rec,other)
-          if gap and math.abs(gap)<32.0 then nearby=nearby+1 end
-        end
+      local bestLane,bestError=1,math.huge
+      local currentLateral=safeNumber(rec.p.latOff,0)
+      for lane=1,rec.lanes.count do
+        local error=math.abs(rec.lanes.centers[lane]-currentLateral)
+        if error<bestError then bestError=error;bestLane=lane end
       end
-      local cost=nearby*100.0+math.abs(lane-preferred)*1.5
-      if lane==rec.p.coordinatedLane then cost=cost-0.5 end
-      if cost<bestCost then bestCost=cost;bestLane=lane end
+      rec.p.coordinatedLane=bestLane
+      rec.p.homeLane=bestLane
+      rec.p.coordinatorOffset=rec.lanes.centers[bestLane]
+      rec.p.baseLaneOffset=rec.p.coordinatorOffset
+      rec.p.laneOffset=rec.p.coordinatorOffset
+      rec.p.coordinatorTargetLane=bestLane
+      H.log("TRAFFIC_LANE_INIT id=%d lane=%d/%d source=PHYSICAL_POSITION",
+        rec.index,bestLane,rec.lanes.count)
     end
-    rec.p.coordinatedLane=bestLane
-    rec.p.homeLane=bestLane
-    rec.p.coordinatorOffset=rec.lanes.centers[bestLane]
-    rec.p.baseLaneOffset=rec.p.coordinatorOffset
-    rec.p.laneOffset=rec.p.coordinatorOffset
-    rec.p.coordinatorTargetLane=bestLane
-    assigned[#assigned+1]=rec
-    H.log("TRAFFIC_LANE_INIT id=%d lane=%d/%d accel=%.2f",
-      rec.index,bestLane,rec.lanes.count,rec.accel)
   end
 
   -- Existing assignments are retained unless a real predicted conflict exists.
@@ -2358,9 +2342,24 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local conflictDistance=sameDirection and distance<trigger or
-          (not sameDirection and math.abs(gap)<math.max(5.0,
-            (follower.speed+leader.speed)*1.5+5.0))
+        local physicalClearance=followerHalf+leaderHalf+1.5
+        local conflictDistance
+        if sameDirection then
+          -- A nearby car that is not closing is not an overtake request.
+          -- Preserve an overlapping body as a safety conflict; otherwise
+          -- require positive closing speed before starting a lane change.
+          conflictDistance=distance<=physicalClearance or
+            (closing>0.5 and distance<trigger)
+        else
+          -- Head-on avoidance is based on predicted collision time, not a
+          -- broad speed-scaled distance. A false direction sign must never
+          -- turn a distant harmless car into an emergency steering command.
+          local opposingClosing=follower.speed+leader.speed
+          local ttc=math.max(0,distance-physicalClearance)/
+            math.max(1.0,opposingClosing)
+          conflictDistance=distance<=physicalClearance or
+            (opposingClosing>1.0 and ttc<=maneuverTime+0.65)
+        end
         if sameLane and conflictDistance and
             not handled[follower.index..":"..leader.index] then
           handled[follower.index..":"..leader.index]=true

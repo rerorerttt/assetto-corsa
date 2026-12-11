@@ -318,13 +318,35 @@ function VehicleLearning.saveMany(p, updates)
     end
   end
   local storage = p.learningStore
+  local changed = false
   for key, value in pairs(updates) do
-    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
+    -- CarSpecs keeps the best verified capability, never the latest noisy
+    -- estimate. Higher values are better for every stored performance channel.
+    local capability = key == "brake" or key == "steer" or
+      key == "steer_rate" or key == "grip" or
+      key == "wheelspin_start" or
+      string.match(key, "^accel_%d+$") ~= nil
+    if capability then
+      local previous = number(tonumber(storage[key]), 0)
+      if previous <= 0 or value > previous + 1e-6 then
+        storage[key] = value
+        changed = true
+      end
+    elseif string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
       local previous = math.max(0, number(tonumber(storage[key]), 0))
-      if value <= previous then value = previous + 1 end
+      local nextValue = math.max(previous, value)
+      if nextValue ~= previous then
+        storage[key] = nextValue
+        changed = true
+      end
+    else
+      if storage[key] ~= value then
+        storage[key] = value
+        changed = true
+      end
     end
-    storage[key] = value
   end
+  if not changed then return false, "NOT_BETTER_THAN_STORED" end
   p.learningDirty = true
   return true
 end
