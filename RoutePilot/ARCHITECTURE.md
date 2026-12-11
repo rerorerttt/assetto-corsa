@@ -1,0 +1,31 @@
+# RoutePilot architecture
+
+## Runtime structure
+
+- `RoutePilot.lua` is the stable CSP entrypoint. It registers module directories and forwards host callbacks.
+- `app/` owns application lifecycle, UI composition, track recording/persistence and mode dispatch.
+- `core/` contains mode-neutral infrastructure: route geometry, logging and low-level AI placement.
+- `modes/race/` owns Race driving, racing-line planning, vehicle-dynamics measurements, map-section analysis and private Race state.
+- `modes/drift/` owns Drift route/control/progress and recovery policy.
+- `modes/armageddon/` owns combat, round and career state.
+
+## Dependency and ownership rules
+
+1. A mode may import `core/` and modules from its own mode directory. It must not import another mode.
+2. App alone selects the active mode. Exactly one controller is dispatched to write car controls in a frame.
+3. Controllers do not receive a write-through proxy to App state. Race has its own mutable runtime table; recorded track arrays are App-owned inputs.
+4. App may pass explicit service callbacks at controller setup, but modes do not invoke another mode's controller API.
+5. Race recovery remains inside Race. Drift has its own forward recovery policy and calls only the neutral `core/vehicle_recovery.lua` placement primitive. Armageddon retains its own recovery state machines.
+6. Track data remains in `Tracks/`; images and GIFs remain in `Images/` relative to the unchanged app directory.
+7. CSP module search paths are registered by the entrypoint through `package.add(dir)`, as documented in the bundled Lua SDK.
+
+## Development ownership
+
+- Race driving/traffic: `modes/race/driver.lua` and `modes/race/racing_line.lua`.
+- Drift control/recovery: `modes/drift/drift_controller.lua`.
+- Armageddon combat/rounds: `modes/armageddon/armageddon_controller.lua`.
+- Armageddon career: `modes/armageddon/armageddon_career.lua`.
+- Shared route sampling: `core/route_geometry.lua`.
+- Generic AI placement: `core/vehicle_recovery.lua`.
+
+App owns the interface, recorded route and user preferences. The controllers own their mutable runtime and algorithms; cross-cutting infrastructure belongs in `core/` only when genuinely mode-neutral.
