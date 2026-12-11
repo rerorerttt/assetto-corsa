@@ -2766,9 +2766,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       RACE_PACE.TC_SLIP_GAS_CAP_MIN,slipAmount)
   end
   p.slipGasCap=slipGasCap
-  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
-  -- when the car is tracking cleanly; apply the full traction cut only when
-  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
+  -- The hard slipGasCap above handles longitudinal wheelspin on its own.
+  -- This additional scale responds to the combined vehicle-instability estimate.
   local instabilityAuthority=0.25+
     0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
   local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
