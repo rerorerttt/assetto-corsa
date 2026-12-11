@@ -300,7 +300,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         -- undulations. Keep the centreline only while curvature remains mild;
         -- linked turns and real sweeps stay fully optimisable across the seam.
         straightAnchorAt[i]=maxRoadCurvature<0.0012 or
-          (semanticKind=="STRAIGHT" and maxRoadCurvature<0.0120)
+          ((semanticKind=="STRAIGHT" or semanticKind=="BRAKE") and maxRoadCurvature<0.0120)
         if straightAnchorAt[i] then straightAnchorCount=straightAnchorCount+1 end
       end
     end
