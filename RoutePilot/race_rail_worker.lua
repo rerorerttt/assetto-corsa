@@ -1,14 +1,19 @@
--- RoutePilot 1.42: high-frequency Race-only path stabilizer.
--- Loaded through physics.startPhysicsWorker(); this file runs in CSP's
--- physics worker and receives the latest route target through ac.connect().
--- It deliberately does not reposition/teleport cars: it applies the same
--- CSP physics.addForce mechanism used by Armageddon, at physics update rate.
+-- RoutePilot 1.43: CSP Point Tow.
+-- A 333 Hz physics-thread servo pulls the real rigid body toward the active
+-- RoutePilot racing-line point and its planned velocity. Steering, throttle
+-- and braking are supplied separately through ac.overrideCarControls(), so
+-- the original engine, gearbox, tyres and wheel dynamics remain alive.
+-- No setCarPosition()/setCarVelocity() teleporting and no fake RPM/wheel spin.
 
 local MAX_CARS = 64
-local MAX_NET_SIDE_ACCEL = 90.0
-local MAX_EXTERNAL_SIDE_ACCEL = 180.0
-local POSITION_GAIN = 24.0
-local LATERAL_VELOCITY_GAIN = 15.0
+local MAX_NET_LONG_ACCEL = 65.0
+local MAX_NET_SIDE_ACCEL = 55.0
+local MAX_EXTERNAL_LONG_ACCEL = 130.0
+local MAX_EXTERNAL_SIDE_ACCEL = 110.0
+local LONG_SPEED_GAIN = 3.0
+local LONG_POSITION_GAIN = 1.5
+local SIDE_POSITION_GAIN = 24.0
+local SIDE_VELOCITY_GAIN = 15.0
 local YAW_RATE_GAIN = 10.0
 local HEADING_GAIN = 4.5
 local MAX_YAW_ACCEL = 35.0
@@ -39,7 +44,6 @@ local function normalize2(x, z)
   return x / length, z / length
 end
 
--- Same signed-angle convention as RoutePilot.route_geometry.
 local function signedAngle(ax, az, bx, bz)
   local dot = clamp(ax * bx + az * bz, -1.0, 1.0)
   return math.atan2(ax * bz - az * bx, dot)
@@ -51,7 +55,7 @@ local function connectShared()
     return nil
   end
   local layout = {
-    ac.StructItem.key("RoutePilot.RaceRailLock.v1"),
+    ac.StructItem.key("RoutePilot.RacePointTow.v1"),
     count = ac.StructItem.uint32(),
     workerReady = ac.StructItem.boolean(),
     heartbeat = ac.StructItem.uint32(),
@@ -62,8 +66,17 @@ local function connectShared()
       tangentX = ac.StructItem.float(),
       tangentZ = ac.StructItem.float(),
       curvature = ac.StructItem.float(),
+      targetSpeed = ac.StructItem.float(),
       mass = ac.StructItem.float(),
-      wheelbase = ac.StructItem.float()
+      wheelbase = ac.StructItem.float(),
+      actualLongSpeed = ac.StructItem.float(),
+      longitudinalError = ac.StructItem.float(),
+      lateralError = ac.StructItem.float(),
+      externalLongAccel = ac.StructItem.float(),
+      externalSideAccel = ac.StructItem.float(),
+      yawRate = ac.StructItem.float(),
+      yawAccel = ac.StructItem.float(),
+      workerApplied = ac.StructItem.boolean()
     }), MAX_CARS)
   }
   local ok, result
@@ -76,7 +89,7 @@ local function connectShared()
   return nil
 end
 
-local function applySideAndYaw(carIndex, body, velocity, target, dt, old)
+local function applyTow(carIndex, body, velocity, target, dt, old)
   local tx, tz = normalize2(safe(target.tangentX), safe(target.tangentZ))
   local nx, nz = -tz, tx
   local lookX, lookZ = normalize2(safe(body.look and body.look.x),
@@ -84,22 +97,26 @@ local function applySideAndYaw(carIndex, body, velocity, target, dt, old)
   local bodyNX, bodyNZ = -lookZ, lookX
 
   local vx, vz = safe(velocity.x), safe(velocity.z)
+  local px, pz = safe(body.position.x), safe(body.position.z)
   local vLong = vx * tx + vz * tz
   local vLat = vx * nx + vz * nz
-  local pos = body.position
-  local lateralError =
-    (safe(pos.x) - safe(target.anchorX)) * nx +
-    (safe(pos.z) - safe(target.anchorZ)) * nz
+  local longError = (safe(target.anchorX) - px) * tx +
+    (safe(target.anchorZ) - pz) * tz
+  local lateralError = (px - safe(target.anchorX)) * nx +
+    (pz - safe(target.anchorZ)) * nz
+  local targetSpeed = clamp(safe(target.targetSpeed), 0.0, 100.0)
   local curvature = clamp(safe(target.curvature), -0.25, 0.25)
 
-  local measuredSide = 0.0
-  local yawRate = 0.0
+  local measuredLong, measuredSide, yawRate = 0.0, 0.0, 0.0
   local alphaAccel = clamp(dt / (ACCEL_FILTER_TAU + dt), 0.0, 1.0)
   local alphaYaw = clamp(dt / (YAW_FILTER_TAU + dt), 0.0, 1.0)
   if old and old.valid and dt > 0.0001 then
     local rawAX = (vx - old.vx) / dt
     local rawAZ = (vz - old.vz) / dt
+    local rawLong = rawAX * tx + rawAZ * tz
     local rawSide = rawAX * nx + rawAZ * nz
+    measuredLong = old.filteredLong +
+      (rawLong - old.filteredLong) * alphaAccel
     measuredSide = old.filteredSide +
       (rawSide - old.filteredSide) * alphaAccel
     local rawYaw = signedAngle(old.lookX, old.lookZ, lookX, lookZ) / dt
@@ -107,18 +124,28 @@ local function applySideAndYaw(carIndex, body, velocity, target, dt, old)
       (rawYaw - old.filteredYaw) * alphaYaw
   end
 
-  -- Curvature feed-forward supplies the centripetal acceleration. The PD
-  -- terms capture lateral path error and cancel residual side velocity.
-  local curvatureAccel = vLong * math.abs(vLong) * curvature
-  local desiredSide = clamp(curvatureAccel -
-    POSITION_GAIN * lateralError -
-    LATERAL_VELOCITY_GAIN * vLat,
+  -- Full 2-axis velocity servo: the longitudinal component tows the car up
+  -- to the speed planner's target; the lateral component holds the exact
+  -- selected racing-line point while compensating curvature and side slip.
+  local desiredLong = clamp(
+    LONG_SPEED_GAIN * (targetSpeed - vLong) +
+    LONG_POSITION_GAIN * longError,
+    -MAX_NET_LONG_ACCEL, MAX_NET_LONG_ACCEL)
+  local desiredSide = clamp(
+    vLong * math.abs(vLong) * curvature -
+    SIDE_POSITION_GAIN * lateralError -
+    SIDE_VELOCITY_GAIN * vLat,
     -MAX_NET_SIDE_ACCEL, MAX_NET_SIDE_ACCEL)
+
+  -- Subtract acceleration already produced by the engine, brakes, tyres and
+  -- drag. CSP supplies only the missing force; the drivetrain remains live.
+  local externalLong = clamp(desiredLong - measuredLong,
+    -MAX_EXTERNAL_LONG_ACCEL, MAX_EXTERNAL_LONG_ACCEL)
   local externalSide = clamp(desiredSide - measuredSide,
     -MAX_EXTERNAL_SIDE_ACCEL, MAX_EXTERNAL_SIDE_ACCEL)
 
-  -- Damped body-yaw tracking. The local front/rear force couple creates a
-  -- stabilizing moment without adding a net lateral impulse of its own.
+  -- Damped yaw-rate tracking. A front/rear force couple creates a pure
+  -- stabilizing moment; it does not add another net lateral translation.
   local headingError = signedAngle(lookX, lookZ, tx, tz)
   local yawTarget = vLong * curvature +
     clamp(headingError * HEADING_GAIN, -8.0, 8.0)
@@ -127,29 +154,40 @@ local function applySideAndYaw(carIndex, body, velocity, target, dt, old)
 
   local mass = clamp(safe(target.mass, 1300.0), 300.0, 4000.0)
   local wheelbase = clamp(safe(target.wheelbase, 2.7), 1.8, 3.8)
+  local forceX = mass * (tx * externalLong + nx * externalSide)
+  local forceZ = mass * (tz * externalLong + nz * externalSide)
+  local centreImpulse = vec3(forceX * dt, 0, forceZ * dt)
   local yawForce = mass * wheelbase * yawAccel / 12.0
+  local yawImpulseX = bodyNX * yawForce * dt
+  local yawImpulseZ = bodyNZ * yawForce * dt
 
-  -- CSP force vectors are in N and must be scaled by dt. Splitting the
-  -- lateral component equally between the axles keeps its resultant through
-  -- the body centre; opposite yaw components add a pure stabilizing couple.
-  local axleSideForce = mass * externalSide * 0.5
-  local frontX = nx * axleSideForce + bodyNX * yawForce
-  local frontZ = nz * axleSideForce + bodyNZ * yawForce
-  local rearX = nx * axleSideForce - bodyNX * yawForce
-  local rearZ = nz * axleSideForce - bodyNZ * yawForce
-  local frontImpulse = vec3(frontX * dt, 0, frontZ * dt)
-  local rearImpulse = vec3(rearX * dt, 0, rearZ * dt)
-
-  local maxImpulse = math.max(math.abs(frontImpulse.x),
-    math.abs(frontImpulse.z), math.abs(rearImpulse.x),
-    math.abs(rearImpulse.z))
-  if maxImpulse > 0.01 then
-    local frontOK = pcall(physics.addForce, carIndex,
-      vec3(0, 0, wheelbase * 0.5), true, frontImpulse, false, -1)
-    local rearOK = pcall(physics.addForce, carIndex,
-      vec3(0, 0, -wheelbase * 0.5), true, rearImpulse, false, -1)
-    if not frontOK or not rearOK then return nil end
+  local ok = true
+  if math.max(math.abs(centreImpulse.x), math.abs(centreImpulse.z)) > 0.01 then
+    ok = pcall(physics.addForce, carIndex, vec3(0, 0, 0), true,
+      centreImpulse, false, -1)
   end
+  if ok and math.max(math.abs(yawImpulseX), math.abs(yawImpulseZ)) > 0.01 then
+    local frontOK = pcall(physics.addForce, carIndex,
+      vec3(0, 0, wheelbase * 0.5), true,
+      vec3(yawImpulseX, 0, yawImpulseZ), false, -1)
+    local rearOK = pcall(physics.addForce, carIndex,
+      vec3(0, 0, -wheelbase * 0.5), true,
+      vec3(-yawImpulseX, 0, -yawImpulseZ), false, -1)
+    ok = frontOK and rearOK
+  end
+  if not ok then
+    target.workerApplied = false
+    return nil
+  end
+
+  target.actualLongSpeed = vLong
+  target.longitudinalError = longError
+  target.lateralError = lateralError
+  target.externalLongAccel = externalLong
+  target.externalSideAccel = externalSide
+  target.yawRate = yawRate
+  target.yawAccel = yawAccel
+  target.workerApplied = true
 
   return {
     valid = true,
@@ -157,6 +195,7 @@ local function applySideAndYaw(carIndex, body, velocity, target, dt, old)
     vz = vz,
     lookX = lookX,
     lookZ = lookZ,
+    filteredLong = measuredLong,
     filteredSide = measuredSide,
     filteredYaw = yawRate
   }
@@ -166,8 +205,6 @@ function script.update(dt)
   dt = safe(dt, 1.0 / 333.0)
   if dt <= 0.0001 then dt = 1.0 / 333.0 end
   if dt > 0.05 then
-    -- A paused/stalled physics worker must not derive a huge acceleration
-    -- from a stale velocity sample when it resumes.
     previous = {}
     dt = 1.0 / 333.0
   end
@@ -190,12 +227,9 @@ function script.update(dt)
   end
 
   local count = clamp(math.floor(safe(shared.count)), 0, MAX_CARS)
-  if count < previousCount then
-    -- A new/shorter Race session can reuse car indices; discard old velocity
-    -- and yaw samples before the same index receives a new route target.
-    previous = {}
-  end
+  if count < previousCount then previous = {} end
   previousCount = count
+
   for carIndex = 0, count - 1 do
     local target = shared.cars[carIndex]
     if target and target.active then
@@ -204,21 +238,23 @@ function script.update(dt)
         local velocityOK, velocity = pcall(physics.getPointVelocity,
           carIndex, vec3(0, 0, 0), true)
         if velocityOK and velocity then
-          local old = previous[carIndex]
-          local nextState = applySideAndYaw(carIndex, body, velocity,
-            target, dt, old)
+          local nextState = applyTow(carIndex, body, velocity, target,
+            dt, previous[carIndex])
           if nextState then
             previous[carIndex] = nextState
           else
             previous[carIndex] = nil
           end
         else
+          target.workerApplied = false
           previous[carIndex] = nil
         end
       else
+        target.workerApplied = false
         previous[carIndex] = nil
       end
     else
+      if target then target.workerApplied = false end
       previous[carIndex] = nil
     end
   end
