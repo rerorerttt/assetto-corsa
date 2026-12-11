@@ -294,7 +294,7 @@ local function planTargetSpeed(p,speed)
         curveSpeed,brakingDistanceAvailable,availableBrake)
       if safeSpeed<target then target=safeSpeed end
     end
-    distance=distance+3.0
+    distance=distance+4.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
   return math.max(0,target)
