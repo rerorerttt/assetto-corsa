@@ -211,6 +211,8 @@ local function pathSpeed(route, p, speed)
     local sample = Geometry.sample(route, p.routeProgress + distance)
     if not sample then break end
     local curvature = math.abs(safe(sample.k))
+    local _, _, _, offsetCurvature = pathFrame(route, p, distance, speed)
+    curvature = math.max(curvature, math.abs(safe(offsetCurvature)))
     local cap = curvature > 0.00035 and
       math.sqrt(LATERAL_ACCEL / math.max(curvature, 0.00035)) or MAX_ROUTE_SPEED
     cap = math.min(MAX_ROUTE_SPEED, cap)
@@ -318,6 +320,10 @@ local function proximitySpeedLimit(ownIndex, ownCar, projections, cars)
         local safeDistance = ownLength + otherLength + 3.5
         if forward > -safeDistance and forward < 105 and
             lateral < ownWidth + otherWidth + 2.0 then
+          if distance < safeDistance and
+              lateral < ownWidth + otherWidth + 0.25 then
+            limit = 0
+          end
           local otherVelocity = otherCar.velocity
           local otherSpeed = math.max(0, safe(otherCar.speedMs))
           local otherLookX, otherLookZ = normalize(
