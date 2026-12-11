@@ -15,6 +15,11 @@
 local Driver = {}
 local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
+local okLearning, Learning = pcall(require, "learning")
+if not okLearning or type(Learning) ~= "table" or
+    type(Learning.observe) ~= "function" or type(Learning.limit) ~= "function" then
+  Learning = nil
+end
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -57,6 +62,23 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
+  if Learning then
+    local appDir = ""
+    if ac.getFolder and ac.FolderID then
+      appDir = ac.getFolder(ac.FolderID.ACApps) or ""
+    end
+    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v2.dat") or
+      "learning_global_v2.dat"
+    Learning.setup(path, st.activeTrackTag or "track", H.log)
+  end
+end
+
+function Driver.updateLearning(dt)
+  if Learning and Learning.update then Learning.update(dt) end
+end
+
+function Driver.flushLearning()
+  if Learning and Learning.flush then Learning.flush() end
 end
 
 local function refreshRouteMetrics()
@@ -137,6 +159,8 @@ local function newPersonality(carIndex)
   -- determine speed. Curvature and measured braking capability remain limits.
   local p = {
     segIdx = 1, cruiseSpeed = math.huge, brakeAccelEstimate = CFG.BRAKE_ACCEL,
+    learningCarId = (ac.getCarID and ac.getCarID(carIndex)) or ("car_" .. tostring(carIndex)),
+    learningTrackTag = state.activeTrackTag or "track", learningSampleCountdown = 0,
     accelEstimate = 4.0, lateralAccelLimit = CFG.MAX_LATERAL_ACCEL,
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
@@ -282,6 +306,11 @@ local function planTargetSpeed(p,speed)
     local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
+      if Learning then
+        local learned=Learning.limit(p.learningTrackTag,p.learningCarId,
+          p.routeProgress+distance,lateralLimit)
+        lateralLimit=math.min(lateralLimit,learned*0.90)
+      end
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -1983,6 +2012,20 @@ function Driver.update(carIndex, car, dt)
     p.offTrackT=0
     p.offTrackRecovering=false
     p.offTrackRecoveryLogged=false
+  end
+
+  if Learning and progress ~= nil then
+    p.learningSpeed = speed
+    local learningSample = Geometry.sample(state.routeGeometry, progress)
+    if learningSample then
+      local okLearningObserve, learningError = pcall(Learning.observe,
+        state.activeTrackTag or "track", p.learningCarId, progress,
+        state.routeLength or 0, safeNumber(learningSample.k), p, dt)
+      if not okLearningObserve and not p.learningErrorLogged then
+        p.learningErrorLogged = true
+        H.log("LEARNING_RUNTIME_ERROR id=%d err=%s",carIndex,tostring(learningError))
+      end
+    end
   end
 
   p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
