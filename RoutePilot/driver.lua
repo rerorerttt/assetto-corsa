@@ -26,6 +26,7 @@ if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
   VehicleDynamics = nil
 end
 local CFG, state, H
+local ensureRaceSpeedProfile
 
 local BOUND_MARGIN = 0.4
 local RESCUE_SPEED = 1.5
@@ -1389,7 +1390,7 @@ end
 -- Geometry is shared for identical models, but the speed envelope is private
 -- to each car. This prevents a slow car's braking capability or speed from
 -- forcing every other car to brake at the same distance.
-local function ensureRaceSpeedProfile(p,plan,dt)
+ensureRaceSpeedProfile = function(p,plan,dt)
   if not p or not plan or plan.fullTrack~=true then return nil end
   local grip=clamp(safeNumber(p.lateralAccelLimit,
     math.max(CFG.MAX_LATERAL_ACCEL,RACE_PACE.INITIAL_LATERAL_ACCEL)*
