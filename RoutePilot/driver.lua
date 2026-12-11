@@ -773,8 +773,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- The coordinator supplies a discrete lane centre for every managed car.
-  -- The trajectory planner smooths the transition but does not choose lanes.
+  -- The coordinator supplies a preferred lane centre for traffic
+  -- reservations. Open-running path selection is handled by the optimizer.
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
@@ -853,6 +853,15 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanTrafficBlockedDistance=nil
   p.racingPlanBlockedDistance=p.racingPlan and
     p.racingPlan.blockedDistance or nil
+  local planMin,planMax=math.huge,-math.huge
+  if p.racingPlan then
+    for _,point in ipairs(p.racingPlan.points or {}) do
+      planMin=math.min(planMin,safeNumber(point.offset))
+      planMax=math.max(planMax,safeNumber(point.offset))
+    end
+  end
+  p.racingPlanMinOffset=planMin<math.huge and planMin or nil
+  p.racingPlanMaxOffset=planMax>-math.huge and planMax or nil
   if fallbackKind and (p.racingPlanLastFallback~=fallbackKind or
       p.racingPlanLastFallbackReason~=originalFailure) then
     H.log("RACE_LINE_FALLBACK id=%d mode=%s type=%s cause=%s",
@@ -873,15 +882,6 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   p.racingPlanMode=mode
   p.racingPlanTargetOffset=fixedOffset
-  local planMin,planMax=math.huge,-math.huge
-  if p.racingPlan then
-    for _,point in ipairs(p.racingPlan.points or {}) do
-      planMin=math.min(planMin,safeNumber(point.offset))
-      planMax=math.max(planMax,safeNumber(point.offset))
-    end
-  end
-  p.racingPlanMinOffset=planMin<math.huge and planMin or nil
-  p.racingPlanMaxOffset=planMax>-math.huge and planMax or nil
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
   p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
