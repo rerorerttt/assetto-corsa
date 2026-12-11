@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — RoutePilot 1.43 CSP Point Tow (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — RoutePilot 1.45 Armageddon CSP Force Rail (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -2909,8 +2909,8 @@ function Driver.update(carIndex, car, dt)
   p.targetSpeed=targetSpeed
   local steer = filterSteering(p, steerTarget, dt)
 
-  -- The Race rail worker runs at physics rate and owns only lateral/yaw
-  -- stabilization. Speed and braking remain under the existing pedal planner.
+  -- The CSP force rail is applied with the same physics.addForce() contract
+  -- used by Armageddon. Steering, engine torque and braking remain live.
   applyRaceRailForce(carIndex, p, car, dt, speed)
 
   calculateThrottle(p, speed, targetSpeed, dt)
