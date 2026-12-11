@@ -268,9 +268,13 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       if allowed < previewSpeed[i] then previewSpeed[i] = allowed end
     end
   end
+  -- Mark only the heavy-braking part of the approach, not the long gentle
+  -- speed-preparation tail: this is where the nominal speed envelope has
+  -- already fallen by at least 20 percent and the controller is near full pedal.
+  local fullBrakeThreshold = nominalTop * 0.80
   for i = 1, count do
     if mapKind[i] == "STRAIGHT" and
-        previewSpeed[i] < nominalTop - 1.5 then
+        previewSpeed[i] < fullBrakeThreshold then
       mapKind[i] = "BRAKE"
       points[i].kind = "BRAKE"
     else
