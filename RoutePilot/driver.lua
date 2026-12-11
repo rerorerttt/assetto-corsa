@@ -768,6 +768,12 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       return left,right
     end
     local laneCount=math.max(1,math.floor(p.coordinatorLaneCount))
+    local halfWidth=math.max(0.75,
+      safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
+    local minimumLaneWidth=2.0*halfWidth+0.44
+    local locallyAvailable=math.max(1,
+      math.floor(math.max(0,right-left)/minimumLaneWidth))
+    laneCount=math.min(laneCount,locallyAvailable)
     local lane=clamp(math.floor(p.coordinatedLane),1,laneCount)
     local laneWidth=(right-left)/laneCount
     if laneWidth<=0 then return left,right end
