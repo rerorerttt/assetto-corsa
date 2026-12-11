@@ -77,64 +77,28 @@ local function carSpecsDirectory()
     resolvedCarSpecsDirectory = nil
   end
 
-  if type(io) ~= "table" then
-    return nil, "CSP_FILE_API_UNAVAILABLE namespace=io"
-  end
-  for _, name in ipairs({"createDir", "dirExists", "load", "save", "fileExists", "deleteFile"}) do
-    if type(io[name]) ~= "function" then
-      return nil, "CSP_FILE_API_UNAVAILABLE api=io." .. name
-    end
+  if type(io) ~= "table" or type(io.dirExists) ~= "function" or
+      type(io.load) ~= "function" then
+    return nil, "CSP_READ_ONLY_FILE_API_UNAVAILABLE"
   end
   if type(ac) ~= "table" then
     return nil, "CSP_APP_PATH_API_UNAVAILABLE"
   end
 
-  local firstError
   local candidates = appDirectoryCandidates()
   for i = 1, #candidates do
     local root = string.gsub(candidates[i], "\\", "/")
     if root:sub(-1) == "/" then root = root:sub(1, -2) end
     local directory = root .. "/CarSpecs"
-
     local checkOK, exists = pcall(io.dirExists, directory)
-    if checkOK and exists ~= true then
-      pcall(io.createDir, directory)
-      checkOK, exists = pcall(io.dirExists, directory)
-    end
-
     if checkOK and exists == true then
-      -- Probe the actual target folder, using the same io.save call as
-      -- Logger:init(). This catches cases where the app log path exists
-      -- but the nested CarSpecs folder was resolved somewhere else.
-      local probePath = directory .. "/.routepilot_write_probe.tmp"
-      local probeData = "RoutePilot CarSpecs write test"
-      local saveOK, saveResult = pcall(io.save, probePath, probeData, true)
-      if saveOK then
-        local readOK, readBack = pcall(io.load, probePath, nil)
-        if readOK and readBack == probeData then
-          pcall(io.deleteFile, probePath)
-          resolvedCarSpecsDirectory = directory
-          return directory
-        end
-        if not firstError then
-          firstError = "PROBE_READBACK_FAILED path=" .. probePath ..
-            " read_ok=" .. tostring(readOK) ..
-            " result=" .. tostring(readBack) ..
-            " save_result=" .. tostring(saveResult)
-        end
-      elseif not firstError then
-        firstError = "PROBE_WRITE_EXCEPTION path=" .. probePath ..
-          " error=" .. tostring(saveResult)
-      end
-      pcall(io.deleteFile, probePath)
-    elseif not firstError then
-      firstError = "DIRECTORY_UNAVAILABLE path=" .. directory ..
-        " check_ok=" .. tostring(checkOK) ..
-        " exists=" .. tostring(exists)
+      -- Profile discovery is read-only: never create folders or probe with writes.
+      resolvedCarSpecsDirectory = directory
+      return directory
     end
   end
 
-  return nil, "CARSPECS_NO_LOGGER_COMPATIBLE_PATH " .. tostring(firstError or "no candidates")
+  return nil, "CARSPECS_READ_ONLY_DIRECTORY_NOT_FOUND"
 end
 
 local function makeLayout()
@@ -213,34 +177,6 @@ local function loadProfile(identity)
   return data, filename, token
 end
 
-local function persist(data, filename)
-  if not data or not filename then return false, "NO_FILE_TARGET" end
-  local serialized = serializeFile(data)
-  -- Same write call and durability flag as logger.lua: io.save(path, data, true).
-  -- Verify the result by reading the bytes back rather than depending only
-  -- on the function return value.
-  local ok, result = pcall(io.save, filename, serialized, true)
-  if not ok then
-    return false, "CARSPECS_WRITE_EXCEPTION path=" .. filename ..
-      " error=" .. tostring(result)
-  end
-  local existsOK, exists = pcall(io.fileExists, filename)
-  if not existsOK or exists ~= true then
-    return false, "CARSPECS_VERIFY_MISSING path=" .. filename ..
-      " exists_ok=" .. tostring(existsOK) .. " exists=" .. tostring(exists)
-  end
-  local readOK, written = pcall(io.load, filename, nil)
-  if not readOK or type(written) ~= "string" then
-    return false, "CARSPECS_VERIFY_READ_FAILED path=" .. filename ..
-      " read_ok=" .. tostring(readOK) .. " result=" .. tostring(written)
-  end
-  if written ~= serialized then
-    return false, "CARSPECS_VERIFY_MISMATCH path=" .. filename ..
-      " expected_bytes=" .. tostring(#serialized) ..
-      " actual_bytes=" .. tostring(#written)
-  end
-  return true
-end
 
 function VehicleLearning.attach(p, car)
   local identity = (p and p.modelId) or invokeString(car, "id") or invokeString(car, "name")
@@ -293,13 +229,14 @@ function VehicleLearning.attach(p, car)
     loaded = true
   end
 
-  local saved, saveErr = persist(data, filename)
-  if not saved then return nil, false, saveErr end
+  -- CarSpecs are deliberately read-only until every metric has a
+  -- validated direction/quality rule. Loading must never rewrite the source.
   p.learningStore = values
   p.learningFileData = data
   p.learningFilePath = filename
   p.learningModelKey = tostring(identity)
   p.learningFileToken = token
+  p.learningReadOnly = true
   p.learningDirty = false
   return token, loaded
 end
@@ -317,39 +254,9 @@ function VehicleLearning.saveMany(p, updates)
       return false, "INVALID_PROFILE_VALUE"
     end
   end
-  local storage = p.learningStore
-  local changed = false
-  for key, value in pairs(updates) do
-    local previous = number(tonumber(storage[key]), 0)
-    local isSampleCount = string.match(key, "_n$") or
-      string.match(key, "^accel_n_%d+$")
-    local isPerformanceMetric =
-      key == "brake" or key == "steer" or key == "steer_rate" or
-      key == "grip" or key == "wheelspin_start" or
-      string.match(key, "^accel_%d+$")
-
-    if isPerformanceMetric then
-      -- Every persisted channel is a capability limit: larger is better.
-      -- Never replace a known best result with a lower or equal measurement.
-      if value > previous then
-        storage[key] = value
-        changed = true
-      end
-    elseif isSampleCount then
-      -- Counts may grow, but never move backwards or fabricate an extra sample.
-      if value > previous then
-        storage[key] = value
-        changed = true
-      end
-    else
-      if value ~= previous then
-        storage[key] = value
-        changed = true
-      end
-    end
-  end
-  if changed then p.learningDirty = true end
-  return true
+  -- Temporary hard lock: no metric, counter, migration or flush may write
+  -- into an existing per-model CarSpecs file.
+  return false, "CARSPECS_READ_ONLY"
 end
 
 function VehicleLearning.save(p, key, value)
@@ -357,13 +264,8 @@ function VehicleLearning.save(p, key, value)
 end
 
 function VehicleLearning.flush(p)
-  if not p or type(p.learningFileData) ~= "table" or not p.learningFilePath then
-    return false, "NO_PROFILE"
-  end
-  if not p.learningDirty then return true end
-  local saved, err = persist(p.learningFileData, p.learningFilePath)
-  if saved then p.learningDirty = false end
-  return saved, err
+  -- Read-only mode: intentionally never persist runtime measurements.
+  return true
 end
 
 function VehicleLearning.speedBand(speed)
