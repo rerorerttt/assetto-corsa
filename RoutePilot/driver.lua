@@ -738,7 +738,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   if fixedOffset~=nil then
     local lateralDelta=math.abs(fixedOffset-safeNumber(p.latOff,base))
     local lateralLimit=clamp(
-      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,25.0)
+      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
     fixedTransitionDistance=math.max(
       safeNumber(p.emergencyUntil)>0 and 4.0 or 22.0,
       math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
@@ -747,7 +747,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- In OPEN running the optimizer uses the complete road width.
   -- Only explicit PASS/RETURN/YIELD reservations constrain the path.
 
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,45.0)
   local v=math.max(0,speed)
   local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
   local planFailure=nil
