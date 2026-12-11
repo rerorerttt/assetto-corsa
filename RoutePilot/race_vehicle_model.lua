@@ -63,11 +63,11 @@ local function wheelAverage(wheels, first, last, field)
   local total, weight, count = 0, 0, 0
   for index = first, last do
     local wheel = wheels[index]
-    local value = wheel and safe(wheel[field], nil)
-    if value ~= nil then
-      local load = math.max(0, safe(wheel.load, 0))
+    local value = wheel and wheel[field]
+    if type(value) == "number" and value == value then
+      local load = safe(wheel.load, 0)
       local w = load > 100 and load or 1
-      total = total + value * w
+      total = total + math.abs(value) * w
       weight = weight + w
       count = count + 1
     end
@@ -78,68 +78,51 @@ end
 
 local function measureAxles(car, model)
   local wheels = car and car.wheels
-  local lv = car and car.localVelocity
-  local av = car and car.localAngularVelocity
-  if not wheels or not lv or not av then return end
+  local localVelocity = car and car.localVelocity
+  local angular = car and car.localAngularVelocity
+  local look = car and car.look
+  local side = car and car.side
+  local origin = car and car.position
+  if not wheels or not localVelocity or not angular or
+      not look or not side or not origin then return end
 
-  local frontX, frontY, frontZ, rearX, rearY, rearZ
-  local transform = car.transform
-  if transform and type(transform.inverse) == "function" then
-    local ok, inverse = pcall(function() return transform:inverse() end)
-    if ok and inverse and type(inverse.transformPointTo) == "function" then
-      local localPoints = {}
-      local pointsOK = true
-      for i = 0, 3 do
-        local wheel = wheels[i]
-        if not wheel or not wheel.position then
-          pointsOK = false
-          break
-        end
-        local point = vec3()
-        local converted = pcall(function()
-          inverse:transformPointTo(point, wheel.position)
-        end)
-        if not converted then
-          pointsOK = false
-          break
-        end
-        localPoints[i] = point
-      end
-      if pointsOK then
-        frontX = (localPoints[0].x + localPoints[1].x) * 0.5
-        frontY = (localPoints[0].y + localPoints[1].y) * 0.5
-        frontZ = (localPoints[0].z + localPoints[1].z) * 0.5
-        rearX = (localPoints[2].x + localPoints[3].x) * 0.5
-        rearY = (localPoints[2].y + localPoints[3].y) * 0.5
-        rearZ = (localPoints[2].z + localPoints[3].z) * 0.5
-      end
-    end
+  local localPoints = {}
+  for i = 0, 3 do
+    local wheel = wheels[i]
+    if not wheel or not wheel.position then return end
+    local dx = wheel.position.x - origin.x
+    local dy = wheel.position.y - origin.y
+    local dz = wheel.position.z - origin.z
+    localPoints[i] = {
+      x = dx * side.x + dy * side.y + dz * side.z,
+      z = dx * look.x + dy * look.y + dz * look.z
+    }
   end
 
-  if frontZ and rearZ then
-    local wheelbase = math.abs(frontZ - rearZ)
-    if wheelbase > 1.5 and wheelbase < 5.5 then
-      model.wheelbase = lerp(model.wheelbase, wheelbase, 0.18)
-    end
+  local frontX = (localPoints[0].x + localPoints[1].x) * 0.5
+  local frontZ = (localPoints[0].z + localPoints[1].z) * 0.5
+  local rearX = (localPoints[2].x + localPoints[3].x) * 0.5
+  local rearZ = (localPoints[2].z + localPoints[3].z) * 0.5
+  local wheelbase = math.abs(frontZ - rearZ)
+  if wheelbase > 1.5 and wheelbase < 5.5 then
+    model.wheelbase = lerp(model.wheelbase, wheelbase, 0.22)
   end
 
-  if frontX and rearX then
-    local function pointVelocity(x, y, z)
-      return safe(lv.x) + safe(av.y) * z - safe(av.z) * y,
-        safe(lv.z) + safe(av.x) * y - safe(av.y) * x
-    end
-    local frontVX, frontVZ = pointVelocity(frontX, frontY, frontZ)
-    local rearVX, rearVZ = pointVelocity(rearX, rearY, rearZ)
-    model.frontAxleSlip = math.atan2(frontVX, math.max(0.5, math.abs(frontVZ)))
-    model.rearAxleSlip = math.atan2(rearVX, math.max(0.5, math.abs(rearVZ)))
-  else
-    model.frontAxleSlip = math.atan2(safe(lv.x), math.max(0.5, math.abs(safe(lv.z))))
-    model.rearAxleSlip = model.frontAxleSlip
+  local function pointVelocity(x, z)
+    local vx = safe(localVelocity.x) -
+      safe(angular.y) * z + safe(angular.z) * 0.0 - safe(angular.z) * 0.0
+    local vz = safe(localVelocity.z) +
+      safe(angular.y) * x + safe(angular.x) * 0.0 - safe(angular.x) * 0.0
+    return vx, vz
   end
+  local frontVX, frontVZ = pointVelocity(frontX, frontZ)
+  local rearVX, rearVZ = pointVelocity(rearX, rearZ)
+  model.frontAxleSlip = math.atan2(frontVX, math.max(0.5, math.abs(frontVZ)))
+  model.rearAxleSlip = math.atan2(rearVX, math.max(0.5, math.abs(rearVZ)))
 
-  -- In AC local X is lateral and positive yaw velocity points right.
-  -- Route curvature uses positive values for left turns.
-  model.yawRateLeft = -safe(av.y)
+  -- In AC local coordinates positive Y angular velocity rotates the car
+  -- towards +X (right), while route curvature is positive for left turns.
+  model.yawRateLeft = -safe(angular.y)
 end
 
 function Model.new(index, car)
