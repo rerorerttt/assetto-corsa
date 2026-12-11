@@ -629,8 +629,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     local k=weighted/math.max(1,weightSum)
     if k<0.00035 then k=0 end
 
-    local semantic=trackAnalysis and trackAnalysis.kind and
-      trackAnalysis.kind[i] or nil
+    local semantic=trackAnalysis and
+      ((trackAnalysis.mapKind and trackAnalysis.mapKind[i]) or
+       (trackAnalysis.kind and trackAnalysis.kind[i])) or nil
     -- Gentle bends belong to the straight-driving class: ignore their small
     -- curvature for speed planning. Blue braking approaches are still governed
     -- by the backward pass from the following cyan corner.
