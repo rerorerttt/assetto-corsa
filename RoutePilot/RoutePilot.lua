@@ -273,6 +273,9 @@ end
 local function getBoundsFilePath()
   return string.gsub(getLineFilePath(),"%.txt$","_bounds.txt")
 end
+local function getLegacyBoundsFilePath()
+  return string.gsub(getLegacyLineFilePath(),"%.txt$","_bounds.txt")
+end
 local function serializeNodes(nodes, limit)
   local out={}
   for i=1,math.min(#nodes,limit or #nodes) do
@@ -315,25 +318,32 @@ local function loadBounds()
   local n=#state.nodes
   if n<2 then return false end
   if io and io.open then
-    local ok,f=pcall(io.open,getBoundsFilePath(),"r")
-    if ok and f then
+    local function readBoundsFile(path)
+      local ok,f=pcall(io.open,path,"r")
+      if not ok or not f then return nil end
       local success,raw=pcall(function()
         local c=f:read("*all"); f:close(); return c
       end)
-      if success and type(raw)=="string" and raw~="" then
-        local L,R={},{}
-        for line in string.gmatch(raw,"[^\r\n]+") do
-          local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-          L[#L+1]=tonumber(ls) or -1.5
-          R[#R+1]=tonumber(rs) or 1.5
-        end
-        if #L==n then
-          state.boundsL,state.boundsR=L,R
-          invalidateArrowCornerCache()
-          writeLog("BOUNDS_LOADED points=%d",n)
-          return true
-        end
+      if not success or type(raw)~="string" or raw=="" then return nil end
+      local L,R={},{}
+      for line in string.gmatch(raw,"[^\r\n]+") do
+        local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+        L[#L+1]=tonumber(ls) or -1.5
+        R[#R+1]=tonumber(rs) or 1.5
       end
+      if #L==n then return L,R end
+      return nil
+    end
+    local L,R=readBoundsFile(getBoundsFilePath())
+    if not L then
+      local legacyPath=getLegacyBoundsFilePath()
+      if legacyPath~=getBoundsFilePath() then L,R=readBoundsFile(legacyPath) end
+    end
+    if L and R then
+      state.boundsL,state.boundsR=L,R
+      invalidateArrowCornerCache()
+      writeLog("BOUNDS_LOADED points=%d",n)
+      return true
     end
   end
   state.boundsL,state.boundsR={},{}
@@ -1325,12 +1335,12 @@ function script.update(dt)
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
       not state.driftMode and not state.armageddonMode and Driver and playerAI or false
-    if playerRoutePilotActive and not raceState.playerAutopilotLast then
+    if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
-    elseif not playerRoutePilotActive and raceState.playerAutopilotLast then
+    elseif not playerRoutePilotActive and state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_RELEASE")
     end
-    raceState.playerAutopilotLast = playerRoutePilotActive == true
+    state.playerAutopilotLast = playerRoutePilotActive == true
 
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
