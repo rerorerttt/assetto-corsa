@@ -138,7 +138,8 @@ end
 local function finishSection(track, carId, bucket, p)
   local distance = p.learningSectionDistance or 0
   local elapsed = p.learningSectionTime or 0
-  if p.learningSectionClean ~= true or distance < 20.0 or elapsed < 0.35 or elapsed > 20.0 then
+  if p.learningSectionClean ~= true or p.learningSectionHadCorner ~= true or
+      distance < 20.0 or elapsed < 0.35 or elapsed > 20.0 then
     return
   end
   local trackKey = cleanKey(track or trackTag)
@@ -177,11 +178,13 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
     p.learningSectionClean = true
+    p.learningSectionHadCorner = false
   elseif bucket ~= p.learningSectionBucket then
     finishSection(track, carId, p.learningSectionBucket, p)
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
     p.learningSectionClean = true
+    p.learningSectionHadCorner = false
   end
 
   local speed = math.max(0, finite(p.learningSpeed) and p.learningSpeed or 0)
@@ -201,7 +204,11 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   p.learningSampleCountdown = (p.learningSampleCountdown or 0) - delta
   if p.learningSampleCountdown > 0 then return end
   p.learningSampleCountdown = SAMPLE_DISTANCE
-  if math.abs(curvature) <= 0.0008 or speed <= 8.0 then return end
+  if math.abs(curvature) > 0.0008 and speed > 8.0 then
+    p.learningSectionHadCorner = true
+  else
+    return
+  end
 
   local lateral = math.abs(finite(p.lateralAccel) and p.lateralAccel or 0)
   local slipAngle = math.abs(finite(p.slipAngle) and p.slipAngle or 0)
