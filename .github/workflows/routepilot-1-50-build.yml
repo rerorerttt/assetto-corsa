@@ -1,0 +1,71 @@
+name: RoutePilot 1.50 Smooth CSP Physics Rail package
+
+on:
+  push:
+    branches:
+      - RoutePilot-1.50-Smooth-Physics-Rail
+    paths:
+      - 'RoutePilot/**'
+      - '.github/workflows/routepilot-1-50-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit rsync zip
+
+      - name: Validate Lua syntax and single-owner hybrid rail
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f RoutePilot/race_rail_worker.lua
+          grep -q 'physics.startPhysicsWorker' RoutePilot/driver.lua
+          grep -q 'publishRaceRailTarget' RoutePilot/driver.lua
+          grep -q 'RACE_SMOOTH_RAIL_STATUS' RoutePilot/driver.lua
+          grep -q 'function script.update(dt)' RoutePilot/race_rail_worker.lua
+          grep -q 'physics.addForce' RoutePilot/race_rail_worker.lua
+          ! grep -q 'physics.addForce' RoutePilot/driver.lua
+          ! grep -q 'physics.setCarPosition' RoutePilot/driver.lua
+          ! grep -q 'physics.setCarVelocity' RoutePilot/driver.lua
+          ! grep -q 'physics.setCarPosition' RoutePilot/race_rail_worker.lua
+          ! grep -q 'physics.setCarVelocity' RoutePilot/race_rail_worker.lua
+          ! grep -q 'applyHybridLineAssist' RoutePilot/driver.lua
+          count=0
+          while IFS= read -r -d '' file; do
+            luajit -b "$file" /tmp/routepilot-check.luac
+            count=$((count + 1))
+          done < <(find RoutePilot -type f -name '*.lua' -print0)
+          echo "Validated $count Lua files with LuaJIT parser."
+
+      - name: Assemble installable app folder
+        run: |
+          set -euo pipefail
+          mkdir -p dist/RoutePilot
+          rsync -a \
+            --exclude='*.md' \
+            --exclude='README*' \
+            --exclude='routepilot_trace.txt' \
+            --exclude='routepilot_trace.txt.bak' \
+            --exclude='race_perf_probe.txt' \
+            RoutePilot/ dist/RoutePilot/
+          cd dist
+          zip -qr ../RoutePilot-1.50.zip RoutePilot
+          unzip -t ../RoutePilot-1.50.zip
+
+      - name: Upload installable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoutePilot-1.50
+          path: RoutePilot-1.50.zip
+          if-no-files-found: error
+          retention-days: 30
