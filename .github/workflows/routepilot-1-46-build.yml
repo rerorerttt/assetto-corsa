@@ -1,4 +1,4 @@
-name: RoutePilot 1.46 CSP Force Rail package
+name: RoutePilot 1.46 CSP Physics Worker package
 
 on:
   push:
@@ -28,6 +28,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          test -f RoutePilot/race_rail_worker.lua
+          grep -q 'physics.startPhysicsWorker' RoutePilot/driver.lua
+          grep -q 'function script.update(dt)' RoutePilot/race_rail_worker.lua
           count=0
           while IFS= read -r -d '' file; do
             luajit -b "$file" /tmp/routepilot-check.luac
@@ -53,7 +56,7 @@ jobs:
       - name: Upload installable build
         uses: actions/upload-artifact@v4
         with:
-          name: RoutePilot-1.45
+          name: RoutePilot-1.46
           path: RoutePilot-1.46.zip
           if-no-files-found: error
           retention-days: 30
