@@ -7,7 +7,7 @@ Learning.__index = Learning
 local VERSION = "RP_LEARNING_V1"
 local MAX_RECORDS = 1200
 local SAVE_INTERVAL = 12.0
-local STABLE_PROMOTION_INTERVAL = 8.0
+local STABLE_PROMOTION_INTERVAL = 3.0
 
 local function clamp(v, lo, hi)
   return math.max(lo, math.min(hi, v))
@@ -70,7 +70,7 @@ function Learning:load()
             scale = clamp(scale, 0.78, 1.025),
             samples = math.max(0, math.floor(samples)),
             errors = math.max(0, math.floor(errors)),
-            stable = 0
+            stable = 0, stableTime = 0
           }
           self.recordCount = self.recordCount + 1
         end
@@ -96,7 +96,7 @@ function Learning:_record(track, bin, car)
       end
       if victimKey then self.records[victimKey] = nil; self.recordCount = self.recordCount - 1 end
     end
-    r = {track=track, bin=bin, car=car, scale=1.0, samples=0, errors=0, stable=0}
+    r = {track=track, bin=bin, car=car, scale=1.0, samples=0, errors=0, stable=0, stableTime=0}
     self.records[key] = r
     self.recordCount = self.recordCount + 1
   end
@@ -141,6 +141,8 @@ function Learning:observe(carIndex, car, p, dt, trackTag, progress)
       specific.scale = clamp(specific.scale * 0.94, 0.78, 1.025)
       shared.errors = shared.errors + 1
       specific.errors = specific.errors + 1
+      shared.stableTime = 0
+      specific.stableTime = 0
       self.totalErrors = self.totalErrors + 1
       self.dirty = true
       if self.log then
@@ -155,22 +157,26 @@ function Learning:observe(carIndex, car, p, dt, trackTag, progress)
       (finite(p.offTrackT) and p.offTrackT or 0) <= 0 and
       not p.projectionLost and not p.offTrackRecovering
     if stable then
-      p.learningStableTime = (p.learningStableTime or 0) + dt
       p.learningErrorClear = (p.learningErrorClear or 0) + dt
       if p.learningErrorLatched and p.learningErrorClear >= 1.5 then
         p.learningErrorLatched = false
         p.learningErrorClear = 0
       end
-      if p.learningStableTime >= STABLE_PROMOTION_INTERVAL then
-        p.learningStableTime = p.learningStableTime - STABLE_PROMOTION_INTERVAL
+      shared.stableTime = (shared.stableTime or 0) + dt
+      specific.stableTime = (specific.stableTime or 0) + dt
+      if shared.stableTime >= STABLE_PROMOTION_INTERVAL then
+        shared.stableTime = shared.stableTime - STABLE_PROMOTION_INTERVAL
         shared.scale = clamp(shared.scale + 0.0025, 0.82, 1.025)
-        specific.scale = clamp(specific.scale + 0.0015, 0.78, 1.025)
         shared.stable = (shared.stable or 0) + 1
+        self.dirty = true
+      end
+      if specific.stableTime >= STABLE_PROMOTION_INTERVAL then
+        specific.stableTime = specific.stableTime - STABLE_PROMOTION_INTERVAL
+        specific.scale = clamp(specific.scale + 0.0015, 0.78, 1.025)
         specific.stable = (specific.stable or 0) + 1
         self.dirty = true
       end
     else
-      p.learningStableTime = 0
       p.learningErrorClear = 0
     end
   end
