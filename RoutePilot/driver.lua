@@ -233,7 +233,8 @@ local function readVehicleDynamics(car, p, dt)
   end
   p.previousSpeed = speed
   p.previousFx, p.previousFz = fx, fz
-  p.lateralAccel = math.abs(p.yawRate * speed)
+  local physicalYawRate=p.vehicleDynamicsValid and -safeNumber(p.measuredYawRate) or p.yawRate
+  p.lateralAccel = math.abs(physicalYawRate * speed)
   -- Learn usable cornering grip from actual vehicle response. Increase the
   -- limit only while the car is stable; reduce it when slip indicates loss.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
@@ -1730,10 +1731,16 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
-  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
-  local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
+  -- Do not use a weak proportional pedal command while the car is still
+  -- materially below its feasible speed. Full torque is requested until the
+  -- target-speed envelope is close; the final approach is smoothly modulated.
+  local gas=error>1.25 and CFG.MAX_GAS or clamp(error*0.62,0,CFG.MAX_GAS)
+  -- A small overspeed is handled by lifting, not by immediate brake pulses.
+  local brake=clamp((-error-0.45)*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
 
-  -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
+  -- Traction control reacts to meaningful longitudinal wheelspin, then
+  -- releases quickly so a short slip spike cannot suppress acceleration
+  -- for several seconds after grip has returned.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
     math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
@@ -1746,16 +1753,17 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
   end
 
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
+  -- Preserve drive torque through ordinary cornering. Reduce it only near
+  -- the measured lateral limit, where combined tyre force is genuinely scarce.
   local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
+  local nearLimit=clamp((lateralUse-0.78)/0.22,0,1)
+  local cornerScale=1.0-CFG.TC_CORNER_CUT*nearLimit*nearLimit
   gas=gas*p.tractionScale*cornerScale
 
   if speed<5 then gas=math.min(gas,0.6) end
-  if error>=0 then brake=0 end
+  if error>0.25 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
