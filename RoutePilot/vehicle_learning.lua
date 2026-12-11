@@ -213,8 +213,45 @@ local function loadProfile(identity)
   return data, filename, token
 end
 
+local function isCapabilityKey(key)
+  return key == "brake" or key == "steer" or key == "steer_rate" or
+    key == "grip" or key == "wheelspin_start" or
+    string.match(key, "^accel_[1-6]$") ~= nil
+end
+
+local function isCounterKey(key)
+  return key == "brake_n" or key == "steer_n" or
+    key == "steer_rate_n" or key == "grip_n" or
+    key == "wheelspin_n" or
+    string.match(key, "^accel_n_[1-6]$") ~= nil
+end
+
+local function mergeDiskBest(data, filename)
+  local readOK, raw = pcall(io.load, filename, "")
+  if not readOK or type(raw) ~= "string" then
+    return false, "CARSPECS_MERGE_READ_FAILED"
+  end
+  local disk = parseFile(raw)
+  for sectionName, diskValues in pairs(disk.sections) do
+    local target = data.sections[sectionName] or {}
+    for key, diskValue in pairs(diskValues) do
+      if isCapabilityKey(key) then
+        target[key] = math.max(number(tonumber(target[key]), 0), diskValue)
+      elseif isCounterKey(key) then
+        target[key] = math.max(number(tonumber(target[key]), 0), diskValue)
+      elseif target[key] == nil then
+        target[key] = diskValue
+      end
+    end
+    data.sections[sectionName] = target
+  end
+  return true
+end
+
 local function persist(data, filename)
   if not data or not filename then return false, "NO_FILE_TARGET" end
+  local merged, mergeError = mergeDiskBest(data, filename)
+  if not merged then return false, mergeError end
   local serialized = serializeFile(data)
   -- Same write call and durability flag as logger.lua: io.save(path, data, true).
   -- Verify the result by reading the bytes back rather than depending only
@@ -293,8 +330,8 @@ function VehicleLearning.attach(p, car)
     loaded = true
   end
 
-  local saved, saveErr = persist(data, filename)
-  if not saved then return nil, false, saveErr end
+  -- Loading a profile is read-only. Creating defaults or attaching another
+  -- car of the same model must never rewrite an existing CarSpecs file.
   p.learningStore = values
   p.learningFileData = data
   p.learningFilePath = filename
@@ -316,15 +353,31 @@ function VehicleLearning.saveMany(p, updates)
     if type(key) ~= "string" or not finite(value) then
       return false, "INVALID_PROFILE_VALUE"
     end
+    if not isCapabilityKey(key) and not isCounterKey(key) then
+      return false, "UNKNOWN_PROFILE_KEY_" .. tostring(key)
+    end
   end
   local storage = p.learningStore
+  local changed = false
   for key, value in pairs(updates) do
-    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
+    if isCapabilityKey(key) then
+      -- Every stored capability is monotonic: only a strictly better measured
+      -- value can replace the existing best result.
+      local previous = number(tonumber(storage[key]), 0)
+      if previous <= 0 or value > previous + 1e-6 then
+        storage[key] = value
+        changed = true
+      end
+    elseif isCounterKey(key) then
       local previous = math.max(0, number(tonumber(storage[key]), 0))
-      if value <= previous then value = previous + 1 end
+      local nextValue = math.max(previous, value)
+      if nextValue ~= previous then
+        storage[key] = nextValue
+        changed = true
+      end
     end
-    storage[key] = value
   end
+  if not changed then return false, "NOT_BETTER_THAN_STORED" end
   p.learningDirty = true
   return true
 end
