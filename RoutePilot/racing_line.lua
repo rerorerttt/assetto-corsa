@@ -617,6 +617,26 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     return clamp(index,1,count)
   end
   local smooth={}
+  local function analysisAtDistance(distance)
+    if not trackAnalysis or not trackAnalysis.mapKind or
+        not trackAnalysis.spacing or not trackAnalysis.count then return nil,nil end
+    local routeDistance=distance
+    if trackAnalysis.loop then
+      routeDistance=((routeDistance%math.max(0.1,trackAnalysis.total))+
+        math.max(0.1,trackAnalysis.total))%math.max(0.1,trackAnalysis.total)
+    else
+      routeDistance=clamp(routeDistance,0,trackAnalysis.total)
+    end
+    local index=math.floor(routeDistance/math.max(0.1,trackAnalysis.spacing))+1
+    if trackAnalysis.loop then
+      index=((index-1)%trackAnalysis.count)+1
+    else
+      index=clamp(index,1,trackAnalysis.count)
+    end
+    return trackAnalysis.mapKind[index],
+      (trackAnalysis.mapSectionId and trackAnalysis.mapSectionId[index]) or
+      (trackAnalysis.sectionId and trackAnalysis.sectionId[index]) or index
+  end
   for i=1,count do
     local weighted,weightSum=0,0
     -- Smooth curvature magnitude, not signed curvature. Signed averaging
@@ -631,12 +651,7 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     local k=weighted/math.max(1,weightSum)
     if k<0.00035 then k=0 end
 
-    local semantic=trackAnalysis and
-      ((trackAnalysis.mapKind and trackAnalysis.mapKind[i]) or
-       (trackAnalysis.kind and trackAnalysis.kind[i])) or nil
-    -- Map labels are visual semantics only. Never erase measured curvature
-    -- from the physical speed envelope: each car must brake for the actual
-    -- path it will drive, not for the shared map's colour class.
+    local semantic,semanticSectionId=analysisAtDistance((i-1)*spacing)
     if not semantic then
       semantic=k<0.0030 and "STRAIGHT" or
         (k<0.0080 and "SWEEP" or
@@ -647,12 +662,13 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     profile.rawCurvature[i]=math.abs(safe(plan.curvature[i]))
     profile.curvature[i]=k
     profile.section[i]=semantic
-    profile.sectionId[i]=trackAnalysis and trackAnalysis.sectionId and
-      trackAnalysis.sectionId[i] or i
-    -- The optimized racing path supplies the actual lateral demand. The
-    -- semantic route section explains the shape, but never overrides physics:
-    -- a gentle bend only reduces speed when v²·curvature requires it.
-    local curveSpeed=k>0 and math.sqrt(lateralLimit/k) or top
+    profile.sectionId[i]=semanticSectionId or i
+    -- Only a cyan corner creates a local corner-speed ceiling. Purple zones
+    -- stay at full target speed; blue zones inherit the same corner's
+    -- backward-propagated braking envelope. Physical curvature is retained
+    -- for the friction-circle braking calculation and telemetry.
+    local curveSpeed=(semantic=="CORNER" or semantic=="TIGHT_CORNER") and
+      (k>0 and math.sqrt(lateralLimit/k) or top) or top
     profile.localCurveSpeed[i]=math.min(top,curveSpeed)
     profile.speed[i]=profile.localCurveSpeed[i]
     profile.limitSourceIndex[i]=i
