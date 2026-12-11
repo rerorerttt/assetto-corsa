@@ -629,20 +629,39 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     local k=weighted/math.max(1,weightSum)
     if k<0.0015 then k=0 end
 
-    local semantic=trackAnalysis and trackAnalysis.kind and
-      trackAnalysis.kind[i] or nil
+    -- The track analysis has its own distance grid. The racing-line profile
+    -- has a different sample count, so matching both arrays by raw index
+    -- mislabels sections and can make a car obey the wrong part of the map.
+    local analysisIndex=nil
+    if trackAnalysis and trackAnalysis.count and
+        safe(trackAnalysis.spacing)>0 then
+      local analysisDistance=(i-1)*spacing
+      local analysisTotal=math.max(0.001,safe(trackAnalysis.total))
+      if trackAnalysis.loop then
+        analysisDistance=((analysisDistance%analysisTotal)+analysisTotal)%analysisTotal
+      else
+        analysisDistance=clamp(analysisDistance,0,analysisTotal)
+      end
+      analysisIndex=clamp(
+        math.floor(analysisDistance/math.max(0.001,trackAnalysis.spacing))+1,
+        1,trackAnalysis.count)
+    end
+    local semantic=analysisIndex and trackAnalysis.driveKind and
+      trackAnalysis.driveKind[analysisIndex] or nil
     if not semantic then
-      semantic=k<0.0030 and "STRAIGHT" or
-        (k<0.0080 and "SWEEP" or
-        (k<0.0350 and "CORNER" or "TIGHT_CORNER"))
+      semantic=k<0.0030 and "ACCEL" or
+        (k<0.0080 and "ACCEL" or
+        (k<0.0350 and "TURN" or "TURN"))
     end
 
     smooth[i]=k
     profile.rawCurvature[i]=math.abs(safe(plan.curvature[i]))
     profile.curvature[i]=k
     profile.section[i]=semantic
-    profile.sectionId[i]=trackAnalysis and trackAnalysis.sectionId and
-      trackAnalysis.sectionId[i] or i
+    profile.sectionId[i]=analysisIndex and trackAnalysis.driveSectionId and
+      trackAnalysis.driveSectionId[analysisIndex] or
+      (analysisIndex and trackAnalysis.sectionId and
+        trackAnalysis.sectionId[analysisIndex]) or i
     -- The optimized racing path supplies the actual lateral demand. The
     -- semantic route section explains the shape, but never overrides physics:
     -- a gentle bend only reduces speed when v²·curvature requires it.
