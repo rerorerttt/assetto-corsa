@@ -222,7 +222,7 @@ local function readVehicleDynamics(car, p, dt)
   if p.previousSpeed ~= nil and dt > 0.002 then
     if p.brake > 0.15 and speed < p.previousSpeed then
       local measured = (p.previousSpeed - speed) / dt
-      if measured >= 1.5 and measured <= 25.0 then
+      if measured >= 1.5 and measured <= (CFG.MAX_BRAKE_ACCEL or 35.0) then
         local estimate = clamp(measured, 2.5, CFG.MAX_BRAKE_ACCEL or 35.0)
         p.brakeAccelEstimate = lerp(
           safeNumber(p.brakeAccelEstimate, CFG.BRAKE_ACCEL), estimate, 0.12)
@@ -1867,8 +1867,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   -- retaining a stale reduced scale only wastes acceleration after grip returns.
   p.tractionScale=desiredScale
 
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
+  -- Lateral grip is handled by the speed planner and the tyre-slip learner.
   local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,CFG.MAX_LATERAL_ACCEL_LIMIT or 32.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
