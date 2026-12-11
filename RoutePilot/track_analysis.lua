@@ -230,7 +230,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
 
   -- Collapse the geometric section labels into the three driving states
   -- used by both the map and the race controller.
-  local driveKind, driveTargetSpeed, driveSectionId = {}, {}, {}
+  local driveKind, driveTargetSpeed, driveSectionId, driveDistanceToTurn = {}, {}, {}, {}
   local sectionById = {}
   for _, section in ipairs(sections) do
     sectionById[section.id] = section
@@ -239,6 +239,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     driveKind[index] = "ACCEL"
     driveTargetSpeed[index] = 90.0
     driveSectionId[index] = sectionId[index] or 0
+    driveDistanceToTurn[index] = 0.0
   end
 
   for _, section in ipairs(sections) do
@@ -259,6 +260,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
           driveKind[index] = "TURN"
           driveTargetSpeed[index] = cornerSpeed
           driveSectionId[index] = section.id
+          driveDistanceToTurn[index] = 0.0
         end
       end
 
@@ -284,6 +286,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
             driveKind[index] = "BRAKE"
             driveTargetSpeed[index] = cornerSpeed
             driveSectionId[index] = section.id
+            driveDistanceToTurn[index] = gap
           end
         end
       end
@@ -305,6 +308,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     driveKind = driveKind,
     driveTargetSpeed = driveTargetSpeed,
     driveSectionId = driveSectionId,
+    driveDistanceToTurn = driveDistanceToTurn,
     counts = counts
   }
 end
@@ -330,6 +334,7 @@ function TrackAnalysis.sampleAtDistance(analysis, distance)
     sectionId,
     analysis.driveTargetSpeed and analysis.driveTargetSpeed[index] or 90.0,
     section,
+    analysis.driveDistanceToTurn and analysis.driveDistanceToTurn[index] or 0.0,
     index
 end
 
