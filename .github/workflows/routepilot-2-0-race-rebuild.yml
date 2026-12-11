@@ -55,6 +55,9 @@ jobs:
             luajit -b "$file" "$output"
           done < <(find RoutePilot -type f -name '*.lua' -print0)
 
+      - name: Run Race trajectory, vehicle and traffic tests
+        run: luajit tests/routepilot_race_rebuild_test.lua
+
       - name: Assemble installable package
         run: |
           set -euo pipefail
