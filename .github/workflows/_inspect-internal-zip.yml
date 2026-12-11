@@ -1,0 +1,68 @@
+name: Temporary internal.zip inspection
+
+on:
+  push:
+    branches:
+      - inspect-internal-zip-2026-12-11
+    paths:
+      - '.github/workflows/_inspect-internal-zip.yml'
+      - 'internal.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify and list archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f internal.zip
+          echo "=== ZIP TEST ==="
+          unzip -t internal.zip | tail -n 3
+          echo "=== FILE INVENTORY ==="
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("internal.zip")
+          infos = z.infolist()
+          print(f"entries={len(infos)} compressed={sum(x.compress_size for x in infos)} uncompressed={sum(x.file_size for x in infos)}")
+          for x in infos:
+              print(f"{x.file_size:>10} bytes  {x.filename}")
+          PY
+
+      - name: Read text sources and documentation
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          z = zipfile.ZipFile("internal.zip")
+          total = 0
+          limit = 100000
+          for info in z.infolist():
+              name = info.filename
+              if info.is_dir():
+                  continue
+              low = name.lower()
+              if not low.endswith((".lua", ".ini", ".md", ".txt", ".json", ".yml", ".yaml", ".toml", ".h", ".hpp", ".cpp", ".c")):
+                  continue
+              try:
+                  data = z.read(info)
+                  text = data.decode("utf-8-sig")
+              except Exception:
+                  continue
+              if total >= limit:
+                  print("\\n=== TEXT DUMP LIMIT REACHED ===")
+                  break
+              room = limit - total
+              chunk = text[:room]
+              print(f"\\n=== FILE: {name} ({len(data)} bytes) ===\\n")
+              print(chunk)
+              total += len(chunk)
+          print(f"\\nTEXT_BYTES_PRINTED={total}")
+          PY
