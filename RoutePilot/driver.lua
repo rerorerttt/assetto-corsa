@@ -243,61 +243,6 @@ local function routeGap(ownProgress, otherProgress)
   return gap
 end
 
-local function applyDirectLineTow(carIndex, p, car, dt, targetSpeed)
-  if not physics or type(physics.setCarPosition)~="function" or
-      type(physics.setCarVelocity)~="function" then
-    if state and not state.directTowApiWarning then
-      state.directTowApiWarning=true
-      if H and H.log then H.log("RACE_DIRECT_TOW_API_MISSING position=%s velocity=%s",
-        tostring(physics and type(physics.setCarPosition)=="function"),
-        tostring(physics and type(physics.setCarVelocity)=="function")) end
-    end
-    return false
-  end
-  if not p or not p.forcePathValid or not p.routeLocked or
-      type(p.routeProgress)~="number" then return false end
-
-  local speed=clamp(safeNumber(targetSpeed),0,100)
-  local advance=clamp(speed*math.max(0,safeNumber(dt)),0,4.0)
-  local routePoint=Geometry.sample(state.routeGeometry,p.routeProgress+advance)
-  if not routePoint then return false end
-
-  local x,z,tx,tz
-  local plan=p.racingPlan
-  local planDistance=safeNumber(p.towPlanAdvance)
-  if plan then
-    local point=RacingLine.sample(plan,planDistance+advance)
-    local nextPoint=RacingLine.sample(plan,planDistance+advance+1.5)
-    if point and nextPoint then
-      x,z=point.x,point.z
-      tx,tz=normalize2(nextPoint.x-point.x,nextPoint.z-point.z)
-    end
-  end
-  if not x or not z or not tx or not tz or tx*tx+tz*tz<0.5 then
-    local offset=safeNumber(p.laneOffsetCurrent)
-    x=routePoint.x-routePoint.tz*offset
-    z=routePoint.z+routePoint.tx*offset
-    tx,tz=routePoint.tx,routePoint.tz
-  end
-
-  local position=vec3(x,routePoint.y,z)
-  local direction=vec3(tx,0,tz)
-  local velocity=vec3(tx*speed,0,tz*speed)
-  local posOK,posResult=pcall(physics.setCarPosition,carIndex,position,direction)
-  local velOK,velResult=pcall(physics.setCarVelocity,carIndex,velocity)
-  local success=posOK and posResult~=false and velOK and velResult~=false
-  p.directTowPositionOK=posOK and posResult~=false
-  p.directTowVelocityOK=velOK and velResult~=false
-  p.directTowSpeed=speed
-  p.directTowX,p.directTowZ=x,z
-  if not success and H and H.log and not p.directTowErrorLogged then
-    p.directTowErrorLogged=true
-    H.log("RACE_DIRECT_TOW_FAILED id=%d position=%s velocity=%s posResult=%s velResult=%s",
-      carIndex,tostring(posOK),tostring(velOK),tostring(posResult),tostring(velResult))
-  end
-  return success
-end
-
 local function newPersonality(carIndex, car)
   -- No artificial cruise-speed ceiling: the fixed F1 envelope and route
   -- curvature determine the requested speed, not the car's stock engine or tyres.
@@ -694,7 +639,6 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local planAdvance=p.racingPlanGlobal and projection.s or
     (p.racingPlanStartProgress and
       routeGap(p.racingPlanStartProgress,projection.s) or 0)
-  p.towPlanAdvance=math.max(0,planAdvance)
   local currentRace=p.racingPlan and
     (p.racingPlanGlobal or planAdvance<=p.racingPlan.horizon) and
     RacingLine.sample(p.racingPlan,math.max(0,planAdvance)) or nil
@@ -2747,9 +2691,9 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost and not p.forcePathFallback then p.gas=0; p.brake=1 end
 
-  -- Direct CSP tow: put the car on the next AI racing-line point and set its
-  -- world velocity along that line. Native engine and control inputs remain active.
-  p.directTowApplied=applyDirectLineTow(carIndex,p,car,dt,targetSpeed)
+  -- Hybrid driving: keep the rigid body under AC's normal engine, gearbox,
+  -- tyres and suspension. RoutePilot contributes only the AI steering,
+  -- throttle and brake commands computed from the racing-line preview.
 
   if p.forcePathValid and not p.forcePathFallback then
     p.forcePathLastValid=true
@@ -2773,14 +2717,14 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
-  p.directTowLogT=safeNumber(p.directTowLogT)+math.max(0,dt)
-  if p.directTowLogT>=1.0 then
-    p.directTowLogT=0
+  p.hybridAssistLogT=safeNumber(p.hybridAssistLogT)+math.max(0,dt)
+  if p.hybridAssistLogT>=1.0 then
+    p.hybridAssistLogT=0
     if H and H.log then
-      H.log("RACE_DIRECT_TOW_STATUS id=%d path=%d applied=%d posOK=%d velOK=%d speed=%.2f target=%.2f line=(%.2f,%.2f)",
-        carIndex,p.forcePathValid and 1 or 0,p.directTowApplied and 1 or 0,
-        p.directTowPositionOK and 1 or 0,p.directTowVelocityOK and 1 or 0,
-        speed,safeNumber(p.directTowSpeed),safeNumber(p.directTowX),safeNumber(p.directTowZ))
+      H.log("RACE_HYBRID_ASSIST_STATUS id=%d route=%d controls=%d lineError=%.2f steer=%.3f gas=%.2f brake=%.2f speed=%.2f target=%.2f",
+        carIndex,p.forcePathValid and 1 or 0,p.controlWriteOk and 1 or 0,
+        safeNumber(p.lineDist),safeNumber(steer),safeNumber(p.gas),
+        safeNumber(p.brake),safeNumber(speed),safeNumber(targetSpeed))
     end
   end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
