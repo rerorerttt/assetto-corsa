@@ -65,7 +65,8 @@ local state = {
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
-  spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
+  spawnDone=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
+  spawnRetryTimer=0, spawnedCars={},
   nodes={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
   logsEnabled=uiPreferences.logsEnabled==true,
@@ -464,9 +465,8 @@ local function loadLine()
   if loaded then
     state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; RaceController.resetCars(); state.routeGeometry=nil; if RaceController then RaceController.invalidateRoute() end; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
-    if not state.spawnPerformed then
-      state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
-    end
+    state.spawnDone=false; state.spawnWait=0; state.spawnStable=0
+    state.spawnLastRoster=""; state.spawnRetryTimer=0; state.spawnedCars={}
     state.status=string.format("Загружено: %d точек",#loaded)
     writeLog("LOAD_ROUTE points=%d track=%s",#loaded,getTrackTag())
     loadBounds()
@@ -787,37 +787,80 @@ local function tryEndTeleport(sim,dt)
 end
 -- Spawn teleport runs when the roster is stable; it NEVER blocks driving.
 local function trySpawnTeleport(sim,dt)
-  if state.spawnDone then return end
-  if not state.loaded or state.recLine or #state.nodes<2 then return end
+  if not state.loaded or state.recLine or #state.nodes<2 or not sim then return end
+
   state.spawnWait=state.spawnWait+dt
-  local aiCars={}
+  state.spawnedCars=state.spawnedCars or {}
+  local aiCars,active={},{}
   for i=1,sim.carsCount-1 do
     local car=ac.getCar(i)
-    if car and car.isActive and car.isAIControlled then aiCars[#aiCars+1]=i end
-  end
-  local roster=table.concat(aiCars,",")
-  if #aiCars==0 then
-    if state.spawnWait>=CFG.SPAWN_WAIT_TIMEOUT then
-      state.spawnDone=true
+    if car and car.isActive and car.isAIControlled then
+      aiCars[#aiCars+1]=i
+      active[i]=true
     end
-    return
   end
+
+  -- A car which left the active AI roster must be eligible for spawning again
+  -- when it re-enters. Successful cars in the current roster are never moved twice.
+  for carIndex in pairs(state.spawnedCars) do
+    if not active[carIndex] then state.spawnedCars[carIndex]=nil end
+  end
+
+  local roster=table.concat(aiCars,",")
   if roster~=state.spawnLastRoster then
     state.spawnLastRoster=roster
     state.spawnStable=0
+  end
+  if #aiCars==0 then
+    state.spawnDone=false
+    state.spawnStable=0
     return
   end
+
+  local pending={}
+  for _,carIndex in ipairs(aiCars) do
+    if not state.spawnedCars[carIndex] then pending[#pending+1]=carIndex end
+  end
+  if #pending==0 then
+    state.spawnDone=true
+    return
+  end
+  state.spawnDone=false
   state.spawnStable=state.spawnStable+dt
   if state.spawnStable<CFG.SPAWN_STABLE_TIME then return end
-  -- teleport (in parallel with driving; adopted cars keep their personality)
+
+  state.spawnRetryTimer=math.max(0,(state.spawnRetryTimer or 0)-dt)
+  if state.spawnRetryTimer>0 then return end
   if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
-    state.spawnDone=true; return
+    if not state.spawnApiWarningLogged then
+      writeLog("SPAWN_WAIT reason=NO_SET_AI_CAR_POSITION")
+      state.spawnApiWarningLogged=true
+    end
+    state.spawnRetryTimer=1.0
+    return
   end
+
   local metrics=buildSpawnRouteMetrics()
-  if not metrics then state.spawnDone=true; return end
-  local count=#aiCars
-  local gap=math.min(CFG.SPAWN_GAP,metrics.length/(count+1))
-  if gap<CFG.SPAWN_MIN_GAP then state.spawnDone=true; return end
+  if not metrics then
+    if not state.spawnRouteWarningLogged then
+      writeLog("SPAWN_WAIT reason=ROUTE_METRICS_UNAVAILABLE points=%d",#state.nodes)
+      state.spawnRouteWarningLogged=true
+    end
+    state.spawnRetryTimer=1.0
+    return
+  end
+
+  local gap=math.min(CFG.SPAWN_GAP,metrics.length/(#aiCars+1))
+  if gap<CFG.SPAWN_MIN_GAP then
+    if not state.spawnGapWarningLogged then
+      writeLog("SPAWN_WAIT reason=ROUTE_TOO_SHORT length=%.1f cars=%d gap=%.2f",
+        metrics.length,#aiCars,gap)
+      state.spawnGapWarningLogged=true
+    end
+    state.spawnRetryTimer=2.0
+    return
+  end
+
   local startDistance=0
   if metrics.loop then
     local player=ac.getCar(0)
@@ -825,33 +868,65 @@ local function trySpawnTeleport(sim,dt)
       local routeDistance,routeError=findRouteDistanceAtPosition(
         player.position,metrics,player.look)
       startDistance=routeDistance+gap
-      writeLog("SPAWN_REFERENCE route=%.1f error=%.2f heading=(%.3f,%.3f)",
-        routeDistance,routeError,player.look.x,player.look.z)
-    else startDistance=gap end
+      if not state.spawnReferenceLogged then
+        writeLog("SPAWN_REFERENCE route=%.1f error=%.2f heading=(%.3f,%.3f)",
+          routeDistance,routeError,player.look.x,player.look.z)
+        state.spawnReferenceLogged=true
+      end
+    else
+      startDistance=gap
+    end
   end
+
   local moved,failed=0,0
-  for order=1,count do
+  for order=1,#aiCars do
     local carIndex=aiCars[order]
-    local position,direction,routeSegment,routeParameter=
-      sampleSpawnRoute(metrics,startDistance+(order-1)*gap)
-    if position and direction then
-      -- Keep the previously user-verified orientation. The SDK documents
-      -- an explicit direction vector but does not define its sign convention.
-      local ok,result=pcall(physics.setAICarPosition,carIndex,
-        position,vec3(-direction.x,-direction.y,-direction.z))
-      if ok and result~=false then
-        moved=moved+1
-        ModeManager.notify("onTeleport",carIndex,routeSegment,routeParameter,0.0)
-        writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f",
-          carIndex,position.x,position.y,position.z,direction.x,direction.z,
-          routeSegment,routeParameter)
-      else failed=failed+1 end
-    else failed=failed+1 end
+    if not state.spawnedCars[carIndex] then
+      local routeDistance=startDistance+(order-1)*gap
+      local position,direction,routeSegment,routeParameter=
+        sampleSpawnRoute(metrics,routeDistance)
+      if position and direction and routeSegment and routeParameter then
+        -- Preserve the tested CSP orientation convention from 1.38.
+        local ok,result=pcall(physics.setAICarPosition,carIndex,
+          position,vec3(-direction.x,-direction.y,-direction.z))
+        if ok and result~=false then
+          state.spawnedCars[carIndex]=true
+          moved=moved+1
+          ModeManager.notify("onTeleport",carIndex,routeSegment,routeParameter,0.0)
+          writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f",
+            carIndex,position.x,position.y,position.z,direction.x,direction.z,
+            routeSegment,routeParameter)
+        else
+          failed=failed+1
+          writeLog("SPAWN_CAR_FAILED id=%d err=%s",carIndex,tostring(result))
+        end
+      else
+        failed=failed+1
+        writeLog("SPAWN_CAR_FAILED id=%d reason=NO_ROUTE_SAMPLE",carIndex)
+      end
+    end
   end
-  state.spawnDone=true
-  writeLog("SPAWN_FINISH moved=%d failed=%d gap=%.2f",moved,failed,gap)
-  flushLog()
+
+  local remaining=0
+  for _,carIndex in ipairs(aiCars) do
+    if not state.spawnedCars[carIndex] then remaining=remaining+1 end
+  end
+  state.spawnDone=remaining==0
+  if state.spawnDone then
+    state.spawnRetryTimer=0
+    state.spawnApiWarningLogged=nil
+    state.spawnRouteWarningLogged=nil
+    state.spawnGapWarningLogged=nil
+    writeLog("SPAWN_FINISH moved=%d failed=%d remaining=0 gap=%.2f",moved,failed,gap)
+    flushLog()
+  else
+    state.spawnRetryTimer=1.0
+    writeLog("SPAWN_RETRY moved=%d failed=%d remaining=%d gap=%.2f",
+      moved,failed,remaining,gap)
+    flushLog()
+  end
 end
+
 local function walkLineSigned(startSeg,startT,distance,sign)
   local segs=segmentCount()
   if segs<1 then return nil end
@@ -1190,10 +1265,6 @@ local function raceContext()
 end
 local function ensureDriver()
   if not RaceController then return false end
-  if state.boundsRecorded~=true then
-    state.status="Для режима «Гонка» сначала запиши полные границы трассы"
-    return false
-  end
   local helpers={
     segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
     findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
