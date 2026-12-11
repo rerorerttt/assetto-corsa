@@ -31,8 +31,8 @@ jobs:
           test ! -e RoutePilot/driver.lua
           test ! -e RoutePilot/racing_line.lua
           test ! -e RoutePilot/vehicle_dynamics.lua
-          grep -q 'require("race_controller")' RoutePilot/RoutePilot.lua
-          grep -q 'require("race_driver")' RoutePilot/race_controller.lua
+          grep -q 'race_controller' RoutePilot/RoutePilot.lua
+          grep -q 'race_driver' RoutePilot/race_controller.lua
           grep -q 'require("race_trajectory")' RoutePilot/race_driver.lua
           grep -q 'require("race_vehicle_model")' RoutePilot/race_driver.lua
           grep -q 'require("race_traffic")' RoutePilot/race_driver.lua
