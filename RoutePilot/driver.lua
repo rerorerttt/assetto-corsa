@@ -247,7 +247,8 @@ local function readVehicleDynamics(car, p, dt)
   local rearUtil=math.max(0,safeNumber(p.rearNdSlip))
   local tireUtil=math.max(frontUtil,rearUtil)
   p.gripSlipUtilization=tireUtil
-  if speed>12.0 and p.vehicleDynamicsValid and p.lateralAccel>3.0 then
+  local hasTireSlipData=p.vehicleDynamicsValid and (frontUtil>0.02 or rearUtil>0.02)
+  if speed>12.0 and hasTireSlipData and p.lateralAccel>3.0 then
     -- CSP ndSlip is the tyre's normalized combined-slip measure. Learn from
     -- the actual loaded axles instead of body sideslip, which can stay above
     -- 4.6 degrees even when the tyres are still below their peak.
