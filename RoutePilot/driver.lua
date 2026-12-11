@@ -337,7 +337,7 @@ local function newPersonality(carIndex, car)
     previousFx = nil, previousFz = nil,
     lateralVelocityFiltered = 0,
     yawRateFiltered = 0,
-    raceOffsetRaw = 0, raceOffsetCurrent = 0,
+    raceOffsetRaw = 0, raceOffsetCurrent = 0, laneOffsetCurrent = 0,
     pursuitCurvature = 0, boundarySteer = 0, lookahead = 0,
     stuck = 0, blockedT = 0,
     lineDist = 0, latOff = 0, targetSpeed = 0,
@@ -1066,7 +1066,10 @@ local function calculateSteering(car,p,speed,fx,fz,dt)
     desiredOffset=clamp(desiredOffset,corridorMin,corridorMax)
   end
   local previousOffset=safeNumber(p.laneOffsetCurrent,0.0)
-  local lateralRate=p.emergencyEscape and 2.0 or 1.2
+  -- Scale lateral target slew with speed so a pass can complete within the
+  -- coordinator's predicted gap, while retaining a bounded, smooth transition.
+  local lateralRate=p.emergencyEscape and
+    clamp(speed*0.06,2.0,4.5) or clamp(speed*0.05,1.8,3.8)
   p.laneOffsetCurrent=previousOffset+
     clamp(desiredOffset-previousOffset,-lateralRate*math.max(0,dt),
       lateralRate*math.max(0,dt))
