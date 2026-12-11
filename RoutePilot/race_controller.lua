@@ -12,6 +12,7 @@ local runtime = {
   p = {},
   playerTelemetry = nil,
   spawnHints = {},
+  rescueWatch = {},
   nodes = {},
   boundsRecorded = false,
   loopRoute = true,
@@ -92,6 +93,7 @@ function Race.invalidateRoute()
   runtime.routeLength = nil
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
+  runtime.rescueWatch = {}
   runtime.trafficObservers = {}
   runtime.trafficEntries = {}
   for _, p in pairs(runtime.p) do
@@ -115,11 +117,16 @@ end
 
 function Race.onTeleport(index, segment, parameter, cooldown)
   runtime.p[index] = nil
-  runtime.spawnHints[index] = {
-    segment = segment,
-    parameter = parameter,
-    cooldown = safe(cooldown)
-  }
+  if type(segment) == "number" and type(parameter) == "number" then
+    runtime.spawnHints[index] = {segment = segment, parameter = parameter}
+  else
+    runtime.spawnHints[index] = nil
+  end
+  if safe(cooldown) > 0 then
+    runtime.rescueWatch[index] = {cooldown = safe(cooldown)}
+  else
+    runtime.rescueWatch[index] = nil
+  end
 end
 
 function Race.stop(releaseCar)
@@ -156,63 +163,91 @@ end
 
 local function updateRescue(index, car, dt, teleportHome, helpers)
   if not car or not car.isActive or not car.isAIControlled then
-    runtime.rescueWatch = runtime.rescueWatch or {}
     runtime.rescueWatch[index] = nil
     return false
   end
-  runtime.rescueWatch = runtime.rescueWatch or {}
+
   local watch = runtime.rescueWatch[index]
   if not watch then
     watch = {
-      x = safe(car.position and car.position.x),
-      z = safe(car.position and car.position.z),
-      sampleTime = 0,
-      stuckTime = 0,
       rolloverTime = 0,
-      retry = 0
+      gasStallTime = 0,
+      progressX = safe(car.position and car.position.x),
+      progressZ = safe(car.position and car.position.z),
+      progressCheckTime = 0,
+      cooldown = 0,
+      retryTime = 0
     }
     runtime.rescueWatch[index] = watch
   end
-  watch.retry = math.max(0, safe(watch.retry) - dt)
-  local speed = math.abs(safe(car.speedMs))
-  if car.up and safe(car.up.y, 1) < 0.45 then
-    watch.rolloverTime = watch.rolloverTime + dt
+
+  watch.cooldown = math.max(0, safe(watch.cooldown) - math.max(0, safe(dt)))
+  if watch.cooldown > 0 then
+    watch.progressX = safe(car.position and car.position.x)
+    watch.progressZ = safe(car.position and car.position.z)
+    watch.gasStallTime = 0
+    watch.rolloverTime = 0
+    watch.progressCheckTime = 0
+    return false
+  end
+
+  local upY = car.up and safe(car.up.y, 1) or 1
+  if upY < 0.55 then
+    watch.rolloverTime = safe(watch.rolloverTime) + dt
   else
     watch.rolloverTime = 0
   end
-  watch.sampleTime = watch.sampleTime + dt
-  if watch.sampleTime >= 1.0 then
-    local dx = safe(car.position and car.position.x) - watch.x
-    local dz = safe(car.position and car.position.z) - watch.z
-    local moved = math.sqrt(dx * dx + dz * dz)
+
+  local gas = safe(car.gas)
+  local speed = math.abs(safe(car.speedMs))
+  watch.progressCheckTime = safe(watch.progressCheckTime) + dt
+  if watch.progressCheckTime >= 1.0 then
+    local x = safe(car.position and car.position.x)
+    local z = safe(car.position and car.position.z)
+    local dx = x - safe(watch.progressX, x)
+    local dz = z - safe(watch.progressZ, z)
+    local progress = math.sqrt(dx * dx + dz * dz)
     local p = runtime.p[index]
-    if speed < 1.5 and safe(car.gas) > 0.55 and moved < 0.6 and
-        not (p and p.trafficReason == "FOLLOW" and safe(p.trafficGap) < 12) then
-      watch.stuckTime = watch.stuckTime + watch.sampleTime
+    local trafficWaiting = p and (
+      safe(p.emergencyBlockedT) > 0 or
+      p.trafficAction == "EMERGENCY_WAIT" or
+      (p.trafficReason == "FOLLOW" and safe(p.trafficGap, math.huge) < 12.0)
+    )
+    if not trafficWaiting and gas >= 0.55 and progress < 0.5 then
+      watch.gasStallTime = safe(watch.gasStallTime) + watch.progressCheckTime
     else
-      watch.stuckTime = 0
+      watch.gasStallTime = 0
     end
-    watch.x = safe(car.position and car.position.x)
-    watch.z = safe(car.position and car.position.z)
-    watch.sampleTime = 0
+    watch.progressX = x
+    watch.progressZ = z
+    watch.progressCheckTime = 0
   end
-  local offTrack = safe(runtime.p[index] and runtime.p[index].offTrackT)
-  local reason = watch.rolloverTime >= 8 and "ROLLOVER" or
-    (offTrack >= 10 and "OFFTRACK" or
-    (watch.stuckTime >= 10 and "STUCK" or nil))
-  if reason and watch.retry <= 0 and teleportHome then
-    local ok, moved = pcall(teleportHome, index, car)
-    if ok and moved then
+
+  local p = runtime.p[index]
+  local offTrackTime = safe(p and p.offTrackT)
+  local reason = nil
+  if watch.rolloverTime >= 10.0 then
+    reason = "rollover_10s"
+  elseif offTrackTime >= 10.0 then
+    reason = "offtrack_10s"
+  elseif watch.gasStallTime >= 10.0 then
+    reason = "gas_no_progress_10s"
+  end
+
+  watch.retryTime = math.max(0, safe(watch.retryTime) - math.max(0, safe(dt)))
+  if reason and watch.retryTime <= 0 and teleportHome then
+    local ok, rescued = pcall(teleportHome, index, car)
+    log(helpers,
+      "RESCUE_WATCHDOG id=%d reason=%s success=%s rollover=%.1f offtrack=%.1f gas_stall=%.1f speed=%.2f gas=%.2f",
+      index, reason, tostring(ok and rescued == true),
+      safe(watch.rolloverTime), offTrackTime, safe(watch.gasStallTime),
+      speed, gas)
+    if ok and rescued then
       runtime.p[index] = nil
-      runtime.rescueWatch[index] = {
-        x = safe(car.position and car.position.x),
-        z = safe(car.position and car.position.z),
-        sampleTime = 0, stuckTime = 0, rolloverTime = 0, retry = 4
-      }
-      log(helpers, "RACE_RECOVERY id=%d reason=%s", index, reason)
+      runtime.rescueWatch[index] = {cooldown = 3.0}
       return true
     end
-    watch.retry = 2.0
+    watch.retryTime = 2.0
   end
   return false
 end
