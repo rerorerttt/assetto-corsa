@@ -1,4 +1,4 @@
-name: RoutePilot 2.5 Continuous Corner Segments
+name: RoutePilot 2.5 Semantic Race Zones
 on:
   push:
     branches:
@@ -6,7 +6,7 @@ on:
       - RoutePilot-2.1-Track-Segments
       - RoutePilot-2.2-PerCar-Braking-Shared-Map
       - RoutePilot-2.3-Corner-Hysteresis-Map
-      - RoutePilot-2.5-Continuous-Corner-Segments
+      - RoutePilot-2.5-Semantic-Race-Zones
   workflow_dispatch:
 jobs:
   verify-and-package:
@@ -26,13 +26,13 @@ jobs:
         run: luajit tests/routepilot_track_analysis_test.lua
       - name: Assemble installable package
         run: |
-          zip -r RoutePilot-2.5-Continuous-Corner-Segments.zip RoutePilot \
+          zip -r RoutePilot-2.5-Semantic-Race-Zones.zip RoutePilot \
             -x 'RoutePilot/routepilot_trace.txt' 'RoutePilot/routepilot_trace.txt.bak' \
                'RoutePilot/race_perf_probe.txt' 'RoutePilot/DEVELOPMENT_STATUS.md' \
                'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
       - name: Verify install package contents
         run: |
-          unzip -l RoutePilot-2.5-Continuous-Corner-Segments.zip > /tmp/routepilot-package-files.txt
+          unzip -l RoutePilot-2.5-Semantic-Race-Zones.zip > /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/Tracks/line_' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/driver.lua' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/race_controller.lua' /tmp/routepilot-package-files.txt
@@ -40,6 +40,6 @@ jobs:
           ! grep -q 'RoutePilot/race_perf_probe.txt' /tmp/routepilot-package-files.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RoutePilot-2.5-Continuous-Corner-Segments
-          path: RoutePilot-2.5-Continuous-Corner-Segments.zip
+          name: RoutePilot-2.5-Semantic-Race-Zones
+          path: RoutePilot-2.5-Semantic-Race-Zones.zip
           if-no-files-found: error
