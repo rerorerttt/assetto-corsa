@@ -324,11 +324,11 @@ local function newPersonality(carIndex, car)
     -- AI-grip-adjusted limit from clean cornering and confirmed tyre slip.
     lateralAccelLimit = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_MULTIPLIER,10.0,20.0),
     lateralGripSamples = 0,
     lateralGripPersisted = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_MULTIPLIER,10.0,20.0),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -357,6 +357,14 @@ local function newPersonality(carIndex, car)
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
   attachVehicleLearning(p,car,carIndex)
+  -- Persisted grip is a best-known capability, not a penalty learned from a
+  -- single bad exit. Start at the configured AI-grip-adjusted baseline.
+  p.lateralAccelLimit=math.max(
+    safeNumber(p.lateralAccelLimit,0),
+    math.min(20.0,math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
+      RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER))
+  p.lateralGripPersisted=math.max(
+    safeNumber(p.lateralGripPersisted,0),p.lateralAccelLimit)
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
   if spawnHint and state.routeGeometry then
     local seededProgress=Geometry.distanceAt(
@@ -476,25 +484,16 @@ local function readVehicleDynamics(car, p, dt)
         grip=lerp(grip,observedLimit,clamp(dt*1.0,0.01,0.05))
       end
     end
-  elseif speed>10.0 and math.abs(safeNumber(p.steer))>0.06 and
-      lateralSlipActive and p.lateralGripSlipTime>=0.20 and
-      p.lateralAccel>4.0 then
-    p.lateralGripSampleTimer=0
-    p.lateralGripSamples=safeNumber(p.lateralGripSamples)+1
-    gripSample=true
-    -- A confirmed stability loss is a stronger signal than a clean corner:
-    -- set the usable operating boundary below the observed breakaway load.
-    local observedLimit=clamp(p.lateralAccel/1.06,7.5,grip)
-    if observedLimit<grip then
-      grip=lerp(grip,observedLimit,clamp(dt*2.2,0.02,0.10))
-    end
   else
+    -- A slide proves that the current manoeuvre exceeded available grip; it
+    -- does not measure the vehicle's maximum grip. Never learn a lower limit
+    -- from an unstable exit or persist a bad run into CarSpecs.
     p.lateralGripSampleTimer=0
   end
 
   if VehicleLearning and p.learningStore and gripSample and
       p.lateralGripSamples>=8 and
-      math.abs(grip-safeNumber(p.lateralGripPersisted,grip))>=0.20 then
+      grip>safeNumber(p.lateralGripPersisted,0)+0.20 then
     local saved=VehicleLearning.save(p,"grip",grip)
     if saved then
       p.lateralGripPersisted=grip
@@ -1234,48 +1233,25 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     (rearSlipForRisk-frontSlipForRisk-math.rad(3.0))/math.rad(20.0),0,1)
   local bodySlipRisk=clamp(
     (bodySlipForRisk-math.rad(10.0))/math.rad(22.0),0,1)
-  local yawRisk=clamp(math.abs(yawError)/
-    (0.8+math.abs(yawTarget)*0.75),0,1)
+  -- Yaw tracking error is a steering/path-following error, not tyre oversteer.
+  -- It remains in the steering feedback loop below, but must never reduce engine
+  -- torque or contaminate grip learning.
+  local rearDominance=clamp(
+    (rearSlipForRisk-frontSlipForRisk-math.rad(4.0))/math.rad(18.0),0,1)
+  local bodySlipRisk=clamp(
+    (bodySlipForRisk-math.rad(12.0))/math.rad(26.0),0,1)
   p.oversteerRisk=clamp(
-    rearDominance*0.45+bodySlipRisk*0.35+yawRisk*0.20,0,1)
+    math.max(rearDominance,bodySlipRisk*0.70),0,1)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
-  local wheelspinStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
-  -- Learn how much driven-wheel slip this particular vehicle can sustain.
-  -- Clean, stable acceleration raises the tolerated window; slip combined
-  -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
-  if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
-      bodySlipRisk<0.12 and yawRisk<0.25 then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
-  elseif wheelSlipNow>wheelspinStart and
-      (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
-  end
+  -- A fixed 12% driven-wheel slip onset prevents the learner from increasing
+  -- its own intervention threshold after repeated wheelspin.
+  local wheelspinStart=0.12
   p.wheelspinSlipStart=wheelspinStart
-  if VehicleLearning and p.learningStore and
-      math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
-        RACE_PACE.TC_SLIP_START))>=0.015 then
-    local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
-    if saved then
-      p.wheelspinSlipPersisted=wheelspinStart
-      p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
-      VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
-      if H and H.log then
-        H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
-      end
-    end
-  end
-  local wheelSlipAmount=clamp(
-    (wheelSlipNow-wheelspinStart)/
-      math.max(0.01,RACE_PACE.TC_SLIP_FULL-wheelspinStart),0,1)
-  p.wheelspinRisk=clamp(wheelSlipAmount*
-    math.max(rearDominance,bodySlipRisk,yawRisk),0,1)
-  local wheelspinState=wheelSlipAmount<0.05 and "NONE" or
-    (p.wheelspinRisk<0.25 and "MANAGEABLE" or "UNSTABLE")
+  local wheelSlipAmount=clamp((wheelSlipNow-wheelspinStart)/0.38,0,1)
+  p.wheelspinRisk=clamp(math.max(
+    wheelSlipAmount*0.80,p.oversteerRisk*0.85),0,1)
+  local wheelspinState=(wheelSlipAmount<0.05 and p.oversteerRisk<0.12)
+    and "NONE" or (p.wheelspinRisk<0.30 and "MANAGEABLE" or "UNSTABLE")
   if wheelspinState~=p.wheelspinState then
     p.wheelspinState=wheelspinState
     if H and H.log then
@@ -2709,71 +2685,79 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
+  local frameDt=clamp(safeNumber(dt,0.016),0,0.10)
   p.throttleHeadroom=error
-  -- The speed planner already constrains corner entry/exit speed. Keep the
-  -- friction-circle headroom as telemetry, but do not use it as a second
-  -- pedal limiter: that chokes acceleration while the car is below its target.
-  local accelCapability=clamp(
-    safeNumber(p.accelEstimate,4.0),0.5,14.0)
-  local grip=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+
+  -- Speed planning owns corner-entry speed. Do not apply a second corner
+  -- friction-circle limiter here: it used to suppress power on every bend,
+  -- even when the car was below its target and had no wheelspin.
+  local accelCapability=clamp(safeNumber(p.accelEstimate,4.0),0.5,14.0)
+  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local pathCurvature=math.abs(safeNumber(p.pathCurvature,
     safeNumber(p.steerCurvature)))
   local lateralDemand=speed*speed*pathCurvature
-  local safeGrip=grip*0.99
   local longitudinalHeadroom=math.sqrt(math.max(0,
-    safeGrip*safeGrip-math.min(safeGrip,lateralDemand)^2))
-  local cornerTorqueLimit=clamp(
-    longitudinalHeadroom/math.max(0.5,accelCapability),0,1.0)
+    grip*grip-math.min(grip,lateralDemand)^2))
   p.cornerLateralDemand=lateralDemand
   p.longitudinalGripHeadroom=longitudinalHeadroom
-  p.cornerTorqueLimit=cornerTorqueLimit
+  p.cornerTorqueLimit=clamp(longitudinalHeadroom/
+    math.max(0.5,accelCapability),0,1.0)
 
-  -- Per-model acceleration is used by the speed planner, not as a reason to
-  -- soften the pedal response when the car is below its planned target.
-  local accelResponse=1.0
   local brakeResponse=clamp(
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)/
       math.max(1.0,CFG.BRAKE_ACCEL),0.90,1.25)
-  local gas
+  local gasDemand
   if error>0.20 then
-    gas=CFG.MAX_GAS
+    gasDemand=CFG.MAX_GAS
   else
-    gas=clamp(error*CFG.GAS_GAIN*accelResponse*1.12,0,CFG.MAX_GAS)
+    gasDemand=clamp(error*CFG.GAS_GAIN*1.12,0,CFG.MAX_GAS)
   end
-  -- The full-lap profile already schedules braking before a corner.
-  -- Small speed-tracking errors should be handled by coasting, not by a
-  -- sharp brake pulse that throws away speed on otherwise fast sections.
   local overspeed=math.max(0,-error)
-  local brakeError=math.max(0,
-    overspeed-RACE_PACE.BRAKE_COAST_BAND)
+  local brakeError=math.max(0,overspeed-RACE_PACE.BRAKE_COAST_BAND)
   local brake=clamp(
     brakeError*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
-  -- Let the tyres use a wider traction window before intervening. The old
-  -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
-  local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
-  local slipAmount=clamp((slip-slipStart)/
-    math.max(0.01,RACE_PACE.TC_SLIP_FULL-slipStart),0,1)
-  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
-  -- when the car is tracking cleanly; apply the full traction cut only when
-  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
-  local instabilityAuthority=0.25+
-    0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
-  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
+  -- Separate longitudinal wheelspin from lateral oversteer. Yaw-rate tracking
+  -- error is intentionally excluded: it belongs to steering, not traction.
+  local drivenSlip=math.max(0,safeNumber(p.wheelSlip))
+  local wheelspinRisk=clamp((drivenSlip-0.12)/0.38,0,1)
+  local rearSlip=math.abs(math.rad(safeNumber(p.rearTireSlipDeg)))
+  local frontSlip=math.abs(math.rad(safeNumber(p.frontTireSlipDeg)))
+  local bodySlip=math.abs(safeNumber(p.slipAngle))
+  local rearDominance=clamp(
+    (rearSlip-frontSlip-math.rad(4.0))/math.rad(18.0),0,1)
+  local bodyOversteer=clamp(
+    (bodySlip-math.rad(12.0))/math.rad(26.0),0,1)
+  local lateralRisk=math.max(rearDominance,bodyOversteer*0.70)
+  local stabilityRisk=math.max(wheelspinRisk*0.80,lateralRisk)
+  -- Do not choke normal cornering: wheelspin and rear-axle breakaway create
+  -- a progressive torque reduction, with a meaningful floor for recovery.
+  local desiredScale=clamp(
+    1.0-wheelspinRisk*0.42-lateralRisk*0.32,0.38,1.0)
   p.tractionScale=p.tractionScale or 1.0
-  if desiredScale<p.tractionScale then
-    p.tractionScale=desiredScale
-  else
-    p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*RACE_PACE.TC_RECOVERY_RATE)
-  end
+  local tractionRate=desiredScale<p.tractionScale and 4.5 or 2.8
+  p.tractionScale=p.tractionScale+
+    (desiredScale-p.tractionScale)*clamp(frameDt*tractionRate,0,1)
+  p.tractionScale=clamp(p.tractionScale,0.38,1.0)
 
-  p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
-  gas=gas*p.tractionScale
+  p.gasDemand=gasDemand
+  p.throttleSlipFactor=p.tractionScale
+  p.throttleStabilityRisk=stabilityRisk
+  p.throttleWheelspinRisk=wheelspinRisk
+  p.throttleRearRisk=lateralRisk
+  local requested=clamp(gasDemand*p.tractionScale,0,CFG.MAX_GAS)
+  p.throttleRequested=requested
+
+  -- Pedal itself follows a fast but continuous ramp. Gas is released promptly
+  -- when measured instability grows and restored smoothly as the rear settles.
+  local previousGas=clamp(safeNumber(p.gas),0,CFG.MAX_GAS)
+  local riseRate=3.5
+  local fallRate=4.8
+  local rate=requested<previousGas and fallRate or riseRate
+  local gas=previousGas+clamp(requested-previousGas,-rate*frameDt,rate*frameDt)
+
   if error>=0 then brake=0 end
+  if brake>0.02 then gas=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
