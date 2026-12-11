@@ -25,7 +25,7 @@ end
 local function collectRuns(mask, signs, count, loop)
   -- Callers may omit direction signs (for categorical map sections).
   -- Normalize the optional argument before any indexed access.
-  if type(signs) ~= "table" then signs = nil end
+  if type(signs) ~= "table" then signs = {} end
   local start = 1
   if loop then
     for i = 1, count do
