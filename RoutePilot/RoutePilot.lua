@@ -1084,13 +1084,14 @@ finishBoundsRecording = function()
     (not edit.metrics.loop and edit.startS<=8.0 and
       edit.endS>=edit.metrics.total-8.0)
 
-  if edit.baseValid then
+  if edit.baseValid or fullCoverage then
     applyBoundsEditRange(edit,1,true)
     state.boundsRecorded=true
   else
-    -- The recording pass updates samples as the car moves.
-    -- Do not interpolate a partial pass over untouched fallback widths.
-    state.boundsRecorded=fullCoverage==true
+    -- Reject an incomplete first recording instead of leaving a mixture of
+    -- measured and guessed widths for Drift or another consumer.
+    state.boundsL,state.boundsR=edit.baseL,edit.baseR
+    state.boundsRecorded=false
   end
 
   state.recBounds=false
