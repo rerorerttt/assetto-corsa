@@ -36,7 +36,7 @@ jobs:
           test ! -e RoutePilot/race_rail_worker.lua
           test ! -e RoutePilot/track_analysis.lua
           test ! -e RoutePilot/vehicle_dynamics.lua
-          grep -Fq 'require("race_driver")' RoutePilot/race_controller.lua
+          grep -Fq 'require, "race_driver"' RoutePilot/race_controller.lua
           grep -Fq 'ac.overrideCarControls' RoutePilot/race_driver.lua
           grep -Fq 'controls.steer' RoutePilot/race_driver.lua
           grep -Fq 'controls.gas' RoutePilot/race_driver.lua
