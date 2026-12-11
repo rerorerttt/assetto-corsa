@@ -114,7 +114,7 @@ end
 local function buildCandidateLattice(route, progress, car, boundsAt, segmentCount, speed, initialOffset)
   local horizon = clamp(225.0 + speed * 1.55, 250.0, 360.0)
   if not route.loop then horizon = math.min(horizon, math.max(0, route.total - progress)) end
-  if route.loop then horizon = math.min(horizon, math.max(120.0, route.total * 0.88)) end
+  if route.loop then horizon = math.min(horizon, route.total * 0.85) end
   local count = math.max(3, math.floor(horizon / STATION_STEP) + 1)
   local halfWidth = math.max(0.65, safe(car and car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
   local halfLength = math.max(1.2, safe(car and car.aabbSize and car.aabbSize.z, 4.5) * 0.5)
@@ -130,7 +130,8 @@ local function buildCandidateLattice(route, progress, car, boundsAt, segmentCoun
     local center = (lo + hi) * 0.5
     local fits = lo <= hi
     if not fits then lo, hi = center, center end
-    local anchor = clamp(safe(initialOffset, sample.lateral or 0), lo, hi)
+    local anchor = i == 1 and
+      clamp(safe(initialOffset, center), lo, hi) or center
     local station = {
       d = d, s = sample.s, sample = sample,
       safeMin = lo, safeMax = hi, fits = fits,
@@ -385,6 +386,45 @@ function Planner.build(route, progress, car, model, boundsAt, segmentCount,
     route = route,
     builtSpeed = currentSpeed,
     length = optimized[#optimized].d
+  }
+end
+
+
+function Planner.shift(plan, distanceAdvanced)
+  if not plan or not plan.samples or #plan.samples < 3 then
+    return nil, "BASE_PLAN_UNAVAILABLE"
+  end
+  local advance = clamp(safe(distanceAdvanced), 0, plan.length or plan.samples[#plan.samples].d)
+  local first = interpolatePlan(plan.samples, advance)
+  local routeSample = Geometry.sample(plan.route, plan.startProgress + advance)
+  if not first or not routeSample then return nil, "PLAN_REBASE_FAILED" end
+
+  local samples = {{
+    d = 0, s = routeSample.s, sample = routeSample,
+    x = first.x, z = first.z, offset = first.baseOffset,
+    baseOffset = first.baseOffset,
+    safeMin = first.safeMin, safeMax = first.safeMax, fits = true
+  }}
+  for i = 1, #plan.samples do
+    local source = plan.samples[i]
+    if source.d > advance + 0.05 then
+      samples[#samples + 1] = {
+        d = source.d - advance, s = source.s, sample = source.sample,
+        x = source.x, z = source.z, offset = source.baseOffset,
+        baseOffset = source.baseOffset,
+        safeMin = source.safeMin, safeMax = source.safeMax,
+        fits = source.fits
+      }
+    end
+  end
+  if #samples < 3 then return nil, "PLAN_REBASE_HORIZON_TOO_SHORT" end
+  return {
+    samples = samples,
+    total = samples[#samples].d,
+    startProgress = routeSample.s,
+    route = plan.route,
+    length = samples[#samples].d,
+    builtSpeed = plan.builtSpeed
   }
 end
 
