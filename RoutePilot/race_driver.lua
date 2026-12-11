@@ -402,7 +402,7 @@ function Driver.update(index, car, dt)
   local purePursuitCurvature=2.0*math.sin(targetHeadingError)/targetDistance
   local desiredCurvature=(curvature+correction)*0.78+
     purePursuitCurvature*0.22
-  local targetYawRate = speed * curvature
+  local targetYawRate = speed * desiredCurvature
   local yawError = targetYawRate - safe(p.model.yawRateLeft)
   desiredCurvature = desiredCurvature +
     clamp(yawError * 0.30 / (speed + 4.0), -0.035, 0.035)
@@ -422,7 +422,7 @@ function Driver.update(index, car, dt)
   local roadWheelAngle = math.atan(p.model.wheelbase * desiredCurvature)
   local desiredSteer = clamp(roadWheelAngle /
     math.max(0.12, p.model.maxRoadAngle), -1, 1)
-  local steerRate = clamp(3.6 - speed * 0.014, 1.45, 3.6)
+  local steerRate = clamp(5.0 - speed * 0.018, 2.8, 5.0)
   local limitedSteer = safe(p.steer) +
     clamp(desiredSteer - safe(p.steer),
       -steerRate * math.max(0, dt), steerRate * math.max(0, dt))
