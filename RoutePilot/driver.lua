@@ -264,9 +264,12 @@ local function planTargetSpeed(p,speed)
     target=math.min(target,corridorSpeed)
   end
   local distance=0
-  local curvatureGate=math.max(CFG.CURVE_MIN,0.0018)
+  -- Ignore gentle bends and short-radius spline noise: only a sustained,
+  -- meaningful corner is allowed to lower the speed target. At 0.0065 1/m
+  -- the path radius is about 154 m; broad kinks remain full-throttle sections.
+  local curvatureGate=math.max(CFG.CURVE_MIN,0.0065)
   local lateralLimit=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.82
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.95
   local currentCorner=false
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -279,8 +282,8 @@ local function planTargetSpeed(p,speed)
 
     -- Ignore isolated spline kinks: a corner must persist over neighbouring
     -- arc-length samples. Use the same optimized path that steering follows.
-    local beforeDistance=math.max(0,distance-2.5)
-    local afterDistance=distance+2.5
+    local beforeDistance=math.max(0,distance-7.5)
+    local afterDistance=distance+7.5
     local beforeAdvance=p.racingPlanStartProgress and
       routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
     local beforePlan=p.racingPlan and beforeDistance+math.max(0,beforeAdvance)<=p.racingPlan.horizon and
@@ -296,7 +299,7 @@ local function planTargetSpeed(p,speed)
       (km>=curvatureGate and 1 or 0)+(kp>=curvatureGate and 1 or 0)
     local curvature=activeCount>=2 and math.max(k0,km,kp) or 0
 
-    if distance<=2.5 then currentCorner=curvature>=0.0022 end
+    if distance<=2.5 then currentCorner=curvature>=0.0068 end
     if curvature>0 then
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       -- Speed is planned before the corner. Once committed, the controller
@@ -312,7 +315,7 @@ local function planTargetSpeed(p,speed)
   local currentSample=Geometry.sample(route,p.routeProgress)
   local currentK=math.abs(safeNumber(currentSample and currentSample.k))
   p.cornerCommitted=currentCorner or
-    (p.cornerCommitted==true and currentK>0.0016)
+    (p.cornerCommitted==true and currentK>0.0048)
   return math.max(0,target)
 end
 
@@ -1757,7 +1760,12 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local error=targetSpeed-speed
-  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
+  -- Do not use a weak proportional pedal command on open track. Once the
+  -- planned speed is meaningfully above current speed, request full engine
+  -- torque; taper only in the final 0.25 m/s before the target.
+  local gas=error>0.25 and
+    clamp(0.75+error*0.25,0.75,CFG.MAX_GAS) or
+    clamp(error*3.0,0,0.75)
   -- A committed corner is negotiated with lift/coast and available grip.
   -- Service braking is reserved for the straight approach or real traffic.
   local brake=allowServiceBrake and
@@ -1789,7 +1797,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local rearStabilityScale=1.0-0.55*rearSlipRisk
   gas=gas*p.tractionScale*cornerScale*rearStabilityScale
 
-  if speed<5 then gas=math.min(gas,0.6) end
+  -- No artificial launch cap: use the same available drive torque from
+  -- standstill, with wheel-slip control remaining the only launch limiter.
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
