@@ -37,6 +37,9 @@ function Learning.new(path, logger)
   self.log = logger
   self.records = {}
   self.recordCount = 0
+  self.recordOrder = {}
+  self.recordOrderCount = 0
+  self.recordOrderPos = 1
   self.dirty = false
   self.savePending = false
   self.saveTimer = 0
@@ -73,11 +76,15 @@ function Learning:load()
             stable = 0, stableTime = 0, offsetBias = clamp(tonumber(v[7]) or 0, -0.75, 0.75)
           }
           self.recordCount = self.recordCount + 1
+          self.recordOrderCount = self.recordOrderCount + 1
+          self.recordOrder[self.recordOrderCount] = key
         end
       end
       if self.recordCount >= MAX_RECORDS then break end
     end
   end
+  if self.recordOrderCount >= MAX_RECORDS then self.recordOrderPos = 1
+  else self.recordOrderPos = self.recordOrderCount + 1 end
   if self.log then
     self.log("LEARNING_LOAD records=%d", self.recordCount)
   end
@@ -88,17 +95,18 @@ function Learning:_record(track, bin, car)
   local r = self.records[key]
   if not r then
     if self.recordCount >= MAX_RECORDS then
-      -- Deterministic bounded memory: discard the oldest low-confidence entry.
-      local victimKey, victimScore = nil, math.huge
-      for k, candidate in pairs(self.records) do
-        local score = candidate.samples - candidate.errors * 4
-        if score < victimScore then victimScore, victimKey = score, k end
-      end
-      if victimKey then self.records[victimKey] = nil; self.recordCount = self.recordCount - 1 end
+      -- O(1) ring eviction: never scan the full model during a driving frame.
+      local victimKey = self.recordOrder[self.recordOrderPos]
+      if victimKey then self.records[victimKey] = nil end
+      self.recordOrder[self.recordOrderPos] = key
+      self.recordOrderPos = (self.recordOrderPos % MAX_RECORDS) + 1
+    else
+      self.recordCount = self.recordCount + 1
+      self.recordOrderCount = self.recordOrderCount + 1
+      self.recordOrder[self.recordOrderCount] = key
     end
     r = {track=track, bin=bin, car=car, scale=1.0, samples=0, errors=0, stable=0, stableTime=0, offsetBias=0}
     self.records[key] = r
-    self.recordCount = self.recordCount + 1
   end
   return r
 end
