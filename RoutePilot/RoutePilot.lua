@@ -1,4 +1,4 @@
--- RoutePilot.lua — RoutePilot 1.46 CSP Physics Worker Force Rail (CSP 0.3.2-preview2)
+-- RoutePilot.lua — RoutePilot 1.47 Direct CSP AI Line Tow (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
