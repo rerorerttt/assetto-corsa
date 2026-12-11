@@ -79,6 +79,13 @@ for i=1,pairAnalysis.count do
   end
 end
 assert(firstCorner and secondCorner, "both steep corners must be detected")
+for i=1,pairAnalysis.count do
+  local distance=(i-1)*pairAnalysis.spacing
+  if distance>=250 and distance<=350 or distance>=950 and distance<=1050 then
+    assert(pairAnalysis.mapKind[i]=="CORNER",
+      "a cyan corner core was overwritten by a blue braking segment")
+  end
+end
 
 
 local signature=assert(TrackAnalysis.signature(route,sample))
@@ -88,6 +95,8 @@ assert(restored.count==analysis.count)
 for i=1,analysis.count do
   assert(restored.mapKind[i]==analysis.mapKind[i], "cache mismatch at "..i)
   assert(restored.sectionId[i]==analysis.sectionId[i], "section ID mismatch at "..i)
+  assert(restored.mapSectionId[i]==analysis.mapSectionId[i],
+    "map section ID mismatch at "..i)
 end
 assert(TrackAnalysis.parse(serialized,"wrong-signature")==nil,
   "stale track cache was accepted")
