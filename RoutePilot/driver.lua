@@ -67,11 +67,13 @@ local RACE_PACE = {
   THROTTLE_GAIN_SCALE = 0.75,
   THROTTLE_RISE_RATE = 2.40,
   THROTTLE_FALL_RATE = 5.00,
-  -- Reduce engine torque earlier when the driven axle starts spinning.
-  TC_SLIP_START = 0.20,
-  TC_SLIP_FULL = 0.75,
-  TC_MAX_CUT = 0.55,
-  TC_RECOVERY_RATE = 3.50,
+  -- Slip ratio is measured on the driven axle. The previous 45% torque
+  -- floor let severe wheelspin continue indefinitely; near-total cut is
+  -- required once the driven tyres exceed the useful slip window.
+  TC_SLIP_START = 0.12,
+  TC_SLIP_FULL = 0.55,
+  TC_MAX_CUT = 0.98,
+  TC_RECOVERY_RATE = 1.80,
 }
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
@@ -180,7 +182,7 @@ function Driver.setup(cfg, st, helpers)
     else
       H.log("VEHICLE_LEARNING_MODULE_READY version_api=2 clean_lap_commit=1")
     end
-    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f throttle_gain=%.2f throttle_rise=%.2f throttle_fall=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f",
+    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f throttle_gain=%.2f throttle_rise=%.2f throttle_fall=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_floor=0.02 tc_recovery=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
       RACE_PACE.CURVE_GRIP_UTILIZATION,
@@ -2265,7 +2267,8 @@ local function calculateThrottle(p,speed,targetSpeed,dt)
   local slipAmount=clamp(
     (slip-RACE_PACE.TC_SLIP_START)/
       math.max(0.01,RACE_PACE.TC_SLIP_FULL-RACE_PACE.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT
+  local desiredScale=clamp(
+    1.0-slipAmount*RACE_PACE.TC_MAX_CUT,0.02,1.0)
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
@@ -2281,8 +2284,11 @@ local function calculateThrottle(p,speed,targetSpeed,dt)
   -- torque cut is immediate; restoring requested throttle is rate-limited.
   local previousCommand=clamp(safeNumber(p.gasCommand),0,CFG.MAX_GAS)
   local commandDelta=gasDemand-previousCommand
-  local rise=RACE_PACE.THROTTLE_RISE_RATE*math.max(0,dt or 0)
-  local fall=RACE_PACE.THROTTLE_FALL_RATE*math.max(0,dt or 0)
+  -- Ignore oversized first-frame / paused-frame dt spikes when ramping the
+  -- pedal. Traction cuts above remain immediate and are not time-limited.
+  local pedalDt=clamp(safeNumber(dt),0,0.10)
+  local rise=RACE_PACE.THROTTLE_RISE_RATE*pedalDt
+  local fall=RACE_PACE.THROTTLE_FALL_RATE*pedalDt
   p.gasCommand=clamp(previousCommand+clamp(commandDelta,-fall,rise),0,CFG.MAX_GAS)
   p.gasDemand=gasDemand
   p.gas=clamp(p.gasCommand*p.tractionScale,0,CFG.MAX_GAS)
