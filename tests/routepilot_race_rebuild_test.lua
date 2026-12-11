@@ -207,7 +207,7 @@ _G.physics = {
 }
 local Driver = require("race_driver")
 local driverState = {
-  nodes = nodes, loopRoute = true, boundsRecorded = true,
+  nodes = nodes, loopRoute = true, boundsRecorded = false,
   p = {}, spawnHints = {}, trafficObservers = {}, trafficEntries = {}
 }
 local driverHelpers = {
@@ -305,4 +305,50 @@ assert(seeded.routeLocked and math.abs(seeded.routeProgress - seedProgress) < 1.
 assert(seeded.controlWriteOk,
   "seeded car did not receive CSP control commands")
 
-print("RoutePilot Race unit tests: PASS")
+-- The 1.38 behavior allowed a complete route to drive with generated default
+-- bounds. Race 2.0 must not refuse to adopt the cars merely because the user
+-- has not recorded custom boundaries on this track.
+local RaceController = require("race_controller")
+local rescueCalls = 0
+local raceContext = {
+  nodes = nodes, loopRoute = true, boundsRecorded = false,
+  followGap = 8.0, logsEnabled = true, steeringDiagnostics = false
+}
+local raceHelpers = {
+  segmentCount = function() return #nodes end,
+  boundsAt = function() return -8.0, 8.0 end,
+  log = function() end
+}
+local started, startReason = RaceController.start({}, raceContext, raceHelpers)
+assert(started, "Race controller rejected fallback bounds: " .. tostring(startReason))
+
+local raceSeed = assert(Geometry.sample(route, 245.0))
+mockCars[1] = makeTestCar(245.0, 0.0, 8.0)
+RaceController.onTeleport(1, raceSeed.seg, raceSeed.t, 0.0)
+assert(RaceController.updateAll(testSim, 1 / 60, {
+  teleportHome = function() rescueCalls = rescueCalls + 1; return true end,
+  log = function() end
+}), "Race controller did not dispatch the spawned car")
+local seededSegment, seededLocked = RaceController.getRouteHint(1)
+assert(seededLocked and seededSegment ~= nil,
+  "RaceController did not pass the spawn hint through to RaceDriver")
+
+-- A stationary AI car requesting throttle with no measurable movement must
+-- reach the legacy 1.38 rescue watchdog and invoke the route teleport callback.
+mockCars[1] = makeTestCar(245.0, 0.0, 0.0)
+mockCars[1].gas = 1.0
+for _ = 1, 150 do
+  RaceController.updateAll(testSim, 0.1, {
+    teleportHome = function()
+      rescueCalls = rescueCalls + 1
+      return true
+    end,
+    log = function() end
+  })
+  if rescueCalls > 0 then break end
+end
+assert(rescueCalls > 0,
+  "RaceController failed to recover a stationary AI car")
+RaceController.stop()
+
+print("RoutePilot Race spawn/recovery tests: PASS")
