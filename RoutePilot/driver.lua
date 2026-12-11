@@ -219,8 +219,8 @@ local function readVehicleDynamics(car, p, dt)
   if p.previousSpeed ~= nil and dt > 0.002 then
     if p.brake > 0.15 and speed < p.previousSpeed then
       local measured = (p.previousSpeed - speed) / dt
-      if measured >= 1.5 and measured <= 50.0 then
-        local estimate = clamp(measured, 2.5, 45.0)
+      if measured >= 1.5 and measured <= 65.0 then
+        local estimate = clamp(measured, 2.5, 60.0)
         p.brakeAccelEstimate = lerp(
           safeNumber(p.brakeAccelEstimate, CFG.BRAKE_ACCEL), estimate, 0.12)
       end
@@ -238,10 +238,10 @@ local function readVehicleDynamics(car, p, dt)
   p.lateralAccel = math.abs(gripYawRate * speed)
   -- Learn usable cornering grip from actual vehicle response. Increase the
   -- limit only while the car is stable; reduce it when slip indicates loss.
-  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,45.0)
+  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,60.0)
   if speed>12.0 and math.abs(p.slipAngle)<0.08 and
      safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
-    grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,45.0),0.015)
+    grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,60.0),0.015)
   elseif speed>12.0 and
      (math.abs(p.slipAngle)>0.15 or safeNumber(p.wheelSlip)>0.30) and
      p.lateralAccel>3.0 then
@@ -256,7 +256,7 @@ local function planTargetSpeed(p,speed)
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,45.0)
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,60.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
   local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
@@ -291,7 +291,7 @@ local function planTargetSpeed(p,speed)
     local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
     if curvature>1e-7 then
       local lateralLimit=clamp(
-        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,45.0)
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,60.0)
       local curveSpeed=TrackAnalysis.cornerSpeed(curvature,lateralLimit,0.90)
       -- Preserve a reaction margin and reduce longitudinal braking authority
       -- when current lateral load already consumes part of the tyre grip.
@@ -756,7 +756,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- In OPEN running the optimizer uses the complete road width.
   -- Only explicit PASS/RETURN/YIELD reservations constrain the path.
 
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,45.0)
+  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,60.0)
   local v=math.max(0,speed)
   local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
   local planFailure=nil
@@ -840,7 +840,7 @@ end
 
 local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
   local available=math.max(0,gap-math.max(0,safeNumber(state.followGap,8)))
-  local decel=clamp(safeNumber(brakeAccel,CFG.BRAKE_ACCEL),2.5,45.0)
+  local decel=clamp(safeNumber(brakeAccel,CFG.BRAKE_ACCEL),2.5,60.0)
   local reactionTerm=decel*0.45
   local leader=safeNumber(leaderSpeed)
   if leader<0 then
@@ -1764,7 +1764,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Leave grip reserve for cornering instead of applying full drive torque
   -- while lateral acceleration is already close to the route limit.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,45.0)
+  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,60.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
