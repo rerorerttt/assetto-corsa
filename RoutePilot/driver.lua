@@ -1389,7 +1389,7 @@ end
 -- Geometry is shared for identical models, but the speed envelope is private
 -- to each car. This prevents a slow car's braking capability or speed from
 -- forcing every other car to brake at the same distance.
-local function ensureRaceSpeedProfile(p,plan)
+local function ensureRaceSpeedProfile(p,plan,dt)
   if not p or not plan or plan.fullTrack~=true then return nil end
   local grip=clamp(safeNumber(p.lateralAccelLimit,
     math.max(CFG.MAX_LATERAL_ACCEL,RACE_PACE.INITIAL_LATERAL_ACCEL)*
@@ -1418,7 +1418,7 @@ local function ensureRaceSpeedProfile(p,plan)
     end
   else
     p.raceSpeedProfileTimer=math.max(0,
-      safeNumber(p.raceSpeedProfileTimer)-0.05)
+      safeNumber(p.raceSpeedProfileTimer)-math.max(0,safeNumber(dt,0.05)))
   end
   return cached
 end
