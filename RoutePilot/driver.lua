@@ -1405,7 +1405,7 @@ ensureRaceSpeedProfile = function(p,plan,dt)
     math.abs(brake-safeNumber(p.raceSpeedProfileBrake,brake))>
       math.max(0.6,brake*0.08)
   if rebuild then
-    cached=RacingLine.buildSpeedProfile(plan,grip,brake,150.0,nil)
+    cached=RacingLine.buildSpeedProfile(plan,grip,brake,150.0,state.trackAnalysis)
     p.raceSpeedProfile=cached
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=grip
