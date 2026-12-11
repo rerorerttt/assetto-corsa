@@ -264,6 +264,10 @@ local function planTargetSpeed(p,speed)
     target=math.min(target,corridorSpeed)
   end
   local distance=0
+  local curvatureGate=math.max(CFG.CURVE_MIN,0.0018)
+  local lateralLimit=clamp(
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.82
+  local currentCorner=false
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
     local planDistance=distance+math.max(0,planAdvance)
@@ -272,17 +276,31 @@ local function planTargetSpeed(p,speed)
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
     local sample=planned or roadSample
     if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
-    if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
+
+    -- Ignore isolated spline kinks: a corner must persist over neighbouring
+    -- arc-length samples. Use the same optimized path that steering follows.
+    local beforeDistance=math.max(0,distance-2.5)
+    local afterDistance=distance+2.5
+    local beforeAdvance=p.racingPlanStartProgress and
+      routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
+    local beforePlan=p.racingPlan and beforeDistance+math.max(0,beforeAdvance)<=p.racingPlan.horizon and
+      RacingLine.sample(p.racingPlan,beforeDistance+math.max(0,beforeAdvance)) or nil
+    local beforeRoad=Geometry.sample(route,p.routeProgress+beforeDistance)
+    local afterPlan=p.racingPlan and afterDistance+math.max(0,beforeAdvance)<=p.racingPlan.horizon and
+      RacingLine.sample(p.racingPlan,afterDistance+math.max(0,beforeAdvance)) or nil
+    local afterRoad=Geometry.sample(route,p.routeProgress+afterDistance)
+    local k0=math.abs(safeNumber(sample.k))
+    local km=math.abs(safeNumber(beforePlan and beforePlan.k or beforeRoad and beforeRoad.k))
+    local kp=math.abs(safeNumber(afterPlan and afterPlan.k or afterRoad and afterRoad.k))
+    local activeCount=(k0>=curvatureGate and 1 or 0)+
+      (km>=curvatureGate and 1 or 0)+(kp>=curvatureGate and 1 or 0)
+    local curvature=activeCount>=2 and math.max(k0,km,kp) or 0
+
+    if distance<=2.5 then currentCorner=curvature>=0.0022 end
+    if curvature>0 then
       local curveSpeed=math.sqrt(lateralLimit/curvature)
+      -- Speed is planned before the corner. Once committed, the controller
+      -- coasts/lifts instead of using service brakes mid-corner.
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
@@ -291,6 +309,10 @@ local function planTargetSpeed(p,speed)
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
+  local currentSample=Geometry.sample(route,p.routeProgress)
+  local currentK=math.abs(safeNumber(currentSample and currentSample.k))
+  p.cornerCommitted=currentCorner or
+    (p.cornerCommitted==true and currentK>0.0016)
   return math.max(0,target)
 end
 
@@ -842,6 +864,8 @@ local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
 end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
+  p.trafficBrakeRequired=false
+  local baseTargetSpeed=targetSpeed
   local laneOffset=safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
   p.trafficTargetOffset=laneOffset
   local gap,leaderSpeed,leaderIndex,leaderLateral=
@@ -872,6 +896,7 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
       p.trafficAction="CONFLICT_BRAKE"
       p.trafficReason="head_on_yield"
     end
+    p.trafficBrakeRequired=escapeSpeed<baseTargetSpeed-1.0
     return escapeSpeed
   end
   if p.passTargetIndex~=nil then
@@ -890,11 +915,13 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
   if gap~=nil then
     local safeSpeed=safeFollowingSpeed(gap,leaderSpeed or 0,p.brakeAccelEstimate)
     targetSpeed=math.min(targetSpeed,safeSpeed)
+    if safeSpeed<baseTargetSpeed-1.0 then p.trafficBrakeRequired=true end
   end
   -- Keep the coordinator's no-slot decision authoritative even if the
   -- ordinary lane-based detector misses an off-line or partially displaced car.
   if p.coordinatorConflictSpeed~=nil then
     targetSpeed=math.min(targetSpeed,p.coordinatorConflictSpeed)
+    if targetSpeed<baseTargetSpeed-1.0 then p.trafficBrakeRequired=true end
     p.trafficAction="CONFLICT_BRAKE"
     p.trafficReason="no_safe_lane_reserved"
   end
@@ -1728,10 +1755,13 @@ local function readWheelSlip(car, p)
   return p.wheelSlip
 end
 
-local function calculateThrottle(p, speed, targetSpeed, dt)
+local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local error=targetSpeed-speed
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
-  local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
+  -- A committed corner is negotiated with lift/coast and available grip.
+  -- Service braking is reserved for the straight approach or real traffic.
+  local brake=allowServiceBrake and
+    clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE) or 0
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
@@ -1752,7 +1782,12 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  gas=gas*p.tractionScale*cornerScale
+  -- Reduce engine torque when rear tyre slip rises, before yaw develops into
+  -- a spin. This is a throttle intervention, never an in-corner brake pulse.
+  local rearSlip=math.abs(safeNumber(p.rearTireSlipDeg))
+  local rearSlipRisk=clamp((rearSlip-6.0)/10.0,0,1)
+  local rearStabilityScale=1.0-0.55*rearSlipRisk
+  gas=gas*p.tractionScale*cornerScale*rearStabilityScale
 
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
@@ -2052,7 +2087,8 @@ function Driver.update(carIndex, car, dt)
   p.targetSpeed=targetSpeed
   local steer = filterSteering(p, steerTarget, dt)
 
-  calculateThrottle(p, speed, targetSpeed, dt)
+  local allowServiceBrake=not p.cornerCommitted or p.trafficBrakeRequired
+  calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   if p.projectionLost then p.gas=0; p.brake=1 end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
