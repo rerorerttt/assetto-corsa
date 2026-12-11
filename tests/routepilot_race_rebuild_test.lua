@@ -56,7 +56,8 @@ local car = {
 
 local model = VehicleModel.new(1, car)
 for _ = 1, 12 do VehicleModel.update(1, car, model, 1 / 333) end
-assert(close(model.wheelbase, 2.8, 0.035), "wheelbase was not measured from wheel positions")
+assert(close(model.wheelbase, 2.8, 0.035),
+  string.format("wheelbase was not measured from wheel positions: %.6f", model.wheelbase))
 assert(model.frontSlip > 1.0, "front tyre slip average was not measured")
 assert(model.surfaceGrip > 0.8, "surface grip estimate is invalid")
 assert(model.maxRoadAngle > 0.1, "steering lock estimate is invalid")
