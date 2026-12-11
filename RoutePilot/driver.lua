@@ -162,9 +162,13 @@ local function createRaceRailShared()
     return nil, "shared_struct_api_missing"
   end
   local layout = {
-    ac.StructItem.key("RoutePilot.RacePointTow.v1"),
+    ac.StructItem.key("RoutePilot.RacePointTow.v2"),
     count = ac.StructItem.uint32(),
     workerReady = ac.StructItem.boolean(),
+    workerAllowed = ac.StructItem.boolean(),
+    workerErrorCode = ac.StructItem.uint32(),
+    workerForceCalls = ac.StructItem.uint32(),
+    workerCarsProcessed = ac.StructItem.uint32(),
     heartbeat = ac.StructItem.uint32(),
     cars = ac.StructItem.array(ac.StructItem.struct({
       active = ac.StructItem.boolean(),
@@ -182,6 +186,10 @@ local function createRaceRailShared()
       lateralError = ac.StructItem.float(),
       externalLongAccel = ac.StructItem.float(),
       externalSideAccel = ac.StructItem.float(),
+      desiredLongAccel = ac.StructItem.float(),
+      desiredSideAccel = ac.StructItem.float(),
+      measuredLongAccel = ac.StructItem.float(),
+      measuredSideAccel = ac.StructItem.float(),
       yawRate = ac.StructItem.float(),
       yawAccel = ac.StructItem.float(),
       workerApplied = ac.StructItem.boolean()
@@ -213,6 +221,10 @@ local function startRaceRailWorker()
     state.raceRailShared.cars[index].active = false
   end
   state.raceRailShared.count = 0
+  state.raceRailShared.workerAllowed = false
+  state.raceRailShared.workerErrorCode = 0
+  state.raceRailShared.workerForceCalls = 0
+  state.raceRailShared.workerCarsProcessed = 0
   state.raceRailWorkerReadyLogged = false
   if ac.memoryBarrier then pcall(ac.memoryBarrier) end
 
@@ -276,8 +288,10 @@ local function publishRaceRailTarget(carIndex, p, car)
   if ac.memoryBarrier then pcall(ac.memoryBarrier) end
   if shared.workerReady and not state.raceRailWorkerReadyLogged then
     state.raceRailWorkerReadyLogged = true
-    if H and H.log then H.log("RACE_RAIL_WORKER_READY heartbeat=%d",
-      math.floor(safeNumber(shared.heartbeat))) end
+    if H and H.log then H.log("RACE_RAIL_WORKER_READY heartbeat=%d allowed=%d error=%d",
+      math.floor(safeNumber(shared.heartbeat)),
+      shared.workerAllowed and 1 or 0,
+      math.floor(safeNumber(shared.workerErrorCode))) end
   end
   return slot.active == true
 end
@@ -294,7 +308,7 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
-    H.log("RACE_POINT_TOW mode=CSP_PHYSICS_SERVO worker=333Hz controls=STEER_GAS_BRAKE engine=LIVE wheels=LIVE self_learning=OFF")
+    H.log("RACE_POINT_TOW mode=CSP_FORCE_RAIL worker=333Hz controls=STEER_GAS_BRAKE engine=LIVE wheels=LIVE self_learning=OFF")
   end
 end
 
@@ -2853,16 +2867,24 @@ function Driver.update(carIndex, car, dt)
   if p.railTowLogT>=1.0 then
     p.railTowLogT=0
     local rail=state.raceRailShared and state.raceRailShared.cars[carIndex]
-    if rail and rail.active and H and H.log then
+    if rail and H and H.log then
       local wheels=car.wheels
       local wheel0=wheels and wheels[0]
-      H.log("RACE_POINT_TOW id=%d active=%d worker=%d heartbeat=%d speed=%.2f target=%.2f rpm=%.0f gear=%d steer=%.3f gas=%.2f brake=%.2f wheel0=%.2f longErr=%.3f latErr=%.3f pullLong=%.2f pullSide=%.2f yaw=%.3f yawAccel=%.2f",
-        carIndex,rail.active and 1 or 0,rail.workerApplied and 1 or 0,
-        math.floor(safeNumber(state.raceRailShared.heartbeat)),
+      local shared=state.raceRailShared
+      H.log("RACE_POINT_TOW id=%d active=%d path=%d locked=%d worker=%d allowed=%d error=%d heartbeat=%d cars=%d calls=%d speed=%.2f target=%.2f rpm=%.0f gear=%d steer=%.3f gas=%.2f brake=%.2f wheel0=%.2f longErr=%.3f latErr=%.3f wantLong=%.2f wantSide=%.2f measuredLong=%.2f measuredSide=%.2f pullLong=%.2f pullSide=%.2f yaw=%.3f yawAccel=%.2f",
+        carIndex,rail.active and 1 or 0,p.forcePathValid and 1 or 0,
+        p.routeLocked and 1 or 0,rail.workerApplied and 1 or 0,
+        shared.workerAllowed and 1 or 0,
+        math.floor(safeNumber(shared.workerErrorCode)),
+        math.floor(safeNumber(shared.heartbeat)),
+        math.floor(safeNumber(shared.workerCarsProcessed)),
+        math.floor(safeNumber(shared.workerForceCalls)),
         speed,safeNumber(p.targetSpeed),safeNumber(car.rpm),
         math.floor(safeNumber(car.gear)),steer,safeNumber(p.gas),
         safeNumber(p.brake),safeNumber(wheel0 and wheel0.angularSpeed),
         safeNumber(rail.longitudinalError),safeNumber(rail.lateralError),
+        safeNumber(rail.desiredLongAccel),safeNumber(rail.desiredSideAccel),
+        safeNumber(rail.measuredLongAccel),safeNumber(rail.measuredSideAccel),
         safeNumber(rail.externalLongAccel),safeNumber(rail.externalSideAccel),
         safeNumber(rail.yawRate),safeNumber(rail.yawAccel))
     end
