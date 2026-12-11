@@ -236,7 +236,8 @@ local function routeProjection(car, hintSeg, allowGlobal, hintProgress, speed, d
     -- and topologically close to the last known route progress.
     local candidate=Geometry.project(state.routeGeometry,car.position,nil,
       car.look,projectionSpeed,projectionDt,false)
-    if candidate and candidate.distance<=12.0 then
+    local reacquireDistance=clamp(projectionSpeed*0.65+8.0,12.0,35.0)
+    if candidate and candidate.distance<=reacquireDistance then
       local hx,hz=normalize2(car.look.x,car.look.z)
       local alignment=hx*candidate.tx+hz*candidate.tz
       local delta=candidate.s-hintProgress
@@ -324,11 +325,11 @@ local function newPersonality(carIndex, car)
     -- AI-grip-adjusted limit from clean cornering and confirmed tyre slip.
     lateralAccelLimit = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_RESET,10.0,20.0),
     lateralGripSamples = 0,
     lateralGripPersisted = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
+        RACE_PACE.INITIAL_LATERAL_ACCEL) * RACE_PACE.AI_GRIP_RESET,10.0,20.0),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -793,7 +794,7 @@ local function ensureRaceSpeedProfile(p,plan)
     p.raceSpeedProfileAnalysis~=state.trackAnalysis
   if rebuild then
     local profile=RacingLine.buildSpeedProfile(
-      plan,grip,braking,90.0,state.trackAnalysis)
+      plan,grip,braking,150.0,state.trackAnalysis)
     p.raceSpeedProfile=profile
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=grip
@@ -901,7 +902,7 @@ local function planTargetSpeed(p,speed)
       curvatureSource="ROAD_FALLBACK"
     end
 
-    if curvature>math.max(CFG.CURVE_MIN,0.0018) then
+    if curvature>math.max(CFG.CURVE_MIN,0.0005) then
       -- The AI receives extra physics grip. Keep speed planning above the
       -- nominal AI baseline even when a noisy slip sample temporarily lowers
       -- this car's adaptive handling estimate.
@@ -1803,16 +1804,15 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
     p.trafficAction="EMERGENCY_ESCAPE"
     p.trafficReason="physical_lateral_clearance"
     p.trafficPriority=1100000
-    -- FOLLOW braking against the obstacle being escaped would prevent any
-    -- lateral movement. Keep a controlled crawl, unless another oncoming
-    -- conflict has explicitly ordered this car to stop.
-    local escapeSpeed=clamp(math.max(0,safeNumber(gap,8.0))*0.55,2.5,5.0)
+    -- The reserved adjacent corridor is already verified clear. Do not
+    -- force a crawl during a pass: keep the racing-line speed envelope and
+    -- only yield when the coordinator has identified a real conflict.
     if p.coordinatorConflictSpeed~=nil then
-      escapeSpeed=math.min(escapeSpeed,p.coordinatorConflictSpeed)
+      targetSpeed=math.min(targetSpeed,p.coordinatorConflictSpeed)
       p.trafficAction="CONFLICT_BRAKE"
       p.trafficReason="head_on_yield"
     end
-    return escapeSpeed
+    return targetSpeed
   end
   if p.passTargetIndex~=nil then
     p.trafficAction="PASSING"
@@ -3100,9 +3100,9 @@ function Driver.update(carIndex, car, dt)
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
-  if p.offTrackRecovering and not p.projectionLost then
-    targetSpeed=math.min(targetSpeed,8.0)
-  end
+  -- Recovery is a path-correction state, not a low-speed mode. The same
+  -- curvature/braking envelope remains authoritative while steering returns
+  -- the complete vehicle footprint inside the recorded road bounds.
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- The traffic coordinator reserves lanes before this update. The path was
