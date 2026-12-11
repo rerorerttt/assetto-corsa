@@ -2631,11 +2631,21 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   end
 
   local section=p.mapSectionKind
-  if section=="STRAIGHT" then gas=CFG.MAX_GAS; brake=0
-  elseif section=="BRAKE" and speed>=math.max(32.0,safeNumber(targetSpeed,0)+1.0) then gas=0; brake=CFG.MAX_BRAKE end
+  local highSpeedBrake=section=="BRAKE" and
+    speed>=math.max(32.0,safeNumber(targetSpeed,0)+1.0)
+  -- Purple is a full-throttle command only while the physical speed envelope
+  -- does not already require meaningful deceleration. This keeps the map's
+  -- acceleration instruction from cancelling an earlier per-car safety brake.
+  if section=="STRAIGHT" and error>=-RACE_PACE.BRAKE_COAST_BAND then
+    gas=CFG.MAX_GAS
+    brake=0
+  elseif highSpeedBrake then
+    gas=0
+    brake=CFG.MAX_BRAKE
+  end
   p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
   gas=gas*p.tractionScale
-  if error>=0 and section~="BRAKE" then brake=0 end
+  if error>=0 and not highSpeedBrake then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
