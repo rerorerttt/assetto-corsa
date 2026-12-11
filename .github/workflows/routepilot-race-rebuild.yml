@@ -24,6 +24,14 @@ jobs:
             -x 'RoutePilot/routepilot_trace.txt' 'RoutePilot/routepilot_trace.txt.bak' \
                'RoutePilot/race_perf_probe.txt' 'RoutePilot/DEVELOPMENT_STATUS.md' \
                'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
+      - name: Verify install package contents
+        run: |
+          unzip -l RoutePilot-2.0-Race-Rebuild-From-1.38.zip > /tmp/routepilot-package-files.txt
+          grep -q 'RoutePilot/Tracks/line_' /tmp/routepilot-package-files.txt
+          grep -q 'RoutePilot/driver.lua' /tmp/routepilot-package-files.txt
+          grep -q 'RoutePilot/race_controller.lua' /tmp/routepilot-package-files.txt
+          ! grep -q 'RoutePilot/routepilot_trace.txt' /tmp/routepilot-package-files.txt
+          ! grep -q 'RoutePilot/race_perf_probe.txt' /tmp/routepilot-package-files.txt
       - uses: actions/upload-artifact@v4
         with:
           name: RoutePilot-2.0-Race-Rebuild-From-1.38
