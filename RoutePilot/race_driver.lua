@@ -306,7 +306,7 @@ local function proximitySpeedLimit(ownIndex, ownCar, projections, cars)
   local ownVelocity = ownCar.velocity
   local ownVx = safe(ownVelocity and ownVelocity.x, ownLookX * math.abs(safe(ownCar.speedMs)))
   local ownVz = safe(ownVelocity and ownVelocity.z, ownLookZ * safe(ownCar.speedMs))
-  local ownSpeed = math.max(0, safe(ownCar.speedMs))
+  local ownSpeed = math.abs(safe(ownCar.speedMs))
   local limit = nil
 
   for otherIndex, otherCar in pairs(cars) do
@@ -326,7 +326,7 @@ local function proximitySpeedLimit(ownIndex, ownCar, projections, cars)
             limit = 0
           end
           local otherVelocity = otherCar.velocity
-          local otherSpeed = math.max(0, safe(otherCar.speedMs))
+          local otherSpeed = math.abs(safe(otherCar.speedMs))
           local otherLookX, otherLookZ = normalize(
             safe(otherCar.look and otherCar.look.x),
             safe(otherCar.look and otherCar.look.z, 1))
@@ -438,7 +438,7 @@ function Driver.prepareTraffic(sim, driveOrder, dt)
       bestIndex = p.passLeaderIndex
       bestProjection = projections[bestIndex]
       bestCar = cars[bestIndex]
-      bestGap = forwardGap(own.s, bestProjection.s, route)
+      bestGap = math.max(0, signedRouteGap(own.s, bestProjection.s, route))
     end
 
     p.trafficLeaderIndex = bestIndex or -1
