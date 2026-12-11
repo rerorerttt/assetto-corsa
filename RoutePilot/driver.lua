@@ -249,6 +249,39 @@ local function readVehicleDynamics(car, p, dt)
   return speed, fx, fz
 end
 
+-- Estimate curvature from three points on the path actually driven.
+-- A 20 m chord filters isolated spline/optimizer kinks that must not trigger
+-- braking, while retaining sustained bends and hairpins.
+local function plannedPathPoint(p,route,distance,planAdvance)
+  local planDistance=distance+math.max(0,planAdvance or 0)
+  if p.racingPlan and planDistance<=p.racingPlan.horizon then
+    local point=RacingLine.sample(p.racingPlan,planDistance)
+    if point then return point end
+  end
+  return Geometry.sample(route,p.routeProgress+distance)
+end
+
+local function stablePathCurvature(p,route,distance,planAdvance)
+  local beforeDistance=math.max(0,distance-10.0)
+  local afterDistance=distance+10.0
+  local middleDistance=(beforeDistance+afterDistance)*0.5
+  local a=plannedPathPoint(p,route,beforeDistance,planAdvance)
+  local b=plannedPathPoint(p,route,middleDistance,planAdvance)
+  local c=plannedPathPoint(p,route,afterDistance,planAdvance)
+  if not a or not b or not c then return 0 end
+  local abx,abz=b.x-a.x,b.z-a.z
+  local bcx,bcz=c.x-b.x,c.z-b.z
+  local acx,acz=c.x-a.x,c.z-a.z
+  local ab=math.sqrt(abx*abx+abz*abz)
+  local bc=math.sqrt(bcx*bcx+bcz*bcz)
+  local ac=math.sqrt(acx*acx+acz*acz)
+  if ab<1.0 or bc<1.0 or ac<1.0 then return 0 end
+  local cross=abx*bcz-abz*bcx
+  return 2.0*math.abs(cross)/math.max(0.001,ab*bc*ac)
+end
+
+local CORNER_BRAKE_MIN_CURVATURE=0.0032
+
 local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
@@ -258,39 +291,40 @@ local function planTargetSpeed(p,speed)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
   local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
+  -- A distant corridor that cannot contain the complete vehicle is the only
+  -- road-boundary condition allowed to impose an additional speed cap.
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
     target=math.min(target,corridorSpeed)
   end
+  local planAdvance=p.racingPlanStartProgress and
+    routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
   local distance=0
   while distance<=horizon do
-    local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
-    local planDistance=distance+math.max(0,planAdvance)
-    local planned=p.racingPlan and planDistance<=p.racingPlan.horizon and
-      RacingLine.sample(p.racingPlan,planDistance) or nil
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
-    local sample=planned or roadSample
-    if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
-    if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
+    if not roadSample then break end
+
+    -- Do not use raw point curvature or the optimizer's single-station k:
+    -- those values react to tiny line-recording and spline deviations.
+    -- Brake only for a sustained bend visible across a 20 m path window.
+    local curvature=stablePathCurvature(p,route,distance,planAdvance)
+    if curvature>=CORNER_BRAKE_MIN_CURVATURE then
+      local lateralLimit=clamp(
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.88
       local curveSpeed=math.sqrt(lateralLimit/curvature)
+      -- Include a short response delay so the brake point is reached before
+      -- the corner, using this car's learned braking capability.
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
-        2*brakeAccel*brakingDistanceAvailable)
+        2.0*brakeAccel*brakingDistanceAvailable)
       if safeSpeed<target then target=safeSpeed end
     end
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
+  p.cornerTargetSpeed=target
+  p.cornerBrakeDistance=brakingDistance
   return math.max(0,target)
 end
 
@@ -1730,10 +1764,18 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
-  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
-  local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
+  local gas,brake=0,0
 
-  -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
+  -- Binary acceleration demand: full throttle until the predicted corner or
+  -- boundary speed is reached; no prolonged half-throttle/coasting approach.
+  -- A small deadband prevents rapid gas/brake toggling at the target speed.
+  if error>0.30 then
+    gas=CFG.MAX_GAS
+  elseif error< -0.45 then
+    brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
+  end
+
+  -- Fast torque cut on real wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
     math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
@@ -1746,18 +1788,22 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
   end
 
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
-  local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
+  -- Friction-circle throttle cap: as lateral grip is consumed by cornering,
+  -- less longitudinal drive remains. This avoids adding power that would
+  -- push the car beyond its cornering grip or start a spin.
+  local lateralLimit=clamp(
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.88,5.0,18.0)
+  local lateralAccel=math.abs(safeNumber(p.lateralAccel))
+  local lateralUse=clamp(lateralAccel/math.max(0.1,lateralLimit),0,1)
+  local cornerScale=math.sqrt(math.max(0,1.0-lateralUse*lateralUse))
   gas=gas*p.tractionScale*cornerScale
 
   if speed<5 then gas=math.min(gas,0.6) end
-  if error>=0 then brake=0 end
+  if error>=-0.45 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
+  p.throttleDemand=gas
+  p.cornerThrottleCap=cornerScale
 end
 
 -- High-rate dynamics trace. This is observation-only: it never changes controls.
