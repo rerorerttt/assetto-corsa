@@ -276,19 +276,14 @@ local function newPersonality(carIndex, car)
     steerCurvaturePerInput = 1.0 / math.max(1.0,safeNumber(CFG.CURVATURE_STEER_GAIN,4.5)),
     steerResponseSamples = 0, steerResponseConfidence = 0.0,
     steerRateCapability = safeNumber(CFG.STEER_RATE,4.5),
-    steerRateLearningSamples = 0,
     oversteerRisk = 0.0, wheelspinRisk = 0.0, wheelspinState = "UNKNOWN",
     wheelspinSlipStart = RACE_PACE.TC_SLIP_START,
-    wheelspinLearningSamples = 0,
     -- Start from a neutral physical prior, then learn toward the measured
     -- AI-grip-adjusted limit from clean cornering and confirmed tyre slip.
     lateralAccelLimit = clamp(
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
         RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
     lateralGripSamples = 0,
-    lateralGripPersisted = clamp(
-      math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
-        RACE_PACE.INITIAL_LATERAL_ACCEL),10.0,16.0),
     previousSpeed = nil, playerAutopilot = carIndex == 0,
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
@@ -2640,7 +2635,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   local section=p.mapSectionKind
   if section=="STRAIGHT" then gas=CFG.MAX_GAS; brake=0
-  elseif section=="BRAKE" and speed>=math.max(32.0,targetSpeed+1.0) then gas=0; brake=CFG.MAX_BRAKE end
+  elseif section=="BRAKE" and speed>=math.max(32.0,safeNumber(targetSpeed,0)+1.0) then gas=0; brake=CFG.MAX_BRAKE end
   p.gasDemand=clamp(gas,0,CFG.MAX_GAS)
   gas=gas*p.tractionScale
   if error>=0 and section~="BRAKE" then brake=0 end
@@ -2661,7 +2656,7 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local cornerLimited=safeNumber(p.cornerTorqueLimit,1.0)<0.95
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
       not underAcceleration and not tractionLimited and not cornerLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
+  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s map_section=%s map_section_id=%d section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
     carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
     safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
     safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
@@ -2670,6 +2665,8 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
     tostring(p.speedLimitSource or "UNKNOWN"),
     tostring(p.speedLimitSection or "UNKNOWN"),
     tostring(p.speedLimitTargetSection or "UNKNOWN"),
+    tostring(p.mapSectionKind or "UNKNOWN"),
+    math.floor(safeNumber(p.mapSectionId,-1)),
     math.floor(safeNumber(p.speedLimitSectionId,-1)),
     math.floor(safeNumber(p.speedLimitTargetSectionId,-1)),
     safeNumber(p.profileTargetSpeed,-1),
