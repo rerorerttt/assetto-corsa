@@ -44,8 +44,9 @@ local function boundsForSample(sample, route, boundsAt, segmentCount)
   if not sample or type(boundsAt) ~= "function" then return nil, nil end
   local count = math.max(1, segmentCount or 1)
   local segment = clamp(math.floor(safe(sample.seg, 1)), 1, count)
-  local nextSegment = segment < count and segment + 1 or
-    (route.loop and 1 or segment)
+  local nextSegment = route.loop and
+    (segment < count and segment + 1 or 1) or
+    math.min(segment + 1, count + 1)
   local left0, right0 = boundsAt(segment)
   local left1, right1 = boundsAt(nextSegment)
   if type(left0) ~= "number" or type(right0) ~= "number" or
