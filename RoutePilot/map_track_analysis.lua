@@ -194,7 +194,7 @@ function TrackAnalysis.build(route,sampleFn,requestedIntervals)
             whole.rms<=math.max(0.35,whole.radius*maxRelativeRms) and
             whole.maxError<=math.max(0.8,whole.radius*maxRelativePeak) then
           -- Extend only while the route remains on this fitted circumference.
-          local radialTolerance=math.max(0.35,math.min(0.9,whole.radius*0.004))
+          local radialTolerance=math.max(0.20,math.min(0.35,whole.radius*0.0015))
           local refinedFirst,refinedLast=first,last
           local extension=0
           while extension<fitHalfWindow*1.5 do
