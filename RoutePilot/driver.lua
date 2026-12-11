@@ -243,12 +243,12 @@ local function routeGap(ownProgress, otherProgress)
   return gap
 end
 
-local function applyDirectLineTow(carIndex, p, car, dt, targetSpeed)
+local function applyHybridLineAssist(carIndex, p, car, dt, targetSpeed)
   if not physics or type(physics.setCarPosition)~="function" or
       type(physics.setCarVelocity)~="function" then
-    if state and not state.directTowApiWarning then
-      state.directTowApiWarning=true
-      if H and H.log then H.log("RACE_DIRECT_TOW_API_MISSING position=%s velocity=%s",
+    if state and not state.hybridTowApiWarning then
+      state.hybridTowApiWarning=true
+      if H and H.log then H.log("RACE_HYBRID_TOW_API_MISSING position=%s velocity=%s",
         tostring(physics and type(physics.setCarPosition)=="function"),
         tostring(physics and type(physics.setCarVelocity)=="function")) end
     end
@@ -257,45 +257,111 @@ local function applyDirectLineTow(carIndex, p, car, dt, targetSpeed)
   if not p or not p.forcePathValid or not p.routeLocked or
       type(p.routeProgress)~="number" then return false end
 
-  local speed=clamp(safeNumber(targetSpeed),0,100)
-  local advance=clamp(speed*math.max(0,safeNumber(dt)),0,4.0)
-  local routePoint=Geometry.sample(state.routeGeometry,p.routeProgress+advance)
-  if not routePoint then return false end
+  local tx,tz=normalize2(safeNumber(p.forcePathTangentX),
+    safeNumber(p.forcePathTangentZ))
+  if tx*tx+tz*tz<0.5 then return false end
+  local nx,nz=-tz,tx
+  local velocity=car.velocity or vec3()
+  local vx,vy,vz=safeNumber(velocity.x),safeNumber(velocity.y),
+    safeNumber(velocity.z)
+  local lookX,lookZ=normalize2(
+    safeNumber(car.look and car.look.x),safeNumber(car.look and car.look.z,1))
+  local resetCounter=math.max(0,math.floor(safeNumber(car.resetCounter)))
 
-  local x,z,tx,tz
-  local plan=p.racingPlan
-  local planDistance=safeNumber(p.towPlanAdvance)
-  if plan then
-    local point=RacingLine.sample(plan,planDistance+advance)
-    local nextPoint=RacingLine.sample(plan,planDistance+advance+1.5)
-    if point and nextPoint then
-      x,z=point.x,point.z
-      tx,tz=normalize2(nextPoint.x-point.x,nextPoint.z-point.z)
+  -- The direct 1.47 tow passed the route tangent with the wrong CSP sign,
+  -- leaving the body facing backwards. Correct that once per spawn/reset,
+  -- without advancing or teleporting the car along the route.
+  local headingCorrectedThisFrame=false
+  if p.hybridHeadingResetCounter~=resetCounter then
+    local headingDot=lookX*tx+lookZ*tz
+    if headingDot < -0.25 then
+      local currentPosition=car.position
+      local position=vec3(safeNumber(currentPosition and currentPosition.x),
+        safeNumber(currentPosition and currentPosition.y),
+        safeNumber(currentPosition and currentPosition.z))
+      local correctDirection=vec3(-tx,0,-tz)
+      local posOK,posResult=pcall(physics.setCarPosition,carIndex,
+        position,correctDirection)
+      if posOK and posResult~=false then
+        local restoreOK,restoreResult=pcall(physics.setCarVelocity,
+          carIndex,vec3(vx,vy,vz))
+        p.hybridHeadingCorrected=restoreOK and restoreResult~=false
+        headingCorrectedThisFrame=p.hybridHeadingCorrected
+      end
+      if not posOK or posResult==false then
+        p.hybridHeadingCorrected=false
+        if H and H.log and not p.hybridHeadingErrorLogged then
+          p.hybridHeadingErrorLogged=true
+          H.log("RACE_HYBRID_HEADING_FIX_FAILED id=%d ok=%s result=%s",
+            carIndex,tostring(posOK),tostring(posResult))
+        end
+      end
+    else
+      p.hybridHeadingCorrected=false
+    end
+    p.hybridHeadingResetCounter=resetCounter
+  end
+
+  local speed=clamp(safeNumber(targetSpeed),0,100)
+  local longitudinalSpeed=vx*tx+vz*tz
+  local lateralSpeed=vx*nx+vz*nz
+  local lateralError=safeNumber(p.forcePathLateralError)
+  -- Only add the missing part of the planned motion. Engine torque, brakes,
+  -- tyre forces and steering remain active and are never replaced by a target
+  -- world velocity. These modest accelerations act as a CSP line/speed assist.
+  local longitudinalAssist=clamp((speed-longitudinalSpeed)*0.22,-2.0,3.0)
+  local lateralAssist=clamp(-lateralError*4.5-lateralSpeed*1.8,-8.0,8.0)
+  local step=clamp(math.max(0,safeNumber(dt)),0,0.05)
+  local assistedVelocity=vec3(
+    vx+(tx*longitudinalAssist+nx*lateralAssist)*step,
+    vy,
+    vz+(tz*longitudinalAssist+nz*lateralAssist)*step)
+
+  -- A slow lateral position correction is only used after a meaningful
+  -- line departure. It does not push the car forward or rotate it onto the
+  -- line, so native steering remains free to turn the chassis.
+  p.hybridPositionTimer=safeNumber(p.hybridPositionTimer)+step
+  local positionNudged=false
+  if not headingCorrectedThisFrame and p.hybridPositionTimer>=0.20 and
+      math.abs(lateralError)>0.90 then
+    p.hybridPositionTimer=p.hybridPositionTimer-0.20
+    local correction=clamp(-lateralError*0.10,-0.22,0.22)
+    if math.abs(correction)>0.015 then
+      local currentPosition=car.position
+      local correctedPosition=vec3(
+        safeNumber(currentPosition.x)+nx*correction,
+        safeNumber(currentPosition.y),
+        safeNumber(currentPosition.z)+nz*correction)
+      -- setCarPosition() expects the opposite vector convention; negating
+      -- the currently observed look preserves the car's current heading.
+      local preserveDirection=vec3(-lookX,0,-lookZ)
+      local posOK,posResult=pcall(physics.setCarPosition,carIndex,
+        correctedPosition,preserveDirection)
+      positionNudged=posOK and posResult~=false
+      if not positionNudged and H and H.log and not p.hybridPositionErrorLogged then
+        p.hybridPositionErrorLogged=true
+        H.log("RACE_HYBRID_POSITION_NUDGE_FAILED id=%d ok=%s result=%s",
+          carIndex,tostring(posOK),tostring(posResult))
+      end
     end
   end
-  if not x or not z or not tx or not tz or tx*tx+tz*tz<0.5 then
-    local offset=safeNumber(p.laneOffsetCurrent)
-    x=routePoint.x-routePoint.tz*offset
-    z=routePoint.z+routePoint.tx*offset
-    tx,tz=routePoint.tx,routePoint.tz
-  end
 
-  local position=vec3(x,routePoint.y,z)
-  local direction=vec3(tx,0,tz)
-  local velocity=vec3(tx*speed,0,tz*speed)
-  local posOK,posResult=pcall(physics.setCarPosition,carIndex,position,direction)
-  local velOK,velResult=pcall(physics.setCarVelocity,carIndex,velocity)
-  local success=posOK and posResult~=false and velOK and velResult~=false
-  p.directTowPositionOK=posOK and posResult~=false
-  p.directTowVelocityOK=velOK and velResult~=false
-  p.directTowSpeed=speed
-  p.directTowX,p.directTowZ=x,z
-  if not success and H and H.log and not p.directTowErrorLogged then
-    p.directTowErrorLogged=true
-    H.log("RACE_DIRECT_TOW_FAILED id=%d position=%s velocity=%s posResult=%s velResult=%s",
-      carIndex,tostring(posOK),tostring(velOK),tostring(posResult),tostring(velResult))
+  local velOK,velResult=pcall(physics.setCarVelocity,carIndex,assistedVelocity)
+  p.hybridVelocityOK=velOK and velResult~=false
+  p.hybridPositionNudged=positionNudged
+  p.hybridHeadingError=lookX*tx+lookZ*tz
+  p.hybridLongitudinalAssist=longitudinalAssist
+  p.hybridLateralAssist=lateralAssist
+  p.hybridLateralError=lateralError
+  p.hybridSpeed=speed
+  p.hybridPositionX=safeNumber(car.position and car.position.x)
+  p.hybridPositionZ=safeNumber(car.position and car.position.z)
+  if not p.hybridVelocityOK and H and H.log and not p.hybridVelocityErrorLogged then
+    p.hybridVelocityErrorLogged=true
+    H.log("RACE_HYBRID_VELOCITY_ASSIST_FAILED id=%d ok=%s result=%s",
+      carIndex,tostring(velOK),tostring(velResult))
   end
-  return success
+  return p.hybridVelocityOK
 end
 
 local function newPersonality(carIndex, car)
@@ -2747,9 +2813,9 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost and not p.forcePathFallback then p.gas=0; p.brake=1 end
 
-  -- Direct CSP tow: put the car on the next AI racing-line point and set its
-  -- world velocity along that line. Native engine and control inputs remain active.
-  p.directTowApplied=applyDirectLineTow(carIndex,p,car,dt,targetSpeed)
+  -- Hybrid tow: normal AC drivetrain and steering do the driving; CSP adds
+  -- bounded velocity and rare lateral-position corrections toward the AI line.
+  p.hybridTowApplied=applyHybridLineAssist(carIndex,p,car,dt,targetSpeed)
 
   if p.forcePathValid and not p.forcePathFallback then
     p.forcePathLastValid=true
@@ -2773,14 +2839,17 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
-  p.directTowLogT=safeNumber(p.directTowLogT)+math.max(0,dt)
-  if p.directTowLogT>=1.0 then
-    p.directTowLogT=0
+  p.hybridTowLogT=safeNumber(p.hybridTowLogT)+math.max(0,dt)
+  if p.hybridTowLogT>=1.0 then
+    p.hybridTowLogT=0
     if H and H.log then
-      H.log("RACE_DIRECT_TOW_STATUS id=%d path=%d applied=%d posOK=%d velOK=%d speed=%.2f target=%.2f line=(%.2f,%.2f)",
-        carIndex,p.forcePathValid and 1 or 0,p.directTowApplied and 1 or 0,
-        p.directTowPositionOK and 1 or 0,p.directTowVelocityOK and 1 or 0,
-        speed,safeNumber(p.directTowSpeed),safeNumber(p.directTowX),safeNumber(p.directTowZ))
+      H.log("RACE_HYBRID_TOW_STATUS id=%d path=%d applied=%d headingDot=%.3f headingFixed=%d velOK=%d posNudge=%d lineError=%.2f longAssist=%.2f sideAssist=%.2f speed=%.2f target=%.2f steer=%.3f gas=%.2f brake=%.2f",
+        carIndex,p.forcePathValid and 1 or 0,p.hybridTowApplied and 1 or 0,
+        safeNumber(p.hybridHeadingError),p.hybridHeadingCorrected and 1 or 0,
+        p.hybridVelocityOK and 1 or 0,p.hybridPositionNudged and 1 or 0,
+        safeNumber(p.hybridLateralError),safeNumber(p.hybridLongitudinalAssist),
+        safeNumber(p.hybridLateralAssist),speed,safeNumber(targetSpeed),
+        safeNumber(steer),safeNumber(p.gas),safeNumber(p.brake))
     end
   end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
