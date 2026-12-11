@@ -443,6 +443,10 @@ local function updateLearningLapState(car,p,dt,speed,longVel,latVel)
             math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
             tostring(state and state.activeTrackTag or "UNKNOWN"),lapTimeMs,
             safeNumber(previousBest),stagedCount)
+        elseif reason=="BASELINE_ESTABLISHED" then
+          H.log("CARSPECS_BASELINE_ESTABLISHED id=%d model=%s track=%s lap_ms=%.0f profile_values=UNCHANGED",
+            math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
+            tostring(state and state.activeTrackTag or "UNKNOWN"),lapTimeMs)
         elseif reason=="NOT_FASTER" then
           H.log("CARSPECS_LAP_NOT_FASTER id=%d model=%s track=%s lap_ms=%.0f best_ms=%.0f",
             math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
