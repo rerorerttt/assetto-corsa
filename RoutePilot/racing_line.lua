@@ -292,13 +292,15 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           else
             analysisIndex=clamp(analysisIndex,1,trackAnalysis.count)
           end
-          semanticKind=trackAnalysis.kind[analysisIndex]
+          semanticKind=(trackAnalysis.mapKind and
+            trackAnalysis.mapKind[analysisIndex]) or
+            trackAnalysis.kind[analysisIndex]
         end
         -- A semantically confirmed straight may contain harmless spline
         -- undulations. Keep the centreline only while curvature remains mild;
         -- linked turns and real sweeps stay fully optimisable across the seam.
         straightAnchorAt[i]=maxRoadCurvature<0.0012 or
-          (semanticKind=="STRAIGHT" and maxRoadCurvature<0.0024)
+          (semanticKind=="STRAIGHT" and maxRoadCurvature<0.0120)
         if straightAnchorAt[i] then straightAnchorCount=straightAnchorCount+1 end
       end
     end
