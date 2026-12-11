@@ -70,7 +70,7 @@ function Learning:load()
             scale = clamp(scale, 0.78, 1.025),
             samples = math.max(0, math.floor(samples)),
             errors = math.max(0, math.floor(errors)),
-            stable = 0, stableTime = 0
+            stable = 0, stableTime = 0, offsetBias = clamp(tonumber(v[7]) or 0, -0.75, 0.75)
           }
           self.recordCount = self.recordCount + 1
         end
@@ -96,14 +96,14 @@ function Learning:_record(track, bin, car)
       end
       if victimKey then self.records[victimKey] = nil; self.recordCount = self.recordCount - 1 end
     end
-    r = {track=track, bin=bin, car=car, scale=1.0, samples=0, errors=0, stable=0, stableTime=0}
+    r = {track=track, bin=bin, car=car, scale=1.0, samples=0, errors=0, stable=0, stableTime=0, offsetBias=0}
     self.records[key] = r
     self.recordCount = self.recordCount + 1
   end
   return r
 end
 
-function Learning:observe(carIndex, car, p, dt, trackTag, progress)
+function Learning:observe(carIndex, car, p, dt, trackTag, progress, leftBound, rightBound)
   if not car or not p or not finite(progress) then return 1.0 end
   dt = clamp(finite(dt) and dt or 0, 0, 0.05)
   if dt <= 0 then return 1.0 end
@@ -143,6 +143,14 @@ function Learning:observe(carIndex, car, p, dt, trackTag, progress)
       specific.errors = specific.errors + 1
       shared.stableTime = 0
       specific.stableTime = 0
+      if offTrack then
+        local lateral = finite(p.latOff) and p.latOff or 0
+        local correction = 0
+        if finite(rightBound) and lateral > rightBound then correction = -0.08
+        elseif finite(leftBound) and lateral < leftBound then correction = 0.08 end
+        shared.offsetBias = clamp((shared.offsetBias or 0) + correction * 0.5, -0.75, 0.75)
+        specific.offsetBias = clamp((specific.offsetBias or 0) + correction, -0.75, 0.75)
+      end
       self.totalErrors = self.totalErrors + 1
       self.dirty = true
       if self.log then
@@ -187,14 +195,15 @@ function Learning:observe(carIndex, car, p, dt, trackTag, progress)
   end
 
   -- Shared experience is the safety floor; the vehicle-specific model refines it.
-  return clamp(math.min(shared.scale, specific.scale), 0.78, 1.025)
+  return clamp(math.min(shared.scale, specific.scale), 0.78, 1.025),\n    clamp(((shared.offsetBias or 0) + (specific.offsetBias or 0)) * 0.5, -0.75, 0.75)
 end
 
 function Learning:serialize()
   local rows = {VERSION}
   for _, r in pairs(self.records) do
-    rows[#rows + 1] = string.format("%s|%d|%s|%.5f|%d|%d",
-      r.track, r.bin, r.car, r.scale, r.samples, r.errors)
+    rows[#rows + 1] = string.format("%s|%d|%s|%.5f|%d|%d|%.4f",
+      r.track, r.bin, r.car, r.scale, r.samples, r.errors,
+      clamp(r.offsetBias or 0, -0.75, 0.75))
   end
   return table.concat(rows, "\n") .. "\n"
 end
