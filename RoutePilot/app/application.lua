@@ -931,6 +931,7 @@ RaceRuntime.setup({
   clamp=clamp, lerp=lerp, flatDist=flatDist, normalize2=normalize2,
   safeNumber=safeNumber, segmentCount=segmentCount, segEnd=segEnd,
   findNearestSeg=findNearestSeg, buildSpawnRouteMetrics=buildSpawnRouteMetrics,
+  findRouteDistanceAtPosition=findRouteDistanceAtPosition,
   sampleSpawnRoute=sampleSpawnRoute, spotIsClear=spotIsClear,
   log=writeLog, flushLog=flushLog,
 })
@@ -979,8 +980,7 @@ function Application.update(dt)
     if state.recBounds and player then updateBoundsRecording(player) end
     -- Spawn and end-of-route recovery are Race-only. Drift and Armageddon
     -- use their own recovery controllers and must never receive Race teleports.
-    if state.enabled and state.loaded and #state.nodes>=2 and
-        not modeRuntime:isActive("Drift") and not modeRuntime:isActive("Armageddon") then
+    if state.enabled and state.loaded and #state.nodes>=2 and modeRuntime:isActive("Race") then
       RaceRuntime.trySpawnTeleport(sim,dt)
       RaceRuntime.tryEndTeleport(sim,dt)
     end

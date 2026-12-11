@@ -4,7 +4,7 @@ local RaceRuntime = {}
 local state, runtime, CFG
 local clamp, lerp, flatDist, normalize2, safeNumber
 local segmentCount, segEnd, findNearestSeg
-local buildSpawnRouteMetrics, sampleSpawnRoute, spotIsClear
+local buildSpawnRouteMetrics, findRouteDistanceAtPosition, sampleSpawnRoute, spotIsClear
 local writeLog, flushLog
 
 function RaceRuntime.setup(ctx)
@@ -14,8 +14,8 @@ function RaceRuntime.setup(ctx)
   clamp, lerp, flatDist = ctx.clamp, ctx.lerp, ctx.flatDist
   normalize2, safeNumber = ctx.normalize2, ctx.safeNumber
   segmentCount, segEnd, findNearestSeg = ctx.segmentCount, ctx.segEnd, ctx.findNearestSeg
-  buildSpawnRouteMetrics, sampleSpawnRoute, spotIsClear =
-    ctx.buildSpawnRouteMetrics, ctx.sampleSpawnRoute, ctx.spotIsClear
+  buildSpawnRouteMetrics, findRouteDistanceAtPosition, sampleSpawnRoute, spotIsClear =
+    ctx.buildSpawnRouteMetrics, ctx.findRouteDistanceAtPosition, ctx.sampleSpawnRoute, ctx.spotIsClear
   writeLog, flushLog = ctx.log, ctx.flushLog
 end
 
