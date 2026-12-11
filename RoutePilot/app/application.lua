@@ -1,5 +1,5 @@
 local Application = {}
--- RoutePilot.lua — v0.9.21 Armageddon (CSP 0.3.2-preview2)
+-- RoutePilot application composition (CSP 0.3.2-preview2).
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -1534,6 +1534,6 @@ state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
 loadBounds()
-writeLog("ROUTEPILOT 0.9.20 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("ROUTEPILOT 0.9.22 ARCHITECTURE_REBUILD INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
 return Application

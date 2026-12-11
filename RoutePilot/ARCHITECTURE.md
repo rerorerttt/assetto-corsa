@@ -3,7 +3,8 @@
 ## Runtime structure
 
 - `RoutePilot.lua` is the stable CSP entrypoint. It registers module directories and forwards host callbacks.
-- `app/` owns application lifecycle, UI composition, track recording/persistence and mode dispatch.
+- `app/application.lua` is the composition root. It owns application lifecycle, the App-level track model, recording/editing and mode dispatch.
+- `app/map_view.lua` owns map, boundary, arrow and world-line rendering. It reads App/Mode presentation state and never writes vehicle controls.
 - `core/` contains mode-neutral infrastructure: route geometry, logging and low-level AI placement.
 - `modes/race/` owns Race driving, racing-line planning, vehicle-dynamics measurements, map-section analysis and private Race state.
 - `modes/drift/` owns Drift route/control/progress and recovery policy.
@@ -12,8 +13,8 @@
 ## Dependency and ownership rules
 
 1. A mode may import `core/` and modules from its own mode directory. It must not import another mode.
-2. App alone selects the active mode. Exactly one controller is dispatched to write car controls in a frame. RaceRuntime creates and owns its private runtime state and Driver instance, including spawn, recovery, telemetry and AI update sequencing.
-3. Controllers do not receive a write-through proxy to App state. Race has its own mutable runtime table; recorded track arrays are App-owned inputs.
+2. App alone selects the active mode. Exactly one controller is dispatched to write car controls in a frame. `map_view.lua` is presentation-only. RaceRuntime creates and owns its private runtime state and Driver instance, including spawn, recovery, telemetry and AI update sequencing.
+3. Controllers do not receive a write-through proxy to App state. Race creates and owns its private runtime table inside `race_runtime.lua`; recorded track arrays are App-owned inputs. App never reads or mutates per-car Race state directly.
 4. App may pass explicit service callbacks at controller setup, but modes do not invoke another mode's controller API.
 5. Race spawn and recovery helpers are invoked only from the Race dispatch path. Drift has its own forward recovery policy and calls only the neutral `core/vehicle_recovery.lua` placement primitive; it cannot call Race spawn/recovery. Armageddon retains its own recovery state machines.
 6. Track data remains in `Tracks/`; images and GIFs remain in `Images/` relative to the unchanged app directory.
@@ -29,4 +30,4 @@
 - Shared route sampling: `core/route_geometry.lua`.
 - Generic AI placement: `core/vehicle_recovery.lua`.
 
-App owns the interface, recorded route and user preferences. The controllers own their mutable runtime and algorithms; cross-cutting infrastructure belongs in `core/` only when genuinely mode-neutral.
+App owns the interface, recorded route, route recording/editing and user preferences. `map_view.lua` owns presentation. The controllers own their mutable runtime and algorithms; cross-cutting infrastructure belongs in `core/` only when genuinely mode-neutral.
