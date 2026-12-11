@@ -1884,11 +1884,9 @@ local function coordinatorTravelSign(record)
       return sign
     end
   end
-  local look=record.car and record.car.look
-  if look then
-    local along=safeNumber(look.x)*sample.tx+safeNumber(look.z)*sample.tz
-    if math.abs(along)>0.25 then return along>0 and 1 or -1 end
-  end
+  -- A stationary car has no reliable travel direction. Default it to the
+  -- route's forward direction until measured motion establishes otherwise;
+  -- never infer reverse travel from a yawed body heading alone.
   return 1
 end
 
@@ -2332,10 +2330,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local activeLaneReservation =
           follower.p.passTargetIndex~=nil or follower.p.yieldingFor~=nil or
           follower.p.emergencyEscape or follower.p.coordinatorReturn or
-          safeNumber(follower.p.coordinatorChangeT)>0.15 or
+          follower.p.coordinatorFromLane~=nil or
           leader.p.passTargetIndex~=nil or leader.p.yieldingFor~=nil or
           leader.p.emergencyEscape or leader.p.coordinatorReturn or
-          safeNumber(leader.p.coordinatorChangeT)>0.15
+          leader.p.coordinatorFromLane~=nil
         local distinctReservedLanes=sameDirection and
           follower.managed and leader.managed and
           follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
@@ -2363,6 +2361,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         if sameLane and conflictDistance and
             not handled[follower.index..":"..leader.index] then
           handled[follower.index..":"..leader.index]=true
+          H.log("TRAFFIC_PAIR_TRIGGER follower=%d leader=%d same_dir=%d gap=%.2f closing=%.2f lateral=%d reason=%s",
+            follower.index,leader.index,sameDirection and 1 or 0,distance,
+            closing,lateralOverlap and 1 or 0,
+            sameDirection and "CLOSING_OR_OVERLAP" or "HEADON_TTC")
           local lane=follower.p.coordinatedLane
           local moved=false
           -- Emergency sidestep is reserved for a genuinely stopped/crawling
