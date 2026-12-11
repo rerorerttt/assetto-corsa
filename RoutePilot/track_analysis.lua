@@ -228,6 +228,56 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     end
   end
 
+  -- Collapse the detailed legacy labels into the three stable map/driving classes.
+  -- A whole connected section receives one class, so a noisy sample cannot split it.
+  local sectionMapKind = {}
+  for _, section in ipairs(sections) do
+    local steep = section.peakCurvature >= 0.0105 or
+      (section.peakCurvature >= 0.0040 and section.totalAngle >= 0.28)
+    sectionMapKind[section.id] = steep and "CORNER" or "STRAIGHT"
+  end
+  local mapKind, points = {}, {}
+  for i = 1, count do
+    local sample = sampleFn(route, (i - 1) * spacing)
+    local sid = sectionId[i]
+    mapKind[i] = sectionMapKind[sid] or "STRAIGHT"
+    points[i] = { x = safe(sample and sample.x), z = safe(sample and sample.z),
+      kind = mapKind[i], sectionId = sid or 0 }
+  end
+
+  -- Compute a conservative, track-only braking preview. The blue segment is
+  -- the approach on which a nominal car must shed speed before a steep corner;
+  -- the corner itself remains cyan. Runtime speed still uses each car's own
+  -- measured grip/brake envelope and its full-lap backward pass.
+  local nominalTop, nominalGrip, nominalBrake = 72.0, 11.5, 9.0
+  local localLimit, previewSpeed = {}, {}
+  for i = 1, count do
+    local k = magnitude[i]
+    localLimit[i] = mapKind[i] == "CORNER" and
+      math.sqrt(nominalGrip / math.max(0.0001, k)) or nominalTop
+    previewSpeed[i] = math.min(nominalTop, localLimit[i])
+  end
+  local passes = loop and count or count - 1
+  for _ = 1, (loop and 2 or 1) do
+    for step = 1, passes do
+      local i = loop and (count - step + 1) or (count - step)
+      local j = i + 1
+      if j > count then j = 1 end
+      local allowed = math.sqrt(previewSpeed[j] * previewSpeed[j] +
+        2.0 * nominalBrake * spacing)
+      if allowed < previewSpeed[i] then previewSpeed[i] = allowed end
+    end
+  end
+  for i = 1, count do
+    if mapKind[i] == "STRAIGHT" and
+        previewSpeed[i] < nominalTop - 1.5 then
+      mapKind[i] = "BRAKE"
+      points[i].kind = "BRAKE"
+    else
+      points[i].kind = mapKind[i]
+    end
+  end
+
   return {
     count = count,
     spacing = spacing,
@@ -237,6 +287,8 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     curvature = smooth,
     magnitude = magnitude,
     kind = kind,
+    mapKind = mapKind,
+    points = points,
     sectionId = sectionId,
     sections = sections,
     counts = counts
