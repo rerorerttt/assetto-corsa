@@ -66,6 +66,11 @@ jobs:
             echo "CSP SDK does not declare ac.overrideCarControls; Race control API must be corrected."
             exit 1
           fi
+          echo "StateCar fields used by Race controller:"
+          sed -n '4932,5075p' "$SDK_DIR/ac_tools/lib.lua"
+          echo "Control override API declaration:"
+          sed -n '15675,15690p' "$SDK_DIR/ac_tools/lib.lua"
+          sed -n '18720,18750p' "$SDK_DIR/ac_tools/README.md"
 
       - name: Compile every Lua module
         shell: bash
