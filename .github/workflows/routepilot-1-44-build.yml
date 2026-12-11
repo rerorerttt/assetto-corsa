@@ -3,7 +3,7 @@ name: RoutePilot 1.44 CSP Force Rail package
 on:
   push:
     branches:
-      - RoutePilot-1.44-CSP-Point-Tow
+      - RoutePilot-1.44-Force-Rail
     paths:
       - 'RoutePilot/**'
       - '.github/workflows/routepilot-1-44-build.yml'
