@@ -1840,10 +1840,15 @@ local function coordinatorLaneGeometry(seg,car)
   end
   local slotWidth=width/passingSlots
   local centers={[1]=0.0}
-  for slot=1,passingSlots do
-    centers[slot+1]=left+(slot-0.5)*slotWidth
+  -- A single original slot means the road cannot fit a passing corridor.
+  -- Do not manufacture a second slot at the same centre point.
+  if passingSlots>1 then
+    for slot=1,passingSlots do
+      centers[slot+1]=left+(slot-0.5)*slotWidth
+    end
   end
-  return {left=left,right=right,count=passingSlots+1,
+  return {left=left,right=right,
+    count=passingSlots>1 and passingSlots+1 or 1,
     slotWidth=slotWidth,centers=centers}
 end
 
