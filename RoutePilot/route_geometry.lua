@@ -108,8 +108,10 @@ function Geometry.sample(route, distance)
   local seg,segT
   if a.seg==b.seg then
     seg,segT=a.seg,a.t+(b.t-a.t)*t
-  elseif t<0.5 then
-    seg,segT=a.seg,a.t
+  elseif b.seg==a.seg+1 then
+    -- The previous sample is the shared segment endpoint (t=1);
+    -- interpolate through the first portion of the next segment.
+    seg,segT=b.seg,b.t*t
   else
     seg,segT=b.seg,b.t
   end
