@@ -82,9 +82,10 @@ local function measureAxles(car, model)
   local angular = car and car.localAngularVelocity
   local look = car and car.look
   local side = car and car.side
+  local up = car and car.up
   local origin = car and car.position
   if not wheels or not localVelocity or not angular or
-      not look or not side or not origin then return end
+      not look or not side or not up or not origin then return end
 
   local localPoints = {}
   for i = 0, 3 do
@@ -95,6 +96,7 @@ local function measureAxles(car, model)
     local dz = wheel.position.z - origin.z
     localPoints[i] = {
       x = dx * side.x + dy * side.y + dz * side.z,
+      y = dx * up.x + dy * up.y + dz * up.z,
       z = dx * look.x + dy * look.y + dz * look.z
     }
   end
@@ -108,15 +110,18 @@ local function measureAxles(car, model)
     model.wheelbase = lerp(model.wheelbase, wheelbase, 0.22)
   end
 
-  local function pointVelocity(x, z)
-    local vx = safe(localVelocity.x) -
-      safe(angular.y) * z + safe(angular.z) * 0.0 - safe(angular.z) * 0.0
+  local function pointVelocity(x, y, z)
+    -- v(point) = v(CG) + omega x r in car-local coordinates.
+    local vx = safe(localVelocity.x) +
+      safe(angular.y) * z - safe(angular.z) * y
     local vz = safe(localVelocity.z) +
-      safe(angular.y) * x + safe(angular.x) * 0.0 - safe(angular.x) * 0.0
+      safe(angular.x) * y - safe(angular.y) * x
     return vx, vz
   end
-  local frontVX, frontVZ = pointVelocity(frontX, frontZ)
-  local rearVX, rearVZ = pointVelocity(rearX, rearZ)
+  local frontY = (localPoints[0].y + localPoints[1].y) * 0.5
+  local rearY = (localPoints[2].y + localPoints[3].y) * 0.5
+  local frontVX, frontVZ = pointVelocity(frontX, frontY, frontZ)
+  local rearVX, rearVZ = pointVelocity(rearX, rearY, rearZ)
   model.frontAxleSlip = math.atan2(frontVX, math.max(0.5, math.abs(frontVZ)))
   model.rearAxleSlip = math.atan2(rearVX, math.max(0.5, math.abs(rearVZ)))
 
