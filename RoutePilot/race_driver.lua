@@ -154,8 +154,12 @@ local function projectCar(index, car, dt)
   p.latOff = projection.lateral
   p.lastProjection = projection
   local left, right = boundsForSample(projection)
-  local halfWidth = carDimensions(car)
-  local margin = halfWidth + BODY_MARGIN
+  local halfWidth, halfLength = carDimensions(car)
+  local hx, hz = normalize(safe(car.look and car.look.x),
+    safe(car.look and car.look.z, 1))
+  local headingError = signedAngle(hx, hz, projection.tx, projection.tz)
+  local margin = halfWidth + BODY_MARGIN +
+    halfLength * math.abs(math.sin(headingError))
   if projection.lateral < left + margin or projection.lateral > right - margin then
     p.offTrackT = safe(p.offTrackT) + math.max(0, dt)
   else
@@ -352,10 +356,16 @@ end
 
 function Driver.setup(config, sharedState, helpers)
   CFG, state, H = config or {}, sharedState, helpers or {}
+  if type(ac) ~= "table" or type(ac.overrideCarControls) ~= "function" then
+    return false, "CSP_CONTROL_API_UNAVAILABLE"
+  end
+  if type(H.segmentCount) ~= "function" or type(H.boundsAt) ~= "function" then
+    return false, "RACE_ROUTE_HELPERS_UNAVAILABLE"
+  end
   state.p = state.p or {}
   state.routeGeometry = nil
   state.routeLength = nil
-  ensureGeometry()
+  if not ensureGeometry() then return false, "ROUTE_GEOMETRY_BUILD_FAILED" end
   return true
 end
 
@@ -475,7 +485,17 @@ end
 function Driver.update(index, car, dt)
   if not car or not car.isActive then return end
   local route = ensureGeometry()
-  if not route then return end
+  if not route then
+    local ok, controls = pcall(ac.overrideCarControls, index)
+    if ok and controls then
+      controls.combineAxis = false
+      controls.steer = 0
+      controls.gas = 0
+      controls.brake = 1
+      controls.handbrake = 0
+    end
+    return
+  end
   local p, projection = projectCar(index, car, dt)
   if not p or not projection then
     p = getCarState(index)
@@ -505,8 +525,11 @@ function Driver.update(index, car, dt)
   p.offsetCurrent = safe(p.offsetCurrent) +
     clamp(safe(p.targetOffset) - safe(p.offsetCurrent),
       -offsetRate * math.max(0, dt), offsetRate * math.max(0, dt))
-  local safeMin, safeMax = left + halfWidth + BODY_MARGIN,
-    right - halfWidth - BODY_MARGIN
+  local bodyEnvelope = halfWidth + BODY_MARGIN +
+    halfLength * math.abs(math.sin(signedAngle(
+      headingX, headingZ, projection.tx, projection.tz)))
+  local safeMin, safeMax = left + bodyEnvelope,
+    right - bodyEnvelope
   if safeMin > safeMax then
     p.targetSpeed = 0
     p.steer, p.gas, p.brake = 0, 0, 1
