@@ -3,7 +3,13 @@
 local RaceRuntime = {}
 local RaceRuntimeState = require("race_runtime_state")
 local okDriver, Driver = pcall(require, "driver")
-if not okDriver or type(Driver) ~= "table" or type(Driver.update) ~= "function" then
+local driverLoadError = nil
+local driverSetupError = nil
+if not okDriver then
+  driverLoadError = tostring(Driver)
+  Driver = nil
+elseif type(Driver) ~= "table" or type(Driver.update) ~= "function" then
+  driverLoadError = "driver module returned an invalid interface"
   Driver = nil
 end
 
@@ -14,6 +20,7 @@ local walkLine, lateralOf, boundsAt, getVertexCurvature, carAheadFull
 local buildSpawnRouteMetrics, findRouteDistanceAtPosition, sampleSpawnRoute, spotIsClear
 local writeLog, flushLog
 local driverReady = false
+local teleportHome
 
 local function syncInputs()
   if not getAppInputs or not runtime then return end
@@ -46,15 +53,32 @@ end
 
 local function ensureDriver()
   syncInputs()
-  if driverReady or not Driver then return Driver ~= nil end
-  if type(Driver.setup) ~= "function" then return false end
-  Driver.setup(CFG, runtime, {
+  if driverReady then return true end
+  if not Driver then
+    if driverLoadError and writeLog then
+      writeLog("RACE_DRIVER_UNAVAILABLE reason=%s", driverLoadError)
+    end
+    return false
+  end
+  if type(Driver.setup) ~= "function" then
+    driverSetupError = "Driver.setup is missing"
+    if writeLog then writeLog("RACE_DRIVER_SETUP_FAIL reason=%s", driverSetupError) end
+    return false
+  end
+  local ok, err = pcall(Driver.setup, CFG, runtime, {
     segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
     findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
     getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
     teleportHome=teleportHome, log=writeLog,
   })
+  if not ok then
+    driverSetupError = tostring(err)
+    if writeLog then writeLog("RACE_DRIVER_SETUP_FAIL reason=%s", driverSetupError) end
+    return false
+  end
+  driverSetupError = nil
   driverReady = true
+  if writeLog then writeLog("RACE_DRIVER_READY cars_state=private") end
   return true
 end
 
@@ -229,7 +253,7 @@ local function walkLineSigned(startSeg,startT,distance,sign)
   end
   return nil
 end
-local function teleportHome(carIndex,car)
+teleportHome = function(carIndex,car)
   if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
     writeLog("RESCUE_FAILED id=%d reason=no_teleport_api",carIndex)
     return false
@@ -444,6 +468,13 @@ function RaceRuntime.isOvertaking(index)
   return p ~= nil and p.overtakeSide ~= nil and p.overtakeSide ~= 0
 end
 
+function RaceRuntime.getStatus()
+  if driverLoadError then return false, "Driver load failed: " .. driverLoadError end
+  if driverSetupError then return false, "Driver setup failed: " .. driverSetupError end
+  if not driverReady then return false, "Driver is initializing" end
+  return true, nil
+end
+
 local function getSortData(index)
   local p = runtime and runtime.p[index]
   return safeNumber(p and p.trafficPriority), p and p.routeProgress
@@ -489,8 +520,14 @@ function RaceRuntime.update(sim, dt, playerAI)
   syncInputs()
   -- Spawn and open-route wrapping are owned by Race and run before controls.
   if runtime.enabled and runtime.loaded and #runtime.nodes >= 2 then
-    trySpawnTeleport(sim, dt)
-    tryEndTeleport(sim, dt)
+    local spawnOK, spawnError = pcall(trySpawnTeleport, sim, dt)
+    if not spawnOK and writeLog then
+      writeLog("RACE_SPAWN_ERROR err=%s", tostring(spawnError))
+    end
+    local endOK, endError = pcall(tryEndTeleport, sim, dt)
+    if not endOK and writeLog then
+      writeLog("RACE_END_RECOVERY_ERROR err=%s", tostring(endError))
+    end
   end
   if not ensureDriver() then
     RaceRuntime.releaseAllCars()
@@ -525,7 +562,11 @@ function RaceRuntime.update(sim, dt, playerAI)
   for _, index in ipairs(driveOrder) do
     local car = ac.getCar(index)
     if car and car.isActive and car.isAIControlled then
-      local rescued = updateRescueWatchdog(index, car, dt)
+      local rescueOK, rescued = pcall(updateRescueWatchdog, index, car, dt)
+      if not rescueOK and writeLog then
+        writeLog("RACE_RESCUE_WATCHDOG_ERROR id=%d err=%s", index, tostring(rescued))
+        rescued = false
+      end
       if not rescued then
         local ok, err = pcall(Driver.update, index, car, dt)
         if not ok then

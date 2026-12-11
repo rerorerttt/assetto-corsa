@@ -989,7 +989,13 @@ function Application.update(dt)
       RaceRuntime.releaseAllCars()
       if Drift then Drift.releaseAll() end
     elseif modeRuntime:isActive("Race") and state.enabled and #state.nodes>=2 then
-      RaceRuntime.update(sim,dt,playerAI)
+      local raceOK=RaceRuntime.update(sim,dt,playerAI)
+      if not raceOK then
+        local driverReady,driverError=RaceRuntime.getStatus()
+        if not driverReady and driverError then
+          state.status="Race: "..driverError
+        end
+      end
     else
       RaceRuntime.releaseAllCars()
       if Drift then Drift.releaseAll() end
@@ -1035,6 +1041,7 @@ local function selectMode(modeID)
   if modeID=="Race" then
     stopArmageddonMode("Race Mode: активен")
     stopDriftMode("Race Mode: активен")
+    modeRuntime:setActive("Race")
     state.selectedMode="Race"
     state.status="Race Mode: активен"
     writeLog("MODE_SELECTED mode=Race")
@@ -1053,6 +1060,7 @@ local function selectMode(modeID)
     end
     if state.recBounds then finishBoundsRecording() end
     stopDriftMode("Drift Mode остановлен: запуск Armageddon")
+    modeRuntime:setActive("Race")
     RaceRuntime.releaseAllCars()
     RaceRuntime.resetCars()
     if not Armageddon then
@@ -1093,6 +1101,7 @@ local function selectMode(modeID)
 
   if modeID~="Drift" then return false end
   stopArmageddonMode("Armageddon остановлен: запуск Drift Mode")
+  modeRuntime:setActive("Race")
   if modeRuntime:isActive("Drift") then
     state.selectedMode="Drift"
     return true
@@ -1112,8 +1121,14 @@ local function selectMode(modeID)
   local route=Drift.getRoute()
   local reason=nil
   if not route then
-    route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
-      state.loopRoute,ac.getSim())
+    local buildOK, builtRoute, buildReason=pcall(Drift.build,
+      state.nodes,state.boundsL,state.boundsR,state.loopRoute,ac.getSim())
+    if buildOK then
+      route,reason=builtRoute,buildReason
+    else
+      reason=builtRoute
+      writeLog("DRIFT_BUILD_EXCEPTION err=%s",tostring(reason))
+    end
   end
   if route then
     RaceRuntime.releaseAllCars()
