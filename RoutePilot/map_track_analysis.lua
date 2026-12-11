@@ -15,6 +15,13 @@ end
 local function angleDelta(a, b)
   return math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz)
 end
+local function median(values)
+  table.sort(values)
+  local n=#values
+  if n==0 then return 0 end
+  if n%2==1 then return values[(n+1)*0.5] end
+  return (values[n*0.5]+values[n*0.5+1])*0.5
+end
 
 local function solve3(a, b)
   for col = 1, 3 do
@@ -81,6 +88,7 @@ local function fitCircle(route, sampleFn, firstDistance, lastDistance, step)
   for i=2,#points do signedSweep=signedSweep+angleDelta(points[i-1],points[i]) end
   return {
     radius=radius, rms=rms, maxError=maxError,
+    centerX=origin.x+cx, centerZ=origin.z+cz,
     sweep=math.abs(signedSweep), sign=signedSweep >= 0 and 1 or -1,
     points=#points
   }
@@ -164,31 +172,72 @@ function TrackAnalysis.build(route,sampleFn,requestedIntervals)
   for i=1,count do corner[i]=false end
   for _,run in ipairs(collectRuns(candidate,signs,count,loop)) do
     if run.active then
-      local first=(run.indices[1]-1)*spacing-fitHalfWindow
-      local last=(run.indices[#run.indices]-1)*spacing+fitHalfWindow
-      if not loop then first=math.max(0,first); last=math.min(total,last) end
-      local whole=fitCircle(route,sampleFn,first,last,fitStep)
-      local length=last-first
-      if whole and length>=minArcLength and whole.sweep>=minArcSweep and
-          whole.radius>=minRadius and whole.radius<=maxRadius and
-          whole.rms<=math.max(0.35,whole.radius*maxRelativeRms) and
-          whole.maxError<=math.max(0.8,whole.radius*maxRelativePeak) then
-        local firstIndex=clamp(math.floor(first/spacing)+1,1,count)
-        local lastIndex=clamp(math.ceil(last/spacing)+1,1,count)
-        local indices={}
-        for j=firstIndex,lastIndex do
-          local idx=indexAt(j,count,loop)
-          if not corner[idx] then
-            corner[idx]=true
-            indices[#indices+1]=idx
-          end
+      -- Reject transition windows whose fitted radius has not stabilized yet.
+      local radii={}
+      for _,idx in ipairs(run.indices) do radii[#radii+1]=localRadius[idx] end
+      local typicalRadius=median(radii)
+      local stable={}
+      for _,idx in ipairs(run.indices) do
+        if math.abs(localRadius[idx]-typicalRadius)<=typicalRadius*0.18 then
+          stable[#stable+1]=idx
         end
-        if #indices>0 then
-          turnRuns[#turnRuns+1]={
-            indices=indices,startDistance=first,endDistance=last,
-            length=length,radius=whole.radius,sweep=whole.sweep,
-            sign=whole.sign,rms=whole.rms
-          }
+      end
+      if #stable>=2 then
+        local firstIndex,lastIndex=stable[1],stable[#stable]
+        local first=(firstIndex-1)*spacing
+        local last=(lastIndex-1)*spacing
+        if loop and lastIndex<firstIndex then last=last+total end
+        local whole=fitCircle(route,sampleFn,first,last,fitStep)
+        local length=last-first
+        if whole and length>=minArcLength and whole.sweep>=minArcSweep and
+            whole.radius>=minRadius and whole.radius<=maxRadius and
+            whole.rms<=math.max(0.35,whole.radius*maxRelativeRms) and
+            whole.maxError<=math.max(0.8,whole.radius*maxRelativePeak) then
+          -- Extend only while the route remains on this fitted circumference.
+          local radialTolerance=math.max(0.35,math.min(0.9,whole.radius*0.004))
+          local refinedFirst,refinedLast=first,last
+          local extension=0
+          while extension<fitHalfWindow*1.5 do
+            local d=refinedFirst-spacing
+            if not loop and d<0 then break end
+            local p=sampleFn(route,d)
+            if not p then break end
+            local radial=math.abs(math.sqrt(
+              (p.x-whole.centerX)^2+(p.z-whole.centerZ)^2)-whole.radius)
+            if radial>radialTolerance then break end
+            refinedFirst=d
+            extension=extension+spacing
+          end
+          extension=0
+          while extension<fitHalfWindow*1.5 do
+            local d=refinedLast+spacing
+            if not loop and d>total then break end
+            local p=sampleFn(route,d)
+            if not p then break end
+            local radial=math.abs(math.sqrt(
+              (p.x-whole.centerX)^2+(p.z-whole.centerZ)^2)-whole.radius)
+            if radial>radialTolerance then break end
+            refinedLast=d
+            extension=extension+spacing
+          end
+          local firstMark=math.floor(refinedFirst/spacing)+1
+          local lastMark=math.ceil(refinedLast/spacing)+1
+          local indices={}
+          for j=firstMark,lastMark do
+            local idx=indexAt(j,count,loop)
+            if not corner[idx] then
+              corner[idx]=true
+              cornerRadius[idx]=whole.radius
+              indices[#indices+1]=idx
+            end
+          end
+          if #indices>0 then
+            turnRuns[#turnRuns+1]={
+              indices=indices,startDistance=refinedFirst,endDistance=refinedLast,
+              length=refinedLast-refinedFirst,radius=whole.radius,
+              sweep=whole.sweep,sign=whole.sign,rms=whole.rms
+            }
+          end
         end
       end
     end
