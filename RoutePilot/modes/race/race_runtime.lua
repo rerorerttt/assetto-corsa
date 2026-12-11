@@ -20,6 +20,7 @@ local walkLine, lateralOf, boundsAt, getVertexCurvature, carAheadFull
 local buildSpawnRouteMetrics, findRouteDistanceAtPosition, sampleSpawnRoute, spotIsClear
 local writeLog, flushLog
 local driverReady = false
+local driverFailureLogged = false
 local teleportHome
 
 local function syncInputs()
@@ -55,8 +56,9 @@ local function ensureDriver()
   syncInputs()
   if driverReady then return true end
   if not Driver then
-    if driverLoadError and writeLog then
+    if not driverFailureLogged and driverLoadError and writeLog then
       writeLog("RACE_DRIVER_UNAVAILABLE reason=%s", driverLoadError)
+      driverFailureLogged = true
     end
     return false
   end
@@ -72,11 +74,15 @@ local function ensureDriver()
     teleportHome=teleportHome, log=writeLog,
   })
   if not ok then
-    driverSetupError = tostring(err)
-    if writeLog then writeLog("RACE_DRIVER_SETUP_FAIL reason=%s", driverSetupError) end
+    local message = tostring(err)
+    if driverSetupError ~= message and writeLog then
+      writeLog("RACE_DRIVER_SETUP_FAIL reason=%s", message)
+    end
+    driverSetupError = message
     return false
   end
   driverSetupError = nil
+  driverFailureLogged = false
   driverReady = true
   if writeLog then writeLog("RACE_DRIVER_READY cars_state=private") end
   return true
