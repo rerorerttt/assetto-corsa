@@ -6,6 +6,7 @@ on:
       - RoutePilot-2.0-Race-Rebuild
     paths:
       - "RoutePilot/**"
+      - "tests/**"
       - ".github/workflows/routepilot-2-0-race-rebuild.yml"
   workflow_dispatch:
 
