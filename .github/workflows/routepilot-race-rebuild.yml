@@ -1,10 +1,11 @@
-name: RoutePilot 2.2 Per-Car Braking and Shared Map
+name: RoutePilot 2.3 Corner Hysteresis Map
 on:
   push:
     branches:
       - RoutePilot-2.0-Race-Rebuild-From-1.38
       - RoutePilot-2.1-Track-Segments
-      - RoutePilot-2.2-PerCar-Braking-Shared-Map
+      - RoutePilot-2.3-Corner-Hysteresis-Map
+      - RoutePilot-2.3-Corner-Hysteresis-Map
   workflow_dispatch:
 jobs:
   verify-and-package:
@@ -20,17 +21,17 @@ jobs:
           find RoutePilot -type f -name '*.lua' -print0 | while IFS= read -r -d '' file; do luajit -b "$file" /tmp/routepilot-check.luac || exit 1; done
       - name: Test race speed envelope
         run: luajit tests/routepilot_race_speed_profile_test.lua
-      - name: Test shared map segmentation and per-car braking
+      - name: Test corner hysteresis, shared map and per-car braking
         run: luajit tests/routepilot_track_analysis_test.lua
       - name: Assemble installable package
         run: |
-          zip -r RoutePilot-2.2-PerCar-Braking-Shared-Map.zip RoutePilot \
+          zip -r RoutePilot-2.3-Corner-Hysteresis-Map.zip RoutePilot \
             -x 'RoutePilot/routepilot_trace.txt' 'RoutePilot/routepilot_trace.txt.bak' \
                'RoutePilot/race_perf_probe.txt' 'RoutePilot/DEVELOPMENT_STATUS.md' \
                'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
       - name: Verify install package contents
         run: |
-          unzip -l RoutePilot-2.2-PerCar-Braking-Shared-Map.zip > /tmp/routepilot-package-files.txt
+          unzip -l RoutePilot-2.3-Corner-Hysteresis-Map.zip > /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/Tracks/line_' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/driver.lua' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/race_controller.lua' /tmp/routepilot-package-files.txt
@@ -38,6 +39,6 @@ jobs:
           ! grep -q 'RoutePilot/race_perf_probe.txt' /tmp/routepilot-package-files.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: RoutePilot-2.2-PerCar-Braking-Shared-Map
-          path: RoutePilot-2.2-PerCar-Braking-Shared-Map.zip
+          name: RoutePilot-2.3-Corner-Hysteresis-Map
+          path: RoutePilot-2.3-Corner-Hysteresis-Map.zip
           if-no-files-found: error
