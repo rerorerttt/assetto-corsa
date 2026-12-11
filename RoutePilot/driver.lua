@@ -2752,6 +2752,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local gas=previousGas+clamp(requested-previousGas,-maxChange,maxChange)
 
   if error>=0 then brake=0 end
+  -- Never carry positive engine torque into a commanded braking phase.
+  if brake>0.02 then gas=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
