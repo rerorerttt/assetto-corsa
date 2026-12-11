@@ -288,7 +288,13 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
       end
       local gap = scanBrake - first
       if first > 1 and scanBrake <= count and gap <= maxBrakeGap then
-        for j = first, scanBrake - 1 do brakeMask[j] = true end
+        local containsCorner = false
+        for j = first, scanBrake - 1 do
+          if corner[j] then containsCorner = true break end
+        end
+        if not containsCorner then
+          for j = first, scanBrake - 1 do brakeMask[j] = true end
+        end
       end
     end
   end
