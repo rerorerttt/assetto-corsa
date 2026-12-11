@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.30 Group corridor stability (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.31 Unified trajectory control (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -39,10 +39,7 @@ local CFG = {
   LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
   CURVATURE_STEER_GAIN=4.5,
   STEER_LIMIT=1.0, STEER_RATE=4.5, STEER_FILTER=0.08,
-  MAX_LATERAL_ACCEL=12.0, MAX_LATERAL_ACCEL_LIMIT=50.0,
-  -- Conservative cornering envelope for coordinated multi-car running.
-  -- Solo mode retains the individually learned grip limit.
-  GROUP_MAX_LATERAL_ACCEL=12.0,
+  MAX_LATERAL_ACCEL=12.0, MAX_LATERAL_ACCEL_LIMIT=20.0,
   BRAKE_ACCEL=8.5, MAX_BRAKE_ACCEL=50.0, PLAN_HORIZON=95.0,
   CURVE_MIN=0.002, GAS_GAIN=0.45, BRAKE_GAIN=0.60, MAX_GAS=1.0, MAX_BRAKE=1.0,
   SLIP_START=0.09, SLIP_FULL=0.45, SLIP_DAMP_MIN_SPEED=8.0,
