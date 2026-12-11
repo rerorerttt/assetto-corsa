@@ -30,7 +30,7 @@ jobs:
                'RoutePilot/ENGINEERING_AUDIT.md' 'RoutePilot/GAME_DESIGN_DOCUMENT.md'
       - name: Verify install package contents
         run: |
-          unzip -l RoutePilot-2.1-Track-Segments.zip > /tmp/routepilot-package-files.txt
+          unzip -l RoutePilot-2.2-PerCar-Braking-Shared-Map.zip > /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/Tracks/line_' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/driver.lua' /tmp/routepilot-package-files.txt
           grep -q 'RoutePilot/race_controller.lua' /tmp/routepilot-package-files.txt
