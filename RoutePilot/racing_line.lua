@@ -48,7 +48,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
-  local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,32.0)
+  local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,50.0)
   local step = math.max(6.0, spacing or 7.5)
   local length = math.min(135.0, math.max(35.0, horizon or 95.0))
   local count = math.floor(length / step) + 1
