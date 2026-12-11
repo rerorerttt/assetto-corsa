@@ -1985,6 +1985,16 @@ function Driver.update(carIndex, car, dt)
     p.offTrackRecoveryLogged=false
   end
 
+  -- Learning observes the completed physical sample and updates only RoutePilot's
+  -- bounded per-section speed recommendation. It never writes to car files.
+  if state.learning and state.learning.observe and p.routeProgress ~= nil then
+    local okLearn, learnedScale = pcall(state.learning.observe, state.learning,
+      carIndex, car, p, dt, state.learningTrackTag, p.routeProgress)
+    if okLearn and type(learnedScale) == "number" then
+      p.learningSpeedScale = clamp(learnedScale, 0.78, 1.025)
+    end
+  end
+
   p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
   -- An emergency lane reservation being unavailable is not a recovery
   -- failure. Teleporting here hid the traffic-planning problem and made an
@@ -2031,6 +2041,9 @@ function Driver.update(carIndex, car, dt)
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  -- A learned correction is a bounded target-speed multiplier, never a direct
+  -- pedal/steering override. Values above 1 are earned only through clean samples.
+  targetSpeed = targetSpeed * clamp(safeNumber(p.learningSpeedScale, 1.0), 0.78, 1.025)
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end
