@@ -1782,10 +1782,11 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Binary acceleration demand: full throttle until the predicted corner or
   -- boundary speed is reached; no prolonged half-throttle/coasting approach.
-  -- A small deadband prevents rapid gas/brake toggling at the target speed.
-  if error>0.30 then
+  -- Keep the deadband narrow: do not coast for a noticeable distance before
+  -- the predicted braking point.
+  if error>0.10 then
     gas=CFG.MAX_GAS
-  elseif error< -0.45 then
+  elseif error< -0.10 then
     brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
   end
 
@@ -1813,7 +1814,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   gas=gas*p.tractionScale*cornerScale
 
   if speed<5 then gas=math.min(gas,0.6) end
-  if error>=-0.45 then brake=0 end
+  if error>=-0.10 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
   p.throttleDemand=gas
