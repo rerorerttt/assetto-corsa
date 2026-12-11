@@ -392,7 +392,13 @@ function Driver.update(index, car, dt)
 
   local correction = 2.0 * math.sin(controlHeadingError) / lookahead -
     2.0 * lateralError / (lookahead * lookahead)
-  local desiredCurvature = curvature + correction
+  local targetDX,targetDZ=target.x-car.position.x,target.z-car.position.z
+  local targetDistance=math.max(1.0,math.sqrt(targetDX*targetDX+targetDZ*targetDZ))
+  local targetHeadingError=signedAngle(headingX,headingZ,
+    targetDX/targetDistance,targetDZ/targetDistance)
+  local purePursuitCurvature=2.0*math.sin(targetHeadingError)/targetDistance
+  local desiredCurvature=(curvature+correction)*0.78+
+    purePursuitCurvature*0.22
   local targetYawRate = speed * curvature
   local yawError = targetYawRate - safe(p.model.yawRateLeft)
   desiredCurvature = desiredCurvature +
