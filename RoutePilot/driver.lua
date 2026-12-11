@@ -1450,14 +1450,9 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
         local otherRouteSample=progress and Geometry.sample(state.routeGeometry,progress)
         local directionDot=otherRouteSample and
           (otherFx*otherRouteSample.tx+otherFz*otherRouteSample.tz) or 1.0
-        if progress~=nil and directionDot>=-0.25 then
-          gap=routeGap(ownProgress,progress);actualLateral=lateral
-        else
-          local dx=safeNumber(other.position.x)-ownSample.x
-          local dz=safeNumber(other.position.z)-ownSample.z
-          if dx*dx+dz*dz<=120.0*120.0 then
-            gap,actualLateral=relativeToRoute(other.position,ownSample)
-          end
+        if progress~=nil and directionDot>=0.25 then
+          gap=routeGap(ownProgress,progress)
+          actualLateral=lateral
         end
         local halfLengths=(safeNumber(car.aabbSize and car.aabbSize.z,4.5)+
           safeNumber(other.aabbSize and other.aabbSize.z,4.5))*0.5
@@ -1486,15 +1481,8 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
 end
 
 local function hasNearbyRaceTraffic(carIndex,car,p,dt)
-  -- A distant or laterally separated car does not invalidate the racing line.
-  -- The traffic coordinator below has already checked route progress, physical
-  -- lateral overlap, relative speed and lane availability. Stay on the
-  -- full-width optimized path unless it has reserved a real manoeuvre or
-  -- issued an explicit conflict hold.
-  return p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.emergencyEscape or p.coordinatorReturn or
-    safeNumber(p.coordinatorChangeT)>0.15 or
-    p.coordinatorConflictSpeed~=nil
+  -- Traffic never changes the racing path in temporary single-line mode.
+  return false
 end
 
 local function getFullTrackRacingLine(car,p)
@@ -1774,9 +1762,7 @@ local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
 end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
-  local laneOffset=safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
-  -- When running freely, follow and collision checks must use the optimized
-  -- path actually being driven, not the coordinator's dormant home-lane slot.
+  local laneOffset=0.0
   if p.racingPlanGlobal and p.racingPlan and p.routeProgress~=nil then
     local pathNow=RacingLine.sample(p.racingPlan,p.routeProgress)
     if pathNow and type(pathNow.offset)=="number" then
@@ -1784,59 +1770,19 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
     end
   end
   p.trafficTargetOffset=laneOffset
-  local gap,leaderSpeed,leaderIndex,leaderLateral=
+  local gap,leaderSpeed,leaderIndex=
     carAheadInLane(carIndex,car,laneOffset)
-  -- Once a passing corridor is reserved, the vehicle being passed is no
-  -- longer a FOLLOW target. Treating its body as a same-lane leader while
-  -- the passer still straddles the lane markings applies braking at the
-  -- exact moment it must finish moving sideways.
-  if p.passTargetIndex~=nil and leaderIndex==p.passTargetIndex then
-    gap=nil
-    leaderSpeed=nil
-    leaderIndex=nil
-    leaderLateral=nil
-  end
   p.trafficLeaderIndex=leaderIndex or -1
   p.trafficGap=gap or -1
   p.trafficLeaderSpeed=leaderSpeed or 0
-  if p.emergencyEscape then
-    p.trafficAction="EMERGENCY_ESCAPE"
-    p.trafficReason="physical_lateral_clearance"
-    p.trafficPriority=1100000
-    -- FOLLOW braking against the obstacle being escaped would prevent any
-    -- lateral movement. Keep a controlled crawl, unless another oncoming
-    -- conflict has explicitly ordered this car to stop.
-    local escapeSpeed=clamp(math.max(0,safeNumber(gap,8.0))*0.55,2.5,5.0)
-    if p.coordinatorConflictSpeed~=nil then
-      escapeSpeed=math.min(escapeSpeed,p.coordinatorConflictSpeed)
-      p.trafficAction="CONFLICT_BRAKE"
-      p.trafficReason="head_on_yield"
-    end
-    return escapeSpeed
-  end
-  if p.passTargetIndex~=nil then
-    p.trafficAction="PASSING"
-    p.trafficReason="coordinator_lane_reserved"
-    p.trafficPriority=1000000
-  elseif p.yieldingFor~=nil then
-    p.trafficAction="YIELDING"
-    p.trafficReason="proactive_lane_release"
-    p.trafficPriority=900000
-  else
-    p.trafficAction=gap and "FOLLOW" or "OPEN"
-    p.trafficReason=gap and "same_lane_vehicle" or "assigned_lane_clear"
-    p.trafficPriority=0
-  end
+  p.trafficPriority=0
+  p.trafficAction=gap and "FOLLOW" or "OPEN"
+  p.trafficReason=gap and "same_line_vehicle_ahead" or "same_line_clear"
+  -- Traffic is allowed to reduce speed only. It never requests a lane change,
+  -- steering offset, emergency escape or coordinator conflict stop.
   if gap~=nil then
     local safeSpeed=safeFollowingSpeed(gap,leaderSpeed or 0,p.brakeAccelEstimate)
     targetSpeed=math.min(targetSpeed,safeSpeed)
-  end
-  -- Keep the coordinator's no-slot decision authoritative even if the
-  -- ordinary lane-based detector misses an off-line or partially displaced car.
-  if p.coordinatorConflictSpeed~=nil then
-    targetSpeed=math.min(targetSpeed,p.coordinatorConflictSpeed)
-    p.trafficAction="CONFLICT_BRAKE"
-    p.trafficReason="no_safe_lane_reserved"
   end
   return targetSpeed
 end
@@ -2166,477 +2112,50 @@ end
 function Driver.prepareTraffic(sim,driveOrder,dt)
   refreshRouteMetrics()
   if not sim or not state.routeGeometry then return end
-  local records={}
-  local managedSet={}
-  for _,index in ipairs(driveOrder or {}) do
-    managedSet[index]=true
-  end
+
+  -- TEMPORARY SINGLE-LINE MODE:
+  -- Lane reservations, passing, yielding and emergency sidesteps are disabled.
+  -- Every managed car follows its own normal full-track racing plan, exactly
+  -- as it would when driving alone. Traffic is handled only as a speed cap.
   for _,index in ipairs(driveOrder or {}) do
     local car=ac.getCar(index)
     if car and car.isActive then
       local p=state.p[index]
       if not p then newPersonality(index,car);p=state.p[index] end
       local speed=math.max(0,safeNumber(car.speedMs))
-      local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
         not p.routeLocked,p.routeProgress,speed,dt)
       if progress~=nil then
-        local routeSample=Geometry.sample(state.routeGeometry,progress)
-        local velocity=car.velocity
-        if routeSample and velocity then
-          local along=safeNumber(velocity.x)*routeSample.tx+
-            safeNumber(velocity.z)*routeSample.tz
-          if math.abs(along)>1.0 then
-            p.routeTravelSign=along>0 and 1 or -1
-          elseif previousProgress~=nil then
-            local delta=routeGap(previousProgress,progress)
-            if math.abs(delta)>0.08 then
-              p.routeTravelSign=delta>0 and 1 or -1
-            end
-          end
-        end
-        p.routeTravelSign=p.routeTravelSign or 1
-        p._headOnWasBlocked=p.emergencyBlockedByOncoming==true
-        p._headOnActive=false
-        p.emergencyBlockedByOncoming=false
-        p.routeProgress=progress;p.routeLocked=true
-        p.segIdx=seg or p.segIdx;p.latOff=lateral or p.latOff
+        p.routeProgress=progress
+        p.routeLocked=true
+        p.segIdx=seg or p.segIdx
+        p.latOff=lateral or p.latOff
         p.projectionLost=false
-        if p.coordinatorFromLane and
-            math.abs((lateral or p.latOff or 0)-
-              safeNumber(p.coordinatorOffset,0))<0.30 then
-          p.coordinatorFromLane=nil
-        end
-        local lanes=coordinatorLaneGeometry(p.segIdx,car)
-        if p.coordinatedLane~=nil then
-          p.coordinatedLane=clamp(p.coordinatedLane,1,lanes.count)
-          p.homeLane=clamp(p.homeLane or p.coordinatedLane,1,lanes.count)
-          p.coordinatorOffset=lanes.centers[p.coordinatedLane]
-          if p.emergencyEscape then
-            p.emergencyTargetOffset=p.coordinatorOffset
-          end
-        end
-        p.coordinatorLaneCount=lanes.count
-        p.coordinatorChangeT=math.max(0,safeNumber(p.coordinatorChangeT)-dt)
-        records[#records+1]={index=index,car=car,p=p,lanes=lanes,
-          speed=speed,accel=clamp(safeNumber(p.accelEstimate,4.0),0.5,18.0),
-          managed=true}
       else
         p.projectionLost=true
-        p.trafficAction="ROUTE_LOST"
-        p.trafficReason="coordinator_projection_failed"
       end
-    end
-  end
-  -- Include the manually controlled player and any non-managed active car as
-  -- read-only obstacles. The coordinator may route AI around them, never move them.
-  for index=0,sim.carsCount-1 do
-    if not managedSet[index] then
-      local car=ac.getCar(index)
-      if car and car.isActive then
-        local progress,lateral,seg=routeProjection(car,1,true,nil,
-          math.max(0,safeNumber(car.speedMs)),dt)
-        if progress~=nil then
-          local lanes=coordinatorLaneGeometry(seg or 1,car)
-          local lane,best=1,math.huge
-          for n=1,lanes.count do
-            local error=math.abs(lanes.centers[n]-(lateral or 0))
-            if error<best then best=error;lane=n end
-          end
-          records[#records+1]={index=index,car=car,
-            p={routeProgress=progress,routeLocked=true,segIdx=seg or 1,
-              latOff=lateral or 0,coordinatedLane=lane,
-              coordinatorTargetLane=lane},
-            lanes=lanes,speed=math.max(0,safeNumber(car.speedMs)),
-            accel=0,managed=false}
-        end
-      end
-    end
-  end
-  if #records==0 then return end
-  -- Clear the per-frame coordinator safety cap before resolving this frame.
-  for _,rec in ipairs(records) do
-    if rec.managed then rec.p.coordinatorConflictSpeed=nil end
-  end
 
-  -- Every car starts on the same centre racing line as the solo driver.
-  -- Group size, spawn order and measured acceleration must not distribute cars
-  -- across permanent side lanes. Side slots are selected only after a real
-  -- same-lane conflict has been detected below.
-  for _,rec in ipairs(records) do
-    if rec.managed and rec.p.coordinatedLane==nil then
-      rec.p.coordinatedLane=1
-      rec.p.homeLane=1
-      rec.p.coordinatorOffset=0.0
-      rec.p.baseLaneOffset=0.0
-      rec.p.laneOffset=0.0
-      rec.p.coordinatorTargetLane=1
-      H.log("TRAFFIC_LANE_INIT id=%d lane=CENTERLINE slots=%d accel=%.2f",
-        rec.index,rec.lanes.count-1,rec.accel)
-    end
-  end
-
-  -- Existing assignments are retained unless a real predicted conflict exists.
-  -- Resolve the closest/highest-closing pairs first so both cars see one decision.
-  table.sort(records,function(a,b)
-    if a.p.routeProgress~=b.p.routeProgress then
-      return a.p.routeProgress<b.p.routeProgress
-    end
-    return a.index<b.index
-  end)
-  local handled={}
-  for i=1,#records do
-    local a=records[i]
-    for j=i+1,#records do
-      local b=records[j]
-      local gap=coordinatorGap(a,b)
-      if gap~=nil then
-        local follower,leader,distance
-        if gap>=0 then follower,leader,distance=a,b,gap
-        else follower,leader,distance=b,a,-gap end
-        local closing=follower.speed-leader.speed+
-          math.max(0.0,follower.accel-leader.accel)*0.35
-        local followerHalf=math.max(1.5,
-          safeNumber(follower.car.aabbSize and follower.car.aabbSize.z,4.5)*0.5)
-        local leaderHalf=math.max(1.5,
-          safeNumber(leader.car.aabbSize and leader.car.aabbSize.z,4.5)*0.5)
-        local slotWidth=math.max(2.8,safeNumber(follower.lanes.slotWidth,3.5))
-        local function transitionTime(rec)
-          local limit=clamp(
-            safeNumber(rec.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
-          local distance=math.max(22.0,rec.speed*math.sqrt(6.0*slotWidth/limit))
-          return distance/math.max(8.0,rec.speed)
-        end
-        local maneuverTime=math.max(transitionTime(follower),transitionTime(leader))
-        local trigger=followerHalf+leaderHalf+
-          math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
-        local sameDirection=coordinatorSameDirection(follower,leader)
-        local followerHalfWidth=math.max(0.75,
-          safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
-        local leaderHalfWidth=math.max(0.75,
-          safeNumber(leader.car.aabbSize and leader.car.aabbSize.x,2.0)*0.5)
-        -- Two cars are in conflict only when their physical lateral footprints
-        -- overlap (or this is the explicitly paired emergency manoeuvre).
-        -- Matching lane IDs alone is insufficient on a curved route.
-        local lateralOverlap=math.abs(
-          safeNumber(follower.p.latOff)-safeNumber(leader.p.latOff))<
-          followerHalfWidth+leaderHalfWidth+0.35
-        local emergencyPair=
-          (follower.p.emergencyEscape and follower.p.emergencyObstacleIndex==leader.index) or
-          (leader.p.emergencyEscape and leader.p.emergencyObstacleIndex==follower.index)
-        -- Distinct reserved lanes remain authoritative while two cars settle
-        -- into their lane centres after a pass. A temporary swept-body
-        -- overlap must not revoke lane ownership or stop the trailing car.
-        local activeLaneReservation =
-          follower.p.passTargetIndex~=nil or follower.p.yieldingFor~=nil or
-          follower.p.emergencyEscape or follower.p.coordinatorReturn or
-          safeNumber(follower.p.coordinatorChangeT)>0.15 or
-          leader.p.passTargetIndex~=nil or leader.p.yieldingFor~=nil or
-          leader.p.emergencyEscape or leader.p.coordinatorReturn or
-          safeNumber(leader.p.coordinatorChangeT)>0.15
-        local distinctReservedLanes=sameDirection and
-          follower.managed and leader.managed and
-          follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
-          follower.p.coordinatedLane~=leader.p.coordinatedLane and
-          activeLaneReservation
-        local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
-        local conflictDistance=sameDirection and distance<trigger or
-          (not sameDirection and math.abs(gap)<math.max(5.0,
-            (follower.speed+leader.speed)*1.5+5.0))
-        if sameLane and conflictDistance and
-            not handled[follower.index..":"..leader.index] then
-          handled[follower.index..":"..leader.index]=true
-          local lane=follower.p.coordinatedLane
-          local moved=false
-          -- Emergency sidestep is reserved for a genuinely stopped/crawling
-          -- vehicle ahead. A merely slower moving car is handled by normal
-          -- pass/follow logic; relative speed alone must never trigger escape.
-          local emergencyCandidate=sameDirection and
-            distance>0.0 and
-            distance<math.max(14.0,follower.speed*0.95+5.0) and
-            leader.speed<=EMERGENCY_TARGET_MAX_SPEED
-          if not sameDirection then
-            -- Head-on conflict: exactly one managed car gets the escape lane.
-            -- The other car is held at zero speed until lateral clearance exists.
-            local evasive,blocker
-            if follower.p.emergencyEscape and leader.p.emergencyEscape then
-              if follower.index<leader.index then evasive,blocker=follower,leader
-              else evasive,blocker=leader,follower end
-            elseif follower.p.emergencyEscape then
-              evasive,blocker=follower,leader
-            elseif leader.p.emergencyEscape then
-              evasive,blocker=leader,follower
-            elseif follower.managed and leader.managed then
-              if follower.index<leader.index then evasive,blocker=follower,leader
-              else evasive,blocker=leader,follower end
-            elseif follower.managed then
-              evasive,blocker=follower,leader
-            elseif leader.managed then
-              evasive,blocker=leader,follower
-            end
-            if evasive and evasive.p.emergencyEscape then
-              moved=true
-            elseif evasive and evasive.managed then
-              local candidates={}
-              local current=evasive.p.coordinatedLane or 1
-              for targetLane=1,evasive.lanes.count do
-                if math.abs(targetLane-current)==1 then
-                  candidates[#candidates+1]={
-                    lane=targetLane,
-                    cost=math.abs(evasive.lanes.centers[targetLane]-
-                      safeNumber(evasive.p.latOff,evasive.lanes.centers[current]))
-                  }
-                end
-              end
-              table.sort(candidates,function(x,y) return x.cost<y.cost end)
-              for _,candidate in ipairs(candidates) do
-                if coordinatorEmergencyMove(evasive,candidate.lane,records,blocker and blocker.index) then
-                  moved=true
-                  break
-                end
-              end
-            end
-            if moved then
-              if evasive and evasive.managed then
-                evasive.p._headOnActive=true
-                evasive.p.emergencyBlockedT=0
-                evasive.p.emergencyRescueReady=false
-                evasive.p.emergencyBlockedByOncoming=false
-                if not evasive.p.headOnEvasionLogged then
-                  evasive.p.headOnEvasionLogged=true
-                  H.log("TRAFFIC_HEADON_EVASION id=%d obstacle=%d lane=%d",
-                    evasive.index,blocker and blocker.index or -1,
-                    safeNumber(evasive.p.coordinatedLane,-1))
-                end
-              end
-              coordinatorEmergencyHold(blocker,evasive and evasive.index,dt,
-                "head_on_evasion_wait")
-            else
-              coordinatorEmergencyHold(follower,leader.index,dt,"head_on_no_safe_lane")
-              coordinatorEmergencyHold(leader,follower.index,dt,"head_on_no_safe_lane")
-            end
-          elseif emergencyCandidate then
-            -- The dedicated same-direction emergency scan below owns the escape.
-            moved=true
-          elseif follower.managed and leader.managed then
-            -- The leading car has right of way and keeps its chosen line.
-            -- Only the follower searches for a passing corridor. Try every
-            -- available lane, nearest first; never make the leader move aside.
-            if follower.p.coordinatorChangeT<=0 then
-              local candidates={}
-              for targetLane=1,follower.lanes.count do
-                if targetLane~=lane then
-                  candidates[#candidates+1]={
-                    lane=targetLane,
-                    cost=math.abs(follower.lanes.centers[targetLane]-
-                      safeNumber(follower.p.latOff,
-                        follower.lanes.centers[lane]))
-                  }
-                end
-              end
-              table.sort(candidates,function(x,y) return x.cost<y.cost end)
-              for _,candidate in ipairs(candidates) do
-                if coordinatorMove(follower,candidate.lane,records,
-                    "PASS",leader.index) then
-                  moved=true
-                  break
-                end
-              end
-            end
-          elseif follower.managed then
-            -- The leading obstacle is not controlled by RoutePilot.
-            if follower.p.coordinatorChangeT<=0 then
-              local candidates={}
-              for targetLane=1,follower.lanes.count do
-                if targetLane~=lane then
-                  candidates[#candidates+1]={
-                    lane=targetLane,
-                    cost=math.abs(follower.lanes.centers[targetLane]-
-                      safeNumber(follower.p.latOff,
-                        follower.lanes.centers[lane]))
-                  }
-                end
-              end
-              table.sort(candidates,function(x,y) return x.cost<y.cost end)
-              for _,candidate in ipairs(candidates) do
-                if coordinatorMove(follower,candidate.lane,records,
-                    "PASS",leader.index) then
-                  moved=true
-                  break
-                end
-              end
-            end
-          elseif leader.managed then
-            -- A human driver behind must not make a Race opponent surrender
-            -- its racing lane. Hold the reserved line and let pace/defence
-            -- decide the pass; never steer into the human's occupied space.
-            leader.p.defendingFor=follower.index
-            leader.p.yieldingFor=nil
-            leader.p.coordinatorReturn=false
-            if leader.p.lastDefendingFor~=follower.index then
-              leader.p.lastDefendingFor=follower.index
-              H.log("RACE_DEFEND id=%d opponent=%d lane=%d",
-                leader.index,follower.index,lane)
-            end
-            moved=true
-          end
-          if not moved and sameDirection and follower.managed then
-            -- A failed lane reservation is a mandatory braking decision,
-            -- not permission to continue at the previous target speed.
-            local safeSpeed=safeFollowingSpeed(distance,leader.speed,
-              follower.p.brakeAccelEstimate)
-            follower.p.coordinatorConflictSpeed=math.min(
-              safeNumber(follower.p.coordinatorConflictSpeed,math.huge),
-              safeSpeed)
-          end
-          if not moved and math.abs(gap)<5.0 then
-            H.log("TRAFFIC_CONFLICT_NO_SLOT follower=%d leader=%d gap=%.2f lane=%d",
-              follower.index,leader.index,math.abs(gap),lane)
-          end
-        end
-      end
-    end
-  end
-
-  -- Clear an oncoming wait timer only after that pair has actually separated.
-  for _,rec in ipairs(records) do
-    if rec.managed then
-      local p=rec.p
-      if p._headOnWasBlocked and not p._headOnActive then
-        p.emergencyBlockedT=0
-        p.emergencyRescueReady=false
-      end
-      if not p._headOnActive then
-        p.headOnWaitLogged=false
-        p.headOnEvasionLogged=false
-      end
-      p._headOnWasBlocked=nil
-      p._headOnActive=nil
-    end
-  end
-
-  -- Emergency escape has priority over ordinary passing/yielding. It checks
-  -- every lane, not only the adjacent one, and never waits for the 3 s normal
-  -- lane-change cooldown. A stopped/slow leader triggers the escape early.
-  for _,rec in ipairs(records) do
-    if rec.managed and not rec.p.emergencyEscape then
-      local p=rec.p
-      local current=p.coordinatedLane or 1
-      local nearestGap,nearestIndex,nearestSpeed=nil,nil,nil
-      for _,other in ipairs(records) do
-        if other.index~=rec.index and
-            coordinatorSameDirection(rec,other) then
-          local gap=coordinatorGap(rec,other)
-          local ownHalf=math.max(0.75,
-            safeNumber(rec.car.aabbSize and rec.car.aabbSize.x,2.0)*0.5)
-          local otherHalf=math.max(0.75,
-            safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
-          local lateralOverlap=math.abs(
-            safeNumber(other.p.latOff)-safeNumber(p.latOff))<
-            ownHalf+otherHalf+0.35
-          -- A transient footprint overlap during a managed pass must not
-          -- revoke the distinct lane reservations of the two cars.
-          local distinctReservedLanes=other.managed and
-            other.p.coordinatedLane~=nil and p.coordinatedLane~=nil and
-            other.p.coordinatedLane~=p.coordinatedLane
-          -- Only a vehicle ahead can trigger a same-direction emergency.
-          -- A car just behind/alongside must not be mistaken for an obstacle
-          -- and force both vehicles into an emergency-stop deadlock.
-          if lateralOverlap and not distinctReservedLanes and gap and gap>0.0 and
-              (not nearestGap or gap<nearestGap) then
-            nearestGap=gap
-            nearestIndex=other.index
-            nearestSpeed=other.speed
-          end
-        end
-      end
-      local dangerDistance=math.max(14.0,rec.speed*0.95+5.0)
-      local emergencyDanger=nearestGap~=nil and
-        nearestGap<dangerDistance and
-        nearestSpeed<=EMERGENCY_TARGET_MAX_SPEED
-      if emergencyDanger then
-        local candidates={}
-        for lane=1,rec.lanes.count do
-          if lane~=current then
-            candidates[#candidates+1]={
-              lane=lane,
-              cost=math.abs(rec.lanes.centers[lane]-
-                safeNumber(p.latOff,rec.lanes.centers[current]))
-            }
-          end
-        end
-        table.sort(candidates,function(a,b) return a.cost<b.cost end)
-        local chosen=nil
-        for _,candidate in ipairs(candidates) do
-          if coordinatorEmergencyMove(rec,candidate.lane,records,nearestIndex) then
-            chosen=candidate.lane
-            break
-          end
-        end
-        if chosen then
-          p.emergencyBlockedT=0
-          p.emergencyRescueReady=false
-          p.emergencyWaitLogged=false
-        else
-          p.emergencyBlockedT=safeNumber(p.emergencyBlockedT)+math.max(0,dt or 0)
-          p.emergencyRescueReady=p.emergencyBlockedT>=10.0
-          p.coordinatorConflictSpeed=0.0
-          p.trafficAction="EMERGENCY_WAIT"
-          p.trafficReason="all_lanes_occupied"
-          if not p.emergencyWaitLogged then
-            p.emergencyWaitLogged=true
-            H.log("TRAFFIC_EMERGENCY_NO_LANE id=%d obstacle=%d gap=%.2f",
-              rec.index,nearestIndex or -1,nearestGap)
-          end
-        end
-      elseif not p.emergencyBlockedByOncoming then
-        p.emergencyBlockedT=0
-        p.emergencyRescueReady=false
-        p.emergencyWaitLogged=false
-      end
-    end
-  end
-
-  -- Complete passes and return yielding cars only after the faster vehicle
-  -- has cleared the full pair of vehicle lengths and the home slot is free.
-  for _,rec in ipairs(records) do
-    local p=rec.p
-    if rec.managed and not p.emergencyEscape and p.passTargetIndex~=nil then
-      local target
-      for _,other in ipairs(records) do
-        if other.index==p.passTargetIndex then target=other;break end
-      end
-      local gap=target and coordinatorGap(rec,target) or nil
-      local clearance=math.max(8.0,
-        safeNumber(rec.car.aabbSize and rec.car.aabbSize.z,4.5)*0.5+
-        safeNumber(target and target.car.aabbSize and target.car.aabbSize.z,4.5)*0.5+3.0)
-      if not target or (gap and gap< -clearance) then
-        p.passTargetIndex=nil;p.overtakeSide=0
-        p.coordinatorReturn=true
-      end
-    end
-    if rec.managed and not p.emergencyEscape and p.yieldingFor~=nil then
-      local faster
-      for _,other in ipairs(records) do
-        if other.index==p.yieldingFor then faster=other;break end
-      end
-      local gap=faster and coordinatorGap(rec,faster) or nil
-      if not faster or (gap and gap>8.0) then
-        p.yieldingFor=nil;p.coordinatorReturn=true
-      end
-    end
-    if rec.managed and not p.emergencyEscape and p.coordinatorReturn and p.homeLane and
-        p.coordinatedLane~=p.homeLane and p.coordinatorChangeT<=0 then
-      local step=p.homeLane>p.coordinatedLane and 1 or -1
-      if coordinatorLaneFree(rec,p.coordinatedLane+step,records,8.0) then
-        coordinatorMove(rec,p.coordinatedLane+step,records,"RETURN",nil)
-      end
-      if p.coordinatedLane==p.homeLane then p.coordinatorReturn=false end
-    end
-    if rec.managed then
-      p.coordinatorOffset=rec.lanes.centers[p.coordinatedLane] or p.coordinatorOffset
-      p.baseLaneOffset=p.coordinatorOffset
-      p.laneOffset=p.coordinatorOffset
+      p.coordinatedLane=1
+      p.homeLane=1
+      p.coordinatorTargetLane=1
+      p.coordinatorOffset=0.0
+      p.baseLaneOffset=0.0
+      p.laneOffset=0.0
+      p.coordinatorFromLane=nil
+      p.coordinatorChangeT=0.0
+      p.coordinatorReturn=false
+      p.coordinatorConflictSpeed=nil
+      p.passTargetIndex=nil
+      p.yieldingFor=nil
+      p.overtakeSide=0
+      p.emergencyEscape=false
+      p.emergencyTargetOffset=nil
+      p.emergencyObstacleIndex=nil
+      p.emergencyBlockedT=0.0
+      p.emergencyRescueReady=false
+      p.trafficAction="SINGLE_LINE"
+      p.trafficReason="lane_coordination_disabled"
+      p.coordinatorLaneCount=1
     end
   end
 end
