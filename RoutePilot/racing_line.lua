@@ -667,8 +667,10 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     -- stay at full target speed; blue zones inherit the same corner's
     -- backward-propagated braking envelope. Physical curvature is retained
     -- for the friction-circle braking calculation and telemetry.
-    local curveSpeed=(semantic=="CORNER" or semantic=="TIGHT_CORNER") and
-      (k>0 and math.sqrt(lateralLimit/k) or top) or top
+    local curveSpeed=top
+    if not trackAnalysis or semantic=="CORNER" or semantic=="TIGHT_CORNER" then
+      curveSpeed=k>0 and math.sqrt(lateralLimit/k) or top
+    end
     profile.localCurveSpeed[i]=math.min(top,curveSpeed)
     profile.speed[i]=profile.localCurveSpeed[i]
     profile.limitSourceIndex[i]=i
