@@ -232,8 +232,8 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- A whole connected section receives one class, so a noisy sample cannot split it.
   local sectionMapKind = {}
   for _, section in ipairs(sections) do
-    local steep = section.peakCurvature >= 0.0105 or
-      (section.peakCurvature >= 0.0040 and section.totalAngle >= 0.28)
+    local steep = section.peakCurvature >= 0.0120 or
+      (section.peakCurvature >= 0.0075 and section.totalAngle >= 0.55)
     sectionMapKind[section.id] = steep and "CORNER" or "STRAIGHT"
   end
   local mapKind, points = {}, {}
@@ -335,13 +335,13 @@ function TrackAnalysis.signature(route, sampleFn)
     if p then mix(p.x) mix(p.z) end
     distance = distance + stride
   end
-  return string.format("RPTA2_%d_%d_%d", math.floor(safe(route.total) * 10),
+  return string.format("RPTA3_%d_%d_%d", math.floor(safe(route.total) * 10),
     route.loop and 1 or 0, hash)
 end
 
 function TrackAnalysis.serialize(analysis, signature)
   if not analysis or not analysis.points or not signature then return nil end
-  local out = {string.format("RPTA2 %s %d %.5f %.3f %d",
+  local out = {string.format("RPTA3 %s %d %.5f %.3f %d",
     signature, analysis.count, analysis.spacing, analysis.total,
     analysis.loop and 1 or 0)}
   for i = 1, analysis.count do
@@ -360,7 +360,7 @@ function TrackAnalysis.parse(raw, expectedSignature)
   local version, signature, count, spacing, total, loop =
     string.match(header or "", "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.%-]+)%s+([%d%.%-]+)%s+(%d+)$")
   count, spacing, total = tonumber(count), tonumber(spacing), tonumber(total)
-  if version ~= "RPTA2" or signature ~= expectedSignature or
+  if version ~= "RPTA3" or signature ~= expectedSignature or
       not count or count < 3 or count > 1801 or
       not spacing or spacing <= 0 or not total then return nil end
   local result = {count=count, spacing=spacing, total=total,
@@ -387,12 +387,17 @@ function TrackAnalysis.parse(raw, expectedSignature)
     local last = result.sections[#result.sections]
     if not last or last.id ~= p.sectionId then
       last = {id=p.sectionId,kind=result.kind[i],mapKind=p.kind,
-        startDistance=(i-1)*spacing,endDistance=(i-1)*spacing,length=spacing}
+        startDistance=(i-1)*spacing,endDistance=(i-1)*spacing,length=spacing,
+        peakCurvature=0,totalAngle=0,netAngle=0,directionChanges=0}
       result.sections[#result.sections+1] = last
     else
       last.endDistance=(i-1)*spacing
       last.length=last.length+spacing
     end
+    local curvature=result.curvature[i]
+    last.peakCurvature=math.max(last.peakCurvature,math.abs(curvature))
+    last.totalAngle=last.totalAngle+math.abs(curvature)*spacing
+    last.netAngle=last.netAngle+curvature*spacing
   end
   result.counts.STRAIGHT, result.counts.CORNER, result.counts.BRAKE = 0,0,0
   local lastMapKind=nil
