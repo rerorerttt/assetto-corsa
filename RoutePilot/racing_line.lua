@@ -634,13 +634,9 @@ function RacingLine.buildSpeedProfile(plan,lateralGrip,brakeAccel,maxSpeed,track
     local semantic=trackAnalysis and
       ((trackAnalysis.mapKind and trackAnalysis.mapKind[i]) or
        (trackAnalysis.kind and trackAnalysis.kind[i])) or nil
-    -- Gentle bends belong to the straight-driving class: ignore their small
-    -- curvature for speed planning. Blue braking approaches are still governed
-    -- by the backward pass from the following cyan corner.
-    if trackAnalysis and trackAnalysis.mapKind and
-        trackAnalysis.mapKind[i]=="STRAIGHT" and k<0.0105 then
-      k=0
-    end
+    -- Map labels are visual semantics only. Never erase measured curvature
+    -- from the physical speed envelope: each car must brake for the actual
+    -- path it will drive, not for the shared map's colour class.
     if not semantic then
       semantic=k<0.0030 and "STRAIGHT" or
         (k<0.0080 and "SWEEP" or
