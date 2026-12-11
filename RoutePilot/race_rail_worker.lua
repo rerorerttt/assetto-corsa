@@ -55,7 +55,7 @@ local function connectShared()
     return nil
   end
   local layout = {
-    ac.StructItem.key("RoutePilot.RacePointTow.v2"),
+    ac.StructItem.key("RoutePilot.RacePointTow.v3"),
     count = ac.StructItem.uint32(),
     workerReady = ac.StructItem.boolean(),
     workerAllowed = ac.StructItem.boolean(),
@@ -177,16 +177,19 @@ local function applyTow(carIndex, body, velocity, target, dt, old)
   local forceCalls = 0
   if math.max(math.abs(centreImpulse.x), math.abs(centreImpulse.z)) > 0.0001 then
     forceCalls = forceCalls + 1
-    ok = pcall(physics.addForce, carIndex, vec3(0, 0, 0), true,
-      centreImpulse, false, -1)
+    local callOK, callResult = pcall(physics.addForce, carIndex,
+      vec3(0, 0, 0), true, centreImpulse, false, -1)
+    ok = callOK and callResult ~= false
   end
   if ok and math.max(math.abs(yawImpulseX), math.abs(yawImpulseZ)) > 0.0001 then
-    local frontOK = pcall(physics.addForce, carIndex,
+    local frontCallOK, frontResult = pcall(physics.addForce, carIndex,
       vec3(0, 0, wheelbase * 0.5), true,
       vec3(yawImpulseX, 0, yawImpulseZ), false, -1)
-    local rearOK = pcall(physics.addForce, carIndex,
+    local rearCallOK, rearResult = pcall(physics.addForce, carIndex,
       vec3(0, 0, -wheelbase * 0.5), true,
       vec3(-yawImpulseX, 0, -yawImpulseZ), false, -1)
+    local frontOK = frontCallOK and frontResult ~= false
+    local rearOK = rearCallOK and rearResult ~= false
     forceCalls = forceCalls + 2
     ok = frontOK and rearOK
   end
@@ -237,9 +240,13 @@ function script.update(dt)
 
   if ac.memoryBarrier then pcall(ac.memoryBarrier) end
   local allowed = false
-  if type(physics.allowed) == "function" then
+  if type(physics) == "table" and
+      type(physics.addForce) == "function" and
+      type(physics.allowed) == "function" then
     local allowedOK, allowedResult = pcall(physics.allowed)
     allowed = allowedOK and allowedResult == true
+  else
+    shared.workerErrorCode = 5
   end
   shared.workerAllowed = allowed
   shared.workerErrorCode = allowed and 0 or 1
