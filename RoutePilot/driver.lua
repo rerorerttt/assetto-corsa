@@ -20,20 +20,7 @@ if not okTrackAnalysis or type(TrackAnalysis) ~= "table" or
     type(TrackAnalysis.build) ~= "function" then
   TrackAnalysis = nil
 end
-local okVehicleLearning, VehicleLearning = pcall(require, "vehicle_learning")
-local VehicleLearningLoadError
-if not okVehicleLearning then
-  VehicleLearningLoadError = tostring(VehicleLearning)
-  VehicleLearning = nil
-elseif type(VehicleLearning) ~= "table" or
-    type(VehicleLearning.attach) ~= "function" or
-    type(VehicleLearning.save) ~= "function" or
-    type(VehicleLearning.speedBand) ~= "function" or
-    type(VehicleLearning.accelerationFor) ~= "function" or
-    type(VehicleLearning.flush) ~= "function" then
-  VehicleLearningLoadError = "VEHICLE_LEARNING_REQUIRED_API_MISSING"
-  VehicleLearning = nil
-end
+local VehicleLearning = nil -- CarSpecs persistence removed; capability adaptation is session-local.
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -187,12 +174,7 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
   if H and H.log then
-    if VehicleLearningLoadError then
-      H.log("VEHICLE_LEARNING_MODULE_LOAD_FAILED err=%s",
-        string.sub(tostring(VehicleLearningLoadError),1,240))
-    else
-      H.log("VEHICLE_LEARNING_MODULE_READY version_api=1")
-    end
+    H.log("RACE_CARSPECS_DISABLED adaptation=session_local")
     H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f planner_grip=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
@@ -280,37 +262,6 @@ local function routeGap(ownProgress, otherProgress)
   return gap
 end
 
-local function attachVehicleLearning(p, car, carIndex)
-  if not VehicleLearning or not p or p.learningStore then return p and p.learningStore ~= nil end
-  -- Resolve identity from the live car object every time. This also covers
-  -- cars whose model ID is unavailable during the first initialization tick.
-  p.modelId = p.modelId or carStringMethod(car,"id") or carStringMethod(car,"name")
-  p.learningAttachAttempts = safeNumber(p.learningAttachAttempts) + 1
-  local attachOK,profileKey,loaded,attachError=pcall(VehicleLearning.attach,p,car)
-  if attachOK and type(profileKey)=="string" and profileKey~="" then
-    local accelSamples=0
-    for i=1,6 do accelSamples=accelSamples+safeNumber(p.accelBandSamples and p.accelBandSamples[i]) end
-    p.learningAttachRetryTimer=0
-    H.log("VEHICLE_LEARNING_PROFILE id=%d model=%s key=%s file=%s loaded=%d accel_samples=%d brake_samples=%d steer_samples=%d grip_samples=%d steer_rate=%.2f wheelspin_start=%.3f attempts=%d",
-      carIndex,tostring(p.modelId or "UNKNOWN"),profileKey,
-      tostring(p.learningFilePath or "NONE"),loaded and 1 or 0,
-      math.floor(accelSamples),math.floor(safeNumber(p.brakeLearningSamples)),
-      math.floor(safeNumber(p.steerResponseSamples)),
-      math.floor(safeNumber(p.lateralGripSamples)),
-      safeNumber(p.steerRateCapability,CFG.STEER_RATE),
-      safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),
-      math.floor(p.learningAttachAttempts))
-    return true
-  end
-  p.learningAttachError=tostring(attachOK and attachError or profileKey)
-  if p.learningAttachAttempts==1 or p.learningAttachAttempts%10==0 then
-    H.log("VEHICLE_LEARNING_PROFILE_FAILED id=%d model=%s err=%s attempts=%d",
-      carIndex,tostring(p.modelId or "UNKNOWN"),
-      p.learningAttachError,math.floor(p.learningAttachAttempts))
-  end
-  return false
-end
-
 local function newPersonality(carIndex, car)
   -- No artificial cruise-speed ceiling: the route planner and vehicle physics
   -- determine speed. Curvature and measured braking capability remain limits.
@@ -367,7 +318,6 @@ local function newPersonality(carIndex, car)
     routeTravelSign = 1, emergencyBlockedByOncoming = false,
     headOnWaitLogged = false, headOnEvasionLogged = false,
   }
-  attachVehicleLearning(p,car,carIndex)
   local spawnHint=state.spawnHints and state.spawnHints[carIndex]
   if spawnHint and state.routeGeometry then
     local seededProgress=Geometry.distanceAt(
@@ -2966,17 +2916,6 @@ function Driver.update(carIndex, car, dt)
     p = state.p[carIndex]
   end
 
-  -- Retry profile attachment if the model ID or writable path was not
-  -- available during preparation. This is independent of route projection,
-  -- so cars spawned off-track still get a persistent per-model profile.
-  if VehicleLearning and not p.learningStore then
-    p.learningAttachRetryTimer=safeNumber(p.learningAttachRetryTimer)+math.max(0,dt)
-    if p.learningAttachRetryTimer>=3.0 then
-      p.learningAttachRetryTimer=0
-      attachVehicleLearning(p,car,carIndex)
-    end
-  end
-
   p.retireT = p.retireT + dt
   if p.retireT >= 2.0 then
     p.retireT = 0
@@ -3298,14 +3237,6 @@ function Driver.releaseCar(index)
   if index<0 then return end
   local p=state and state.p and state.p[index]
   if not p then return end
-  if VehicleLearning and p.learningStore and p.learningDirty then
-    local flushOK,flushError=VehicleLearning.flush(p)
-    if not flushOK and H and H.log then
-      H.log("VEHICLE_LEARNING_SHUTDOWN_FLUSH_FAILED id=%d model=%s file=%s err=%s",
-        index,tostring(p.modelId or "UNKNOWN"),
-        tostring(p.learningFilePath or "NONE"),tostring(flushError))
-    end
-  end
   if not p.raceGripApplied then return end
   if physics and type(physics.setExtraAIGrip)=="function" then
     -- Restore normal user-car grip when the player slot leaves AI autopilot;
