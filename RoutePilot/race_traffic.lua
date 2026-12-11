@@ -262,6 +262,21 @@ local function worldVelocity(entry)
     entry.projection.tz * safe(entry.speedAlong)
 end
 
+local function projectedHalfExtents(entry, axisX, axisZ)
+  local look = entry.car and entry.car.look
+  local fx, fz = entry.projection.tx, entry.projection.tz
+  if look then
+    local x, z = safe(look.x), safe(look.z)
+    local magnitude = math.sqrt(x * x + z * z)
+    if magnitude > 0.05 then fx, fz = x / magnitude, z / magnitude end
+  end
+  local rx, rz = -fz, fx
+  local forwardProjection = math.abs(fx * axisX + fz * axisZ)
+  local sideProjection = math.abs(rx * axisX + rz * axisZ)
+  return entry.halfLength * forwardProjection +
+    entry.halfWidth * sideProjection
+end
+
 local function collisionSpeedLimit(own, other, brakingAcceleration)
   local ownPosition = own.car and own.car.position
   local otherPosition = other.car and other.car.position
@@ -275,10 +290,14 @@ local function collisionSpeedLimit(own, other, brakingAcceleration)
   local otherVX, otherVZ = worldVelocity(other)
   local closing = (ownVX - otherVX) * dirX + (ownVZ - otherVZ) * dirZ
 
-  local longitudinal = dx * own.projection.tx + dz * own.projection.tz
-  local lateral = dx * (-own.projection.tz) + dz * own.projection.tx
-  local radiusLong = own.halfLength + other.halfLength + COLLISION_MARGIN_LONG
-  local radiusSide = own.halfWidth + other.halfWidth + COLLISION_MARGIN_SIDE
+  local tx, tz = own.projection.tx, own.projection.tz
+  local nx, nz = -tz, tx
+  local longitudinal = dx * tx + dz * tz
+  local lateral = dx * nx + dz * nz
+  local radiusLong = projectedHalfExtents(own, tx, tz) +
+    projectedHalfExtents(other, tx, tz) + COLLISION_MARGIN_LONG
+  local radiusSide = projectedHalfExtents(own, nx, nz) +
+    projectedHalfExtents(other, nx, nz) + COLLISION_MARGIN_SIDE
   local normalizedRadius = math.sqrt(
     (longitudinal / math.max(0.1, radiusLong))^2 +
     (lateral / math.max(0.1, radiusSide))^2)
