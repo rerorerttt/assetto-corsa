@@ -52,8 +52,8 @@ local RacingLine=require("racing_line")
 local plan={count=101,spacing=10.0,horizon=1000.0,loop=false,curvature={}}
 for i=1,101 do plan.curvature[i]=0.0 end
 for i=70,74 do plan.curvature[i]=0.020 end
-local strongBrake=assert(RacingLine.buildSpeedProfile(plan,15.0,10.0,55.0,nil))
-local weakBrake=assert(RacingLine.buildSpeedProfile(plan,15.0,5.0,55.0,nil))
+local strongBrake=assert(RacingLine.buildSpeedProfile(plan,20.0,10.0,55.0,nil))
+local weakBrake=assert(RacingLine.buildSpeedProfile(plan,20.0,5.0,55.0,nil))
 local strongSpeed=assert(RacingLine.sampleSpeed(strongBrake,550.0))
 local weakSpeed=assert(RacingLine.sampleSpeed(weakBrake,550.0))
 assert(weakSpeed<strongSpeed,
