@@ -233,7 +233,11 @@ local function readVehicleDynamics(car, p, dt)
   end
   p.previousSpeed = speed
   p.previousFx, p.previousFz = fx, fz
-  p.lateralAccel = math.abs(p.yawRate * speed)
+  -- Prefer measured physical yaw rate for lateral tyre demand; the
+  -- heading-delta estimate remains the fallback when axle telemetry is absent.
+  local lateralYawRate=p.vehicleDynamicsValid and
+    safeNumber(p.measuredYawRate) or p.yawRate
+  p.lateralAccel = math.abs(lateralYawRate * speed)
   -- Learn usable cornering grip from actual vehicle response. Increase the
   -- limit only while the car is stable; reduce it when slip indicates loss.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
