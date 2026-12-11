@@ -61,7 +61,11 @@ jobs:
           SDK_DIR="$(find /tmp/routepilot-csp-sdk -type d -path '*/lua-sdk' -print -quit)"
           test -n "$SDK_DIR"
           echo "CSP SDK snapshot found: $SDK_DIR"
-          rg -n -m 10 'overrideCarControls|setAICarPosition|StructItem|StateCar' "$SDK_DIR" || true
+          rg -n -m 10 'setAICarPosition|StructItem|StateCar|speedMs|aabbSize|isAIControlled' "$SDK_DIR" || true
+          if ! rg -n 'overrideCarControls' "$SDK_DIR"; then
+            echo "CSP SDK does not declare ac.overrideCarControls; Race control API must be corrected."
+            exit 1
+          fi
 
       - name: Compile every Lua module
         shell: bash
