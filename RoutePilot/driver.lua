@@ -1017,24 +1017,56 @@ end
 -- its already-reserved lane transition. Lane numbers are local to a road
 -- segment and are not globally meaningful around bends; never use lane-index
 -- equality as proof that two vehicles occupy the same space.
+local function coordinatorPredictedLateral(record,seconds)
+  local p=record.p
+  local current=safeNumber(p.latOff)
+  if p.racingPlan then
+    local advance=0
+    if p.racingPlanStartProgress~=nil and p.routeProgress~=nil then
+      advance=math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress))
+    end
+    local distance=advance+math.max(0,safeNumber(record.speed))*math.max(0,seconds or 0)
+    local sample=RacingLine.sample(p.racingPlan,
+      math.min(safeNumber(p.racingPlan.horizon),distance))
+    if sample then return sample.offset end
+  end
+  if p.emergencyEscape then return safeNumber(p.emergencyTargetOffset,current) end
+  if p.passTargetIndex~=nil or p.yieldingFor~=nil or p.coordinatorFromLane~=nil then
+    return safeNumber(p.coordinatorOffset,current)
+  end
+  return current
+end
+
+-- Compare both predicted paths at the same future instants, not lane labels
+-- or only the positions from this frame.
+local function coordinatorPathOverlap(a,b,horizon)
+  local aHalf=math.max(0.75,
+    safeNumber(a.car.aabbSize and a.car.aabbSize.x,2.0)*0.5)
+  local bHalf=math.max(0.75,
+    safeNumber(b.car.aabbSize and b.car.aabbSize.x,2.0)*0.5)
+  local duration=math.max(0,safeNumber(horizon,1.5))
+  local steps=math.max(1,math.ceil(duration/0.4))
+  for i=0,steps do
+    local t=duration*i/steps
+    local aOffset=coordinatorPredictedLateral(a,t)
+    local bOffset=coordinatorPredictedLateral(b,t)
+    if math.abs(aOffset-bOffset)<aHalf+bHalf+0.35 then return true end
+  end
+  return false
+end
+
 local function coordinatorLateralOverlap(owner,other,targetCenter)
   local ownHalf=math.max(0.75,
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local otherHalf=math.max(0.75,
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
-  local current=safeNumber(other.p.latOff,targetCenter)
-  local target=current
-  local maneuverActive=other.managed and
-    (other.p.passTargetIndex~=nil or other.p.yieldingFor~=nil or
-      other.p.coordinatorFromLane~=nil or other.p.emergencyEscape==true)
-  if maneuverActive and other.lanes then
-    local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
-    target=safeNumber(other.lanes.centers[targetLane],current)
+  for step=0,6 do
+    local predicted=coordinatorPredictedLateral(other,step*0.5)
+    if math.abs(predicted-targetCenter)<ownHalf+otherHalf+0.35 then
+      return true
+    end
   end
-  local occupiedMin=math.min(current,target)-otherHalf
-  local occupiedMax=math.max(current,target)+otherHalf
-  return targetCenter+ownHalf+0.35>occupiedMin and
-    targetCenter-ownHalf-0.35<occupiedMax
+  return false
 end
 
 local function coordinatorLaneFree(owner,targetLane,records,window)
@@ -1461,25 +1493,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
         local leaderHalfWidth=math.max(0.75,
           safeNumber(leader.car.aabbSize and leader.car.aabbSize.x,2.0)*0.5)
-        -- Two cars are in conflict only when their physical lateral footprints
-        -- overlap (or this is the explicitly paired emergency manoeuvre).
-        -- Matching lane IDs alone is insufficient on a curved route.
-        local lateralOverlap=math.abs(
-          safeNumber(follower.p.latOff)-safeNumber(leader.p.latOff))<
-          followerHalfWidth+leaderHalfWidth+0.35
+        -- Compare the two controllers' predicted trajectories throughout the
+        -- lane-change horizon. Separate lane IDs never excuse a path crossing.
+        local lateralOverlap=coordinatorPathOverlap(follower,leader,maneuverTime)
         local emergencyPair=
           (follower.p.emergencyEscape and follower.p.emergencyObstacleIndex==leader.index) or
           (leader.p.emergencyEscape and leader.p.emergencyObstacleIndex==follower.index)
-        -- Distinct reserved lanes remain authoritative while two cars settle
-        -- into their lane centres after a pass. A temporary swept-body
-        -- overlap must not revoke lane ownership or stop the trailing car.
-        local distinctReservedLanes=sameDirection and
-          follower.managed and leader.managed and
-          follower.p.racingPlanMode=="MANEUVER" and
-          leader.p.racingPlanMode=="MANEUVER" and
-          follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
-          follower.p.coordinatedLane~=leader.p.coordinatedLane
-        local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
+        local sameLane=emergencyPair or lateralOverlap
         local conflictDistance=sameDirection and distance<trigger or
           (not sameDirection and math.abs(gap)<math.max(5.0,
             (follower.speed+leader.speed)*1.5+5.0))
@@ -1664,24 +1684,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         if other.index~=rec.index and
             coordinatorSameDirection(rec,other) then
           local gap=coordinatorGap(rec,other)
-          local ownHalf=math.max(0.75,
-            safeNumber(rec.car.aabbSize and rec.car.aabbSize.x,2.0)*0.5)
-          local otherHalf=math.max(0.75,
-            safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
-          local lateralOverlap=math.abs(
-            safeNumber(other.p.latOff)-safeNumber(p.latOff))<
-            ownHalf+otherHalf+0.35
-          -- A transient footprint overlap during a managed pass must not
-          -- revoke the distinct lane reservations of the two cars.
-          local distinctReservedLanes=other.managed and
-            other.p.racingPlanMode=="MANEUVER" and
-            p.racingPlanMode=="MANEUVER" and
-            other.p.coordinatedLane~=nil and p.coordinatedLane~=nil and
-            other.p.coordinatedLane~=p.coordinatedLane
+          local lateralOverlap=coordinatorPathOverlap(rec,other,1.5)
           -- Only a vehicle ahead can trigger a same-direction emergency.
           -- A car just behind/alongside must not be mistaken for an obstacle
           -- and force both vehicles into an emergency-stop deadlock.
-          if lateralOverlap and not distinctReservedLanes and gap and gap>0.0 and
+          if lateralOverlap and gap and gap>0.0 and
               (not nearestGap or gap<nearestGap) then
             nearestGap=gap
             nearestIndex=other.index
