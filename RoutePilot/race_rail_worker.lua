@@ -69,6 +69,7 @@ local function connectShared()
       targetSpeed = ac.StructItem.float(),
       mass = ac.StructItem.float(),
       wheelbase = ac.StructItem.float(),
+      resetCounter = ac.StructItem.uint32(),
       actualLongSpeed = ac.StructItem.float(),
       longitudinalError = ac.StructItem.float(),
       lateralError = ac.StructItem.float(),
@@ -197,7 +198,8 @@ local function applyTow(carIndex, body, velocity, target, dt, old)
     lookZ = lookZ,
     filteredLong = measuredLong,
     filteredSide = measuredSide,
-    filteredYaw = yawRate
+    filteredYaw = yawRate,
+    resetCounter = safe(target.resetCounter)
   }
 end
 
@@ -238,8 +240,12 @@ function script.update(dt)
         local velocityOK, velocity = pcall(physics.getPointVelocity,
           carIndex, vec3(0, 0, 0), true)
         if velocityOK and velocity then
+          local old = previous[carIndex]
+          if old and old.resetCounter ~= safe(target.resetCounter) then
+            old = nil
+          end
           local nextState = applyTow(carIndex, body, velocity, target,
-            dt, previous[carIndex])
+            dt, old)
           if nextState then
             previous[carIndex] = nextState
           else
@@ -259,4 +265,5 @@ function script.update(dt)
     end
   end
   shared.heartbeat = safe(shared.heartbeat) + 1
+  if ac.memoryBarrier then pcall(ac.memoryBarrier) end
 end
