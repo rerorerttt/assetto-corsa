@@ -20,12 +20,9 @@ local Application = {}
 --    only if the player starts outside the current bounds), smooth joints.
 
 local ModeRuntime = require("mode_runtime")
-local RaceRuntimeState = require("race_runtime_state")
 local RaceRuntime = require("race_runtime")
 local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
-local okDriver, Driver = pcall(require, "driver")
-if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
 local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
@@ -119,7 +116,6 @@ local state = {
 
 -- Dedicated mutable Race runtime. No proxy or write-through into App state.
 local modeRuntime = ModeRuntime.new("Race")
-local raceState = RaceRuntimeState.new()
 local logger=nil
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
@@ -151,6 +147,7 @@ local function setLogsEnabled(enabled)
   enabled=enabled==true
   if state.logsEnabled==enabled then return end
   state.logsEnabled=enabled
+  RaceRuntime.setLoggingEnabled(enabled)
   uiPreferences.logsEnabled=enabled
   state.logAccum=0
   if not enabled then
@@ -160,12 +157,7 @@ local function setLogsEnabled(enabled)
       logger.lines={}
       logger.dirty=false
     end
-    raceState.playerTelemetry=nil
-    for _,carState in pairs(raceState.p) do
-      carState.dynTraceTimer=nil
-      carState.steerDiagTimer=nil
-      carState.steerEventCooldown=nil
-    end
+    RaceRuntime.setLoggingEnabled(false)
     return
   end
   createLogger()
@@ -177,7 +169,7 @@ local function stopDriftMode(reason)
   modeRuntime:setActive("Race")
   state.selectedMode="Race"
   if Drift then Drift.releaseAll() end
-  raceState.p={}
+  RaceRuntime.resetCars()
   state.status=reason or "Drift Mode: остановлен"
   writeLog("DRIFT_MODE_OFF reason=%s",tostring(reason or "user"))
   flushLog()
@@ -393,9 +385,7 @@ local function closeLoopGap()
   end
   writeLog("LOOP_CONNECTOR_BUILT source_points=%d added=%d gap=%.2f steps=%d",
     count,#nodes-count,gap,steps)
-  raceState.routeGeometry=nil
-  raceState.routeMetricCount=nil
-  raceState.endRouteMetrics=nil
+  RaceRuntime.invalidateRouteMetrics()
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   return true
 end
@@ -408,9 +398,7 @@ local function restoreLoopSource()
     state.boundsR[i]=nil
   end
   state.loopClosureOriginalCount=nil
-  raceState.routeGeometry=nil
-  raceState.routeMetricCount=nil
-  raceState.endRouteMetrics=nil
+  RaceRuntime.invalidateRouteMetrics()
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   return true
 end
@@ -467,11 +455,9 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; raceState.p={}; raceState.spawnHints={}; raceState.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
-    raceState.endRouteMetrics=nil; raceState.endRouteMetricCount=nil; raceState.endTeleportCooldown={}
-    if not raceState.spawnPerformed then
-      raceState.spawnDone=false; raceState.spawnWait=0; raceState.spawnStable=0; raceState.spawnLastRoster=""
-    end
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil
+    state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    RaceRuntime.onRouteLoaded()
     state.status=string.format("Загружено: %d точек",#loaded)
     writeLog("LOAD_ROUTE points=%d track=%s",#loaded,getTrackTag())
     loadBounds()
@@ -629,24 +615,7 @@ local function carAheadFull(carIndex,car,lateralWidth)
 end
 local function recordSecondTelemetry(sim)
   if not state.logsEnabled then return end
-  local any=false
-  for i=0,sim.carsCount-1 do
-    local car=ac.getCar(i)
-    local p=raceState.p[i]
-    if car and car.isActive and car.isAIControlled and p then
-      if Driver and Driver.telemetryLine then writeLog(Driver.telemetryLine(i,car,p)) end
-      any=true
-    end
-  end
-
-  local player=ac.getCar(0)
-  local playerTelemetry=raceState.playerTelemetry
-  if not raceState.p[0] and #state.nodes>=2 and not state.recLine and
-     player and player.isActive and playerTelemetry and Driver and Driver.telemetryLine then
-    writeLog(Driver.telemetryLine(0,player,playerTelemetry))
-    any=true
-  end
-
+  local any=RaceRuntime.recordTelemetry(sim,state.logsEnabled,state.recLine)
   if not any and logger and logger.heartbeat then
     pcall(logger.heartbeat,logger,"nodes="..tostring(#state.nodes).." ai=0 player=0")
   end
@@ -919,40 +888,19 @@ local function applyWidthPreset(preset)
   end
 end
 local function releaseCar(carIndex)
-  local ok,controls=pcall(ac.overrideCarControls,carIndex)
-  if ok and controls then
-    controls.combineAxis=false
-    controls.steer=0; controls.gas=0; controls.brake=0; controls.handbrake=0
-  end
-  raceState.p[carIndex]=nil
+  RaceRuntime.releaseCar(carIndex)
 end
 RaceRuntime.setup({
-  appState=state, runtimeState=raceState, CFG=CFG,
+  appState=state, CFG=CFG,
   clamp=clamp, lerp=lerp, flatDist=flatDist, normalize2=normalize2,
   safeNumber=safeNumber, segmentCount=segmentCount, segEnd=segEnd,
-  findNearestSeg=findNearestSeg, buildSpawnRouteMetrics=buildSpawnRouteMetrics,
+  findNearestSeg=findNearestSeg, walkLine=walkLine, lateralOf=lateralOf,
+  boundsAt=boundsAt, getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
+  buildSpawnRouteMetrics=buildSpawnRouteMetrics,
   findRouteDistanceAtPosition=findRouteDistanceAtPosition,
   sampleSpawnRoute=sampleSpawnRoute, spotIsClear=spotIsClear,
   log=writeLog, flushLog=flushLog,
 })
-local driverReady=false
-local function ensureDriver()
-  raceState.nodes = state.nodes
-  raceState.loopRoute = state.loopRoute
-  raceState.logsEnabled = state.logsEnabled
-  raceState.steeringDiagnostics = state.steeringDiagnostics
-  raceState.followGap = state.followGap
-  if driverReady or not Driver then return Driver~=nil end
-  if type(Driver.setup)~="function" then return false end
-  Driver.setup(CFG,raceState,{
-    segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
-    findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
-    getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
-    teleportHome=RaceRuntime.teleportHome, log=writeLog,
-  })
-  driverReady=true
-  return true
-end
 function Application.update(dt)
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
@@ -968,8 +916,7 @@ function Application.update(dt)
       invalidateDriftPath()
       state.activeTrackTag=currentTrackTag
       loadLoopPreference(currentTrackTag)
-      raceState.p={}; raceState.routeGeometry=nil; raceState.routeMetricCount=nil
-      raceState.endRouteMetrics=nil; raceState.endRouteMetricCount=nil
+      RaceRuntime.onTrackChanged()
       state.loaded=false
       loadLine()
       loadBounds()
@@ -989,27 +936,27 @@ function Application.update(dt)
     -- remains passive and is never overridden.
     local playerAI = player and player.isActive and player.isAIControlled
     if playerAI then
-      raceState.playerTelemetry=nil
+      RaceRuntime.clearPlayerTelemetry()
     elseif state.logsEnabled and #state.nodes>=2 and not state.recLine and
-        not modeRuntime:isActive("Drift") and not modeRuntime:isActive("Armageddon") and Driver and ensureDriver() then
-      if player and player.isActive and Driver.observePlayer then
+        modeRuntime:isActive("Race") then
+      if player and player.isActive then
         local steerInput=0
         if ac.getControllerSteerValue then
           local okSteer,value=pcall(ac.getControllerSteerValue)
           if okSteer then steerInput=value end
         end
-        local okObserve,observeError=pcall(Driver.observePlayer,player,dt,steerInput)
-        if not okObserve then
-          raceState.playerTelemetry=nil
+        local observed,observeError=RaceRuntime.observePlayer(player,dt,steerInput)
+        if not observed then
+          RaceRuntime.clearPlayerTelemetry()
           writeLog("PLAYER_TELEMETRY_ERROR err=%s",tostring(observeError))
         end
       end
     elseif state.recLine or not state.logsEnabled then
-      raceState.playerTelemetry=nil
+      RaceRuntime.clearPlayerTelemetry()
     end
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
-      not modeRuntime:isActive("Drift") and not modeRuntime:isActive("Armageddon") and Driver and playerAI or false
+      modeRuntime:isActive("Race") and state.enabled and playerAI or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
@@ -1017,69 +964,20 @@ function Application.update(dt)
     end
     state.playerAutopilotLast = playerRoutePilotActive == true
 
-    -- Drive every active car which Assetto Corsa currently marks as AI,
-    -- including car 0 only while the native Ctrl+8 autopilot is active.
-    if modeRuntime:isActive("Armageddon") and Armageddon then
-      -- Armageddon owns its own AI and player-death control channels.
-      -- Race and Drift controllers are not called while this mode is active.
-      Armageddon.update(sim,dt)
-    elseif state.enabled and #state.nodes>=2 then
-      if modeRuntime:isActive("Drift") and Drift then
-        -- Drift owns every AI control channel while active; no second writer.
+    -- Exactly one mode may own AI controls in each frame.
+    if modeRuntime:isActive("Armageddon") then
+      if Armageddon then Armageddon.update(sim,dt) end
+      RaceRuntime.releaseAllCars()
+    elseif modeRuntime:isActive("Drift") then
+      if Drift then
         Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil)
-      elseif Driver and ensureDriver() then
-        local driveOrder={}
-        for i=0,sim.carsCount-1 do
-          local car=ac.getCar(i)
-          local shouldDrive=car and car.isActive and car.isAIControlled
-          if i==0 then shouldDrive=shouldDrive and playerAI end
-          if shouldDrive then
-            driveOrder[#driveOrder+1]=i
-          elseif raceState.p[i] then
-            releaseCar(i)
-          end
-        end
-        -- Resolve every car's lane and near-future traffic conflicts as one batch.
-        -- The coordinator runs before controls are written, so requests cannot
-        -- race against per-car update order.
-        if Driver.prepareTraffic then
-          local okTraffic,errTraffic=pcall(Driver.prepareTraffic,sim,driveOrder,dt)
-          if not okTraffic then writeLog("TRAFFIC_COORDINATOR_ERROR err=%s",tostring(errTraffic)) end
-        end
-        -- The coordinator has already resolved all lane decisions. Update cars
-        -- in deterministic route order; no per-car yield queue or pass handshake.
-        table.sort(driveOrder,function(a,b)
-          local pa,pb=raceState.p[a],raceState.p[b]
-          local priorityA=safeNumber(pa and pa.trafficPriority)
-          local priorityB=safeNumber(pb and pb.trafficPriority)
-          if priorityA~=priorityB then return priorityA>priorityB end
-          local progressA=pa and pa.routeProgress
-          local progressB=pb and pb.routeProgress
-          if progressA~=nil and progressB~=nil and progressA~=progressB then
-            return progressA<progressB
-          end
-          if progressA~=nil and progressB==nil then return true end
-          if progressA==nil and progressB~=nil then return false end
-          return a<b
-        end)
-        for _,i in ipairs(driveOrder) do
-          local car=ac.getCar(i)
-          if car and car.isActive and car.isAIControlled then
-            local rescued=RaceRuntime.updateRescueWatchdog(i,car,dt)
-            if not rescued then
-              local okc,erc=pcall(Driver.update,i,car,dt)
-              if not okc then
-                writeLog("DRIVER_ERROR id=%d err=%s",i,tostring(erc))
-                releaseCar(i)
-              end
-            end
-          end
-        end
       else
-        for idx in pairs(raceState.p) do releaseCar(idx) end
+        RaceRuntime.releaseAllCars()
       end
+    elseif modeRuntime:isActive("Race") and state.enabled and #state.nodes>=2 then
+      RaceRuntime.update(sim,dt,playerAI)
     else
-      for idx in pairs(raceState.p) do releaseCar(idx) end
+      RaceRuntime.releaseAllCars()
       if Drift then Drift.releaseAll() end
     end
     if state.logsEnabled then
@@ -1822,7 +1720,6 @@ local function drawMapInRect(q0,q1)
     end
   end
   -- Colored map-only section overlay from the 2.4 classifier.
-  -- This is deliberately separate from Driver: it never changes car control.
   if state.selectedMode=="Race" and not modeRuntime:isActive("Drift") and not modeRuntime:isActive("Armageddon") then
     local analysis=getMapTrackAnalysis()
     local points=analysis and analysis.points
@@ -1891,8 +1788,8 @@ local function drawMapInRect(q0,q1)
           if i==0 then
             ui.drawCircleFilled(s,5,rgbm(0.0,0.8,1.0,1.0),12)
           else
-            local p=raceState.p[i]
-            if p and p.overtakeSide~=0 then
+            local isOvertaking=RaceRuntime.isOvertaking(i)
+            if isOvertaking then
               ui.drawCircleFilled(s,4,rgbm(0.2,1.0,0.4,1.0),10)
             else
               ui.drawCircleFilled(s,4,rgbm(1,1,1,0.95),10)
@@ -1943,8 +1840,8 @@ local function selectMode(modeID)
     end
     if state.recBounds then finishBoundsRecording() end
     stopDriftMode("Drift Mode остановлен: запуск Armageddon")
-    for idx in pairs(raceState.p) do releaseCar(idx) end
-    raceState.p={}
+    RaceRuntime.releaseAllCars()
+    RaceRuntime.resetCars()
     if not Armageddon then
       local loadReason = armageddonLoadError or "unknown module load failure"
       state.status="Armageddon: ошибка загрузки контроллера: "..loadReason
@@ -2006,8 +1903,8 @@ local function selectMode(modeID)
       state.loopRoute,ac.getSim())
   end
   if route then
-    for idx in pairs(raceState.p) do releaseCar(idx) end
-    raceState.p={}
+    RaceRuntime.releaseAllCars()
+    RaceRuntime.resetCars()
     modeRuntime:setActive("Drift")
     state.selectedMode="Drift"
     state.status=string.format("Drift Mode: активен, точек %d",#route.samples)
@@ -2242,10 +2139,10 @@ function Application.windowMain(dt)
             state.loopRoute=true
             closeLoopGap()
           end
-          raceState.p={}; raceState.routeGeometry=nil; raceState.routeMetricCount=nil
+          RaceRuntime.resetCars(); RaceRuntime.invalidateRouteMetrics()
           state.arrowRouteMetrics=nil; state.arrowProgress=nil
-          raceState.endRouteMetrics=nil; raceState.endRouteMetricCount=nil
-          raceState.endTeleportCooldown={}
+          RaceRuntime.invalidateRouteMetrics()
+          
           saveLoopPreference()
         end
 
@@ -2260,8 +2157,8 @@ function Application.windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; raceState.p={}; state.arrowFocusSegment=1
-            raceState.playerTelemetry=nil; raceState.routeGeometry=nil
+            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil
+            RaceRuntime.onNewRecording(); state.arrowFocusSegment=1
             state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
             state.recordDistance=0.0
@@ -2338,7 +2235,8 @@ function Application.windowMain(dt)
           modeRuntime:setActive("Race")
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; raceState.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; RaceRuntime.onNewRecording()
+          state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
@@ -2423,7 +2321,7 @@ end
 function Application.shutdown()
     if Armageddon then pcall(Armageddon.stop) end
     if Drift then Drift.releaseAll() end
-    for idx in pairs(raceState.p) do releaseCar(idx) end
+    RaceRuntime.releaseAllCars()
     if ui.unloadImage then
       for i=1,#MODE_BANNERS do
         local banner=MODE_BANNERS[i]
