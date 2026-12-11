@@ -734,23 +734,8 @@ local function readVehicleDynamics(car, p, dt)
       curvatureSource="ROAD_FALLBACK"
     end
 
-    -- The saved semantic map is the authority for classifying gentle bends.
-    -- Do not turn purple straight/sweep sections into false local brake events.
-    local analysis=state.trackAnalysis
-    if analysis and analysis.mapKind and analysis.spacing and analysis.count then
-      local routeDistance=p.routeProgress+distance
-      if route.loop then
-        routeDistance=((routeDistance%route.total)+route.total)%route.total
-      else
-        routeDistance=clamp(routeDistance,0,route.total)
-      end
-      local ai=math.floor(routeDistance/math.max(0.1,analysis.spacing))+1
-      if analysis.loop then ai=((ai-1)%analysis.count)+1
-      else ai=clamp(ai,1,analysis.count) end
-      if analysis.mapKind[ai]=="STRAIGHT" and curvature<0.0105 then
-        curvature=0
-      end
-    end
+    -- The shared map is not a control input. Preserve the measured curvature
+    -- here; the per-car speed envelope decides whether this car must brake.
 
     if curvature>math.max(CFG.CURVE_MIN,0.0005) then
       -- The AI receives extra physics grip. Keep speed planning above the
@@ -1399,6 +1384,43 @@ local function getFullTrackRacingLine(car,p)
     plan.tangents and "HERMITE" or "LINEAR",safeNumber(plan.splineTension))
   H.log("RACE_SPEED_PROFILE_DEFERRED model=%s scope=PER_CAR",entry.modelId)
   return plan,entry.failure
+end
+
+-- Geometry is shared for identical models, but the speed envelope is private
+-- to each car. This prevents a slow car's braking capability or speed from
+-- forcing every other car to brake at the same distance.
+local function ensureRaceSpeedProfile(p,plan)
+  if not p or not plan or plan.fullTrack~=true then return nil end
+  local grip=clamp(safeNumber(p.lateralAccelLimit,
+    math.max(CFG.MAX_LATERAL_ACCEL,RACE_PACE.INITIAL_LATERAL_ACCEL)*
+      RACE_PACE.AI_GRIP_MULTIPLIER),7.5,20.0)
+  local brake=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
+    3.5,22.0)
+  local cached=p.raceSpeedProfile
+  local rebuild=cached==nil or p.raceSpeedProfilePlan~=plan or
+    safeNumber(p.raceSpeedProfileTimer)<=0 or
+    math.abs(grip-safeNumber(p.raceSpeedProfileGrip,grip))>
+      math.max(0.8,grip*0.08) or
+    math.abs(brake-safeNumber(p.raceSpeedProfileBrake,brake))>
+      math.max(0.6,brake*0.08)
+  if rebuild then
+    cached=RacingLine.buildSpeedProfile(plan,grip,brake,150.0,nil)
+    p.raceSpeedProfile=cached
+    p.raceSpeedProfilePlan=plan
+    p.raceSpeedProfileGrip=grip
+    p.raceSpeedProfileBrake=brake
+    p.raceSpeedProfileTimer=1.0
+    if H and H.log then
+      H.log("RACE_SPEED_PROFILE_READY id=%d grip=%.2f brake=%.2f samples=%d lap_time=%.2f scope=PER_CAR",
+        math.floor(safeNumber(p.carIndex,-1)),grip,brake,
+        math.floor(safeNumber(cached and cached.count)),
+        safeNumber(cached and cached.estimatedLapTime))
+    end
+  else
+    p.raceSpeedProfileTimer=math.max(0,
+      safeNumber(p.raceSpeedProfileTimer)-0.05)
+  end
+  return cached
 end
 
 local function updateRacingPlan(carIndex,car,p,speed,dt)
