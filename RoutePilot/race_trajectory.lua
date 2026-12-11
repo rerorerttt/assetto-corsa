@@ -6,7 +6,7 @@ local Geometry = require("route_geometry")
 local VehicleModel = require("race_vehicle_model")
 local Planner = {}
 
-local CANDIDATES = 9
+local CANDIDATES = 13
 local BODY_MARGIN = 0.42
 local STATION_STEP = 6.0
 local PLANNER_SAFETY = 0.82
