@@ -243,7 +243,7 @@ function TrackAnalysis.build(route,sampleFn,requestedIntervals)
     local id=#sections+1
     local peak=0
     for _,j in ipairs(indices) do
-      peak=math.max(peak,safe(localRadius[j] and 1.0/localRadius[j]))
+      peak=math.max(peak,cornerRadius[j] and 1.0/cornerRadius[j] or 0)
       sectionId[j]=id
       points[j].sectionId=id
     end
