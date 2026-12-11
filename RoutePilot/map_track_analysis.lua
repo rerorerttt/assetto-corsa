@@ -35,9 +35,10 @@ end
 local function collectRuns(mask, signs, count, loop)
   local runs, cursor, processed = {}, runStart(mask, signs, count, loop), 0
   while processed < count do
-    local active, sign = mask[cursor] == true, signs and signs[cursor] or 0
+    local value = mask[cursor]
+    local active, sign = value == true, signs and signs[cursor] or 0
     local indices = {}
-    while processed < count and mask[cursor] == active and
+    while processed < count and mask[cursor] == value and
         (not active or not signs or signs[cursor] == sign) do
       indices[#indices + 1] = cursor
       cursor = indexAt(cursor + 1, count, loop)
