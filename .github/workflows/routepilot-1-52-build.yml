@@ -1,0 +1,91 @@
+name: RoutePilot 1.52 CSP CspDebug Drag Rail package
+
+on:
+  push:
+    branches:
+      - RoutePilot-1.52-CSP-Drag-Rail
+    paths:
+      - 'RoutePilot/**'
+      - '.github/workflows/routepilot-1-52-build.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit rsync zip
+
+      - name: Validate CSP CspDebug drag implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f RoutePilot/race_rail_worker.lua
+          grep -Fq "worker.input" RoutePilot/race_rail_worker.lua
+          grep -Fq "RoutePilot.RacePointTow.v5" RoutePilot/driver.lua
+          grep -Fq "RoutePilot.RacePointTow.v5" RoutePilot/race_rail_worker.lua
+          grep -Fq "shared.instanceKey,function(workerError)" RoutePilot/driver.lua
+          grep -Fq "body:transformPointTo(posW, localOrigin)" RoutePilot/race_rail_worker.lua
+          grep -Fq "physics.getPointVelocity, carIndex, posW, false" RoutePilot/race_rail_worker.lua
+          grep -Fq "carIndex, posW, false, forceW, false, -1" RoutePilot/race_rail_worker.lua
+          grep -Fq "2.0 * math.sqrt(mass * SPRING_STIFFNESS)" RoutePilot/race_rail_worker.lua
+          ! grep -Fq "body.position" RoutePilot/race_rail_worker.lua
+          ! grep -Fq "body.look" RoutePilot/race_rail_worker.lua
+          ! grep -Fq "physics.setCarPosition" RoutePilot/driver.lua
+          ! grep -Fq "physics.setCarVelocity" RoutePilot/driver.lua
+          ! grep -Fq "physics.setCarPosition" RoutePilot/race_rail_worker.lua
+          ! grep -Fq "physics.setCarVelocity" RoutePilot/race_rail_worker.lua
+          ! grep -Fq "mass * dt" RoutePilot/race_rail_worker.lua
+          grep -Fq "controls.steer = steer" RoutePilot/driver.lua
+          grep -Fq "controls.gas = p.gas" RoutePilot/driver.lua
+          python3 - <<'PY'
+          import re
+          def fields(path):
+              text = open(path, encoding="utf-8").read()
+              m = re.search(r"cars\s*=\s*ac\.StructItem\.array\(ac\.StructItem\.struct\(\{(.*?)\}\),", text, re.S)
+              if not m:
+                  raise SystemExit(f"cannot parse shared car layout in {path}")
+              return re.findall(r"([A-Za-z_]\w*)\s*=\s*ac\.StructItem\.", m.group(1))
+          a = fields("RoutePilot/driver.lua")
+          b = fields("RoutePilot/race_rail_worker.lua")
+          if a != b:
+              raise SystemExit(f"shared structure mismatch: driver={a}, worker={b}")
+          print(f"Shared structure matches: {len(a)} car fields.")
+          PY
+          count=0
+          while IFS= read -r -d '' file; do
+            luajit -b "$file" /tmp/routepilot-check.luac
+            count=$((count + 1))
+          done < <(find RoutePilot -type f -name '*.lua' -print0)
+          echo "Validated $count Lua files and CSP drag-rail API wiring."
+
+      - name: Assemble installable app folder
+        run: |
+          set -euo pipefail
+          mkdir -p dist/RoutePilot
+          rsync -a \
+            --exclude='*.md' \
+            --exclude='README*' \
+            --exclude='routepilot_trace.txt' \
+            --exclude='routepilot_trace.txt.bak' \
+            --exclude='race_perf_probe.txt' \
+            RoutePilot/ dist/RoutePilot/
+          cd dist
+          zip -qr ../RoutePilot-1.52.zip RoutePilot
+          unzip -t ../RoutePilot-1.52.zip
+
+      - name: Upload installable build
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoutePilot-1.52
+          path: RoutePilot-1.52.zip
+          if-no-files-found: error
+          retention-days: 30
