@@ -318,14 +318,30 @@ function VehicleLearning.saveMany(p, updates)
     end
   end
   local storage = p.learningStore
+  local changed = false
   for key, value in pairs(updates) do
-    if string.match(key, "_n$") or string.match(key, "^accel_n_%d+$") then
-      local previous = math.max(0, number(tonumber(storage[key]), 0))
-      if value <= previous then value = previous + 1 end
+    local previous = number(tonumber(storage[key]), 0)
+    local isSampleCount = string.match(key, "_n$") ~= nil or
+      string.match(key, "^accel_n_%d+$") ~= nil
+    local isCapability =
+      key == "brake" or key == "steer" or key == "steer_rate" or
+      key == "grip" or key == "wheelspin_start" or
+      string.match(key, "^accel_%d+$") ~= nil
+
+    if isSampleCount or isCapability then
+      -- CarSpecs is a best-known capability profile, not a rolling average.
+      -- A weaker run (including one affected by traffic, a spin or an
+      -- off-track recovery) must never replace a previously verified value.
+      if value > previous then
+        storage[key] = value
+        changed = true
+      end
+    elseif storage[key] ~= value then
+      storage[key] = value
+      changed = true
     end
-    storage[key] = value
   end
-  p.learningDirty = true
+  if changed then p.learningDirty = true end
   return true
 end
 
