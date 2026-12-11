@@ -59,13 +59,7 @@ local RACE_PACE = {
   CURVE_GRIP_UTILIZATION = 0.90,
   -- Allow up to 1.2 m/s (4.3 km/h) overspeed as coast margin.
   BRAKE_COAST_BAND = 1.20,
-  PLANNER_GRIP_SCALE = 1.00,
-  -- Longer preview suppresses small path-node zigzags at racing speed and
-  -- naturally opens the line before a corner instead of chasing each bend.
-  LOOKAHEAD_BASE = 14.0,
-  LOOKAHEAD_SPEED = 0.85,
-  LOOKAHEAD_MIN = 14.0,
-  LOOKAHEAD_MAX = 105.0,
+  -- Slip-only traction control; corner speed is handled by the curvature planner.
   STABLE_GRIP_LEARN_RATE = 0.014,
   SLIP_GRIP_DROP_PER_SECOND = 0.80,
   SLIP_GRIP_CONFIRM_TIME = 0.25,
@@ -75,7 +69,6 @@ local RACE_PACE = {
   TC_SLIP_FULL = 1.00,
   TC_MAX_CUT = 0.28,
   TC_RECOVERY_RATE = 6.00,
-  TC_CORNER_CUT = 0.0,
 }
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
@@ -184,12 +177,12 @@ function Driver.setup(cfg, st, helpers)
     else
       H.log("VEHICLE_LEARNING_MODULE_READY version_api=2 clean_lap_commit=1")
     end
-    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
+    H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
       RACE_PACE.CURVE_GRIP_UTILIZATION,
       RACE_PACE.TC_SLIP_START,RACE_PACE.TC_SLIP_FULL,
-      RACE_PACE.TC_MAX_CUT,RACE_PACE.TC_RECOVERY_RATE,RACE_PACE.TC_CORNER_CUT)
+      RACE_PACE.TC_MAX_CUT,RACE_PACE.TC_RECOVERY_RATE)
     H.log("RACE_CONTROLLER_SIMPLE path=PURE_PURSUIT speed=CURVATURE_BRAKE offset=TEMPORARY_OVERTAKE ai_grip=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER)
   end
@@ -357,6 +350,8 @@ local function newPersonality(carIndex, car)
     emergencyObstacleIndex = nil, emergencySteerFullLock = false,
     routeTravelSign = 1, emergencyBlockedByOncoming = false,
     headOnWaitLogged = false, headOnEvasionLogged = false,
+    racingPlanMode = "PURE_PURSUIT", racingPlanGeneration = 0,
+    racingPlanGlobal = false, racingPlanBlocked = false,
   }
   attachVehicleLearning(p,car,carIndex)
   -- Bound legacy samples until a faster clean lap validates fresh per-car data.
@@ -614,8 +609,8 @@ local function readVehicleDynamics(car, p, dt)
 
   if previousSpeed~=nil and dt>0.002 then
     -- Brake capability is estimated from a multi-frame pressure/deceleration
-    -- window on a nearly straight section. The estimate is normalized to
-    -- full pedal, then used by the complete-lap backward braking pass.
+    -- window on a nearly straight section. The estimate feeds the same
+    -- forward curvature/braking lookahead used by solo and group cars.
     if brakeCommand<0.08 then
       p.brakeWindowLatched=false
       p.brakeLearningWindow=nil
@@ -1076,6 +1071,8 @@ local function calculateSteering(car,p,speed,fx,fz,dt)
     clamp(desiredOffset-previousOffset,-lateralRate*math.max(0,dt),
       lateralRate*math.max(0,dt))
   local offset=p.laneOffsetCurrent
+  p.raceOffsetRaw=desiredOffset
+  p.raceOffsetCurrent=offset
 
   -- Emergency evasion changes only the temporary target, never the controller.
   if p.emergencyEscape and p.emergencyTargetOffset~=nil and
@@ -1158,6 +1155,16 @@ local function calculateSteering(car,p,speed,fx,fz,dt)
   local deadbandActive=false
   p.crossTrackError=offset-projection.lateral
   p.headingError=signedAngle(fx,fz,future.tx,future.tz)
+  local k15=Geometry.sample(route,projection.s+15.0)
+  local k30=Geometry.sample(route,projection.s+30.0)
+  local k50=Geometry.sample(route,projection.s+50.0)
+  p.roadCurvature0=safeNumber(current.k)
+  p.roadCurvature15=safeNumber(k15 and k15.k)
+  p.roadCurvature30=safeNumber(k30 and k30.k)
+  p.roadCurvature50=safeNumber(k50 and k50.k)
+  p.roadStraight=math.max(math.abs(p.roadCurvature0),
+    math.abs(p.roadCurvature15),math.abs(p.roadCurvature30),
+    math.abs(p.roadCurvature50))<0.0012
   p.pathCurvature=offsetPathCurvature(route,projection.s,0.0,offset)
   p.steerCurvature=desiredCurvature
   p.pursuitCurvature=pursuitCurvature
@@ -1178,6 +1185,7 @@ local function calculateSteering(car,p,speed,fx,fz,dt)
   p.previewTime=previewTime
   p.yawRateTarget=yawTarget
   p.yawRateFeedbackError=yawError
+  p.yawRateError=yawError
   p.oversteerRisk=clamp(
     (math.abs(safeNumber(p.slipAngle))-math.rad(10.0))/math.rad(22.0),0,1)
   p.steerResponseUsed=1.0/math.max(1.0,CFG.CURVATURE_STEER_GAIN)
@@ -2276,30 +2284,15 @@ local function logRaceSpeedPlan(carIndex,car,p,speed,targetSpeed,dt)
   local targetDelta=targetSpeed-speed
   local underAcceleration=targetDelta>2.0 and safeNumber(p.gas)<0.80
   local tractionLimited=safeNumber(p.tractionScale,1.0)<0.92
-  local cornerLimited=safeNumber(p.cornerTorqueLimit,1.0)<0.95
   if speed<=targetSpeed+1.0 and safeNumber(p.brake)<=0.05 and
-      not underAcceleration and not tractionLimited and not cornerLimited then return end
-  H.log("RACE_SPEED_PLAN id=%d model=%s speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f corner_torque=%.2f lateral_demand=%.2f long_headroom=%.2f source=%s section=%s target_section=%s section_id=%d target_section_id=%d profile_target=%.2f local_curve_v=%.2f limit_dist=%.1f limit_corner_k=%.5f limit_corner_v=%.2f limit_corner_i=%d curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f accel_est=%.2f wheel_slip=%.2f slip_ratio=%.2f wheel_diff=%.2f road_k=%.5f plan_k=%.5f traffic=%s plan_global=%d",
-    carIndex,tostring(p.racingPlan and p.racingPlan.modelId or "LOCAL"),
-    safeNumber(speed),safeNumber(targetSpeed),targetDelta,safeNumber(p.gas),
-    safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
-     safeNumber(p.cornerTorqueLimit,1.0),
-     safeNumber(p.cornerLateralDemand),safeNumber(p.longitudinalGripHeadroom),
-    tostring(p.speedLimitSource or "UNKNOWN"),
-    tostring(p.speedLimitSection or "UNKNOWN"),
-    tostring(p.speedLimitTargetSection or "UNKNOWN"),
-    math.floor(safeNumber(p.speedLimitSectionId,-1)),
-    math.floor(safeNumber(p.speedLimitTargetSectionId,-1)),
-    safeNumber(p.profileTargetSpeed,-1),
-    safeNumber(p.speedLimitCurveSpeed,-1),safeNumber(p.speedLimitDistance,-1),
-    safeNumber(p.profileCornerCurvature),safeNumber(p.profileCornerSpeed,90.0),
-    math.floor(safeNumber(p.profileCornerIndex,-1)),safeNumber(p.speedLimitCurvature),
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
-    safeNumber(p.accelEstimate,4.0),safeNumber(p.wheelSlip),
-    safeNumber(p.wheelSlipRatio),safeNumber(p.wheelSlipSpeedDifference),
-    safeNumber(p.roadCurvature0),safeNumber(p.pathCurvature),
-    tostring(p.trafficAction or "UNKNOWN"),p.racingPlanGlobal and 1 or 0)
+      not underAcceleration and not tractionLimited then return end
+  H.log("RACE_SPEED_PLAN id=%d speed=%.2f target=%.2f delta=%.2f gas=%.2f brake=%.2f tc=%.2f source=%s limit_dist=%.1f curve_k=%.5f brake_acc=%.2f lateral_grip=%.2f wheel_slip=%.3f traffic=%s offset=%.2f",
+    carIndex,safeNumber(speed),safeNumber(targetSpeed),targetDelta,
+    safeNumber(p.gas),safeNumber(p.brake),safeNumber(p.tractionScale,1.0),
+    tostring(p.speedLimitSource or "UNKNOWN"),safeNumber(p.speedLimitDistance,-1),
+    safeNumber(p.speedLimitCurvature),safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),safeNumber(p.wheelSlip),
+    tostring(p.trafficAction or "UNKNOWN"),safeNumber(p.laneOffsetCurrent))
 end
 
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
@@ -2590,10 +2583,8 @@ function Driver.update(carIndex, car, dt)
     targetSpeed=math.min(targetSpeed,8.0)
   end
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
-  -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
-  -- The traffic coordinator reserves lanes before this update. The path was
-  -- already rebuilt above; traffic control changes only the speed target, so
-  -- a second full plan update in the same frame is redundant.
+  -- Solo and group cars use the same path follower. The coordinator changes
+  -- only the temporary lateral target during a reserved pass or yield.
   p.targetSpeed = targetSpeed
 
   p.boundaryEmergency=false
