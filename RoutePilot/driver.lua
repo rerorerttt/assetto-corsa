@@ -300,6 +300,10 @@ local function planTargetSpeed(p,speed)
   local curvatureGate=math.max(CFG.CURVE_MIN,0.012)
   local lateralLimit=clamp(
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,CFG.MAX_LATERAL_ACCEL_LIMIT or 50.0)
+  if p.groupTrafficActive then
+    lateralLimit=math.min(lateralLimit,
+      safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))
+  end
   local currentCorner=false
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -801,8 +805,13 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- Coordinator lane centres are reservations, not the default racing line.
   -- Open running searches the complete safe road width; only active traffic
   -- manoeuvres remain constrained to their explicitly reserved lane.
+  -- In a multi-car run every managed car must follow its coordinator-owned
+  -- corridor. The open-width optimizer is allowed only in solo running;
+  -- otherwise independently optimized paths can cross despite distinct
+  -- lane assignments and the coordinator would be reserving the wrong path.
   local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.coordinatorReturn==true or p.coordinatorFromLane~=nil
+    p.coordinatorReturn==true or p.coordinatorFromLane~=nil or
+    (p.groupTrafficActive==true and p.coordinatedLane~=nil)
   local mode=reserved and "RESERVED" or "OPEN_FULL_WIDTH"
   local fixedOffset=reserved and base or nil
   local fixedTransitionDistance=22.0
@@ -839,10 +848,15 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- In open running, road centre is only a tie-breaker. The optimizer may
   -- use either side of the complete body-safe corridor to straighten bends.
   local preferredOffset=reserved and base or mid
+  local optimizerGrip=safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
+  if p.groupTrafficActive then
+    optimizerGrip=math.min(optimizerGrip,
+      safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))
+  end
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
-    previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
+    previousPlan,previousAdvance,fixedTransitionDistance,optimizerGrip)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -1098,7 +1112,8 @@ local function coordinatorLaneFree(owner,targetLane,records,window)
         local lateralDelta=math.abs(center-
           safeNumber(owner.p.latOff,owner.p.coordinatorOffset or center))
         local lateralLimit=clamp(
-          safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
+          math.min(safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+            safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))*0.65,4.0,12.0)
         local transitionDistance=math.max(22.0,
           owner.speed*math.sqrt(6.0*lateralDelta/lateralLimit))
         -- The lane reservation must cover the complete physical lane
@@ -1149,7 +1164,8 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local lateralDelta=math.abs(center-safeNumber(owner.p.latOff,center))
   local lateralAccel=clamp(
-    safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,8.0)
+    math.min(safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+      safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))*0.45,2.0,8.0)
   local transitionTime=clamp(math.sqrt(2.0*math.max(0.15,lateralDelta)/lateralAccel),
     0.65,2.5)
   for _,other in ipairs(records) do
@@ -1404,6 +1420,25 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     end
   end
   if #records==0 then return end
+  -- The group safety envelope is enabled only when at least two managed
+  -- vehicles have a valid route projection. It is not applied to solo mode.
+  local managedCount=0
+  for _,rec in ipairs(records) do
+    if rec.managed then managedCount=managedCount+1 end
+  end
+  local groupTrafficActive=managedCount>1
+  for _,rec in ipairs(records) do
+    if rec.managed then
+      rec.p.groupTrafficActive=groupTrafficActive
+      if groupTrafficActive then
+        local groupGrip=safeNumber(rec.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
+        rec.p.groupLateralAccelLimit=math.min(groupGrip,
+          safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))
+      else
+        rec.p.groupLateralAccelLimit=nil
+      end
+    end
+  end
   -- Clear the per-frame coordinator safety cap before resolving this frame.
   for _,rec in ipairs(records) do
     if rec.managed then rec.p.coordinatorConflictSpeed=nil end
@@ -1484,7 +1519,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local slotWidth=math.max(2.8,safeNumber(follower.lanes.slotWidth,3.5))
         local function transitionTime(rec)
           local limit=clamp(
-            safeNumber(rec.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
+            math.min(safeNumber(rec.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+              safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))*0.65,4.0,12.0)
           local distance=math.max(22.0,rec.speed*math.sqrt(6.0*slotWidth/limit))
           return distance/math.max(8.0,rec.speed)
         end
