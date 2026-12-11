@@ -1,18 +1,18 @@
 -- RoutePilot 1.50: smooth CSP physics rail.
--- The worker owns only the residual rigid-body acceleration required to stay
+-- The worker owns the residual rigid-body acceleration required to stay
 -- on the selected racing line. AC engine, gearbox, tyres and steering remain
 -- active; throttle/brake/steer are supplied by Driver through override controls.
 -- No per-frame position/velocity writes, teleporting or rigid-body yaw impulses.
 
 local MAX_CARS = 64
-local MAX_EXTERNAL_LONG_ACCEL = 4.0
-local MAX_EXTERNAL_SIDE_ACCEL = 5.5
+local MAX_EXTERNAL_LONG_ACCEL = 8.0
+local MAX_EXTERNAL_SIDE_ACCEL = 35.0
 local LONG_SPEED_GAIN = 0.75
 local SIDE_POSITION_GAIN = 2.0
 local SIDE_VELOCITY_GAIN = 2.4
 local ACCEL_FILTER_TAU = 0.045
-local LONG_JERK_LIMIT = 8.0
-local SIDE_JERK_LIMIT = 16.0
+local LONG_JERK_LIMIT = 28.0
+local SIDE_JERK_LIMIT = 90.0
 local MIN_FORCE = 0.015
 
 local shared
@@ -188,14 +188,16 @@ local function applyRailAssist(carIndex, body, velocity, target, dt, old)
 
   local ax = tx * externalLong + nx * externalSide
   local az = tz * externalLong + nz * externalSide
-  local impulse = vec3(ax * mass * dt, 0, az * mass * dt)
+  -- physics.addForce expects force in newtons; CSP integrates it over its own physics dt.
+  -- Multiplying by dt here would attenuate a 333 Hz worker force by roughly 333x.
+  local force = vec3(ax * mass, 0, az * mass)
   local forceActive =
     math.abs(externalLong) >= MIN_FORCE or
     math.abs(externalSide) >= MIN_FORCE
 
   if forceActive then
     local callOK, callResult = pcall(physics.addForce, carIndex,
-      vec3(0, 0, 0), true, impulse, false, -1)
+      vec3(0, 0, 0), true, force, false, -1)
     if not callOK or callResult == false then
       target.workerApplied = false
       return nil, 1, 4
