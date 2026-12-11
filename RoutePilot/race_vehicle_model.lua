@@ -39,15 +39,15 @@ end
 local function classLimits(car)
   if car and car.isOpenWheeler then
     return {
-      lateral = 13.0, lateralMax = 52.0, aero = 0.0040,
-      brake = 14.0, brakeMax = 34.0, brakeAero = 0.0017,
+      lateral = 13.0, lateralMax = 52.0, aero = 0.0080,
+      brake = 14.0, brakeMax = 34.0, brakeAero = 0.0040,
       accel = 8.0, accelMax = 14.0, steerFallback = 0.48
     }
   end
   if car and car.isRacingCar then
     return {
-      lateral = 10.5, lateralMax = 34.0, aero = 0.00155,
-      brake = 10.0, brakeMax = 26.0, brakeAero = 0.00075,
+      lateral = 10.5, lateralMax = 34.0, aero = 0.0022,
+      brake = 10.0, brakeMax = 26.0, brakeAero = 0.0012,
       accel = 6.0, accelMax = 11.0, steerFallback = 0.45
     }
   end
