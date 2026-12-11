@@ -97,13 +97,37 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
     -- Only sustained, genuinely tight curvature seeds a corner section.
     -- The former low-curvature/angle alternative merged long gentle sweeps
     -- into one giant corner whenever a single hairpin appeared nearby.
-    core[i] = magnitude[i] >= 0.0075
+    -- Hysteresis seed: isolated moderate curvature does not create a corner.
+    -- The lower threshold is used only after a stronger sustained seed has
+    -- established a continuous turn section.
+    core[i] = magnitude[i] >= 0.0140
     active[i] = core[i]
     bridged[i] = false
   end
 
-  -- Join nearby corner cores into one linked sequence when the gap is short.
-  local maxGap = math.max(1, math.floor(28.0 / spacing + 0.5))
+  -- Retain a moderate-curvature run only when its integrated turn is
+  -- meaningful. This rejects short spline jitter and shallow map wiggles.
+  local scan = 1
+  while scan <= count do
+    if active[scan] then
+      local first = scan
+      local peak, angle = 0, 0
+      while scan <= count and active[scan] do
+        peak = math.max(peak, magnitude[scan])
+        angle = angle + magnitude[scan] * spacing
+        scan = scan + 1
+      end
+      if peak < 0.020 and angle < 0.30 then
+        for j = first, scan - 1 do active[j] = false end
+      end
+    else
+      scan = scan + 1
+    end
+  end
+
+  -- Join only very short gaps between corner cores. A wider gap belongs
+  -- to the purple acceleration zone and must not be swallowed by a nearby turn.
+  local maxGap = math.max(1, math.floor(12.0 / spacing + 0.5))
   local i = 1
   while i <= count do
     if active[i] then
@@ -234,8 +258,8 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- A whole connected section receives one class, so a noisy sample cannot split it.
   local sectionMapKind = {}
   for _, section in ipairs(sections) do
-    local steep = section.peakCurvature >= 0.0120 or
-      (section.peakCurvature >= 0.0075 and section.totalAngle >= 0.55)
+    local steep = section.peakCurvature >= 0.0200 or
+      (section.peakCurvature >= 0.0140 and section.totalAngle >= 0.30)
     sectionMapKind[section.id] = steep and "CORNER" or "STRAIGHT"
   end
   local mapKind, points = {}, {}
@@ -255,7 +279,7 @@ function TrackAnalysis.build(route, sampleFn, requestedIntervals)
   -- where a representative fast car would begin braking. It never commands
   -- a vehicle: every car builds its own speed envelope from its own grip and
   -- measured brake capability in driver.lua.
-  local nominalTop, nominalGrip, nominalBrake = 55.0, 13.5, 9.0
+  local nominalTop, nominalGrip, nominalBrake = 55.0, 15.0, 12.0
   local localLimit, previewSpeed = {}, {}
   for i = 1, count do
     local k = magnitude[i]
@@ -345,13 +369,13 @@ function TrackAnalysis.signature(route, sampleFn)
     if p then mix(p.x) mix(p.z) end
     distance = distance + stride
   end
-  return string.format("RPTA4_%d_%d_%d", math.floor(safe(route.total) * 10),
+  return string.format("RPTA5_%d_%d_%d", math.floor(safe(route.total) * 10),
     route.loop and 1 or 0, hash)
 end
 
 function TrackAnalysis.serialize(analysis, signature)
   if not analysis or not analysis.points or not signature then return nil end
-  local out = {string.format("RPTA4 %s %d %.5f %.3f %d",
+  local out = {string.format("RPTA5 %s %d %.5f %.3f %d",
     signature, analysis.count, analysis.spacing, analysis.total,
     analysis.loop and 1 or 0)}
   for i = 1, analysis.count do
@@ -370,7 +394,7 @@ function TrackAnalysis.parse(raw, expectedSignature)
   local version, signature, count, spacing, total, loop =
     string.match(header or "", "^(%S+)%s+(%S+)%s+(%d+)%s+([%d%.%-]+)%s+([%d%.%-]+)%s+(%d+)$")
   count, spacing, total = tonumber(count), tonumber(spacing), tonumber(total)
-  if version ~= "RPTA4" or signature ~= expectedSignature or
+  if version ~= "RPTA5" or signature ~= expectedSignature or
       not count or count < 3 or count > 1801 or
       not spacing or spacing <= 0 or not total then return nil end
   local result = {count=count, spacing=spacing, total=total,
