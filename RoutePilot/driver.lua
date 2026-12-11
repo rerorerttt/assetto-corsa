@@ -1803,11 +1803,11 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  -- Lateral tyre slip angle is not longitudinal wheelspin. Keep it as a
-  -- diagnostic/stability signal, but do not silently remove up to 55% engine
-  -- torque from a car that is still accelerating cleanly through a bend.
-  -- Longitudinal wheelspin remains handled by p.tractionScale above.
+  -- Lateral acceleration is not itself a reason to cut engine torque:
+  -- the tyre model already enforces the combined grip limit, while the
+  -- measured longitudinal wheelspin controller below catches actual spin.
+  -- Keep lateralUse for telemetry, but never multiply throttle by it.
+  local cornerScale=1.0
   local rearSlip=math.abs(safeNumber(p.rearTireSlipDeg))
   local rearSlipRisk=clamp((rearSlip-6.0)/10.0,0,1)
   local rearStabilityScale=1.0
@@ -1823,6 +1823,12 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   p.brakeDemand=brake
   if brake<=0.001 then
     p.brakeReason="NONE"
+  elseif p.projectionLost then
+    p.brakeReason="PROJECTION_LOST"
+  elseif p.racingPlanBlocked then
+    p.brakeReason="PLAN_NO_FIT"
+  elseif p.offTrackRecovering then
+    p.brakeReason="OFFTRACK_RECOVERY"
   elseif p.trafficBrakeRequired then
     p.brakeReason=tostring(p.trafficReason or "TRAFFIC")
   elseif p.cornerCommitted then
