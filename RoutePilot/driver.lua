@@ -28,6 +28,9 @@ if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
 end
 local CFG, state, H
 
+local RACE_RAIL_MAX_CARS = 64
+local raceRailWorkerStarted = false
+
 local BOUND_MARGIN = 0.4
 local RESCUE_SPEED = 1.5
 local RESCUE_TIME  = 10.0
@@ -152,8 +155,144 @@ local function applyRaceAIGrip(carIndex, p, resetCounter)
 end
 
 
+local function createRaceRailShared()
+  if not ac or type(ac.connect)~="function" or
+      type(ac.StructItem)~="table" or
+      type(ac.StructItem.array)~="function" then
+    return nil,"shared_struct_api_missing"
+  end
+  local layout={
+    ac.StructItem.key("RoutePilot.RacePointTow.v4"),
+    count=ac.StructItem.uint32(),
+    workerReady=ac.StructItem.boolean(),
+    workerAllowed=ac.StructItem.boolean(),
+    workerErrorCode=ac.StructItem.uint32(),
+    workerForceCalls=ac.StructItem.uint32(),
+    workerCarsProcessed=ac.StructItem.uint32(),
+    heartbeat=ac.StructItem.uint32(),
+    cars=ac.StructItem.array(ac.StructItem.struct({
+      active=ac.StructItem.boolean(),
+      anchorX=ac.StructItem.double(),
+      anchorZ=ac.StructItem.double(),
+      tangentX=ac.StructItem.float(),
+      tangentZ=ac.StructItem.float(),
+      curvature=ac.StructItem.float(),
+      targetSpeed=ac.StructItem.float(),
+      mass=ac.StructItem.float(),
+      resetCounter=ac.StructItem.uint32(),
+      lateralError=ac.StructItem.float(),
+      externalLongAccel=ac.StructItem.float(),
+      externalSideAccel=ac.StructItem.float(),
+      measuredLongAccel=ac.StructItem.float(),
+      measuredSideAccel=ac.StructItem.float(),
+      desiredLongAccel=ac.StructItem.float(),
+      desiredSideAccel=ac.StructItem.float(),
+      workerApplied=ac.StructItem.boolean()
+    }),RACE_RAIL_MAX_CARS)
+  }
+  local ok,shared
+  if ac.SharedNamespace and ac.SharedNamespace.Global~=nil then
+    ok,shared=pcall(ac.connect,layout,true,ac.SharedNamespace.Global)
+  else
+    ok,shared=pcall(ac.connect,layout,true)
+  end
+  if not ok or not shared then return nil,tostring(shared or "connect_failed") end
+  return shared
+end
+
+local function startRaceRailWorker()
+  if not state.raceRailShared then
+    local shared,reason=createRaceRailShared()
+    if not shared then
+      if H and H.log then H.log("RACE_SMOOTH_RAIL_SHARED_FAIL reason=%s",tostring(reason)) end
+      return false
+    end
+    state.raceRailShared=shared
+  end
+  local shared=state.raceRailShared
+  for index=0,RACE_RAIL_MAX_CARS-1 do
+    if shared.cars[index] then shared.cars[index].active=false end
+  end
+  shared.count=0
+  shared.workerAllowed=false
+  shared.workerErrorCode=0
+  shared.workerForceCalls=0
+  shared.workerCarsProcessed=0
+  if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+
+  if not raceRailWorkerStarted then
+    if not physics or type(physics.startPhysicsWorker)~="function" then
+      if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_FAIL reason=physics_worker_api_missing") end
+      return false
+    end
+    local ok,err=pcall(physics.startPhysicsWorker,"race_rail_worker",{},
+      function(workerError)
+        if workerError then
+          raceRailWorkerStarted=false
+          if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_ERROR err=%s",tostring(workerError)) end
+        end
+      end)
+    if not ok then
+      if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_FAIL reason=%s",tostring(err)) end
+      return false
+    end
+    raceRailWorkerStarted=true
+    if H and H.log then H.log("RACE_SMOOTH_RAIL_WORKER_REQUESTED rate=333Hz") end
+  end
+  return true
+end
+
+local function publishRaceRailTarget(carIndex,p,car)
+  local shared=state and state.raceRailShared
+  if not shared or carIndex<0 or carIndex>=RACE_RAIL_MAX_CARS then return false end
+  local slot=shared.cars[carIndex]
+  if not slot then return false end
+
+  local valid=p and car and p.forcePathValid==true and
+    p.routeLocked==true and
+    (not p.projectionLost or p.forcePathFallback==true) and
+    type(p.forcePathAnchorX)=="number" and
+    type(p.forcePathAnchorZ)=="number"
+  if valid then
+    local tx,tz=normalize2(safeNumber(p.forcePathTangentX),safeNumber(p.forcePathTangentZ))
+    if tx*tx+tz*tz>0.5 then
+      local look=car.look
+      local headingDot=look and
+        (safeNumber(look.x)*tx+safeNumber(look.z)*tz) or 1
+      local curvature=safeNumber(p.forcePathCurvature)
+      if headingDot<0 then
+        tx,tz=-tx,-tz
+        curvature=-curvature
+      end
+      slot.anchorX=safeNumber(p.forcePathAnchorX)
+      slot.anchorZ=safeNumber(p.forcePathAnchorZ)
+      slot.tangentX=tx
+      slot.tangentZ=tz
+      slot.curvature=clamp(curvature,-0.25,0.25)
+      slot.targetSpeed=clamp(safeNumber(p.targetSpeed,0),0,100)
+      slot.mass=clamp(safeNumber(car.mass,1300),300,4000)
+      slot.resetCounter=math.max(0,math.floor(safeNumber(car.resetCounter)))
+      slot.active=true
+      p.raceRailHeadingDot=headingDot
+    else
+      slot.active=false
+    end
+  else
+    slot.active=false
+  end
+
+  if shared.count<carIndex+1 then shared.count=carIndex+1 end
+  if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+  return slot.active==true
+end
+
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
+  local workerStarted=startRaceRailWorker()
+  if H and H.log then
+    H.log("RACE_SMOOTH_RAIL_SETUP started=%d rate=333Hz mode=ADDITIVE_FORCE engine=LIVE steering=LIVE",
+      workerStarted and 1 or 0)
+  end
   state.racingLineTrackPlansByModel = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
@@ -241,127 +380,6 @@ local function routeGap(ownProgress, otherProgress)
     if gap < -total * 0.5 then gap = gap + total end
   end
   return gap
-end
-
-local function applyHybridLineAssist(carIndex, p, car, dt, targetSpeed)
-  if not physics or type(physics.setCarPosition)~="function" or
-      type(physics.setCarVelocity)~="function" then
-    if state and not state.hybridTowApiWarning then
-      state.hybridTowApiWarning=true
-      if H and H.log then H.log("RACE_HYBRID_TOW_API_MISSING position=%s velocity=%s",
-        tostring(physics and type(physics.setCarPosition)=="function"),
-        tostring(physics and type(physics.setCarVelocity)=="function")) end
-    end
-    return false
-  end
-  if not p or not p.forcePathValid or not p.routeLocked or
-      type(p.routeProgress)~="number" then return false end
-
-  local tx,tz=normalize2(safeNumber(p.forcePathTangentX),
-    safeNumber(p.forcePathTangentZ))
-  if tx*tx+tz*tz<0.5 then return false end
-  local nx,nz=-tz,tx
-  local velocity=car.velocity or vec3()
-  local vx,vy,vz=safeNumber(velocity.x),safeNumber(velocity.y),
-    safeNumber(velocity.z)
-  local lookX,lookZ=normalize2(
-    safeNumber(car.look and car.look.x),safeNumber(car.look and car.look.z,1))
-  local resetCounter=math.max(0,math.floor(safeNumber(car.resetCounter)))
-
-  -- The direct 1.47 tow passed the route tangent with the wrong CSP sign,
-  -- leaving the body facing backwards. Correct that once per spawn/reset,
-  -- without advancing or teleporting the car along the route.
-  local headingCorrectedThisFrame=false
-  if p.hybridHeadingResetCounter~=resetCounter then
-    local headingDot=lookX*tx+lookZ*tz
-    if headingDot < -0.25 then
-      local currentPosition=car.position
-      local position=vec3(safeNumber(currentPosition and currentPosition.x),
-        safeNumber(currentPosition and currentPosition.y),
-        safeNumber(currentPosition and currentPosition.z))
-      local correctDirection=vec3(-tx,0,-tz)
-      local posOK,posResult=pcall(physics.setCarPosition,carIndex,
-        position,correctDirection)
-      if posOK and posResult~=false then
-        local restoreOK,restoreResult=pcall(physics.setCarVelocity,
-          carIndex,vec3(vx,vy,vz))
-        p.hybridHeadingCorrected=restoreOK and restoreResult~=false
-        headingCorrectedThisFrame=p.hybridHeadingCorrected
-      end
-      if not posOK or posResult==false then
-        p.hybridHeadingCorrected=false
-        if H and H.log and not p.hybridHeadingErrorLogged then
-          p.hybridHeadingErrorLogged=true
-          H.log("RACE_HYBRID_HEADING_FIX_FAILED id=%d ok=%s result=%s",
-            carIndex,tostring(posOK),tostring(posResult))
-        end
-      end
-    else
-      p.hybridHeadingCorrected=false
-    end
-    p.hybridHeadingResetCounter=resetCounter
-  end
-
-  local speed=clamp(safeNumber(targetSpeed),0,100)
-  local longitudinalSpeed=vx*tx+vz*tz
-  local lateralSpeed=vx*nx+vz*nz
-  local lateralError=safeNumber(p.forcePathLateralError)
-  -- Only add the missing part of the planned motion. Engine torque, brakes,
-  -- tyre forces and steering remain active and are never replaced by a target
-  -- world velocity. These modest accelerations act as a CSP line/speed assist.
-  local longitudinalAssist=clamp((speed-longitudinalSpeed)*0.22,-2.0,3.0)
-  local lateralAssist=clamp(-lateralError*4.5-lateralSpeed*1.8,-8.0,8.0)
-  local step=clamp(math.max(0,safeNumber(dt)),0,0.05)
-  local assistedVelocity=vec3(
-    vx+(tx*longitudinalAssist+nx*lateralAssist)*step,
-    vy,
-    vz+(tz*longitudinalAssist+nz*lateralAssist)*step)
-
-  -- A slow lateral position correction is only used after a meaningful
-  -- line departure. It does not push the car forward or rotate it onto the
-  -- line, so native steering remains free to turn the chassis.
-  p.hybridPositionTimer=safeNumber(p.hybridPositionTimer)+step
-  local positionNudged=false
-  if not headingCorrectedThisFrame and p.hybridPositionTimer>=0.20 and
-      math.abs(lateralError)>0.90 then
-    p.hybridPositionTimer=p.hybridPositionTimer-0.20
-    local correction=clamp(-lateralError*0.10,-0.22,0.22)
-    if math.abs(correction)>0.015 then
-      local currentPosition=car.position
-      local correctedPosition=vec3(
-        safeNumber(currentPosition.x)+nx*correction,
-        safeNumber(currentPosition.y),
-        safeNumber(currentPosition.z)+nz*correction)
-      -- setCarPosition() expects the opposite vector convention; negating
-      -- the currently observed look preserves the car's current heading.
-      local preserveDirection=vec3(-lookX,0,-lookZ)
-      local posOK,posResult=pcall(physics.setCarPosition,carIndex,
-        correctedPosition,preserveDirection)
-      positionNudged=posOK and posResult~=false
-      if not positionNudged and H and H.log and not p.hybridPositionErrorLogged then
-        p.hybridPositionErrorLogged=true
-        H.log("RACE_HYBRID_POSITION_NUDGE_FAILED id=%d ok=%s result=%s",
-          carIndex,tostring(posOK),tostring(posResult))
-      end
-    end
-  end
-
-  local velOK,velResult=pcall(physics.setCarVelocity,carIndex,assistedVelocity)
-  p.hybridVelocityOK=velOK and velResult~=false
-  p.hybridPositionNudged=positionNudged
-  p.hybridHeadingError=lookX*tx+lookZ*tz
-  p.hybridLongitudinalAssist=longitudinalAssist
-  p.hybridLateralAssist=lateralAssist
-  p.hybridLateralError=lateralError
-  p.hybridSpeed=speed
-  p.hybridPositionX=safeNumber(car.position and car.position.x)
-  p.hybridPositionZ=safeNumber(car.position and car.position.z)
-  if not p.hybridVelocityOK and H and H.log and not p.hybridVelocityErrorLogged then
-    p.hybridVelocityErrorLogged=true
-    H.log("RACE_HYBRID_VELOCITY_ASSIST_FAILED id=%d ok=%s result=%s",
-      carIndex,tostring(velOK),tostring(velResult))
-  end
-  return p.hybridVelocityOK
 end
 
 local function newPersonality(carIndex, car)
@@ -2813,9 +2831,9 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost and not p.forcePathFallback then p.gas=0; p.brake=1 end
 
-  -- Hybrid tow: normal AC drivetrain and steering do the driving; CSP adds
-  -- bounded velocity and rare lateral-position corrections toward the AI line.
-  p.hybridTowApplied=applyHybridLineAssist(carIndex,p,car,dt,targetSpeed)
+  -- Publish the same racing-line target to one 333 Hz CSP physics controller.
+  -- It applies only the residual physical force not already produced by engine/tyres.
+  p.raceRailTargetPublished=publishRaceRailTarget(carIndex,p,car)
 
   if p.forcePathValid and not p.forcePathFallback then
     p.forcePathLastValid=true
@@ -2839,17 +2857,26 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
-  p.hybridTowLogT=safeNumber(p.hybridTowLogT)+math.max(0,dt)
-  if p.hybridTowLogT>=1.0 then
-    p.hybridTowLogT=0
+  p.railTowLogT=safeNumber(p.railTowLogT)+math.max(0,dt)
+  if p.railTowLogT>=1.0 then
+    p.railTowLogT=0
+    local shared=state and state.raceRailShared
+    local slot=shared and shared.cars and shared.cars[carIndex]
     if H and H.log then
-      H.log("RACE_HYBRID_TOW_STATUS id=%d path=%d applied=%d headingDot=%.3f headingFixed=%d velOK=%d posNudge=%d lineError=%.2f longAssist=%.2f sideAssist=%.2f speed=%.2f target=%.2f steer=%.3f gas=%.2f brake=%.2f",
-        carIndex,p.forcePathValid and 1 or 0,p.hybridTowApplied and 1 or 0,
-        safeNumber(p.hybridHeadingError),p.hybridHeadingCorrected and 1 or 0,
-        p.hybridVelocityOK and 1 or 0,p.hybridPositionNudged and 1 or 0,
-        safeNumber(p.hybridLateralError),safeNumber(p.hybridLongitudinalAssist),
-        safeNumber(p.hybridLateralAssist),speed,safeNumber(targetSpeed),
-        safeNumber(steer),safeNumber(p.gas),safeNumber(p.brake))
+      H.log("RACE_SMOOTH_RAIL_STATUS id=%d active=%d path=%d workerStarted=%d ready=%d allowed=%d error=%d heartbeat=%d calls=%d processed=%d applied=%d headingDot=%.3f lineLat=%.3f extLong=%.2f extSide=%.2f measuredLong=%.2f measuredSide=%.2f speed=%.2f target=%.2f steer=%.3f gas=%.2f brake=%.2f",
+        carIndex,slot and slot.active and 1 or 0,p.forcePathValid and 1 or 0,
+        raceRailWorkerStarted and 1 or 0,
+        shared and shared.workerReady and 1 or 0,
+        shared and shared.workerAllowed and 1 or 0,
+        math.floor(safeNumber(shared and shared.workerErrorCode)),
+        math.floor(safeNumber(shared and shared.heartbeat)),
+        math.floor(safeNumber(shared and shared.workerForceCalls)),
+        math.floor(safeNumber(shared and shared.workerCarsProcessed)),
+        slot and slot.workerApplied and 1 or 0,
+        safeNumber(p.raceRailHeadingDot),safeNumber(slot and slot.lateralError),
+        safeNumber(slot and slot.externalLongAccel),safeNumber(slot and slot.externalSideAccel),
+        safeNumber(slot and slot.measuredLongAccel),safeNumber(slot and slot.measuredSideAccel),
+        speed,safeNumber(p.targetSpeed),steer,safeNumber(p.gas),safeNumber(p.brake))
     end
   end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
@@ -3004,12 +3031,15 @@ end
 
 function Driver.releaseCar(index)
   if index<0 then return end
+  local shared=state and state.raceRailShared
+  if shared and index<RACE_RAIL_MAX_CARS and shared.cars[index] then
+    shared.cars[index].active=false
+    if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+  end
   local p=state and state.p and state.p[index]
   if not p then return end
   if not p.raceGripApplied then return end
   if physics and type(physics.setExtraAIGrip)=="function" then
-    -- Restore normal user-car grip when the player slot leaves AI autopilot;
-    -- NPC opponents retain CSP's default 120% AI grip after release.
     local resetValue=index==0 and 1.0 or RACE_PACE.AI_GRIP_RESET
     local ok,err=pcall(physics.setExtraAIGrip,index,resetValue)
     if not ok and H and H.log then
@@ -3021,6 +3051,14 @@ end
 
 function Driver.releaseAll()
   if not state or not state.p then return end
+  local shared=state.raceRailShared
+  if shared then
+    for index=0,math.min(RACE_RAIL_MAX_CARS-1,
+        math.max(0,math.floor(safeNumber(shared.count))-1)) do
+      if shared.cars[index] then shared.cars[index].active=false end
+    end
+    if ac.memoryBarrier then pcall(ac.memoryBarrier) end
+  end
   for index in pairs(state.p) do Driver.releaseCar(index) end
 end
 
