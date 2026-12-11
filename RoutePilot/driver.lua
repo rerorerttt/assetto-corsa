@@ -743,8 +743,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
         (safeNumber(p.emergencyUntil)>0 and 0.45 or 1.0))
   end
-  -- In OPEN running the optimizer uses the complete road width.
-  -- Only explicit PASS/RETURN/YIELD reservations constrain the path.
+  -- In steady running, optimize within the assigned logical lane. During a
+  -- reserved lane change, use the full recorded corridor for the transition.
 
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local v=math.max(0,speed)
@@ -758,8 +758,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
+  -- The assigned lane centre is the optimizer's preferred offset; its
+  -- candidate paths remain inside that lane and cannot cross lane reservations.
   local preferredOffset=base
   local function planningBoundsAtSample(sample)
     local left,right=routeBoundsAtSample(sample)
