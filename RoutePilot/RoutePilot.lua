@@ -1977,7 +1977,7 @@ local function getMapTrackAnalysis()
     local geometry=MapRouteGeometry.build(state.nodes,state.loopRoute,8)
     local analysis=nil
     if geometry then
-      local intervals=clamp(math.floor((geometry.total or 0)/8.0+0.5),80,1800)
+      local intervals=clamp(math.floor((geometry.total or 0)/5.0+0.5),80,2400)
       analysis=MapTrackAnalysis.build(geometry,MapRouteGeometry.sample,intervals)
     end
     mapSectionCache={nodes=state.nodes,count=count,loopRoute=state.loopRoute,analysis=analysis}
@@ -2095,7 +2095,7 @@ local function drawMapInRect(q0,q1)
       end
     end
   end
-  -- Colored map-only section overlay from the 2.4 classifier.
+  -- Colored map overlay from the shared Race performance section model.
   -- This is deliberately separate from Driver: it never changes car control.
   if state.selectedMode=="Race" and not state.driftMode and not state.armageddonMode then
     local analysis=getMapTrackAnalysis()
