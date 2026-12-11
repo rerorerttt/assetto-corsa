@@ -717,6 +717,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- The coordinator supplies a discrete lane centre for every managed car.
   -- The trajectory planner smooths the transition but does not choose lanes.
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
+  if p.coordinatorOffset == nil then
+    base = mid + clamp(safeNumber(p.learningOffsetBias), -0.75, 0.75)
+  end
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
@@ -1988,10 +1991,15 @@ function Driver.update(carIndex, car, dt)
   -- Learning observes the completed physical sample and updates only RoutePilot's
   -- bounded per-section speed recommendation. It never writes to car files.
   if state.learning and state.learning.observe and p.routeProgress ~= nil then
-    local okLearn, learnedScale = pcall(state.learning.observe, state.learning,
-      carIndex, car, p, dt, state.learningTrackTag, p.routeProgress)
+    local leftBound, rightBound = H.boundsAt(p.segIdx)
+    local okLearn, learnedScale, learnedOffset = pcall(state.learning.observe,
+      state.learning, carIndex, car, p, dt, state.learningTrackTag,
+      p.routeProgress, leftBound, rightBound)
     if okLearn and type(learnedScale) == "number" then
       p.learningSpeedScale = clamp(learnedScale, 0.78, 1.025)
+      if type(learnedOffset) == "number" then
+        p.learningOffsetBias = clamp(learnedOffset, -0.75, 0.75)
+      end
     end
   end
 
