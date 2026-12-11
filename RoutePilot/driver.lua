@@ -185,6 +185,7 @@ function Driver.setup(cfg, st, helpers)
     else
       H.log("VEHICLE_LEARNING_MODULE_READY version_api=1")
     end
+    H.log("TRAFFIC_MODE SINGLE_RACING_LINE lane_coordination=OFF passing=OFF emergency_escape=OFF collision_control=SPEED_ONLY")
     H.log("RACE_PACE_PROFILE ai_grip=%.2f base_lat=%.2f curve_util=%.2f planner_grip=%.2f tc_start=%.2f tc_full=%.2f tc_cut=%.2f tc_recovery=%.2f corner_cut=%.2f",
       RACE_PACE.AI_GRIP_MULTIPLIER,
       math.max(safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),RACE_PACE.INITIAL_LATERAL_ACCEL),
