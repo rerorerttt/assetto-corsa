@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.25 Full-width racing line (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.26 Full-width racing line (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
