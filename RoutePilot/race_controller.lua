@@ -35,6 +35,7 @@ local function applyContext(context)
     runtime.loopRoute ~= (context.loopRoute == true)
   runtime.nodes = nodes
   runtime.loopRoute = context.loopRoute == true
+  runtime.boundsRecorded = context.boundsRecorded == true
   runtime.followGap = safe(context.followGap, runtime.followGap)
   runtime.logsEnabled = context.logsEnabled == true
   runtime.steeringDiagnostics = context.steeringDiagnostics == true
