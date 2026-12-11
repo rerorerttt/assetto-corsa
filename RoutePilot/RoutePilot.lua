@@ -283,6 +283,9 @@ end
 local function getBoundsFilePath()
   return string.gsub(getLineFilePath(),"%.txt$","_bounds.txt")
 end
+local function getTrackSectionsPath()
+  return string.gsub(getLineFilePath(),"line_","sections_")
+end
 local function serializeNodes(nodes, limit)
   local out={}
   for i=1,math.min(#nodes,limit or #nodes) do
@@ -1173,6 +1176,21 @@ local function ensureDriver()
     getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
     teleportHome=teleportHomeRace, log=writeLog,
     racePerfLog=writeRacePerfLog,
+    loadTrackAnalysis=function(signature)
+      if not (io and io.load) then return nil end
+      local ok,raw=pcall(io.load,getTrackSectionsPath(),"")
+      if ok and type(raw)=="string" and string.find(raw,signature,1,true) then
+        return raw
+      end
+      return nil
+    end,
+    saveTrackAnalysis=function(raw)
+      if not (io and io.save) then return false end
+      local ok,result=pcall(io.save,getTrackSectionsPath(),raw,true)
+      if not ok then return false end
+      local readOK,readBack=pcall(io.load,getTrackSectionsPath(),nil)
+      return readOK and readBack==raw
+    end,
   }
   if not RaceController.isReady() then
     local ok,reason=RaceController.start(CFG,raceContext(),helpers)
@@ -2100,6 +2118,37 @@ local function drawMapInRect(q0,q1)
       local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
       if segVisible(prev.x,prev.y,first.x,first.y) then
         ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
+      end
+    end
+  end
+  -- Race section overlay: purple = straight/gentle, cyan = connected tight
+  -- corner, blue = braking approach. Draw one continuous sampled route, not
+  -- separate short fragments per recorded node.
+  if not state.driftMode and RaceController and
+      type(RaceController.getTrackAnalysis)=="function" then
+    local analysis=RaceController.getTrackAnalysis()
+    local points=analysis and analysis.points
+    if points and #points>=2 then
+      local prev=nil
+      local colors={
+        STRAIGHT=rgbm(0.66,0.22,0.95,1.0),
+        CORNER=rgbm(0.0,0.82,1.0,1.0),
+        BRAKE=rgbm(0.10,0.28,1.0,1.0)
+      }
+      for i=1,#points do
+        local p=points[i]
+        local current=vec2(mx+(p.x-cx)*scale,my+(p.z-cz)*scale)
+        if prev and segVisible(prev.pos.x,prev.pos.y,current.x,current.y) then
+          ui.drawLine(prev.pos,current,colors[prev.kind] or colors.STRAIGHT,5)
+        end
+        prev={pos=current,kind=p.kind}
+      end
+      if analysis.loop and prev then
+        local p=points[1]
+        local first=vec2(mx+(p.x-cx)*scale,my+(p.z-cz)*scale)
+        if segVisible(prev.pos.x,prev.pos.y,first.x,first.y) then
+          ui.drawLine(prev.pos,first,colors[prev.kind] or colors.STRAIGHT,5)
+        end
       end
     end
   end
