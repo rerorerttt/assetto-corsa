@@ -1,0 +1,86 @@
+name: Temporary physics SDK extraction
+
+on:
+  push:
+    branches:
+      - inspect-internal-zip-2026-12-11
+    paths:
+      - '.github/workflows/inspect-physics-sdk.yml'
+      - 'internal.zip'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Inspect physics SDK and official CSP examples
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import zipfile, re
+          z = zipfile.ZipFile("internal.zip")
+          terms = re.compile(r"addForce|startPhysicsWorker|getBodyTransform|getPointVelocity|setCarPosition|setCarVelocity|physics\.allowed|force\s+in\s+newton|force\s+vector|impulse", re.I)
+          targets = [
+              "internal/lua-apps/CspDebug/CarDebugWorker.lua",
+              "internal/lua-apps/CspDebug/CspDebug.lua",
+          ]
+          for name in targets:
+              print(f"\\n=== OFFICIAL EXAMPLE: {name} ===")
+              try:
+                  content = z.read(name).decode("utf-8-sig")
+              except Exception as e:
+                  print(f"READ_ERROR: {e}")
+                  continue
+              lines = content.splitlines()
+              hits = set()
+              for i, line in enumerate(lines):
+                  if terms.search(line):
+                      hits.update(range(max(0, i-7), min(len(lines), i+9)))
+              if not hits:
+                  print("NO API MATCHES")
+              last = -2
+              for i in sorted(hits):
+                  if i != last + 1:
+                      print("---")
+                  print(f"{i+1}: {lines[i]}")
+                  last = i
+
+          print("\\n=== SDK MATCHES ===")
+          count = 0
+          for info in z.infolist():
+              name = info.filename
+              if not name.startswith("internal/lua-sdk/") or info.is_dir():
+                  continue
+              if not name.endswith((".lua", ".md")):
+                  continue
+              try:
+                  lines = z.read(info).decode("utf-8-sig").splitlines()
+              except Exception:
+                  continue
+              hits = []
+              for i, line in enumerate(lines):
+                  if terms.search(line):
+                      hits.append(i)
+              if not hits:
+                  continue
+              count += len(hits)
+              print(f"\\n--- {name}: {len(hits)} matches ---")
+              shown = set()
+              for i in hits:
+                  for j in range(max(0, i-5), min(len(lines), i+7)):
+                      shown.add(j)
+              last = -2
+              for i in sorted(shown):
+                  if i != last + 1:
+                      print("...")
+                  print(f"{i+1}: {lines[i]}")
+                  last = i
+          print(f"\\nSDK_MATCH_COUNT={count}")
+          PY
