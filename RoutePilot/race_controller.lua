@@ -53,6 +53,7 @@ function Race.start(config, context, helpers)
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
+  runtime.rescueWatch = {}
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   applyContext(context)
@@ -89,6 +90,7 @@ function Race.resetCars()
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
+  runtime.rescueWatch = {}
 end
 
 function Race.onTeleport(index, segment, parameter, cooldown)
@@ -110,6 +112,7 @@ function Race.stop(releaseCar)
   runtime.p = {}
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
+  runtime.rescueWatch = {}
   runtime.routeGeometry = nil
   runtime.routeLength = nil
   initialized = false
@@ -124,6 +127,7 @@ function Race.releaseAll(releaseCar)
   end
   runtime.p = {}
   runtime.playerTelemetry = nil
+  runtime.rescueWatch = {}
 end
 
 local function updateRescue(index, car, dt, teleportHome, helpers)
@@ -230,6 +234,14 @@ function Race.updateAll(sim, dt, helpers)
         if not ok then
           log(helpers, "RACE_CONTROL_ERROR id=%d err=%s", index, tostring(err))
           if Driver.releaseCar then pcall(Driver.releaseCar, index) end
+          local controlOK, controls = pcall(ac.overrideCarControls, index)
+          if controlOK and controls then
+            controls.combineAxis = false
+            controls.steer = 0
+            controls.gas = 0
+            controls.brake = 1
+            controls.handbrake = 0
+          end
           if helpers.releaseCar then pcall(helpers.releaseCar, index) end
         end
       end
