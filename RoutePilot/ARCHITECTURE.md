@@ -15,7 +15,7 @@
 2. App alone selects the active mode. Exactly one controller is dispatched to write car controls in a frame.
 3. Controllers do not receive a write-through proxy to App state. Race has its own mutable runtime table; recorded track arrays are App-owned inputs.
 4. App may pass explicit service callbacks at controller setup, but modes do not invoke another mode's controller API.
-5. Race recovery remains inside Race. Drift has its own forward recovery policy and calls only the neutral `core/vehicle_recovery.lua` placement primitive. Armageddon retains its own recovery state machines.
+5. Race spawn and recovery helpers are invoked only from the Race dispatch path. Drift has its own forward recovery policy and calls only the neutral `core/vehicle_recovery.lua` placement primitive; it cannot call Race spawn/recovery. Armageddon retains its own recovery state machines.
 6. Track data remains in `Tracks/`; images and GIFs remain in `Images/` relative to the unchanged app directory.
 7. CSP module search paths are registered by the entrypoint through `package.add(dir)`, as documented in the bundled Lua SDK.
 

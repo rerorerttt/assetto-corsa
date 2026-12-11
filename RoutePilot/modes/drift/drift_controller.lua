@@ -3,6 +3,7 @@
 -- Driver module remains unchanged and is resumed by the main dispatcher.
 local Drift = {}
 local Geometry = require("route_geometry")
+local Recovery = require("vehicle_recovery")
 
 local activeRoute = nil
 local cars = {}
@@ -296,10 +297,8 @@ local function makeCarState()
   }
 end
 
--- Re-anchor Drift Mode after a shared open-route wrap or recovery teleport.
--- The main Driver state is separate; without this seed, Drift.updateAll()
--- keeps projecting against the car's pre-teleport progress and loses the route.
-function Drift.seedCarProgress(index, segment, parameter)
+-- Re-anchor Drift's own progress after a Drift-owned recovery teleport.
+local function seedCarProgress(index, segment, parameter)
   if not activeRoute then return false end
   local progress = Geometry.distanceAt(activeRoute, segment, parameter)
   if progress == nil then return false end
@@ -412,7 +411,49 @@ local function signedRouteGap(fromS, toS)
   return gap
 end
 
-local function updateCar(index, car, sim, frameProjections, dt, log, recover)
+
+local function recoverForward(index, car, p, sim, log, reason)
+  if not activeRoute or not car then return false end
+  local base = type(p.progress) == "number" and p.progress or nil
+  if base == nil and p.progressSeg then
+    base = Geometry.distanceAt(activeRoute, p.progressSeg, p.progressT)
+  end
+  if base == nil then
+    local mx, mz = movementDirection(car)
+    local projection = Geometry.project(activeRoute, car.position, nil,
+      {x=mx, z=mz}, math.max(0.0, safe(car.speedMs)), 0.0, false)
+    base = projection and projection.s or 0.0
+  end
+  for distance = 20.0, 320.0, 10.0 do
+    local targetDistance = base + distance
+    if not activeRoute.loop and targetDistance + 3.0 > activeRoute.total then break end
+    local sample = Geometry.sample(activeRoute, targetDistance)
+    local nextSample = Geometry.sample(activeRoute, targetDistance + 3.0)
+    if sample and nextSample then
+      local restored, failure = Recovery.teleportAI(index, sample, nextSample, 8.0, sim)
+      if restored then
+        seedCarProgress(index, sample.seg, sample.t)
+        if log then
+          log("DRIFT_RECOVERY_FORWARD id=%d reason=%s distance=%.1f progress=%.1f success=true",
+            index, tostring(reason or "stuck"), distance, sample.s)
+        end
+        return true
+      end
+      if failure == "NO_TELEPORT_API" or failure == "NO_SIM" then
+        if log then log("DRIFT_RECOVERY_FAILED id=%d reason=%s detail=%s",
+          index, tostring(reason or "stuck"), tostring(failure)) end
+        return false
+      end
+    end
+  end
+  if log then
+    log("DRIFT_RECOVERY_FAILED id=%d reason=%s detail=NO_CLEAR_FORWARD_POINT",
+      index, tostring(reason or "stuck"))
+  end
+  return false
+end
+
+local function updateCar(index, car, sim, frameProjections, dt, log)
   local p = cars[index]
   if not p then
     p = {
@@ -503,16 +544,10 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       controls.brake = 0.0
       controls.handbrake = 0.0
     end
-    if p.lostTimer >= 10.0 and recover then
-      if log then log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f recovery=attempt", index, p.lostTimer) end
-      local restoredOK, restored = pcall(recover, index, car, p.progressSeg, p.progressT)
-      if restoredOK and restored then
-        p.progress = nil
-        p.lostTimer = 0.0
-        p.stuckTimer = 0.0
-        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
-        return
-      end
+    if p.lostTimer >= 10.0 then
+      if log then log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f recovery=attempt",
+        index, p.lostTimer) end
+      if recoverForward(index, car, p, sim, log, "projection_lost") then return end
       p.lostTimer = 9.0
     end
     return
@@ -520,20 +555,12 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
 
   if projection.distance > 4.0 then
     p.lostTimer = p.lostTimer + dt
-    if p.lostTimer >= 10.0 and recover then
+    if p.lostTimer >= 10.0 then
       if log then
         log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f distance=%.2f lateral=%.2f recovery=attempt",
           index, p.lostTimer, projection.distance, projection.lateral)
       end
-      local restoredOK, restored = pcall(recover, index, car,
-        p.progressSeg, p.progressT)
-      if restoredOK and restored then
-        p.progress = nil
-        p.lostTimer = 0.0
-        p.stuckTimer = 0.0
-        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
-        return
-      end
+      if recoverForward(index, car, p, sim, log, "off_route") then return end
       p.lostTimer = 9.0
     end
     if log and not p.offRouteLogged then
@@ -1044,17 +1071,12 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   else
     p.stuckTimer = 0.0
   end
-  if p.stuckTimer >= 10.0 and recover then
+  if p.stuckTimer >= 10.0 then
     if log then
       log("DRIFT_STUCK_TIMEOUT id=%d seconds=%.1f speed=%.2f gas=%.2f recovery=attempt",
         index, p.stuckTimer, speed, gas)
     end
-    local restoredOK, restored = pcall(recover, index, car,
-      p.progressSeg, p.progressT)
-    if restoredOK and restored then
-      p.progress = nil
-      p.lostTimer = 0.0
-      p.stuckTimer = 0.0
+    if recoverForward(index, car, p, sim, log, "stuck") then
       if log then log("DRIFT_STUCK_RECOVERY id=%d success=true", index) end
       return
     end
@@ -1080,7 +1102,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   end
 end
 
-function Drift.updateAll(sim, dt, log, recover)
+function Drift.updateAll(sim, dt, log)
   if not activeRoute or not sim then return end
   local frameDt = math.max(0.0, safe(dt))
   modeElapsed = modeElapsed + frameDt
@@ -1125,7 +1147,7 @@ function Drift.updateAll(sim, dt, log, recover)
 
   for _, entry in ipairs(aiCars) do
     local ok, err = pcall(updateCar, entry.index, entry.car, sim,
-      frameProjections, frameDt, log, recover)
+      frameProjections, frameDt, log)
     if not ok then
       if log then log("DRIFT_DRIVER_ERROR id=%d err=%s",
         entry.index, tostring(err)) end
