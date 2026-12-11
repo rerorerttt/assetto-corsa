@@ -239,17 +239,16 @@ function script.update(dt)
   end
 
   if ac.memoryBarrier then pcall(ac.memoryBarrier) end
-  local allowed = false
-  if type(physics) == "table" and
+  local apiAvailable = type(physics) == "table" and
       type(physics.addForce) == "function" and
-      type(physics.allowed) == "function" then
+      type(physics.allowed) == "function"
+  local allowed = false
+  if apiAvailable then
     local allowedOK, allowedResult = pcall(physics.allowed)
     allowed = allowedOK and allowedResult == true
-  else
-    shared.workerErrorCode = 5
   end
   shared.workerAllowed = allowed
-  shared.workerErrorCode = allowed and 0 or 1
+  shared.workerErrorCode = not apiAvailable and 5 or (allowed and 0 or 1)
   shared.workerForceCalls = 0
   shared.workerCarsProcessed = 0
   if not allowed then
