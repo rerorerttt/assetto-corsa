@@ -15,6 +15,7 @@
 local Driver = {}
 local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
+local TrackAnalysis = require("map_track_analysis")
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -280,15 +281,20 @@ local function planTargetSpeed(p,speed)
     -- the car is deliberately leaving the reference line.
     -- Braking must use the same optimized path that steering follows.
     local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
-    if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
-      local curveSpeed=math.sqrt(lateralLimit/curvature)
+    if curvature>1e-7 then
+      local lateralLimit=clamp(
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+      local curveSpeed=TrackAnalysis.cornerSpeed(curvature,lateralLimit,0.90)
+      -- Preserve a reaction margin and reduce longitudinal braking authority
+      -- when current lateral load already consumes part of the tyre grip.
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
-      local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
-        2*brakeAccel*brakingDistanceAvailable)
+      local availableBrake=TrackAnalysis.availableBraking(
+        brakeAccel,currentSpeed,curvature,lateralLimit)
+      local safeSpeed=TrackAnalysis.brakingSpeed(
+        curveSpeed,brakingDistanceAvailable,availableBrake)
       if safeSpeed<target then target=safeSpeed end
     end
-    distance=distance+5.0
+    distance=distance+3.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
   return math.max(0,target)
