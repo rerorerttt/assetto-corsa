@@ -1,4 +1,4 @@
--- RoutePilot/driver.lua — v0.9.30 Group corridor stability (CSP 0.3.2-preview2)
+-- RoutePilot/driver.lua — v0.9.31 Unified trajectory control (CSP 0.3.2-preview2)
 -- FUNDAMENTAL RETHINK:
 --  * The user trace showed ZERO CAR_INIT lines: the main script never adopted
 --    the cars (spawn gate blocked driving forever), so the cars drove on the
@@ -237,35 +237,21 @@ local function readVehicleDynamics(car, p, dt)
   end
   p.previousSpeed = speed
   p.previousFx, p.previousFz = fx, fz
-  local gripYawRate=p.vehicleDynamicsValid and safeNumber(p.measuredYawRate) or p.yawRate
-  p.lateralAccel = math.abs(gripYawRate * speed)
-  -- Learn usable cornering grip from actual vehicle response. Increase the
-  -- limit only while the car is stable; reduce it when slip indicates loss.
-  local gripCeiling=CFG.MAX_LATERAL_ACCEL_LIMIT or 50.0
+  p.lateralAccel=math.abs((p.vehicleDynamicsValid and
+    safeNumber(p.measuredYawRate) or p.yawRate)*speed)
+  -- Learn only from sustained low-slip cornering. ndSlip is not used as an
+  -- assumed percentage of grip; its scale is not a calibrated control input.
+  local gripCeiling=math.min(CFG.MAX_LATERAL_ACCEL_LIMIT or 20.0,20.0)
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,gripCeiling)
-  local frontUtil=math.max(0,safeNumber(p.frontNdSlip))
-  local rearUtil=math.max(0,safeNumber(p.rearNdSlip))
-  local tireUtil=math.max(frontUtil,rearUtil)
-  p.gripSlipUtilization=tireUtil
-  local hasTireSlipData=p.vehicleDynamicsValid and (frontUtil>0.02 or rearUtil>0.02)
-  if speed>12.0 and hasTireSlipData and p.lateralAccel>3.0 then
-    -- CSP ndSlip is the tyre's normalized combined-slip measure. Learn from
-    -- the actual loaded axles instead of body sideslip, which can stay above
-    -- 4.6 degrees even when the tyres are still below their peak.
-    if tireUtil>1.12 then
-      grip=lerp(grip,clamp(p.lateralAccel*0.94,7.5,gripCeiling),0.12)
-    elseif tireUtil>=0.88 then
-      grip=lerp(grip,clamp(p.lateralAccel*1.02,7.5,gripCeiling),0.06)
-    elseif p.lateralAccel>grip*0.65 then
-      grip=lerp(grip,clamp(p.lateralAccel*1.12,grip,gripCeiling),0.025)
-    end
-  elseif speed>12.0 and p.lateralAccel>3.0 then
-    -- Fallback for cars without valid wheel-physics telemetry.
-    if math.abs(p.slipAngle)<0.08 and safeNumber(p.wheelSlip)<0.20 and
-        p.lateralAccel>grip*0.70 then
-      grip=lerp(grip,clamp(p.lateralAccel*1.12,grip,gripCeiling),0.015)
-    elseif math.abs(p.slipAngle)>0.15 or safeNumber(p.wheelSlip)>0.30 then
-      grip=lerp(grip,clamp(p.lateralAccel*0.95,7.5,grip),0.08)
+  local bodySlip=math.abs(safeNumber(p.slipAngle))
+  local wheelSlip=math.max(0,safeNumber(p.wheelSlip))
+  local rearSlip=math.abs(safeNumber(p.rearTireSlipDeg))
+  if speed>12.0 and p.lateralAccel>3.0 then
+    if bodySlip<0.10 and wheelSlip<0.20 and rearSlip<5.0 and
+        p.lateralAccel>grip*0.68 then
+      grip=lerp(grip,clamp(p.lateralAccel*1.06,grip,gripCeiling),0.012)
+    elseif bodySlip>0.15 or wheelSlip>0.30 or rearSlip>8.0 then
+      grip=lerp(grip,clamp(p.lateralAccel*0.88,7.5,grip),0.06)
     end
   end
   p.lateralAccelLimit=grip
@@ -299,11 +285,7 @@ local function planTargetSpeed(p,speed)
   -- uses the full road width to reduce that curvature.
   local curvatureGate=math.max(CFG.CURVE_MIN,0.012)
   local lateralLimit=clamp(
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,CFG.MAX_LATERAL_ACCEL_LIMIT or 50.0)
-  if p.groupTrafficActive then
-    lateralLimit=math.min(lateralLimit,
-      safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))
-  end
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local currentCorner=false
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -628,33 +610,9 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.yawStabilitySteer=yawStabilitySteer
   p.yawRateTarget=yawTarget
   p.yawRateFeedbackError=yawError
-  if p.emergencyEscape and p.emergencyTargetOffset~=nil then
-    local escapeTarget=clamp(p.emergencyTargetOffset,
-      corridorMin or safeMin,corridorMax or safeMax)
-    p.emergencyTargetOffset=escapeTarget
-    local escapeError=escapeTarget-projection.lateral
-    local escapeDirection=escapeError>=0 and 1 or -1
-    local towardSpeed=lateralVelocity*escapeDirection
-    if math.abs(escapeError)<=0.45 then
-      p.emergencyEscape=false
-      p.emergencyTargetOffset=nil
-      p.emergencyObstacleIndex=nil
-      p.emergencySteerFullLock=false
-      p.emergencyUntil=0
-      p.racingPlan=nil
-      p.racingPlanTimer=0
-    else
-      -- Continuous lateral position/velocity controller. The previous
-      -- 1.0 m/s hard switch alternated between full lock and normal steering
-      -- whenever lateral speed crossed the threshold, causing steering kicks.
-      -- Proportional position demand plus velocity damping gives one smooth,
-      -- progressively reducing steering command throughout the escape.
-      rawSteer=clamp(escapeError*0.55-lateralVelocity*0.18,-0.85,0.85)
-      p.emergencySteerFullLock=false
-    end
-  else
-    p.emergencySteerFullLock=false
-  end
+  -- Emergency and ordinary manoeuvres share the same optimized trajectory.
+  -- No direct lateral-position steering override is permitted here.
+  p.emergencySteerFullLock=false
   p.rawSteer=rawSteer
   p.deadbandActive=deadbandActive
   return clamp(rawSteer,-CFG.STEER_LIMIT,CFG.STEER_LIMIT)
@@ -669,8 +627,7 @@ local function filterSteering(p, target, dt)
   if emergencyActive then
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
-  local maxChange=CFG.STEER_RATE*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
+  local maxChange=CFG.STEER_RATE*dt
   local requestedChange=p.steerFiltered-p.steer
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
@@ -778,14 +735,6 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     p.racingPlanTargetOffset=nil
     return
   end
-  if p.emergencyEscape then
-    p.racingPlan=nil
-    p.racingPlanBlocked=false
-    p.racingPlanTrafficBlocked=false
-    p.racingPlanBlockedDistance=nil
-    p.racingPlanTargetOffset=nil
-    return
-  end
   if not state.routeGeometry or p.routeProgress==nil then
     p.racingPlan=nil
     p.racingPlanBlocked=false
@@ -802,33 +751,27 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  -- Coordinator lane centres are reservations, not the default racing line.
-  -- Open running searches the complete safe road width; only active traffic
-  -- manoeuvres remain constrained to their explicitly reserved lane.
-  -- In a multi-car run every managed car must follow its coordinator-owned
-  -- corridor. The open-width optimizer is allowed only in solo running;
-  -- otherwise independently optimized paths can cross despite distinct
-  -- lane assignments and the coordinator would be reserving the wrong path.
-  local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    p.coordinatorReturn==true or p.coordinatorFromLane~=nil or
-    (p.groupTrafficActive==true and p.coordinatedLane~=nil)
-  local mode=reserved and "RESERVED" or "OPEN_FULL_WIDTH"
-  local fixedOffset=reserved and base or nil
-  local fixedTransitionDistance=22.0
-  local sameTarget=(p.racingPlanTargetOffset==nil and fixedOffset==nil) or
-    (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05)
+  -- All cars use the same full-width optimizer. Traffic only provides a
+  -- temporary target corridor while an approved manoeuvre is active.
+  local emergencyTarget=p.emergencyEscape and p.emergencyTargetOffset or nil
+  local maneuverTarget=emergencyTarget or
+    ((p.passTargetIndex~=nil or p.yieldingFor~=nil or
+      p.coordinatorReturn==true or p.coordinatorFromLane~=nil) and base or nil)
+  local mode=maneuverTarget~=nil and "MANEUVER" or "OPEN_FULL_WIDTH"
+  local corridorCenter=maneuverTarget
+  local corridorTransitionDistance=22.0
+  local sameTarget=(p.racingPlanTargetOffset==nil and corridorCenter==nil) or
+    (p.racingPlanTargetOffset~=nil and corridorCenter~=nil and
+      math.abs(p.racingPlanTargetOffset-corridorCenter)<0.05)
   if p.racingPlanTimer>0 and p.racingPlanMode==mode and sameTarget then
     return
   end
-  if fixedOffset~=nil then
-    local lateralDelta=math.abs(fixedOffset-safeNumber(p.latOff,base))
+  if corridorCenter~=nil then
+    local lateralDelta=math.abs(corridorCenter-safeNumber(p.latOff,base))
     local lateralLimit=clamp(
-      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,12.0)
-    fixedTransitionDistance=math.max(
-      safeNumber(p.emergencyUntil)>0 and 4.0 or 22.0,
-      math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit)*
-        (safeNumber(p.emergencyUntil)>0 and 0.45 or 1.0))
+      safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,16.0)
+    corridorTransitionDistance=math.max(22.0,
+      math.max(0,speed)*math.sqrt(6.0*lateralDelta/lateralLimit))
   end
   -- In OPEN running the optimizer uses the complete road width.
   -- Only explicit PASS/RETURN/YIELD reservations constrain the path.
@@ -847,16 +790,19 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local nextPlan
   -- In open running, road centre is only a tie-breaker. The optimizer may
   -- use either side of the complete body-safe corridor to straighten bends.
-  local preferredOffset=reserved and base or mid
-  local optimizerGrip=safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
-  if p.groupTrafficActive then
-    optimizerGrip=math.min(optimizerGrip,
-      safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))
-  end
+  local preferredOffset=corridorCenter~=nil and corridorCenter or mid
+  local optimizerGrip=clamp(
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local carWidth=math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.x,2.0))
+  local corridorHalfWidth=clamp(
+    safeNumber(p.coordinatorCorridorHalfWidth,
+      math.max(0.25,(safeNumber(p.coordinatorSlotWidth,3.5)-carWidth-0.35)*0.5)),
+    0.25,1.1)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
-    previousPlan,previousAdvance,fixedTransitionDistance,optimizerGrip)
+    safeNumber(p.latOff,base),preferredOffset,corridorCenter,horizon,7.5,
+    previousPlan,previousAdvance,corridorTransitionDistance,optimizerGrip,
+    corridorHalfWidth)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -914,7 +860,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
       safeNumber(p.racingPlan and p.racingPlan.curvature[2]),horizon)
   end
   p.racingPlanMode=mode
-  p.racingPlanTargetOffset=fixedOffset
+  p.racingPlanTargetOffset=corridorCenter
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
   p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
@@ -973,21 +919,11 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
   p.trafficLeaderIndex=leaderIndex or -1
   p.trafficGap=gap or -1
   p.trafficLeaderSpeed=leaderSpeed or 0
-  if p.emergencyEscape then
-    p.trafficAction="EMERGENCY_ESCAPE"
-    p.trafficReason="physical_lateral_clearance"
-    p.trafficPriority=1100000
-    -- FOLLOW braking against the obstacle being escaped would prevent any
-    -- lateral movement. Keep a controlled crawl, unless another oncoming
-    -- conflict has explicitly ordered this car to stop.
-    local escapeSpeed=clamp(math.max(0,safeNumber(gap,8.0))*0.55,2.5,5.0)
-    if p.coordinatorConflictSpeed~=nil then
-      escapeSpeed=math.min(escapeSpeed,p.coordinatorConflictSpeed)
-      p.trafficAction="CONFLICT_BRAKE"
-      p.trafficReason="head_on_yield"
-    end
-    p.trafficBrakeRequired=escapeSpeed<baseTargetSpeed-1.0
-    return escapeSpeed
+  if p.emergencyEscape and leaderIndex==p.emergencyObstacleIndex then
+    gap=nil
+    leaderSpeed=nil
+    leaderIndex=nil
+    leaderLateral=nil
   end
   if p.passTargetIndex~=nil then
     p.trafficAction="PASSING"
@@ -1112,8 +1048,7 @@ local function coordinatorLaneFree(owner,targetLane,records,window)
         local lateralDelta=math.abs(center-
           safeNumber(owner.p.latOff,owner.p.coordinatorOffset or center))
         local lateralLimit=clamp(
-          math.min(safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
-            safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))*0.65,4.0,12.0)
+          safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,16.0)
         local transitionDistance=math.max(22.0,
           owner.speed*math.sqrt(6.0*lateralDelta/lateralLimit))
         -- The lane reservation must cover the complete physical lane
@@ -1164,8 +1099,7 @@ local function coordinatorEmergencyLaneFree(owner,targetLane,records)
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local lateralDelta=math.abs(center-safeNumber(owner.p.latOff,center))
   local lateralAccel=clamp(
-    math.min(safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
-      safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))*0.45,2.0,8.0)
+    safeNumber(owner.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.45,2.0,12.0)
   local transitionTime=clamp(math.sqrt(2.0*math.max(0.15,lateralDelta)/lateralAccel),
     0.65,2.5)
   for _,other in ipairs(records) do
@@ -1374,6 +1308,18 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           p.coordinatorFromLane=nil
         end
         local lanes=coordinatorLaneGeometry(p.segIdx,car)
+        p.coordinatorSlotWidth=lanes.slotWidth
+        local carWidth=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.x,2.0))
+        p.coordinatorCorridorHalfWidth=clamp(
+          (safeNumber(lanes.slotWidth,3.5)-carWidth-0.35)*0.5,0.25,1.1)
+        if p.emergencyEscape and p.emergencyTargetOffset~=nil and
+            math.abs((lateral or p.latOff or 0)-p.emergencyTargetOffset)<0.45 then
+          p.emergencyEscape=false
+          p.emergencyTargetOffset=nil
+          p.emergencyObstacleIndex=nil
+          p.emergencyUntil=0
+          p.racingPlanTimer=0
+        end
         if p.coordinatedLane~=nil then
           p.coordinatedLane=clamp(p.coordinatedLane,1,lanes.count)
           p.homeLane=clamp(p.homeLane or p.coordinatedLane,1,lanes.count)
@@ -1420,26 +1366,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     end
   end
   if #records==0 then return end
-  -- The group safety envelope is enabled only when at least two managed
-  -- vehicles have a valid route projection. It is not applied to solo mode.
-  local managedCount=0
-  for _,rec in ipairs(records) do
-    if rec.managed then managedCount=managedCount+1 end
-  end
-  local groupTrafficActive=managedCount>1
-  for _,rec in ipairs(records) do
-    if rec.managed then
-      rec.p.groupTrafficActive=groupTrafficActive
-      if groupTrafficActive then
-        local groupGrip=safeNumber(rec.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
-        rec.p.groupLateralAccelLimit=math.min(groupGrip,
-          safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))
-      else
-        rec.p.groupLateralAccelLimit=nil
-      end
-    end
-  end
-  -- Clear the per-frame coordinator safety cap before resolving this frame.
+  -- Clear the per-frame coordinator safety cap before resolving this frame.  -- Clear the per-frame coordinator safety cap before resolving this frame.
   for _,rec in ipairs(records) do
     if rec.managed then rec.p.coordinatorConflictSpeed=nil end
   end
@@ -1519,8 +1446,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local slotWidth=math.max(2.8,safeNumber(follower.lanes.slotWidth,3.5))
         local function transitionTime(rec)
           local limit=clamp(
-            math.min(safeNumber(rec.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
-              safeNumber(CFG.GROUP_MAX_LATERAL_ACCEL,12.0))*0.65,4.0,12.0)
+            safeNumber(rec.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*0.65,4.0,16.0)
           local distance=math.max(22.0,rec.speed*math.sqrt(6.0*slotWidth/limit))
           return distance/math.max(8.0,rec.speed)
         end
@@ -1790,9 +1716,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         else
           p.emergencyBlockedT=safeNumber(p.emergencyBlockedT)+math.max(0,dt or 0)
           p.emergencyRescueReady=p.emergencyBlockedT>=10.0
-          p.coordinatorConflictSpeed=0.0
-          p.trafficAction="EMERGENCY_WAIT"
-          p.trafficReason="all_lanes_occupied"
+          p.coordinatorConflictSpeed=safeFollowingSpeed(
+            nearestGap,nearestSpeed or 0,p.brakeAccelEstimate)
+          p.trafficAction="FOLLOW"
+          p.trafficReason="NO_PASSING_CORRIDOR_FOLLOW"
           if not p.emergencyWaitLogged then
             p.emergencyWaitLogged=true
             H.log("TRAFFIC_EMERGENCY_NO_LANE id=%d obstacle=%d gap=%.2f",
@@ -1903,18 +1830,15 @@ local function calculateThrottle(p, speed, targetSpeed, dt, allowServiceBrake)
   -- retaining a stale reduced scale only wastes acceleration after grip returns.
   p.tractionScale=desiredScale
 
-  -- Lateral grip is handled by the speed planner and the tyre-slip learner.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,CFG.MAX_LATERAL_ACCEL_LIMIT or 50.0)
+  -- Share the available tyre-force budget between cornering and acceleration.
+  -- This is a smooth torque envelope inside the common speed/steering system.
+  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,1)
-  -- Lateral acceleration is not itself a reason to cut engine torque:
-  -- the tyre model already enforces the combined grip limit, while the
-  -- measured longitudinal wheelspin controller below catches actual spin.
-  -- Keep lateralUse for telemetry, but never multiply throttle by it.
-  local cornerScale=1.0
+    math.max(0.1,lateralLimit),0,0.98)
+  local cornerScale=math.sqrt(math.max(0.04,1.0-lateralUse*lateralUse))
   local rearSlip=math.abs(safeNumber(p.rearTireSlipDeg))
-  local rearSlipRisk=clamp((rearSlip-6.0)/10.0,0,1)
-  local rearStabilityScale=1.0
+  local rearSlipRisk=clamp((rearSlip-3.5)/8.5,0,1)
+  local rearStabilityScale=1.0-0.55*rearSlipRisk
   p.cornerScale=cornerScale
   p.rearStabilityScale=rearStabilityScale
   p.rearSlipRisk=rearSlipRisk
