@@ -169,7 +169,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
       local previousLeader=own.p.trafficPlannedLeaderIndex
       local previousGap=safe(own.p.trafficPlannedLeaderGap,math.huge)
       if previousCount~=#obstacles or
-          (nearest and (previousLeader~=nearest.index or nearest.gap<previousGap-math.max(2.5,own.speed*0.08))) then
+          (nearest and (previousLeader~=nearest.index or nearest.gap<previousGap-math.max(0.75,own.speed*0.025))) then
         own.p.trafficPathClear=false
         own.p.racingPlanTimer=0
       end
