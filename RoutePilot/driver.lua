@@ -1933,7 +1933,8 @@ function Driver.update(carIndex, car, dt)
   end
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
-  local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  local targetSpeed = (not RaceTraffic or state.trafficPrepareFailed or
+    p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end
