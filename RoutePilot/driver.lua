@@ -66,7 +66,7 @@ function Driver.setup(cfg, st, helpers)
     local appDir = ""
     if ac.getFolder and ac.FolderID then appDir = ac.getFolder(ac.FolderID.ACApps) or "" end
     local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v6.dat") or
-      "learning_global_v5.dat"
+      "learning_global_v6.dat"
     Learning.setup(path, st.activeTrackTag or "track", H.log)
   end
 end
