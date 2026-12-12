@@ -586,9 +586,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     yawFeedbackCurvature=clamp(
       yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
   end
-  local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
-  local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
-  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
+  -- The learner changes only a bounded per-car steering authority scale.
+  -- It is updated in 15-second batches, never in the per-frame hot path.
+  local learnedSteerScale=Learning and
+    Learning.steeringScale(p.learningCarId) or 1.0
+  local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
+  local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
+  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
+  p.learningSteerScale=learnedSteerScale
   local rawSteer=pursuitSteer+boundaryCurvatureSteer+
     yawStabilitySteer+boundarySteer
 
