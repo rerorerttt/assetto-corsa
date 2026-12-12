@@ -779,10 +779,14 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- Open racing optimizes the full verified road corridor; explicit traffic
   -- reservations remain hard constraints during passing and yielding.
   local preferredOffset=base
+  local plannerGrip=Learning and Learning.limit(state.activeTrackTag or "track",
+    p.learningCarId,p.routeProgress,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),p) or
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
-    previousPlan,previousAdvance,fixedTransitionDistance,p.lateralAccelLimit)
+    previousPlan,previousAdvance,fixedTransitionDistance,plannerGrip)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
