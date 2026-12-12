@@ -1449,7 +1449,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local baseOffset=preferred and safeNumber(preferred.offset,p.latOff) or safeNumber(p.latOff)
   local previousPlan=p.racingPlanMode=="UNIFIED_TRAFFIC" and p.racingPlan or nil
   local previousAdvance=previousPlan and p.racingPlanStartProgress and math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
-  local trafficContext={obstacles=obstacles,ownSpeed=math.max(4.0,speed),
+  local trafficContext={obstacles=obstacles,
+    ownSpeed=math.max(4.0,math.abs(safeNumber(p.trafficAlongSpeed,speed))),
     halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5),
     halfLength=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5),
     sideBias=p.trafficSideBias or 1}
