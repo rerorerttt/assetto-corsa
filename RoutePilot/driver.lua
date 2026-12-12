@@ -1442,7 +1442,10 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     return
   end
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-math.max(0,dt))
-  if p.racingPlanTimer>0 and p.racingPlanMode=="UNIFIED_TRAFFIC" and p.racingPlan~=nil then return end
+  if p.racingPlanTimer>0 and p.racingPlan~=nil and
+      ((p.racingPlanMode=="UNIFIED_TRAFFIC" and p.trafficPathClear) or
+       (p.racingPlanMode=="OPEN_FULL_TRACK" and not p.trafficPathClear and
+        p.lastTrafficPlanFailure~=nil)) then return end
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.0,20.0)
   local horizon=clamp(math.max(75.0,speed*2.0,speed*speed/(2.0*brakeAccel)+speed*0.8+30.0),75.0,145.0)
   local preferred=RacingLine.sample(fullTrackPlan,p.routeProgress)
