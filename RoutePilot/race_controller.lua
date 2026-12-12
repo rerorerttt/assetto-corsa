@@ -167,8 +167,9 @@ function Race.updateRescueWatchdog(index, car, dt, teleportHome, log)
   local gas = safeNumber(car.gas)
   local speed = math.abs(safeNumber(car.speedMs))
   local carState = runtime.p[index]
-  local trafficWaiting = carState and
-    (safeNumber(carState.emergencyBlockedT)>0 or carState.trafficAction=="EMERGENCY_WAIT")
+  local trafficWaiting = carState and carState.trafficAction=="FOLLOW" and
+    safeNumber(carState.trafficGap,math.huge)<
+      math.max(12.0,speed*0.8)
   w.progressCheckT = safeNumber(w.progressCheckT) + dt
   if w.progressCheckT >= 1.0 then
     local px = car.position.x - safeNumber(w.progressPositionX,car.position.x)
