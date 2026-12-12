@@ -403,9 +403,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local bodyEnvelope=halfWidth+BOUND_MARGIN
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
-  -- Ordinary driving and the post-pass return target the racing corridor,
-  -- not the legacy left-lane slot. A discrete lane offset is active only
-  -- while a pass or an explicit yield reservation is in progress.
+  -- Open running falls back to the road corridor, not a dormant lane ID.
+  -- A discrete lane offset is active only during pass/yield/return or escape.
   local laneReserved=p.emergencyEscape or p.passTargetIndex~=nil or
     p.yieldingFor~=nil or p.coordinatorReturn==true
   p.baseLaneOffset=safeNumber(p.coordinatorOffset,
