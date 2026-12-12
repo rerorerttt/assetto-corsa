@@ -1730,8 +1730,10 @@ end
 local function readWheelSlip(car, p)
   -- CSP tractionType: 0=RWD, 1=FWD, 2/3=AWD. Only powered tyres can
   -- report engine wheelspin; non-driven tyre scrub must not cut engine torque.
-  -- StateWheel.slipRatio is the normalized slip signal. speedDifference is
-  -- a signed contact-speed difference and is retained for diagnostics only.
+  -- A single maximum is too sensitive to one unloaded/spinning wheel and can
+  -- choke the whole car even when the other driven tyre is still generating grip.
+  -- Use load-weighted driven-axle slip, retaining a small peak contribution so
+  -- genuine one-wheel spin is still detected. Keep per-wheel values in telemetry.
   local wheels=car and car.wheels
   local tractionType=car and car.tractionType
   local first,last
@@ -1742,27 +1744,39 @@ local function readWheelSlip(car, p)
   elseif tractionType==2 or tractionType==3 then
     first,last=0,3
   else
-    -- Unknown drivetrain: fail open rather than interpreting tyre scrub as
-    -- wheelspin and permanently choking a car with an unsupported layout.
     p.tractionType=-1
     p.wheelSlip=0
+    p.wheelSlipMax=0
     p.wheelSlipAvailable=false
     return 0
   end
-  local maxSlip=0
-  local found=false
-  if wheels then
-    for i=first,last do
-      local wheel=wheels[i]
-      if wheel and type(wheel.slipRatio)=="number" then
-        found=true
-        maxSlip=math.max(maxSlip,safeNumber(wheel.slipRatio))
+  local weightedSlip,totalLoad,sumSlip,count,maxSlip=0,0,0,0,0
+  for i=0,3 do
+    local wheel=wheels and wheels[i]
+    local slip=wheel and type(wheel.slipRatio)=="number" and
+      math.max(0,safeNumber(wheel.slipRatio)) or 0
+    local load=wheel and math.max(0,safeNumber(wheel.load)) or 0
+    p["driveSlip"..i]=slip
+    p["driveLoad"..i]=load
+    if i>=first and i<=last and wheel and type(wheel.slipRatio)=="number" then
+      count=count+1
+      sumSlip=sumSlip+slip
+      maxSlip=math.max(maxSlip,slip)
+      if load>0 then
+        weightedSlip=weightedSlip+slip*load
+        totalLoad=totalLoad+load
       end
     end
   end
+  local average=0
+  if count>0 then
+    average=totalLoad>1 and weightedSlip/totalLoad or sumSlip/count
+  end
   p.tractionType=tractionType
-  p.wheelSlipAvailable=found
-  p.wheelSlip=found and math.max(0,maxSlip) or 0
+  p.wheelSlipAvailable=count>0
+  p.wheelSlipAverage=average
+  p.wheelSlipMax=maxSlip
+  p.wheelSlip=average+math.min(math.max(0,maxSlip-average)*0.25,0.75)
   return p.wheelSlip
 end
 
@@ -1780,8 +1794,12 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- spread intervention across a wider slip range; still ease off under
   -- genuine sustained wheelspin instead of ignoring it.
   local slipStart=math.max(safeNumber(CFG.TC_SLIP_START,0.16),0.16)
-  local slipFull=math.max(safeNumber(CFG.TC_SLIP_FULL,0.65),0.65)
-  local maxTorqueCut=math.min(math.max(0,safeNumber(CFG.TC_MAX_CUT,0.50)),0.50)
+  -- Real wheelspin in the trace exceeded 4.0, while the previous 0.65 full-cut
+  -- threshold hit its 50% torque floor almost immediately. Spread intervention
+  -- over a wider physical slip range and allow a stronger cut only when the
+  -- driven tyres are genuinely spinning; restore torque promptly as grip returns.
+  local slipFull=math.max(safeNumber(CFG.TC_SLIP_FULL,1.0),1.0)
+  local maxTorqueCut=math.min(math.max(0,safeNumber(CFG.TC_MAX_CUT,0.70)),0.70)
   local slipAmount=clamp((slip-slipStart)/
     math.max(0.01,slipFull-slipStart),0,1)
   local desiredScale=1.0-slipAmount*maxTorqueCut
@@ -1790,7 +1808,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     p.tractionScale=desiredScale
   else
     p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
+      p.tractionScale+math.max(0,dt or 0)*math.max(CFG.TC_RECOVERY_RATE,2.5))
   end
 
   -- Leave grip reserve for cornering instead of applying full drive torque
@@ -2229,7 +2247,7 @@ function Driver.telemetryLine(i, car, p)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f TRACTION_TYPE=%d DRIVE_SLIP=[%.2f,%.2f,%.2f,%.2f] DRIVE_LOAD=[%.0f,%.0f,%.0f,%.0f] DRIVE_SLIP_AVG=%.2f DRIVE_SLIP_MAX=%.2f",
     i, car.position.x, car.position.y, car.position.z,
     safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
@@ -2261,7 +2279,12 @@ function Driver.telemetryLine(i, car, p)
     safeNumber(p.trafficLeaderSpeed),safeNumber(p.trafficPriority),
     safeNumber(p.trafficTargetOffset),tostring(p.trafficReason or "unknown"),mode,
     safeNumber(p.coordinatedLane,-1),safeNumber(p.coordinatorLaneCount,1),
-    safeNumber(p.offTrackT))
+    safeNumber(p.offTrackT),safeNumber(p.tractionType,-1),
+    safeNumber(p.driveSlip0),safeNumber(p.driveSlip1),
+    safeNumber(p.driveSlip2),safeNumber(p.driveSlip3),
+    safeNumber(p.driveLoad0),safeNumber(p.driveLoad1),
+    safeNumber(p.driveLoad2),safeNumber(p.driveLoad3),
+    safeNumber(p.wheelSlipAverage),safeNumber(p.wheelSlipMax))
 end
 
 return Driver
