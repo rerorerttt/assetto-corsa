@@ -75,7 +75,10 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         }
       else
         p.projectionLost = true
+        p.routeLocked = false
         p.trafficObstacles = {}
+        p.trafficNearest = nil
+        p.trafficPathClear = false
         p.trafficAction, p.trafficReason = "ROUTE_LOST", "route_projection_failed"
       end
     end
