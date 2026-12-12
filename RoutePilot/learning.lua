@@ -60,7 +60,7 @@ local function serialize()
   local out = { MAGIC }
   for i = 1, #keys do
     local r = records[keys[i]]
-    out[#out + 1] = string.format("%s|%.4f|%d|%d|%d|%.4f|%.4f|%.4f",
+    out[#out + 1] = string.format("%s|%.4f|%d|%d|%d|%.4f|%.4f|%.4f|%.4f|%d",
       keys[i], clamp(r.grip, MIN_GRIP, MAX_GRIP),
       math.max(0, math.floor(r.samples or 0)),
       math.max(0, math.floor(r.risks or 0)),
