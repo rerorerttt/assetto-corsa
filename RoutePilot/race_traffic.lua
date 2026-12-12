@@ -150,6 +150,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
     if not seen[index] then state.raceTrafficObserver[index]=nil end
   end
   state.raceTrafficRecords=records
+  local pairChecks=0
 
   for _,own in ipairs(records) do
     if own.managed and own.sample then
@@ -174,6 +175,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         safe(p.trafficOffsetCurrent)
       for _,other in ipairs(records) do
         if other.index~=own.index then
+          pairChecks=pairChecks+1
           local gap,lateral,otherSpeed=gapBetween(own,other,context)
           if gap and gap>=-2.0 and gap<=math.max(90.0,own.speed*3.0+20.0) and
               math.abs(lateral-ownPathOffset)<own.halfWidth+other.halfWidth+0.3 then
@@ -234,6 +236,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
       end
     end
   end
+  return #records,pairChecks
 end
 
 function Traffic.speedLimit(p, speed, targetSpeed, brakeAccel, followGap)
