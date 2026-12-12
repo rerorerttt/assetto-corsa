@@ -280,8 +280,18 @@ local function planTargetSpeed(p,speed)
     -- deliberately changing lanes to pass, yield, or return.
     local maneuvering=p.passTargetIndex~=nil or p.yieldingFor~=nil or
       p.coordinatorReturn==true or p.emergencyEscape==true
-    local curvature=math.abs(safeNumber(
-      maneuvering and planned and planned.k or roadSample.k))
+    -- A single noisy spline sample must not dictate the speed of the whole
+    -- field. Smooth signed road curvature over a 10 m window before deriving
+    -- lateral speed; this preserves real bends and S-bends while rejecting
+    -- isolated geometric spikes that previously capped open-lane cars.
+    local centerK=safeNumber(maneuvering and planned and planned.k or roadSample.k)
+    local before=Geometry.sample(route,p.routeProgress+distance-5.0)
+    local after=Geometry.sample(route,p.routeProgress+distance+5.0)
+    local beforeK=before and safeNumber(maneuvering and
+      (RacingLine.sample(p.racingPlan,math.max(0,planDistance-5.0)) or {}).k or before.k) or centerK
+    local afterK=after and safeNumber(maneuvering and
+      (RacingLine.sample(p.racingPlan,planDistance+5.0) or {}).k or after.k) or centerK
+    local curvature=math.abs((beforeK+2.0*centerK+afterK)*0.25)
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
       local curveSpeed=math.sqrt(lateralLimit/curvature)
@@ -1755,16 +1765,26 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- Retain the proven Race_0.01 traction response. Strong wheelspin must
   -- remove drive torque; a fixed 32% ceiling allowed sustained rear-wheel spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
-    math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
+  -- A car with no same-lane vehicle ahead is a pace-setter: let it accelerate
+  -- decisively instead of letting a brief wheel-speed spike hold it at crawl
+  -- speed. Keep a softer, fast-recovering slip guard; followers retain the
+  -- proven conservative Race_0.01 response.
+  local openLeader=p.trafficLeaderIndex==nil or p.trafficLeaderIndex<0
+  local slipStart=openLeader and 0.18 or CFG.TC_SLIP_START
+  local slipFull=openLeader and 0.62 or CFG.TC_SLIP_FULL
+  local maxCut=openLeader and 0.42 or CFG.TC_MAX_CUT
+  local recoveryRate=openLeader and 4.5 or CFG.TC_RECOVERY_RATE
+  local slipAmount=clamp((slip-slipStart)/
+    math.max(0.01,slipFull-slipStart),0,1)
+  local desiredScale=1.0-slipAmount*maxCut
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
   else
     p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
+      p.tractionScale+math.max(0,dt or 0)*recoveryRate)
   end
+  p.openLeader=openLeader
 
   -- Preserve the original combined-grip reserve so the rear axle is not
   -- asked for full drive torque while cornering at the tyre limit.
