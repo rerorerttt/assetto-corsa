@@ -1025,6 +1025,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.projectionLost=false; p.routeLocked=true
   p.routeProgress=projection.s; p.segIdx=projection.seg
   p.lineDist=projection.distance; p.latOff=projection.lateral
+  local trafficOffsetTarget=clamp(safeNumber(p.trafficOffsetTarget),-8.0,8.0)
+  local trafficOffsetCurrent=safeNumber(p.trafficOffsetCurrent)
+  local trafficOffsetStep=math.max(0,dt or 0)*4.0
+  trafficOffsetCurrent=trafficOffsetCurrent+clamp(
+    trafficOffsetTarget-trafficOffsetCurrent,-trafficOffsetStep,trafficOffsetStep)
+  p.trafficOffsetCurrent=trafficOffsetCurrent
 
   -- A fixed speed-only preview aims too far through tight linked bends:
   -- the car then sees a distant point beyond the corner and snaps its heading
@@ -1077,16 +1083,29 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local raceTarget=p.racingPlan and (p.racingPlanGlobal or targetPlanDistance<=p.racingPlan.horizon) and
     RacingLine.sample(p.racingPlan,targetPlanDistance) or nil
   if raceTarget then
-    p.raceOffsetRaw=raceTarget.offset
-    p.raceOffsetCurrent=currentRace and currentRace.offset or raceTarget.offset
+    local currentGeometry=Geometry.sample(route,projection.s+math.max(0,planAdvance))
+    local targetGeometry=Geometry.sample(route,projection.s+targetPlanDistance)
+    if currentRace and currentGeometry then
+      currentRace.x=currentRace.x-currentGeometry.tz*trafficOffsetCurrent
+      currentRace.z=currentRace.z+currentGeometry.tx*trafficOffsetCurrent
+    end
+    if raceTarget and targetGeometry then
+      raceTarget.x=raceTarget.x-targetGeometry.tz*trafficOffsetCurrent
+      raceTarget.z=raceTarget.z+targetGeometry.tx*trafficOffsetCurrent
+    end
+    p.raceOffsetRaw=raceTarget.offset+trafficOffsetCurrent
+    p.raceOffsetCurrent=(currentRace and currentRace.offset or raceTarget.offset)+trafficOffsetCurrent
   else
     local fallbackOffset=clamp(roadCenter,corridorMin or safeMin,corridorMax or safeMax)
     local maxStep=1.8*math.max(0,dt or 0)
     local previousOffset=p.raceOffsetCurrent or fallbackOffset
-    p.raceOffsetCurrent=previousOffset+clamp(fallbackOffset-previousOffset,-maxStep,maxStep)
+    p.raceOffsetCurrent=previousOffset+clamp(
+      fallbackOffset+trafficOffsetCurrent-previousOffset,-maxStep,maxStep)
   end
-  local targetX=raceTarget and raceTarget.x or (future.x-future.tz*p.raceOffsetCurrent)
-  local targetZ=raceTarget and raceTarget.z or (future.z+future.tx*p.raceOffsetCurrent)
+  local targetX=raceTarget and raceTarget.x or
+    (future.x-future.tz*p.raceOffsetCurrent)
+  local targetZ=raceTarget and raceTarget.z or
+    (future.z+future.tx*p.raceOffsetCurrent)
   local dx,dz=targetX-car.position.x,targetZ-car.position.z
   local targetDist=math.sqrt(dx*dx+dz*dz)
   p.steeringTargetX,p.steeringTargetZ=targetX,targetZ
@@ -1112,20 +1131,17 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local pathX,pathZ,pathTx,pathTz,pathCurvature
   if currentRace then
     pathX,pathZ=currentRace.x,currentRace.z
-    local tangentSample=RacingLine.sample(p.racingPlan,
-      math.max(0,planAdvance+2.0))
+    local tangentSample=Geometry.sample(route,projection.s+math.max(0,planAdvance)+2.0)
     if tangentSample then
-      pathTx,pathTz=normalize2(tangentSample.x-currentRace.x,
-        tangentSample.z-currentRace.z)
+      local tangentPlan=RacingLine.sample(p.racingPlan,math.max(0,planAdvance+2.0))
+      local tangentOffset=(tangentPlan and tangentPlan.offset or currentRace.offset)+
+        trafficOffsetCurrent
+      local tangentX=tangentSample.x-tangentSample.tz*tangentOffset
+      local tangentZ=tangentSample.z+tangentSample.tx*tangentOffset
+      pathTx,pathTz=normalize2(tangentX-pathX,tangentZ-pathZ)
     end
-    local before=RacingLine.sample(p.racingPlan,math.max(0,planAdvance-4.0))
-    local after=RacingLine.sample(p.racingPlan,planAdvance+4.0)
-    if before and after then
-      pathCurvature=(safeNumber(before.k)+2.0*safeNumber(currentRace.k)+
-        safeNumber(after.k))*0.25
-    else
-      pathCurvature=safeNumber(currentRace.k)
-    end
+    local baseK=safeNumber(currentRace.k)
+    pathCurvature=baseK/math.max(0.35,1.0-trafficOffsetCurrent*baseK)
   end
   if not pathTx or not pathTz or pathTx*pathTx+pathTz*pathTz<0.5 then
     pathX=current.x-current.tz*p.raceOffsetCurrent
