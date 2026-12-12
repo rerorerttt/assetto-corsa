@@ -2308,7 +2308,7 @@ function Driver.update(carIndex, car, dt)
     else
       p.accelerationZone=maxK<0.0012
     end
-    if p.accelerationZone then targetSpeed=200.0 end
+    if p.accelerationZone then targetSpeed=math.min(targetSpeed,200.0) end
     p.accelerationZoneMaxCurvature=maxK
     p.accelerationZoneMeanCurvature=meanK
   else
