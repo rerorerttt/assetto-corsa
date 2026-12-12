@@ -2152,12 +2152,13 @@ function Driver.telemetryLine(i,car,p)
   local bl,br=H.boundsAt(p.segIdx)
   local mode=p.player and " MODE=PLAYER" or (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f TARGET_SPEED=%.2f GAS=%.3f BRAKE=%.3f ROUTE=%.1f LAT=%.2f BOUNDS=[%.1f,%.1f] PATH_OFFSET=%.2f PATH_MODE=%s TRAFFIC=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f LEADER_SPEED=%.1f OBSTACLES=%d PATH_CLEAR=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f GRIP=%.2f BRAKE_ACC=%.2f OFFTRACK_T=%.1f%s",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f TARGET_SPEED=%.2f GAS=%.3f BRAKE=%.3f ROUTE=%.1f LAT=%.2f BOUNDS=[%.1f,%.1f] PATH_OFFSET=%.2f PATH_MODE=%s TRAFFIC=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f LEADER_SPEED=%.1f PASS_TARGET=%d PASS_OFFSET=%.2f PATH_CLEAR=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f GRIP=%.2f BRAKE_ACC=%.2f OFFTRACK_T=%.1f%s",
     i,car.position.x,car.position.y,car.position.z,safeNumber(car.speedMs),safeNumber(p.targetSpeed),
     safeNumber(p.gas),safeNumber(p.brake),safeNumber(p.routeProgress),safeNumber(p.latOff),
     bl,br,safeNumber(p.raceOffsetCurrent),tostring(p.racingPlanMode or "NONE"),
     tostring(p.trafficAction or "OPEN"),safeNumber(p.trafficLeaderIndex,-1),safeNumber(p.trafficGap,-1),
-    safeNumber(p.trafficLeaderSpeed),#(p.trafficObstacles or {}),p.trafficPathClear and 1 or 0,
+    safeNumber(p.trafficLeaderSpeed),safeNumber(p.trafficPassTarget,-1),
+     safeNumber(p.trafficOffsetCurrent),p.trafficPathClear and 1 or 0,
     safeNumber(p.wheelSlip),safeNumber(p.tractionScale,1),safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),safeNumber(p.offTrackT),mode)
 end
