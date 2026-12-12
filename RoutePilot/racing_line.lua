@@ -194,7 +194,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
       local d=(i-1)*step
-      for c=0,8 do
+      for c=0,6 do
         local value=lo+(hi-lo)*c/8
         addCandidate(list,value,lo,hi)
       end
