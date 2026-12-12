@@ -142,6 +142,8 @@ local function newPersonality(carIndex)
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     slipAngle = 0, lateralAccel = 0, yawRate = 0,
+    wheelSlipFiltered = 0, tractionScale = 1.0, gasApplied = 0,
+    groupLeader = false,
     previousFx = nil, previousFz = nil,
     lateralVelocityFiltered = 0,
     yawRateFiltered = 0,
@@ -278,8 +280,8 @@ local function planTargetSpeed(p,speed)
     -- rebuilding a line and those kinks must never make a leader cruise at
     -- 50 km/h on a straight. Use planned-path curvature only while a car is
     -- deliberately changing lanes to pass, yield, or return.
-    local maneuvering=p.passTargetIndex~=nil or p.yieldingFor~=nil or
-      p.coordinatorReturn==true or p.emergencyEscape==true
+    local maneuvering=p.groupLeader==true or p.passTargetIndex~=nil or
+      p.yieldingFor~=nil or p.coordinatorReturn==true or p.emergencyEscape==true
     -- A single noisy spline sample must not dictate the speed of the whole
     -- field. Smooth signed road curvature over a 10 m window before deriving
     -- lateral speed; this preserves real bends and S-bends while rejecting
@@ -425,7 +427,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.baseLaneOffset=safeNumber(p.coordinatorOffset,
     p.baseLaneOffset or roadCenter)
   p.laneOffset=p.baseLaneOffset
-  local laneTarget=p.laneOffset or roadCenter
+  local laneTarget=p.groupLeader and roadCenter or (p.laneOffset or roadCenter)
   local corridorMin,corridorMax=safeCorridorForPreview(
     route,projection.s,ahead,car,fx,fz)
   if corridorMin and corridorMax then
@@ -734,18 +736,35 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- The coordinator supplies a discrete lane centre for every managed car.
-  -- The trajectory planner smooths the transition but does not choose lanes.
+  -- The actual front-most car in the group owns the racing line. Followers
+  -- keep their coordinator lane so they can draft, follow or use a reserved
+  -- passing lane without crossing the leader's path unpredictably.
+  local groupLeader=true
+  for otherIndex,other in pairs(state.p) do
+    if otherIndex~=carIndex and other.routeProgress~=nil then
+      local gap=routeGap(p.routeProgress,other.routeProgress)
+      if gap>1.5 or (math.abs(gap)<=1.5 and otherIndex<carIndex) then
+        groupLeader=false
+        break
+      end
+    end
+  end
+  local raceLeader=groupLeader and p.passTargetIndex==nil and
+    p.yieldingFor==nil and p.coordinatorReturn~=true and
+    p.emergencyEscape~=true
+  p.groupLeader=raceLeader
+
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="LANE"
-  local fixedOffset=base
+  local mode=raceLeader and "RACE" or "LANE"
+  local fixedOffset=raceLeader and nil or base
   local fixedTransitionDistance=22.0
-  if p.racingPlanTimer>0 and p.racingPlanMode==mode and
-      p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
+  local sameTarget=(p.racingPlanTargetOffset==nil and fixedOffset==nil) or
+    (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
+      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05)
+  if p.racingPlanTimer>0 and p.racingPlanMode==mode and sameTarget then
     return
   end
   if fixedOffset~=nil then
@@ -772,9 +791,10 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
-  local preferredOffset=base
+  -- The leader optimizes over the complete safe road width. Followers remain
+  -- constrained to their coordinator lane; explicit passing reservations
+  -- still take priority over the racing-line mode.
+  local preferredOffset=raceLeader and mid or base
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
@@ -1742,8 +1762,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
 end
 
 local function readWheelSlip(car, p)
-  -- Documented CSP StateCar.wheels[0..3] fields. Positive longitudinal
-  -- slip is wheelspin; negative braking slip does not trigger torque cut.
+  -- slipRatio is the signed longitudinal slip signal: positive values mean
+  -- driven-wheel overspeed, while negative values are braking lockup. Do not
+  -- fold speedDifference into this value: it is an absolute speed delta and
+  -- was making ordinary wheel-speed mismatch look like permanent wheelspin.
   local maxSlip=0
   local wheels=car and car.wheels
   if wheels then
@@ -1751,60 +1773,72 @@ local function readWheelSlip(car, p)
       local wheel=wheels[i]
       if wheel then
         local ratio=safeNumber(wheel.slipRatio)
-        local speedDiff=safeNumber(wheel.speedDifference)
-        local normalizedDiff=speedDiff/math.max(3.0,safeNumber(car.speedMs))
-        maxSlip=math.max(maxSlip,ratio,normalizedDiff)
+        if ratio>maxSlip then maxSlip=ratio end
       end
     end
   end
-  p.wheelSlip=math.max(0,maxSlip)
+  p.wheelSlip=clamp(maxSlip,0,2.0)
   return p.wheelSlip
 end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
+  local frameDt=clamp(safeNumber(dt),0,0.10)
   local error=targetSpeed-speed
-  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
-  p.gasDemand=gas
+  local requestedGas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
+  p.gasDemand=requestedGas
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
 
-  -- Retain the proven Race_0.01 traction response. Strong wheelspin must
-  -- remove drive torque; a fixed 32% ceiling allowed sustained rear-wheel spin.
+  -- All cars use the same feedback controller. It reacts to positive
+  -- longitudinal wheel slip, cuts torque hard when the tyres spin, and only
+  -- restores it gradually after grip returns. A leader is not exempt from
+  -- traction: wheelspin that produces no forward acceleration is wasted time.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  -- A car with no same-lane vehicle ahead is a pace-setter: let it accelerate
-  -- decisively instead of letting a brief wheel-speed spike hold it at crawl
-  -- speed. Keep a softer, fast-recovering slip guard; followers retain the
-  -- proven conservative Race_0.01 response.
-  local openLeader=p.trafficLeaderIndex==nil or p.trafficLeaderIndex<0
-  local slipStart=openLeader and 0.18 or CFG.TC_SLIP_START
-  local slipFull=openLeader and 0.62 or CFG.TC_SLIP_FULL
-  local maxCut=openLeader and 0.42 or CFG.TC_MAX_CUT
-  local recoveryRate=openLeader and 4.5 or CFG.TC_RECOVERY_RATE
-  local slipAmount=clamp((slip-slipStart)/
-    math.max(0.01,slipFull-slipStart),0,1)
-  local desiredScale=1.0-slipAmount*maxCut
-  p.tractionScale=p.tractionScale or 1.0
-  if desiredScale<p.tractionScale then
-    p.tractionScale=desiredScale
+  local filtered=p.wheelSlipFiltered or slip
+  local filterAlpha=clamp(frameDt/(0.025+frameDt),0,1)
+  filtered=lerp(filtered,slip,filterAlpha)
+  p.wheelSlipFiltered=filtered
+  -- Use a portion of the raw signal as well, so a sudden wheelspin spike is
+  -- acted on immediately rather than waiting for the low-pass filter.
+  local controlSlip=math.max(filtered,slip*0.75)
+  local slipStart=0.10
+  local slipFull=0.32
+  local slipAmount=clamp((controlSlip-slipStart)/(slipFull-slipStart),0,1)
+  local desiredScale=1.0-slipAmount*0.92
+  local tractionScale=clamp(safeNumber(p.tractionScale,1.0),0.05,1.0)
+  if desiredScale<tractionScale then
+    local cutRate=controlSlip>0.45 and 18.0 or 10.0
+    tractionScale=math.max(desiredScale,tractionScale-cutRate*frameDt)
   else
-    p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*recoveryRate)
+    tractionScale=math.min(desiredScale,tractionScale+1.8*frameDt)
   end
-  p.openLeader=openLeader
+  p.tractionScale=tractionScale
+  p.openLeader=p.trafficLeaderIndex==nil or p.trafficLeaderIndex<0
 
-  -- Preserve the original combined-grip reserve so the rear axle is not
-  -- asked for full drive torque while cornering at the tyre limit.
+  -- Retain a modest combined-grip reserve in corners; longitudinal slip is
+  -- handled separately above and is never hidden by a lane/follower mode.
   local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
   p.cornerScale=cornerScale
-  gas=gas*p.tractionScale*cornerScale
-  p.gasAfterLimits=gas
 
-  -- No artificial launch throttle cap: an open-lane car must accelerate
-  -- immediately. Traction and cornering limits above remain authoritative.
+  local limitedGas=requestedGas*tractionScale*cornerScale
+  p.gasAfterLimits=limitedGas
+  -- Smooth torque delivery on every launch and after every grip recovery.
+  -- Release is deliberately faster than re-application when wheelspin rises.
+  local applied=clamp(safeNumber(p.gasApplied),0,1)
+  local riseRate=1.8
+  local fallRate=controlSlip>0.15 and 12.0 or 5.0
+  local maxChange=(limitedGas<applied and fallRate or riseRate)*frameDt
+  if limitedGas<applied then
+    applied=math.max(limitedGas,applied-maxChange)
+  else
+    applied=math.min(limitedGas,applied+maxChange)
+  end
+  p.gasApplied=applied
+
   if error>=0 then brake=0 end
-  p.gas=clamp(gas,0,CFG.MAX_GAS)
+  p.gas=clamp(applied,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
 
