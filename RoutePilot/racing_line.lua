@@ -47,7 +47,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
-  local margin = 0.22
+  -- Keep a real reserve from walls instead of optimizing on the legal edge.
+  local margin = 0.42
   local lateralGrip=clamp(safe(lateralAccelLimit,18.0),6.0,26.0)
   local step = math.max(4.0, spacing or 6.0)
   local length = math.min(180.0, math.max(45.0, horizon or 120.0))
@@ -241,8 +242,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       if bodyFitsAt(step*0.5,mid,hx,hz) and
          bodyFitsAt(step,pointB,hx,hz) then
         local clearance=math.min(off1-bounds[2][1],bounds[2][2]-off1)
-        local cost=(off1-off0)^2*0.02+
-          0.00008/math.max(0.12,clearance+0.12)+
+        local cost=(off1-off0)^2*0.08+
+          0.30/math.max(0.20,clearance+0.20)+
           stabilityCost(2,off1)
         firstLayer[#firstLayer+1]={a=1,b=j,cost=cost,prev=nil}
       end
@@ -282,10 +283,13 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
             math.sqrt(lateralGrip/math.max(math.abs(k),0.0008)),8.0,110.0)
           local segmentTime=segmentLength/estimatedCornerSpeed
           local extraLength=math.max(0,segmentLength-step)
+          -- Favor a continuous arc over station-to-station zigzags.
+          -- The old weights were tiny beside segmentTime*12, so the optimizer
+          -- could make abrupt lateral moves and then rely on steering to recover.
           local cost=node.cost+segmentTime*12.0+
-            second*second*0.055+
-            slope*slope*0.035+extraLength*0.08+
-            0.000015/math.max(0.12,clearance+0.12)+
+            second*second*2.4+
+            slope*slope*0.18+extraLength*0.08+
+            0.80/math.max(0.20,clearance+0.20)+
             stabilityCost(station+1,offC)
           local key=node.b*100+c
           local existing=bestByPair[key]
