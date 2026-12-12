@@ -753,11 +753,20 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
   local mode="LANE"
-  local fixedOffset=base
+  -- A learned line is allowed to use the verified road corridor during open
+  -- running. Explicit pass/yield/lane-change reservations remain fixed so
+  -- trajectory learning cannot override traffic coordination.
+  local reserved = p.passTargetIndex ~= nil or p.yieldingFor ~= nil or
+    safeNumber(p.coordinatorChangeT) > 0.02 or p.emergencyEscape == true or
+    safeNumber(p.overtakeSide) ~= 0
+  local fixedOffset = reserved and base or nil
+  local preferredOffset = Learning and Learning.offset and
+    Learning.offset(state.activeTrackTag or "track", p.learningCarId,
+      p.routeProgress, base) or base
   local fixedTransitionDistance=22.0
-  if p.racingPlanTimer>0 and p.racingPlanMode==mode and
-      p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
+  local targetChanged = (p.racingPlanTargetOffset == nil) ~= (fixedOffset == nil) or
+    (fixedOffset ~= nil and math.abs(p.racingPlanTargetOffset-fixedOffset)>0.05)
+  if p.racingPlanTimer>0 and p.racingPlanMode==mode and not targetChanged then
     return
   end
   if fixedOffset~=nil then
@@ -784,9 +793,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
-  local preferredOffset=base
+  -- In open running, the learned section offset is a soft preference.
+  -- During a reserved manoeuvre fixedOffset enforces the reserved lane.
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
