@@ -1,16 +1,16 @@
--- RoutePilot global adaptive driving model.
--- Learns section-specific cornering limits from real vehicle dynamics and
--- promotes faster settings only after a clean, measured section-time improvement.
+-- RoutePilot shared adaptive driving policy.
+-- V4 keeps V3 section memory, adds shared throttle-slip and yaw-response
+-- parameters, and imports the previous V3 file without overwriting it.
 local Learning = {}
 
-local MAGIC = "RP_ADAPTIVE_V3"
+local MAGIC, LEGACY_MAGIC = "RP_ADAPTIVE_V4", "RP_ADAPTIVE_V3"
 local MAX_RECORDS, SAMPLE_DISTANCE, SAVE_INTERVAL = 3000, 8.0, 25.0
 local MIN_GRIP, MAX_GRIP = 6.0, 17.0
 local records, recordOrder = {}, {}
 local recordCount, recordCursor = 0, 1
 local dirty, revision, savedRevision = false, 0, 0
 local saveTimer, saveBusy = 0.0, false
-local filePath, trackTag = nil, "track"
+local filePath, legacyPath, trackTag = nil, nil, "track"
 local log = function() end
 
 local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
@@ -27,6 +27,13 @@ local function markDirty()
   revision = revision + 1
   dirty = true
 end
+local function newRecord(seed)
+  return {
+    grip = clamp(seed or 12.0, MIN_GRIP, MAX_GRIP),
+    samples = 0, risks = 0, attempts = 0, bestTime = 0,
+    throttleSensitivity = 1.0, yawGain = 1.0
+  }
+end
 local function getRecord(key, seed)
   local r = records[key]
   if r then return r end
@@ -40,8 +47,7 @@ local function getRecord(key, seed)
     recordOrder[recordCount] = key
     if recordCount == MAX_RECORDS then recordCursor = 1 end
   end
-  r = { grip = clamp(seed or 12.0, MIN_GRIP, MAX_GRIP),
-    samples = 0, risks = 0, attempts = 0, bestTime = 0 }
+  r = newRecord(seed)
   records[key] = r
   markDirty()
   return r
@@ -53,37 +59,74 @@ local function serialize()
   local out = { MAGIC }
   for i = 1, #keys do
     local r = records[keys[i]]
-    out[#out + 1] = string.format("%s|%.4f|%d|%d|%d|%.4f",
+    out[#out + 1] = string.format("%s|%.4f|%d|%d|%d|%.4f|%.4f|%.4f",
       keys[i], clamp(r.grip, MIN_GRIP, MAX_GRIP),
       math.max(0, math.floor(r.samples or 0)),
       math.max(0, math.floor(r.risks or 0)),
       math.max(0, math.floor(r.attempts or 0)),
-      math.max(0, r.bestTime or 0))
+      math.max(0, r.bestTime or 0),
+      clamp(r.throttleSensitivity or 1.0, 0.80, 1.50),
+      clamp(r.yawGain or 1.0, 0.75, 1.30))
   end
   return table.concat(out, "\n")
 end
 
--- V3 keys themselves contain two separators:
--- track|25m_bucket|car_id|grip|samples|risks|attempts|best_time.
--- The old loader treated only the track name as the key and consequently
--- rejected every real V3 record. Parse all eight columns explicitly.
-local function parseRecord(line)
-  local track, bucket, car, grip, samples, risks, attempts, bestTime =
-    line:match("^([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
+local function parseRecord(line, isLegacy)
+  local track, bucket, car, grip, samples, risks, attempts, bestTime,
+    throttleSensitivity, yawGain
+  if isLegacy then
+    track, bucket, car, grip, samples, risks, attempts, bestTime =
+      line:match("^([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
+  else
+    track, bucket, car, grip, samples, risks, attempts, bestTime,
+      throttleSensitivity, yawGain =
+      line:match("^([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)$")
+  end
   if not track then return nil end
   grip, samples, risks = tonumber(grip), tonumber(samples), tonumber(risks)
   attempts, bestTime = tonumber(attempts), tonumber(bestTime)
+  throttleSensitivity, yawGain = tonumber(throttleSensitivity) or 1.0,
+    tonumber(yawGain) or 1.0
   if not finite(grip) or not samples or not risks or not attempts or
-      not finite(bestTime) then return nil end
+      not finite(bestTime) or not finite(throttleSensitivity) or not finite(yawGain) then
+    return nil
+  end
   local key = track .. "|" .. bucket .. "|" .. car
   if #key > 180 then return nil end
   return key, {
     grip = clamp(grip, MIN_GRIP, MAX_GRIP),
-    samples = math.max(0, samples),
-    risks = math.max(0, risks),
-    attempts = math.max(0, attempts),
-    bestTime = math.max(0, bestTime)
+    samples = math.max(0, samples), risks = math.max(0, risks),
+    attempts = math.max(0, attempts), bestTime = math.max(0, bestTime),
+    throttleSensitivity = clamp(throttleSensitivity, 0.80, 1.50),
+    yawGain = clamp(yawGain, 0.75, 1.30)
   }
+end
+
+local function loadFrom(path, expectedMagic, isLegacy)
+  if not path or not io or type(io.load) ~= "function" then return 0, 0 end
+  local ok, raw = pcall(io.load, path)
+  if not ok or type(raw) ~= "string" or raw == "" then return 0, 0 end
+  local header = raw:match("^([^\r\n]+)")
+  if header ~= expectedMagic then
+    log("LEARNING_STORE_VERSION_REJECTED path=%s header=%s",
+      tostring(path), tostring(header))
+    return 0, 0
+  end
+  local loaded, rejected = 0, 0
+  for line in raw:gmatch("[^\r\n]+") do
+    if line ~= expectedMagic then
+      local key, record = parseRecord(line, isLegacy)
+      if key and record and not records[key] and recordCount < MAX_RECORDS then
+        recordCount = recordCount + 1
+        recordOrder[recordCount] = key
+        records[key] = record
+        loaded = loaded + 1
+      else
+        rejected = rejected + 1
+      end
+    end
+  end
+  return loaded, rejected
 end
 
 local function load()
@@ -91,35 +134,20 @@ local function load()
     log("LEARNING_STORAGE_UNAVAILABLE")
     return
   end
-  local ok, raw = pcall(io.load, filePath)
-  if not ok or type(raw) ~= "string" or raw == "" then
-    log("LEARNING_STORE_EMPTY path=%s", tostring(filePath))
-    return
-  end
-  local header = raw:match("^([^\r\n]+)")
-  if header ~= MAGIC then
-    log("LEARNING_STORE_VERSION_REJECTED header=%s", tostring(header))
-    return
-  end
-  local loaded, rejected = 0, 0
-  for line in raw:gmatch("[^\r\n]+") do
-    if line ~= MAGIC then
-      local key, record = parseRecord(line)
-      if key and record and not records[key] and loaded < MAX_RECORDS then
-        loaded = loaded + 1
-        records[key] = record
-        recordOrder[loaded] = key
-      else
-        rejected = rejected + 1
-      end
+  local loaded, rejected = loadFrom(filePath, MAGIC, false)
+  local migrated = 0
+  if loaded == 0 and legacyPath then
+    migrated = select(1, loadFrom(legacyPath, LEGACY_MAGIC, true))
+    if migrated > 0 then
+      markDirty()
+      log("LEARNING_V3_MIGRATED records=%d", migrated)
     end
   end
-  recordCount = loaded
-  recordCursor = loaded >= MAX_RECORDS and 1 or loaded + 1
-  -- A successful load is a clean baseline; do not immediately rewrite the
-  -- user's existing file merely because it was read.
-  dirty, revision, savedRevision = false, 0, 0
-  log("LEARNING_STORE_LOADED records=%d rejected=%d", loaded, rejected)
+  recordCursor = recordCount >= MAX_RECORDS and 1 or recordCount + 1
+  dirty = migrated > 0
+  revision, savedRevision = dirty and 1 or 0, 0
+  log("LEARNING_STORE_LOADED records=%d migrated=%d rejected=%d",
+    loaded, migrated, rejected)
 end
 
 local function save()
@@ -146,6 +174,7 @@ end
 
 function Learning.setup(path, track, logger)
   filePath = path
+  legacyPath = path and path:gsub("learning_global_v4%.dat$", "learning_global_v3.dat") or nil
   trackTag = cleanKey(track or "track")
   log = type(logger) == "function" and logger or function() end
   load()
@@ -155,23 +184,37 @@ local function bucketAt(progress)
   return math.floor(math.max(0, progress or 0) / 25.0)
 end
 
+local function selectRecord(track, carId, bucket)
+  local shared = records[makeKey(track, bucket, "*")]
+  local specific = records[makeKey(track, bucket, carId or "unknown")]
+  return shared, specific, specific and specific.samples >= 3 and specific or shared
+end
+
 function Learning.limit(track, carId, progress, fallback)
   if not finite(progress) then return clamp(fallback or 12.0, MIN_GRIP, MAX_GRIP) end
-  local bucket = bucketAt(progress)
-  local shared = records[makeKey(track or trackTag, bucket, "*")]
-  local specific = records[makeKey(track or trackTag, bucket, carId or "unknown")]
-  local selected = specific and specific.samples >= 3 and specific or shared
-  if not selected then return clamp(fallback or 12.0, MIN_GRIP, MAX_GRIP) end
-  return clamp(selected.grip, MIN_GRIP, MAX_GRIP)
+  local _, _, selected = selectRecord(cleanKey(track or trackTag), carId, bucketAt(progress))
+  return selected and clamp(selected.grip, MIN_GRIP, MAX_GRIP) or
+    clamp(fallback or 12.0, MIN_GRIP, MAX_GRIP)
+end
+
+-- Returns bounded, normalized policy multipliers. Shared records are the
+-- cross-car prior; a car-specific policy is trusted only after 3 corner samples.
+function Learning.policy(track, carId, progress)
+  if not finite(progress) then
+    return { throttleSensitivity = 1.0, yawGain = 1.0 }
+  end
+  local _, _, selected = selectRecord(cleanKey(track or trackTag), carId, bucketAt(progress))
+  selected = selected or nil
+  return {
+    throttleSensitivity = selected and clamp(selected.throttleSensitivity, 0.80, 1.50) or 1.0,
+    yawGain = selected and clamp(selected.yawGain, 0.75, 1.30) or 1.0
+  }
 end
 
 local function finishSection(track, carId, bucket, p)
-  local distance = p.learningSectionDistance or 0
-  local elapsed = p.learningSectionTime or 0
+  local distance, elapsed = p.learningSectionDistance or 0, p.learningSectionTime or 0
   if p.learningSectionClean ~= true or p.learningSectionHadCorner ~= true or
-      distance < 20.0 or elapsed < 0.35 or elapsed > 20.0 then
-    return
-  end
+      distance < 20.0 or elapsed < 0.35 or elapsed > 20.0 then return end
   local trackKey = cleanKey(track or trackTag)
   local shared = getRecord(makeKey(trackKey, bucket, "*"), 12.0)
   local specific = getRecord(makeKey(trackKey, bucket, carId or "unknown"), shared.grip)
@@ -186,6 +229,12 @@ local function finishSection(track, carId, bucket, p)
     specific.bestTime = elapsed
     specific.grip = clamp(specific.grip + 0.12, MIN_GRIP, MAX_GRIP)
     shared.grip = clamp(shared.grip + 0.025, MIN_GRIP, MAX_GRIP)
+    -- Only a verified faster clean run relaxes the extra intervention. The
+    -- update is deliberately small and bounded to avoid oscillating policies.
+    specific.throttleSensitivity = clamp(specific.throttleSensitivity - 0.01, 0.80, 1.50)
+    shared.throttleSensitivity = clamp(shared.throttleSensitivity - 0.002, 0.80, 1.50)
+    specific.yawGain = clamp(specific.yawGain - 0.005, 0.75, 1.30)
+    shared.yawGain = clamp(shared.yawGain - 0.001, 0.75, 1.30)
     log("LEARNING_PROMOTION track=%s bucket=%d car=%s time=%.3f previous=%.3f grip=%.2f",
       trackKey, bucket, cleanKey(carId), elapsed, previous, specific.grip)
   end
@@ -206,14 +255,12 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   if p.learningSectionBucket == nil then
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
-    p.learningSectionClean = true
-    p.learningSectionHadCorner = false
+    p.learningSectionClean, p.learningSectionHadCorner = true, false
   elseif bucket ~= p.learningSectionBucket then
     finishSection(track, carId, p.learningSectionBucket, p)
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
-    p.learningSectionClean = true
-    p.learningSectionHadCorner = false
+    p.learningSectionClean, p.learningSectionHadCorner = true, false
   end
 
   local speed = math.max(0, finite(p.learningSpeed) and p.learningSpeed or 0)
@@ -233,16 +280,14 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   p.learningSampleCountdown = (p.learningSampleCountdown or 0) - delta
   if p.learningSampleCountdown > 0 then return end
   p.learningSampleCountdown = SAMPLE_DISTANCE
-  if math.abs(curvature) > 0.0008 and speed > 8.0 then
-    p.learningSectionHadCorner = true
-  else
-    return
-  end
+  if math.abs(curvature) <= 0.0008 or speed <= 8.0 then return end
+  p.learningSectionHadCorner = true
 
   local lateral = math.abs(finite(p.lateralAccel) and p.lateralAccel or 0)
   local slipAngle = math.abs(finite(p.slipAngle) and p.slipAngle or 0)
   local wheelSlip = math.max(0, finite(p.wheelSlip) and p.wheelSlip or 0)
-  local yawRate = math.abs(finite(p.yawRate) and p.yawRate or 0)
+  local yawRate = math.abs(finite(p.measuredYawRate) and p.measuredYawRate or
+    (finite(p.yawRate) and p.yawRate or 0))
   local trackKey = cleanKey(track or trackTag)
   local shared = getRecord(makeKey(trackKey, bucket, "*"), 12.0)
   local specific = getRecord(makeKey(trackKey, bucket, carId or "unknown"), shared.grip)
@@ -252,16 +297,23 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     local observed = lateral > 2.0 and lateral or math.min(shared.grip, specific.grip)
     local reduced = clamp(math.min(shared.grip, specific.grip, observed * 0.92),
       MIN_GRIP, MAX_GRIP)
-    shared.grip = math.min(shared.grip, reduced)
-    specific.grip = math.min(specific.grip, reduced)
-    shared.risks = shared.risks + 1
-    specific.risks = specific.risks + 1
+    shared.grip, specific.grip = math.min(shared.grip, reduced), math.min(specific.grip, reduced)
+    if wheelSlip > 0.34 then
+      specific.throttleSensitivity = clamp(specific.throttleSensitivity + 0.025, 0.80, 1.50)
+      shared.throttleSensitivity = clamp(math.max(shared.throttleSensitivity,
+        specific.throttleSensitivity), 0.80, 1.50)
+    end
+    if yawRate > 1.8 and lateral > 5.0 then
+      specific.yawGain = clamp(specific.yawGain + 0.015, 0.75, 1.30)
+      shared.yawGain = clamp(math.max(shared.yawGain, specific.yawGain), 0.75, 1.30)
+    end
+    shared.risks, specific.risks = shared.risks + 1, specific.risks + 1
     p.learningSectionClean = false
-    log("LEARNING_RISK track=%s bucket=%d car=%s slip=%.3f wheel=%.3f lat=%.2f grip=%.2f",
-      trackKey, bucket, cleanKey(carId), slipAngle, wheelSlip, lateral, specific.grip)
+    log("LEARNING_RISK track=%s bucket=%d car=%s slip=%.3f wheel=%.3f lat=%.2f throttle=%.2f yawGain=%.2f",
+      trackKey, bucket, cleanKey(carId), slipAngle, wheelSlip, lateral,
+      specific.throttleSensitivity, specific.yawGain)
   end
-  shared.samples = shared.samples + 1
-  specific.samples = specific.samples + 1
+  shared.samples, specific.samples = shared.samples + 1, specific.samples + 1
   markDirty()
 end
 
@@ -272,7 +324,5 @@ function Learning.update(dt)
     save()
   end
 end
-function Learning.flush()
-  save()
-end
+function Learning.flush() save() end
 return Learning
