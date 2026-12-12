@@ -1112,7 +1112,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.steeringTargetDistance=targetDist
   p.steeringTargetSource=raceTarget and "RACING_PLAN" or "ROUTE_SPLINE"
   p.steeringTargetPlanDistance=targetPlanDistance
-  p.steeringTargetOffset=raceTarget and raceTarget.offset or p.raceOffsetCurrent
+  p.steeringTargetOffset=raceTarget and
+    raceTarget.offset+trafficOffsetCurrent or p.raceOffsetCurrent
   if targetDist<0.5 then
     p.pursuitSteer=0; p.boundaryCurvatureSteer=0; p.rawSteer=0
     p.steeringAlpha=0
@@ -1212,7 +1213,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
 
   p.headingError=signedAngle(fx,fz,future.tx,future.tz)
   p.crossTrackError=p.raceOffsetCurrent-projection.lateral
-  p.pathCurvature=safeNumber(currentRace and currentRace.k or current.k)
+  p.pathCurvature=safeNumber(pathCurvature or currentRace and currentRace.k or current.k)
   p.steerCurvature=desiredCurvature
   p.projectionProgressDelta=projection.delta or 0
   p.boundaryError=boundaryError
