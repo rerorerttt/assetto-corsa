@@ -1480,12 +1480,11 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
         carIndex,#obstacles,tostring(planFailure or "UNKNOWN"),safeNumber(p.trafficBlockedDistance,-1))
     end
   end
-  p.racingPlanTimer=0.18
+  p.racingPlanTimer=clamp(6.0/math.max(1.0,speed),0.08,0.18)
 end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
   if RaceTraffic then targetSpeed=RaceTraffic.speedLimit(p,speed,targetSpeed,p.brakeAccelEstimate,state.followGap) end
-  p.trafficPriority=0
   return targetSpeed
 end
 function Driver.prepareTraffic(sim,driveOrder,dt)
@@ -2053,7 +2052,7 @@ function Driver.observePlayer(car, dt, steerInput)
   p.brake=clamp(safeNumber(car.brake),0,1)
   p.targetSpeed=-1 -- not applicable to a manually driven car
   p.raceOffsetCurrent=0
-  p.trafficPriority=0
+
   p.trafficAction="PLAYER"
   p.trafficReason="manual_control"
   p.trafficLeaderIndex=-1
