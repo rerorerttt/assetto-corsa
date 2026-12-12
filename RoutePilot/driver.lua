@@ -759,7 +759,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
   local mode=raceLeader and "RACE" or "LANE"
-  local fixedOffset=raceLeader and nil or base
+  local fixedOffset=base
+  if raceLeader then fixedOffset=nil end
   local fixedTransitionDistance=22.0
   local sameTarget=(p.racingPlanTargetOffset==nil and fixedOffset==nil) or
     (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
