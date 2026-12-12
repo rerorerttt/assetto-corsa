@@ -670,7 +670,14 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
         -- negative-gap allowance made a just-overtaken vehicle look like an
         -- obstacle ahead, so the passer braked to zero immediately after
         -- clearing it.
-        if gap and actualLateral and gap>0.0 and
+        -- Managed race-field cars are coordinated by prepareTraffic().
+        -- They must never become one another's FOLLOW speed limiter: the
+        -- trailing car should seek a passing lane, while the front car keeps
+        -- its own racing target speed. Keep unmanaged/player obstacles here.
+        local managedGroupPair=own.coordinatedLane~=nil and
+          otherState~=nil and otherState.coordinatedLane~=nil and
+          directionDot>=-0.45
+        if not managedGroupPair and gap and actualLateral and gap>0.0 and
            gap<math.max(110.0,detectionHorizon) and
            math.abs(actualLateral-laneOffset)<lateralSeparation and
            (not bestGap or gap<bestGap) then
@@ -1561,15 +1568,12 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
               end
             end
           end
-          if not moved and sameDirection and follower.managed then
-            -- A failed lane reservation is a mandatory braking decision,
-            -- not permission to continue at the previous target speed.
-            local safeSpeed=safeFollowingSpeed(distance,leader.speed,
-              follower.p.brakeAccelEstimate)
-            follower.p.coordinatorConflictSpeed=math.min(
-              safeNumber(follower.p.coordinatorConflictSpeed,math.huge),
-              safeSpeed)
-          end
+          -- A managed car must not be speed-capped by another managed
+          -- car merely because a passing slot is temporarily unavailable.
+          -- Keep retrying the lane reservation; ordinary FOLLOW braking is
+          -- also bypassed for managed pairs in carAheadInLane().
+          -- Physical emergency stops for external/oncoming obstacles remain.
+
           if not moved and math.abs(gap)<5.0 then
             H.log("TRAFFIC_CONFLICT_NO_SLOT follower=%d leader=%d gap=%.2f lane=%d",
               follower.index,leader.index,math.abs(gap),lane)
