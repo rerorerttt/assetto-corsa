@@ -43,9 +43,12 @@ local function serialize()
   table.sort(keys)
   for _, k in ipairs(keys) do
     local r = records[k]
-    out[#out + 1] = string.format("R|%s|%.4f|%d|%d|%d|%.4f",
-      k, clamp(r.grip, 7.5, 20.0), r.samples, r.risks,
-      r.attempts, math.max(0, r.bestTime or 0))
+    local track, bucket, car = k:match("^([^|]+)|(%d+)|([^|]+)$")
+    if track and bucket and car then
+      out[#out + 1] = string.format("R|%s|%s|%s|%.4f|%d|%d|%d|%.4f",
+        track, bucket, car, clamp(r.grip, 7.5, 20.0), r.samples, r.risks,
+        r.attempts, math.max(0, r.bestTime or 0))
+    end
   end
   return table.concat(out, "\n")
 end
@@ -69,9 +72,10 @@ local function load()
           tonumber(samples) or 0, tonumber(risks) or 0
       end
     elseif line:sub(1, 2) == "R|" then
-      local k, grip, samples, risks, attempts, bestTime =
-        line:match("^R|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
-      if k and #k <= 180 then
+      local track, bucket, car, grip, samples, risks, attempts, bestTime =
+        line:match("^R|([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
+      if track and bucket and car then
+        local k = keyFor(track, tonumber(bucket), car)
         records[k] = { grip = clamp(tonumber(grip) or 12.0, 7.5, 20.0),
           samples = tonumber(samples) or 0, risks = tonumber(risks) or 0,
           attempts = tonumber(attempts) or 0, bestTime = tonumber(bestTime) or 0 }
