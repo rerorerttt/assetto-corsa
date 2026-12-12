@@ -592,7 +592,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     Learning.steeringScale(p.learningCarId) or 1.0
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
-  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
+  -- Keep measured yaw damping independent from the learned path authority.
+  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
   p.learningSteerScale=learnedSteerScale
   local rawSteer=pursuitSteer+boundaryCurvatureSteer+
     yawStabilitySteer+boundarySteer
