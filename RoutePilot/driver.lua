@@ -1291,10 +1291,18 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             local error=math.abs(lanes.centers[n]-(lateral or 0))
             if error<best then best=error;lane=n end
           end
+          local routeSample=Geometry.sample(state.routeGeometry,progress)
+          local heading=car.look
+          local travelSign=1
+          if routeSample and heading then
+            local headingAlong=safeNumber(heading.x)*routeSample.tx+
+              safeNumber(heading.z)*routeSample.tz
+            if headingAlong< -0.45 then travelSign=-1 end
+          end
           records[#records+1]={index=index,car=car,
             p={routeProgress=progress,routeLocked=true,segIdx=seg or 1,
               latOff=lateral or 0,coordinatedLane=lane,
-              coordinatorTargetLane=lane},
+              coordinatorTargetLane=lane,routeTravelSign=travelSign},
             lanes=lanes,speed=math.max(0,safeNumber(car.speedMs)),
             accel=0,managed=false}
         end
