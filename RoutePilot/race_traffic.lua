@@ -28,7 +28,7 @@ local function recordFor(index, car, p, managed, progress, lateral, sample, sign
     index=index, car=car, p=p, managed=managed, progress=progress,
     lateral=safe(lateral), sample=sample, sign=sign,
     speed=math.max(0, safe(car.speedMs)),
-    alongSpeed=sample and dotVelocity(car, sample.tx, sample.tz) or 0,
+    alongSpeed=(sample and dotVelocity(car, sample.tx, sample.tz) or 0)*sign,
     halfWidth=hw, halfLength=hl
   }
 end
