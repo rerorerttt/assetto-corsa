@@ -582,7 +582,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- torque; never apply handbrake or a braking pulse to "fix" the spin.
   local absoluteSlip=math.abs(safeNumber(p.slipAngle))
   local absoluteYaw=math.abs(yawActual)
-  if speed>8.0 and (absoluteSlip>0.38 or
+  if speed>4.0 and (absoluteSlip>0.38 or
       (absoluteSlip>0.22 and absoluteYaw>1.8)) then
     p.spinRecoveryT=0.85
   else
@@ -1845,7 +1845,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     clamp(safeNumber(p.learningThrottleTrim,1.0),0.78,1.0)
 
   if safeNumber(p.spinRecoveryT)>0 then
-    gas=math.min(gas,0.18)
+    gas=0
     brake=0
   end
   if speed<5 then gas=math.min(gas,0.6) end
@@ -2152,7 +2152,8 @@ function Driver.update(carIndex, car, dt)
   -- A genuinely straight 50 m corridor is an acceleration zone. Do not let
   -- tiny spline/planner curvature noise request braking there; traffic,
   -- recovery and projection safety limits are applied afterwards.
-  if not p.projectionLost and not p.offTrackRecovering and state.routeGeometry then
+  if not p.projectionLost and not p.racingPlanBlocked and
+      not p.offTrackRecovering and state.routeGeometry then
     local s=p.routeProgress or 0
     local k0=Geometry.sample(state.routeGeometry,s)
     local k15=Geometry.sample(state.routeGeometry,s+15.0)
