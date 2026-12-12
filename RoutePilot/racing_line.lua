@@ -48,9 +48,9 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
-  local lateralGrip=clamp(safe(lateralAccelLimit,10.0),6.0,20.0)
-  local step = math.max(6.0, spacing or 7.5)
-  local length = math.min(135.0, math.max(35.0, horizon or 95.0))
+  local lateralGrip=clamp(safe(lateralAccelLimit,18.0),6.0,26.0)
+  local step = math.max(4.0, spacing or 5.0)
+  local length = math.min(180.0, math.max(45.0, horizon or 120.0))
   local count = math.floor(length / step) + 1
   local samples, bounds, offsets = {}, {}, {}
   local blockedDistance=nil
@@ -160,7 +160,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   -- A previous line is a warm start, not a straight-line leash. Keep only
   -- enough temporal weight to avoid visible lateral chatter while allowing
   -- the optimizer to cut small reference-spline kinks.
-  local stabilityWeight=straightOpen and 0.08 or 0.22
+  local stabilityWeight=straightOpen and 0.012 or 0.035
   local function stabilityCost(index,value)
     local previous=previousOffsets[index]
     if previous==nil then return 0 end
@@ -194,8 +194,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
       local d=(i-1)*step
-      for c=0,6 do
-        local value=lo+(hi-lo)*c/6
+      for c=0,12 do
+        local value=lo+(hi-lo)*c/12
         addCandidate(list,value,lo,hi)
       end
       addCandidate(list,preferred,lo,hi)
@@ -254,8 +254,9 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
             bodyFitsAt(station*step,pointC,bcx,bcz)
           if bodyClear then
           local k=curvature(pointA,pointB,pointC)
-          local reference=math.abs(safe(samples[station].k))
-          local excess=math.max(0,math.abs(k)-math.max(reference*1.05,0.003))
+          -- Never penalize a path for differing from the recorded spline.
+          -- A lower-radius, shorter line inside the physical corridor is the
+          -- objective, even when it deliberately cuts several small bends.
           local second=offA-2.0*offB+offC
           local slope=offC-offB
           local clearance=math.min(offC-bounds[station+1][1],
@@ -263,13 +264,14 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           local segmentLength=math.sqrt(
             (pointC.x-pointB.x)^2+(pointC.z-pointB.z)^2)
           local estimatedCornerSpeed=clamp(
-            math.sqrt(lateralGrip/math.max(math.abs(k),0.0008)),8.0,90.0)
+            math.sqrt(lateralGrip/math.max(math.abs(k),0.0008)),8.0,110.0)
           local segmentTime=segmentLength/estimatedCornerSpeed
           local extraLength=math.max(0,segmentLength-step)
-          local cost=node.cost+segmentTime*8.0+k*k*45.0+
-            excess*excess*200000.0+second*second*0.18+
-            slope*slope*0.075+extraLength*0.35+
-            0.00008/math.max(0.12,clearance+0.12)+
+          local curvatureChange=k-safe(samples[station].k)
+          local cost=node.cost+segmentTime*12.0+
+            curvatureChange*curvatureChange*2.0+second*second*0.055+
+            slope*slope*0.035+extraLength*0.08+
+            0.000015/math.max(0.12,clearance+0.12)+
             stabilityCost(station+1,offC)
           local key=node.b*100+c
           local existing=bestByPair[key]
