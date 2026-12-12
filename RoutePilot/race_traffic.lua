@@ -83,13 +83,22 @@ function Traffic.prepare(sim, driveOrder, dt, context)
 
   -- Every active car is an obstacle, including the manually driven player,
   -- cars not adopted by RoutePilot, and cars travelling in the opposite direction.
+  state.raceTrafficObserver=state.raceTrafficObserver or {}
+  local observerSeen={}
   for index = 0, sim.carsCount - 1 do
     if not managed[index] then
       local car = ac.getCar(index)
       if car and car.isActive then
+        local observer=state.raceTrafficObserver[index] or {segIdx=1,routeLocked=false}
         local progress, lateral, seg = context.routeProjection(
-          car, 1, true, nil, math.max(0, safe(car.speedMs)), dt)
+          car, observer.segIdx, not observer.routeLocked, observer.progress,
+          math.max(0, safe(car.speedMs)), dt)
         if progress ~= nil then
+          observer.progress=progress
+          observer.segIdx=seg or observer.segIdx
+          observer.routeLocked=true
+          state.raceTrafficObserver[index]=observer
+          observerSeen[index]=true
           local sample = Geometry.sample(route, progress)
           local hw, hl = dimensions(car)
           local along = sample and dotVelocity(car, sample.tx, sample.tz) or 0
@@ -100,9 +109,16 @@ function Traffic.prepare(sim, driveOrder, dt, context)
             lateralSpeed=sample and dotVelocity(car, -sample.tz, sample.tx) or 0,
             halfWidth=hw, halfLength=hl
           }
+        else
+          observer.routeLocked=false
+          state.raceTrafficObserver[index]=observer
+          observerSeen[index]=true
         end
       end
     end
+  end
+  for index in pairs(state.raceTrafficObserver) do
+    if not observerSeen[index] then state.raceTrafficObserver[index]=nil end
   end
 
   state.raceTrafficRecords = records
@@ -139,7 +155,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
             }
             if gap > 0 and
                 math.abs(safe(lateral) - safe(own.p.latOff)) <
-                  own.halfWidth + other.halfWidth + 1.0 and
+                  own.halfWidth + other.halfWidth + 2.5 and
                 (not nearest or gap < nearest.gap) then
               nearest = {index=other.index, gap=gap, speed=safe(otherAlong),
                 lateral=safe(lateral), halfWidth=other.halfWidth,
