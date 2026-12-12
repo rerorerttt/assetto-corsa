@@ -1,3 +1,13 @@
+# Development status — superseded architecture notice
+
+**Current experimental branch:** `Race_2.0-Unified-Trajectory-Traffic`.
+
+The historical entries below describe earlier discrete-lane experiments and must not be treated as requirements for the current implementation. In Race 2.0 the lane coordinator, lane IDs, reservations, fixed pass offsets, and PASS/RETURN state machine are removed. A single continuous-space racing-line optimizer now receives predicted dynamic vehicle obstacles and plans the same road-bounded trajectory for solo and group driving. See the current `README.md` and `GAME_DESIGN_DOCUMENT.md` for the replacement design.
+
+This branch has passed source-structure checks only. It has not been run in an Assetto Corsa/CSP session; no runtime behavior or FPS result is yet confirmed.
+
+---
+
 # RoutePilot development status
 
 Updated: 2026-11-24
