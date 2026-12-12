@@ -594,20 +594,27 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- torque; never apply handbrake or a braking pulse to "fix" the spin.
   local absoluteSlip=math.abs(safeNumber(p.slipAngle))
   local absoluteYaw=math.abs(yawActual)
-  if speed>4.0 and (absoluteSlip>0.38 or
-      (absoluteSlip>0.22 and absoluteYaw>1.8)) then
-    p.spinRecoveryT=0.85
+  -- A normal cornering slip is not a spin. Only arm torque cut for a
+  -- genuinely large, sustained body slip; never replace path steering.
+  local spinDetected=speed>12.0 and
+    (absoluteSlip>0.52 or (absoluteSlip>0.38 and absoluteYaw>2.8))
+  if spinDetected then
+    p.spinRecoveryT=0.30
   else
     p.spinRecoveryT=math.max(0,safeNumber(p.spinRecoveryT)-math.max(0,dt))
   end
-  if p.spinRecoveryT>0 then
+  -- Countersteer is a small proportional correction layered onto the path
+  -- controller. The previous hard override imposed at least 0.22 steering
+  -- instantly and could steer away from the bend even while still on-path.
+  local counter=0
+  if spinDetected then
     local slipSign=p.slipAngle>=0 and 1 or -1
-    local counter=clamp((absoluteSlip-0.10)*2.8,0.22,0.85)
-    rawSteer=-slipSign*counter
-    p.spinCountersteer=rawSteer
-  else
-    p.spinCountersteer=0
+    counter=clamp((absoluteSlip-0.38)*0.55,0.0,0.18)
+    rawSteer=clamp(rawSteer-slipSign*counter,
+      -CFG.STEER_LIMIT,CFG.STEER_LIMIT)
   end
+  p.spinCountersteer=counter>0 and
+    -(p.slipAngle>=0 and 1 or -1)*counter or 0
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -663,7 +670,7 @@ local function filterSteering(p, target, dt)
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
   local maxChange=CFG.STEER_RATE*dt*
-    ((p.emergencyEscape or emergencyActive or safeNumber(p.spinRecoveryT)>0) and 2.2 or 1.0)
+    ((p.emergencyEscape or emergencyActive) and 2.2 or 1.0)
   local requestedChange=p.steerFiltered-p.steer
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
