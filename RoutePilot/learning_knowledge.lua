@@ -109,6 +109,7 @@ function K.passAnticipation(curvature,speed,grip,brake)
 end
 local function classify(p,requested)
   if requested=="PASS" then return "PASS" end
+  if requested=="PASS_NO_SLOT" then return "PASS_NO_SLOT" end
   if requested=="PROJECTION" or p.projectionLost then return "PROJECTION" end
   local speed=math.max(0,num(p.learningSpeed,0))
   local target=num(p.targetSpeed,speed)
@@ -134,6 +135,9 @@ function K.failure(p,requested)
   local c=cell(i)
   if reason=="PROJECTION" then
     log("KNOWLEDGE_EVENT type=PROJECTION action=NO_POLICY_CHANGE confidence=GEOMETRY")
+    return
+  elseif reason=="PASS_NO_SLOT" then
+    log("KNOWLEDGE_EVENT type=PASS action=NO_POLICY_CHANGE confidence=NO_FREE_LANE")
     return
   end
   c.frozen=false
