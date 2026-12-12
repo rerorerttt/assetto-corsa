@@ -1764,9 +1764,9 @@ end
 
 local function readWheelSlip(car, p)
   -- slipRatio is the signed longitudinal slip signal: positive values mean
-  -- driven-wheel overspeed, while negative values are braking lockup. Do not
-  -- fold speedDifference into this value: it is an absolute speed delta and
-  -- was making ordinary wheel-speed mismatch look like permanent wheelspin.
+  -- driven-wheel overspeed, while negative values are braking lockup. Keep the
+  -- speed-delta field out of this normalized signal: dividing a speed delta
+  -- by vehicle speed made the traction threshold vary with vehicle speed.
   local maxSlip=0
   local wheels=car and car.wheels
   if wheels then
