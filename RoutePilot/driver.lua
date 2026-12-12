@@ -1974,14 +1974,6 @@ function Driver.update(carIndex, car, dt)
       state.learningUpdateOwner=carIndex
     end
     if carIndex==state.learningUpdateOwner then
-      state.learningPopulationTimer=math.max(0,
-        safeNumber(state.learningPopulationTimer)-math.max(0,dt or 0))
-      if state.learningPopulationTimer<=0 then
-        local count=0
-        for _ in pairs(state.p) do count=count+1 end
-        state.learningPopulation=math.max(1,count)
-        state.learningPopulationTimer=1.0
-      end
       Learning.update(math.max(0,dt or 0))
     end
   end
