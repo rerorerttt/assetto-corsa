@@ -2473,7 +2473,10 @@ function Driver.observePlayer(car, dt, steerInput)
       p.routeProgress,state.routeLength or 0,p.pathCurvature,p,dt or 0.016)
     -- AI updates advance the shared batch clock. A manual-only session still
     -- advances it here, without double-counting when AI cars are active.
-    if Learning.update and next(state.p)==nil then Learning.update(dt or 0.016) end
+    if next(state.p)==nil then
+      if Learning.update then Learning.update(dt or 0.016) end
+      if Scenario and Scenario.updateClock then Scenario.updateClock(dt or 0.016) end
+    end
   end
 
   -- Manual player driving does not pass through Driver.update(), so the
