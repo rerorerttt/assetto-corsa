@@ -1,4 +1,4 @@
--- RoutePilot universal driving knowledge V1.
+-- RoutePilot universal driving knowledge V2.
 -- Event-driven policy memory. Hot-path access is numeric O(1); learning and disk I/O
 -- happen only on discrete failures/successes and the low-frequency save clock.
 local K={}
@@ -51,7 +51,7 @@ end
 local function serialize()
   local out={MAGIC,string.format("T|%d|%d|%d",totalEvents,totalSuccess,totalFailure)}
   for i,c in pairs(cells) do
-    out[#out+1]=string.format("P|%d|%.4f|%.4f|%.4f|%.2f|%d|%d",
+    out[#out+1]=string.format("P|%d|%.4f|%.4f|%.4f|%.2f|%d|%d|%d",
       i,clamp(c.speed,0.72,1.08),clamp(c.turn,0.72,1.18),
       clamp(c.throttle,0.65,1.0),clamp(c.pass,18,42),
       c.success or 0,c.failure or 0,c.frozen and 1 or 0)
