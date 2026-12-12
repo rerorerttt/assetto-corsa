@@ -65,7 +65,7 @@ function Driver.setup(cfg, st, helpers)
   if Learning then
     local appDir = ""
     if ac.getFolder and ac.FolderID then appDir = ac.getFolder(ac.FolderID.ACApps) or "" end
-    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v5.dat") or
+    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v6.dat") or
       "learning_global_v5.dat"
     Learning.setup(path, st.activeTrackTag or "track", H.log)
   end
@@ -835,6 +835,18 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
   p.racingPlanTimer=math.min(0.18,7.0/math.max(35.0,speed))
+  p.learningLineLogTimer=math.max(0,safeNumber(p.learningLineLogTimer)-dt)
+  if p.racingPlan and p.learningLineLogTimer<=0 then
+    p.learningLineLogTimer=1.0
+    local oldOffset=safeNumber(previousPlan and
+      RacingLine.sample(previousPlan,math.max(0,previousAdvance+7.5)) and
+      RacingLine.sample(previousPlan,math.max(0,previousAdvance+7.5)).offset,base)
+    local newOffset=safeNumber(p.racingPlan.points[2] and
+      p.racingPlan.points[2].offset,base)
+    H.log("RACE_LINE_LIVE id=%d speed=%.1f offset_before=%.2f offset_now=%.2f shift=%.2f optimized=%d horizon=%.1f",
+      carIndex,speed,oldOffset,newOffset,newOffset-oldOffset,
+      p.racingPlan.fixed and 0 or 1,safeNumber(p.racingPlan.horizon))
+  end
   if p.racingPlan then
     p.racingPlanCurvature=safeNumber(p.racingPlan.curvature[2])
     local feature=p.racingPlan.feature and p.racingPlan.feature[2] or "UNKNOWN"
