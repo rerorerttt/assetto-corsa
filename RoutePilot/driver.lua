@@ -498,7 +498,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local predictedLateral=projection.lateral+lateralVelocity*previewTime
   local safePredicted=clamp(predictedLateral,safeMin,safeMax)
   local boundaryError=safePredicted-predictedLateral
-  local boundaryDistance=math.max(6.0,ahead*0.50)  -- Boundary recovery is deliberately a low-authority damping term.
+  local boundaryDistance=math.max(6.0,ahead*0.50)
+  -- Boundary recovery is deliberately a low-authority damping term.
   -- The previous high-gain prediction feedback changed sign every time the
   -- lateral velocity crossed zero, producing full-lock left/right oscillation
   -- on straights. Main path tracking remains responsible for normal steering.
@@ -997,7 +998,8 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
   local ownHalf=math.max(0.75,
     safeNumber(owner.car.aabbSize and owner.car.aabbSize.x,2.0)*0.5)
   local otherHalf=math.max(0.75,
-    safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)  local current=safeNumber(other.p.latOff,targetCenter)
+    safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
+  local current=safeNumber(other.p.latOff,targetCenter)
   local target=current
   if other.managed and other.lanes then
     local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
@@ -1496,7 +1498,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             end
             if moved then
               if evasive and evasive.managed then
-                evasive.p._headOnActive=true                evasive.p.emergencyBlockedT=0
+                evasive.p._headOnActive=true
+                evasive.p.emergencyBlockedT=0
                 evasive.p.emergencyRescueReady=false
                 evasive.p.emergencyBlockedByOncoming=false
                 if not evasive.p.headOnEvasionLogged then
@@ -1995,7 +1998,8 @@ function Driver.update(carIndex, car, dt)
     outsideBounds=projectedLateral<left or projectedLateral>right
   end
   if outsideBounds or p.projectionLost then
-    p.offTrackT=safeNumber(p.offTrackT)+dt    p.offTrackRecovering=true
+    p.offTrackT=safeNumber(p.offTrackT)+dt
+    p.offTrackRecovering=true
     if not p.offTrackRecoveryLogged then
       p.offTrackRecoveryLogged=true
       H.log("OFFTRACK_RECOVERY_BEGIN id=%d distance=%.2f lateral=%.2f",
