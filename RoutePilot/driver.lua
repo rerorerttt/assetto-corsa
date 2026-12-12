@@ -1736,10 +1736,12 @@ local function readWheelSlip(car, p)
     for i=0,3 do
       local wheel=wheels[i]
       if wheel then
+        -- slipRatio is already a dimensionless tyre-slip measure.
+        -- speedDifference is an absolute speed delta in m/s; dividing it by
+        -- low vehicle speed magnifies harmless low-speed deltas and falsely
+        -- triggers near-total torque cuts. Keep the TC input dimensionless.
         local ratio=safeNumber(wheel.slipRatio)
-        local speedDiff=safeNumber(wheel.speedDifference)
-        local normalizedDiff=speedDiff/math.max(3.0,safeNumber(car.speedMs))
-        maxSlip=math.max(maxSlip,ratio,normalizedDiff)
+        maxSlip=math.max(maxSlip,ratio)
       end
     end
   end
