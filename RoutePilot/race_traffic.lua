@@ -180,7 +180,9 @@ function Traffic.prepare(sim, driveOrder, dt, context)
       own.p.trafficLeaderIndex = nearest and nearest.index or -1
       own.p.trafficGap = nearest and nearest.gap or -1
       own.p.trafficLeaderSpeed = nearest and nearest.speed or 0
-      own.p.trafficSideBias = own.index % 2 == 0 and 1 or -1
+      own.p.trafficSideBias = nearest and
+        (own.index < nearest.index and 1 or -1) or
+        (own.index % 2 == 0 and 1 or -1)
       own.p.trafficAction = nearest and "OBSTACLE_AHEAD" or "OPEN"
       own.p.trafficReason = nearest and "continuous_trajectory_avoidance" or "road_clear"
     end
