@@ -852,17 +852,16 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="RACE"
-  local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
-    safeNumber(p.coordinatorChangeT)>0.02 or p.emergencyEscape==true or
-    safeNumber(p.overtakeSide)~=0
-  local fixedOffset=reserved and base or nil
+  -- The traffic coordinator owns the lane for every managed car.
+  -- Keep the racing optimiser inside that assigned corridor during ordinary
+  -- running as well as during PASS/YIELD/RETURN; opening the full road here
+  -- lets nearby cars independently choose crossing racing lines.
+  local mode="LANE"
+  local fixedOffset=base
   local fixedTransitionDistance=22.0
-  local sameReservation =
-    (p.racingPlanTargetOffset==nil and fixedOffset==nil) or
-    (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05)
-  if p.racingPlanTimer>0 and p.racingPlanMode==mode and sameReservation then
+  if p.racingPlanTimer>0 and p.racingPlanMode==mode and
+      p.racingPlanTargetOffset~=nil and
+      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
     return
   end
   if fixedOffset~=nil then
