@@ -2424,13 +2424,14 @@ function Driver.update(carIndex, car, dt)
   local steer = filterSteering(p, steerTarget, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
-  -- On a verified open straight, command full drive torque whenever the
-  -- traffic target leaves at least 5 m/s of headroom. Do not carry corner
-  -- traction scaling or a learned throttle trim onto a straight.
+  -- An open straight is not permission to bypass traction control.
+  -- Keep the full-throttle shortcut only while wheel telemetry confirms grip;
+  -- otherwise retain calculateThrottle()'s slip-based torque reduction.
   if p.accelerationZone and safeNumber(p.spinRecoveryT)<=0 and
       not p.offTrackRecovering and not p.projectionLost and
-      targetSpeed>=speed+5.0 and p.coordinatorConflictSpeed==nil then
-    p.tractionScale=1.0
+      targetSpeed>=speed+5.0 and p.coordinatorConflictSpeed==nil and
+      safeNumber(p.wheelSlip)<=CFG.TC_SLIP_START and
+      safeNumber(p.tractionScale,1.0)>=0.999 then
     p.gas=CFG.MAX_GAS
     p.brake=0
   end
