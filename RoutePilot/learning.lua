@@ -98,7 +98,12 @@ end
 -- Hot-path lookup reads the last committed profile; it never learns or allocates.
 function Learning.limit(track,carId,progress,base,p)
   base=clamp(number(base,18.0),7.5,26.0)
-  local key=tostring(carId or "shared"):gsub("[^%w_%-]","_")
+  local key
+  if p and p.learningKey then key=p.learningKey
+  else
+    key=tostring(carId or "shared"):gsub("[^%w_%-]","_")
+    if p then p.learningKey=key end
+  end
   local c=cars[key]
   local learnedG=global.lateralG
   if c and c.confidence>=12 then learnedG=learnedG*0.65+c.lateralG*0.35 end
