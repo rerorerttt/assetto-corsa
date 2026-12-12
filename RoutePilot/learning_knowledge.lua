@@ -130,6 +130,7 @@ function K.failure(p,requested)
   totalEvents=totalEvents+1;totalFailure=totalFailure+1
   dirty=true
   p.learningKnowledgeCell=i;p.learningKnowledgeReason=reason
+  if reason=="PASS" then p.learningPassKnowledgeCell=i end
   log("KNOWLEDGE_CORRECTION reason=%s cell=%d speed=%.3f turn=%.3f throttle=%.3f pass=%.1f failures=%d",
     reason,i,c.speed,c.turn,c.throttle,c.pass,c.failure)
 end
@@ -137,9 +138,12 @@ function K.success(p,requested)
   if not p then return end
   local speed=math.max(0,num(p.learningSpeed,0))
   local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
-  local i=index(curvature,speed,num(p.lateralAccelLimit,12))
-  local c=cell(i)
+  local currentIndex=index(curvature,speed,num(p.lateralAccelLimit,12))
   local reason=requested or p.learningKnowledgeReason
+  local i=(reason=="PASS" and p.learningPassKnowledgeCell) or
+    ((reason and p.learningKnowledgeCell) or currentIndex)
+  i=i or currentIndex
+  local c=cell(i)
   if reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
   elseif reason=="TURN_IN" or reason=="LINE" then c.turn=math.min(1.18,c.turn+0.003)
   elseif reason=="TRACTION" then c.throttle=math.min(1.0,c.throttle+0.003)
@@ -150,6 +154,7 @@ function K.success(p,requested)
   end
   c.success=(c.success or 0)+1
   totalEvents=totalEvents+1;totalSuccess=totalSuccess+1
+  if reason=="PASS" then p.learningPassKnowledgeCell=nil else p.learningKnowledgeCell=nil end
   dirty=true
   log("KNOWLEDGE_VALIDATION result=CLEAN cell=%d reason=%s speed=%.3f turn=%.3f throttle=%.3f pass=%.1f successes=%d",
     i,tostring(reason),c.speed,c.turn,c.throttle,c.pass,c.success)
