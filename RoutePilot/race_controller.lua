@@ -27,6 +27,7 @@ local runtime = {
   followGap = 8.0,
   logsEnabled = true,
   steeringDiagnostics = false,
+  trafficPrepareFailed = false,
 }
 local initialized = false
 
@@ -46,6 +47,7 @@ function Race.start(config, context, helpers)
   if not Driver then return false, "Race driver module unavailable" end
   if initialized then Race.stop() end
   runtime.p = {}
+  runtime.trafficPrepareFailed = false
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
   runtime.rescueWatch = {}
@@ -227,8 +229,9 @@ function Race.updateAll(sim, dt, helpers)
 
   if type(Driver.prepareTraffic) == "function" then
     local ok, err = pcall(Driver.prepareTraffic, sim, driveOrder, dt)
+    runtime.trafficPrepareFailed = not ok
     if not ok and helpers.log then
-      helpers.log("TRAFFIC_COORDINATOR_ERROR err=%s", tostring(err))
+      helpers.log("UNIFIED_TRAFFIC_PREPARE_ERROR err=%s", tostring(err))
     end
   end
 
