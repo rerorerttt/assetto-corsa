@@ -2316,6 +2316,16 @@ function Driver.update(carIndex, car, dt)
     p.gas=CFG.MAX_GAS
     p.brake=0
   end
+  -- Report the actual command path at 1 Hz: this distinguishes a missing
+  -- acceleration-zone decision from traffic/recovery limits or control-write failure.
+  p.accelTraceTimer=safeNumber(p.accelTraceTimer)+math.max(0,dt or 0)
+  if p.accelTraceTimer>=1.0 then
+    p.accelTraceTimer=p.accelTraceTimer-1.0
+    H.log("ACCEL_COMMAND id=%d zone=%d speed=%.2f target=%.2f gas=%.3f brake=%.3f traction=%.3f lateral=%.2f conflict=%s traffic=%s control_pending=1",
+      carIndex,p.accelerationZone and 1 or 0,speed,targetSpeed,p.gas,p.brake,
+      safeNumber(p.tractionScale,1),safeNumber(p.lateralAccel),
+      tostring(p.coordinatorConflictSpeed),tostring(p.trafficReason))
+  end
   if p.projectionLost then p.gas=0; p.brake=1 end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
