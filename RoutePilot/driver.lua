@@ -2231,8 +2231,8 @@ function Driver.update(carIndex, car, dt)
 
   if Learning and progress~=nil then
     p.learningSpeed = speed
-    -- ac.getCar() returns CSP state_car userdata; it has no carID/model/id fields.
-    -- The stable session car index is the safe per-car learning key.
+    -- Prefer the persistent model-folder ID assigned at car initialization.
+    -- The session index is only a fallback when CSP cannot resolve the model.
     p.learningCarId = p.learningCarId or ("CAR_" .. tostring(carIndex))
     -- Reuse the last steering curvature; the learner samples internally at 5 Hz.
     local okLearning,learningErr=pcall(Learning.observe,
