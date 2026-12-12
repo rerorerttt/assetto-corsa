@@ -81,17 +81,19 @@ local function sideIsFree(own, records, obstacle, targetOffset, passGap, context
     for i=1,#records do
       local other=records[i]
       if other.index~=own.index and other.index~=obstacle.index then
-        local gap,lateral=gapBetween(own,other,context)
-        local predictedLateral=lateral+safe(other.lateralSpeed)*
-          (distance/math.max(5.0,own.speed))
-        if gap and math.abs(gap-distance)<
+        local gap,lateral,otherSpeed=gapBetween(own,other,context)
+        local time=distance/math.max(5.0,own.speed)
+        local predictedGap=gap+safe(otherSpeed)*time
+        local predictedLateral=lateral+safe(other.lateralSpeed)*time
+        if gap and math.abs(predictedGap-distance)<
             (own.halfLength+other.halfLength+7.0) and
             math.abs(predictedLateral-candidate)<
               (own.halfWidth+other.halfWidth+0.8) then
           return false,0
         end
-        if step==1 and gap and math.abs(gap)<(own.halfLength+other.halfLength+12.0) and
-            math.abs(lateral+safe(other.lateralSpeed)*(distance/math.max(5.0,own.speed))-candidate)<
+        if step==1 and gap and math.abs(predictedGap-distance)<
+            (own.halfLength+other.halfLength+12.0) and
+            math.abs(predictedLateral-candidate)<
               (own.halfWidth+other.halfWidth+0.8) then
           return false,0
         end
