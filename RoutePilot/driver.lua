@@ -2148,12 +2148,19 @@ function Driver.update(carIndex, car, dt)
     local left,right=H.boundsAt(p.segIdx)
     outsideBounds=projectedLateral<left or projectedLateral>right
   end
-  if outsideBounds or p.projectionLost then
-    if not p.offTrackRecovering and Knowledge then
+  local learningFailureType=p.projectionLost and "PROJECTION" or
+    (outsideBounds and "OFFTRACK" or nil)
+  if learningFailureType then
+    if p.learningFailureType~=learningFailureType and Knowledge then
       p.learningSpeed=speed
       p.learningOutsideBounds=outsideBounds
-      Knowledge.failure(p,p.projectionLost and "PROJECTION" or "OFFTRACK")
+      Knowledge.failure(p,learningFailureType)
     end
+    p.learningFailureType=learningFailureType
+  else
+    p.learningFailureType=nil
+  end
+  if outsideBounds or p.projectionLost then
     p.offTrackT=safeNumber(p.offTrackT)+dt
     p.offTrackRecovering=true
     if not p.offTrackRecoveryLogged then
