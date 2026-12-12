@@ -745,9 +745,11 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     safeNumber(p.overtakeSide)~=0
   local fixedOffset=reserved and base or nil
   local fixedTransitionDistance=22.0
-  if p.racingPlanTimer>0 and p.racingPlanMode==mode and
-      p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
+  local sameReservation =
+    (p.racingPlanTargetOffset==nil and fixedOffset==nil) or
+    (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
+      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05)
+  if p.racingPlanTimer>0 and p.racingPlanMode==mode and sameReservation then
     return
   end
   if fixedOffset~=nil then
