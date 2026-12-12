@@ -439,17 +439,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- turn-in, after which boundary feedback makes the car dart away from walls.
   local currentCurvature=math.abs(safeNumber(current.k))
   local ahead=clamp(8.0+speed*0.32,10.0,32.0)
-  local learnedTurn=Knowledge and Knowledge.turnInFactor(currentCurvature,speed,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
-  ahead=clamp(ahead*clamp(learnedTurn,0.72,1.18),7.0,34.0)
-  p.learningTurnInFactor=learnedTurn
   if currentCurvature>0.020 then
     ahead=ahead*0.62
   elseif currentCurvature>0.008 then
     ahead=ahead*0.78
   end
-  ahead=clamp(ahead,8.0,32.0)
+  local learnedTurn=Knowledge and Knowledge.turnInFactor(currentCurvature,speed,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
+  ahead=clamp(ahead*clamp(learnedTurn,0.72,1.18),6.0,32.0)
+  p.learningTurnInFactor=learnedTurn
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
   if not future or not curvePreview then return 0 end
