@@ -272,14 +272,15 @@ local function planTargetSpeed(p,speed)
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
     local sample=planned or roadSample
     if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
+    -- Open-road speed control follows the physical route curvature.
+    -- The optimizer's sparse offset polyline is a steering path, not a road
+    -- speed limit: small station-to-station kinks must never slow every car
+    -- on a straight, especially the leader with no traffic ahead.
+    -- During an actual reserved pass/yield/return, use that manoeuvre path.
+    local reservedLine=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+      p.coordinatorReturn==true or p.emergencyEscape==true
+    local speedCurvature=(reservedLine and planned and planned.k) or roadSample.k
+    local curvature=math.abs(safeNumber(speedCurvature))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
       local curveSpeed=math.sqrt(lateralLimit/curvature)
@@ -1774,9 +1775,18 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
-    math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
+  -- The old calibration could remove 88% of engine torque at a slipRatio of
+  -- only 0.28. In a group this became a self-sustaining crawl: wheelspin
+  -- triggered a near-zero throttle command, so the cars never accelerated
+  -- back into their useful speed range. Keep a meaningful torque floor and
+  -- spread intervention across a wider slip range; still ease off under
+  -- genuine sustained wheelspin instead of ignoring it.
+  local slipStart=math.max(safeNumber(CFG.TC_SLIP_START,0.16),0.16)
+  local slipFull=math.max(safeNumber(CFG.TC_SLIP_FULL,0.65),0.65)
+  local maxTorqueCut=math.min(math.max(0,safeNumber(CFG.TC_MAX_CUT,0.50)),0.50)
+  local slipAmount=clamp((slip-slipStart)/
+    math.max(0.01,slipFull-slipStart),0,1)
+  local desiredScale=1.0-slipAmount*maxTorqueCut
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
