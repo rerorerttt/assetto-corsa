@@ -214,12 +214,13 @@ function K.success(p,requested)
     local side=clamp(num(p.overtakeSide,0),-1,1)
     if side~=0 then
       c.passSide=side;c.passSuccess=(c.passSuccess or 0)+1
-      log("KNOWLEDGE_REUSE_RECIPE type=PASS cell=%d side=%d validated=%d",i,side,c.passSuccess)
+      c.pass=math.max(18,c.pass-0.5)
+      log("KNOWLEDGE_REUSE_RECIPE type=PASS cell=%d side=%d validated=%d anticipation=%.1f",
+        i,side,c.passSuccess,c.pass)
     end
   elseif not c.frozen and reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
   elseif not c.frozen and (reason=="TURN_IN" or reason=="LINE") then c.turn=math.min(1.18,c.turn+0.003)
   elseif not c.frozen and reason=="TRACTION" then c.throttle=math.min(1.0,c.throttle+0.003)
-  elseif not c.frozen and reason=="PASS" then c.pass=math.max(18,c.pass-0.5)
   end
   c.success=(c.success or 0)+1
   if reason~="PASS" then
