@@ -436,12 +436,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Keep the pursuit target close enough to describe the actual bend.
   -- A long speed-only lookahead cuts across the inside of curves and delays
   -- turn-in, after which boundary feedback makes the car dart away from walls.
+  local currentCurvature=math.abs(safeNumber(current.k))
   local ahead=clamp(8.0+speed*0.32,10.0,32.0)
   local learnedTurn=Knowledge and Knowledge.turnInFactor(currentCurvature,speed,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 1.0
   ahead=clamp(ahead*clamp(learnedTurn,0.72,1.18),7.0,34.0)
   p.learningTurnInFactor=learnedTurn
-  local currentCurvature=math.abs(safeNumber(current.k))
   if currentCurvature>0.020 then
     ahead=ahead*0.62
   elseif currentCurvature>0.008 then
