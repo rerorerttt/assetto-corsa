@@ -17,6 +17,9 @@ local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
 local okLearning, Learning = pcall(require, "learning")
 local okKnowledge, Knowledge = pcall(require, "learning_knowledge")
+local okScenario, Scenario = pcall(require, "scenario_memory")
+if not okScenario or type(Scenario) ~= "table" or
+    type(Scenario.describe) ~= "function" then Scenario = nil end
 if not okKnowledge or type(Knowledge) ~= "table" or
     type(Knowledge.failure) ~= "function" then Knowledge = nil end
 if not okLearning or type(Learning) ~= "table" or
@@ -79,11 +82,19 @@ function Driver.setup(cfg, st, helpers)
       "learning_knowledge_v1.dat"
     Knowledge.setup(path, H.log)
   end
+  if Scenario then
+    local appDir = ""
+    if ac.getFolder and ac.FolderID then appDir = ac.getFolder(ac.FolderID.ACApps) or "" end
+    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/scenario_memory_v1.dat") or
+      "scenario_memory_v1.dat"
+    Scenario.setup(path, H.log)
+  end
 end
 
 function Driver.flushLearning()
   if Learning and Learning.flush then Learning.flush() end
   if Knowledge and Knowledge.flush then Knowledge.flush() end
+  if Scenario and Scenario.flush then Scenario.flush() end
 end
 
 local function refreshRouteMetrics()
@@ -202,6 +213,15 @@ local function newPersonality(carIndex)
         carIndex,spawnHint.segment,spawnHint.parameter)
     end
     state.spawnHints[carIndex]=nil
+  end
+  local modelId
+  if ac.getCarID then
+    local ok, value = pcall(ac.getCarID, carIndex)
+    if ok and type(value) == "string" and value ~= "" then modelId = value end
+  end
+  p.learningCarId = modelId or ("CAR_" .. tostring(carIndex))
+  if Scenario and Scenario.applyVehicleProfile then
+    Scenario.applyVehicleProfile(p, p.learningCarId)
   end
   state.p[carIndex] = p
   if state.learningUpdateOwner==nil or
@@ -329,6 +349,9 @@ local function planTargetSpeed(p,speed)
       local learnedSpeed=Knowledge and Knowledge.speedFactor(curvature,currentSpeed,
         safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
         safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
+      if Scenario and p.scenarioKey then
+        learnedSpeed=learnedSpeed*Scenario.speedFactor(p.scenarioKey,p.learningCarId)
+      end
       local curveSpeed=math.sqrt(lateralLimit/curvature)*clamp(learnedSpeed,0.72,1.08)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -2070,6 +2093,7 @@ function Driver.update(carIndex, car, dt)
   if carIndex==state.learningUpdateOwner then
     if Learning and Learning.update then Learning.update(math.max(0,dt or 0)) end
     if Knowledge and Knowledge.update then Knowledge.update(math.max(0,dt or 0)) end
+    if Scenario and Scenario.updateClock then Scenario.updateClock(math.max(0,dt or 0)) end
   end
   local p = state.p[carIndex]
   if not p then
@@ -2160,6 +2184,14 @@ function Driver.update(carIndex, car, dt)
   readWheelSlip(car,p)
 
   p.learningSpeed=speed
+  if progress ~= nil and Scenario and Scenario.update then
+    local okScenarioUpdate, scenarioErr = pcall(Scenario.update,
+      state.routeGeometry, progress, p, p.learningCarId, dt)
+    if not okScenarioUpdate and not p.scenarioErrorLogged then
+      p.scenarioErrorLogged = true
+      H.log("SCENARIO_RUNTIME_ERROR id=%d err=%s", carIndex, tostring(scenarioErr))
+    end
+  end
   local outsideBounds=false
   if progress~=nil and projectedLateral~=nil then
     local left,right=H.boundsAt(p.segIdx)
@@ -2172,6 +2204,7 @@ function Driver.update(carIndex, car, dt)
       p.learningSpeed=speed
       p.learningOutsideBounds=outsideBounds
       Knowledge.failure(p,learningFailureType)
+      if Scenario and Scenario.failure then Scenario.failure(p,learningFailureType) end
     end
     p.learningFailureType=learningFailureType
   else
@@ -2269,8 +2302,15 @@ function Driver.update(carIndex, car, dt)
     local maxK=math.max(math.abs(safeNumber(k0 and k0.k)),
       math.abs(safeNumber(k15 and k15.k)),math.abs(safeNumber(k30 and k30.k)),
       math.abs(safeNumber(k50 and k50.k)))
-    p.accelerationZone=maxK<0.0012
+    local meanK=maxK
+    if Scenario and Scenario.isAccelerationZone then
+      p.accelerationZone,maxK,meanK=Scenario.isAccelerationZone(state.routeGeometry,s)
+    else
+      p.accelerationZone=maxK<0.0012
+    end
     if p.accelerationZone then targetSpeed=200.0 end
+    p.accelerationZoneMaxCurvature=maxK
+    p.accelerationZoneMeanCurvature=meanK
   else
     p.accelerationZone=false
   end
@@ -2293,6 +2333,7 @@ function Driver.update(carIndex, car, dt)
       math.abs(safeNumber(p.slipAngle))<0.24 and safeNumber(p.wheelSlip)<0.55 and
       math.abs(safeNumber(p.crossTrackError))<0.80 then
     Knowledge.success(p,p.learningKnowledgeReason)
+    if Scenario and Scenario.success then Scenario.success(p,speed) end
     p.learningKnowledgeReason=nil
   end
   p.learningCornerActive=not p.roadStraight and
@@ -2408,7 +2449,20 @@ function Driver.observePlayer(car, dt, steerInput)
   p.player=true
   p.learningSpeed=speed
   -- Player telemetry is a CSP state_car userdata, not a Lua table with carID.
-  p.learningCarId=p.learningCarId or "PLAYER"
+  if not p.learningCarId then
+    local modelId
+    if ac.getCarID then
+      local ok, value = pcall(ac.getCarID, 0)
+      if ok and type(value) == "string" and value ~= "" then modelId = value end
+    end
+    p.learningCarId = modelId or "PLAYER"
+    if Scenario and Scenario.applyVehicleProfile then
+      Scenario.applyVehicleProfile(p,p.learningCarId)
+    end
+  end
+  if Scenario and Scenario.update then
+    pcall(Scenario.update,state.routeGeometry,p.routeProgress,p,p.learningCarId,dt or 0.016)
+  end
   if Learning then
     pcall(Learning.observe,state.activeTrackTag or "track",p.learningCarId,
       p.routeProgress,state.routeLength or 0,p.pathCurvature,p,dt or 0.016)
