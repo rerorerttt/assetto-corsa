@@ -98,6 +98,9 @@ local function serialize()
       k, clamp(v.accel, 0.5, 18), clamp(v.brake, 2.5, 22),
       clamp(v.lateral, 7.5, 26), clamp(v.steer, 0.65, 1.10),
       v.samples or 0, v.clean or 0, v.failures or 0, v.confidence or 0)
+    for signature, factor in pairs(v.scenarios or {}) do
+      out[#out + 1] = string.format("C|%s|%s|%.4f", k, signature, clamp(factor, 0.78, 1.06))
+    end
   end
   return table.concat(out, "\n")
 end
