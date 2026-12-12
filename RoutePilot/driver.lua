@@ -1764,13 +1764,11 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
   end
 
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
-  local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  gas=gas*p.tractionScale*cornerScale
+  -- Corner speed is controlled by the forward speed profile above.
+  -- Do not apply a second generic corner throttle cut here: it delays
+  -- acceleration on corner exit and makes throttle depend on yaw noise.
+  -- The only torque reduction here is measured longitudinal wheel slip.
+  gas=gas*p.tractionScale
 
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
