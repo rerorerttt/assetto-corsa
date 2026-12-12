@@ -1794,13 +1794,20 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- restores it gradually after grip returns. A leader is not exempt from
   -- traction: wheelspin that produces no forward acceleration is wasted time.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local filtered=p.wheelSlipFiltered or slip
+  -- ND slip is normalized to the tyre's combined grip limit. Include it as a
+  -- secondary signal so lateral/combined rear-axle saturation is also caught
+  -- when a car is already beginning to rotate, while signed slipRatio remains
+  -- the primary detector for pure straight-line wheelspin.
+  local axleNdSlip=p.vehicleDynamicsValid and
+    math.max(safeNumber(p.frontNdSlip),safeNumber(p.rearNdSlip)) or 0
+  local combinedSlip=math.max(slip,axleNdSlip*0.20)
+  local filtered=p.wheelSlipFiltered or combinedSlip
   local filterAlpha=clamp(frameDt/(0.025+frameDt),0,1)
-  filtered=lerp(filtered,slip,filterAlpha)
+  filtered=lerp(filtered,combinedSlip,filterAlpha)
   p.wheelSlipFiltered=filtered
-  -- Use a portion of the raw signal as well, so a sudden wheelspin spike is
+  -- Use a portion of the raw signal as well, so a sudden grip-loss spike is
   -- acted on immediately rather than waiting for the low-pass filter.
-  local controlSlip=math.max(filtered,slip*0.75)
+  local controlSlip=math.max(filtered,combinedSlip*0.75)
   local slipStart=0.10
   local slipFull=0.32
   local slipAmount=clamp((controlSlip-slipStart)/(slipFull-slipStart),0,1)
