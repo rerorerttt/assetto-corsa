@@ -1215,6 +1215,8 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
   record.p.coordinatorChangeT=3.0
   if reason=="PASS" then
     record.p.passTargetIndex=otherIndex
+    record.p.learningPassElapsed=0
+    record.p.learningPassStartProgress=record.p.routeProgress
     record.p.yieldingFor=nil
     record.p.coordinatorReturn=false
     record.p.overtakeSide=targetLane>current and 1 or -1
@@ -1411,8 +1413,12 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           return distance/math.max(8.0,rec.speed)
         end
         local maneuverTime=math.max(transitionTime(follower),transitionTime(leader))
+        local passAnticipation=Learning and Learning.passWindow and
+          Learning.passWindow(state.activeTrackTag or "track",
+            follower.p.learningCarId,18.0) or 18.0
         local trigger=followerHalf+leaderHalf+
-          math.max(5.0,math.max(0,closing)*maneuverTime+5.0)
+          math.max(passAnticipation,
+            math.max(0,closing)*maneuverTime+passAnticipation)
         local sameDirection=coordinatorSameDirection(follower,leader)
         local followerHalfWidth=math.max(0.75,
           safeNumber(follower.car.aabbSize and follower.car.aabbSize.x,2.0)*0.5)
@@ -1694,6 +1700,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   for _,rec in ipairs(records) do
     local p=rec.p
     if rec.managed and not p.emergencyEscape and p.passTargetIndex~=nil then
+      p.learningPassElapsed=(p.learningPassElapsed or 0)+math.max(0,dt or 0)
       local target
       for _,other in ipairs(records) do
         if other.index==p.passTargetIndex then target=other;break end
@@ -1703,6 +1710,12 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         safeNumber(rec.car.aabbSize and rec.car.aabbSize.z,4.5)*0.5+
         safeNumber(target and target.car.aabbSize and target.car.aabbSize.z,4.5)*0.5+3.0)
       if not target or (gap and gap< -clearance) then
+        if target and gap and gap< -clearance and Learning and Learning.passResult then
+          Learning.passResult(state.activeTrackTag or "track",
+            p.learningCarId,true,p.learningPassElapsed or 0)
+        end
+        p.learningPassElapsed=nil
+        p.learningPassStartProgress=nil
         p.passTargetIndex=nil;p.overtakeSide=0
         p.coordinatorReturn=true
       end
