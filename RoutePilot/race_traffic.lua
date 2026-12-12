@@ -91,8 +91,10 @@ function Traffic.prepare(sim, driveOrder, dt, context)
       local progress=p.routeProgress
       local sample=progress and Geometry.sample(route,progress)
       if sample then
+        local along=dotVelocity(car,sample.tx,sample.tz)
         local sign=safe(p.routeTravelSign,1)
-        if sign==0 then sign=1 end
+        if math.abs(along)>2.5 then sign=along<0 and -1 or 1 end
+        p.routeTravelSign=sign
         records[#records+1]=recordFor(index,car,p,true,progress,p.latOff,sample,sign)
       end
     end
