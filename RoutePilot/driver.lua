@@ -258,11 +258,6 @@ local function planTargetSpeed(p,speed)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
   local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
-  if p.racingPlanBlockedDistance then
-    local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
-    local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
-    target=math.min(target,corridorSpeed)
-  end
   local distance=0
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -795,8 +790,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanFallback=fallbackKind
   p.racingPlanTrafficBlocked=false
   p.racingPlanTrafficBlockedDistance=nil
-  p.racingPlanBlockedDistance=p.racingPlan and
-    p.racingPlan.blockedDistance or nil
+  p.racingPlanBlockedDistance=nil
   if fallbackKind and (p.racingPlanLastFallback~=fallbackKind or
       p.racingPlanLastFallbackReason~=originalFailure) then
     H.log("RACE_LINE_FALLBACK id=%d mode=%s type=%s cause=%s",
