@@ -1363,18 +1363,13 @@ local function getFullTrackRacingLine(car,p)
   -- StateCar.id is the CSP car-model ID (skin and driver are deliberately
   -- excluded), so identical models share one plan even across different
   -- grid slots. Dimensions are used only as a fallback if the ID is absent.
-  local modelId=carStringMethod(car,"id")
-  local modelName=carStringMethod(car,"name")
-  local width=math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.x,2.0))
-  local length=math.max(3.0,safeNumber(car and car.aabbSize and car.aabbSize.z,4.5))
-  local modelKey
-  if modelId then
-    modelKey="model:"..modelId
-  elseif modelName then
-    modelKey=string.format("name:%s:%.3f:%.3f",modelName,width,length)
-  else
-    modelKey=string.format("dimensions:%.3f:%.3f",width,length)
-  end
+  -- One conservative road line is shared by every car model. Vehicle-specific
+  -- speed and control limits remain per-car; geometry is not rebuilt per model.
+  local modelId="SHARED_TRACK_LINE"
+  local modelName=modelId
+  local width=2.5
+  local length=5.0
+  local modelKey="shared-road-line"
 
   -- A model is attempted once per route. Cache failures too, otherwise a
   -- failed plan would be rebuilt every time another same-model car updates.
@@ -1481,7 +1476,7 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   RaceTraffic.prepare(sim,driveOrder,dt,{state=state,Geometry=Geometry,
     routeProjection=routeProjection,routeGap=routeGap,newPersonality=newPersonality,
     baseOffsetAt=function(index,car,p,progress)
-      local plan=p.fullTrackRacingPlan or getFullTrackRacingLine(car,p)
+      local plan=p.fullTrackRacingPlan
       local point=plan and RacingLine.sample(plan,progress)
       return point and safeNumber(point.offset) or safeNumber(p.latOff)
     end,
