@@ -204,13 +204,28 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         if passGap < -(own.halfLength+activePass.halfLength+5.0) then
           p.trafficPassTarget=nil
           p.trafficPassDelta=0
+          p.trafficPassSide=nil
           activePass=nil
         else
           p.trafficPassGap=passGap
+          if passGap>0 and p.trafficPassSide then
+            local required=own.halfWidth+activePass.halfWidth+0.9
+            local closing=math.max(2.0,own.alongSpeed-math.abs(activePass.alongSpeed))
+            local contactTime=math.min(3.0,math.max(0,passGap/closing))
+            local target=activePass.lateral+
+              safe(activePass.lateralSpeed)*contactTime+
+              p.trafficPassSide*required
+            local base=context.baseOffsetAt(own.index,own.car,p,
+              own.progress+passGap*own.sign)
+            if sideIsFree(own,records,activePass,target,passGap,context) then
+              p.trafficPassDelta=target-base
+            end
+          end
         end
       else
         p.trafficPassTarget=nil
         p.trafficPassDelta=0
+        p.trafficPassSide=nil
       end
 
       local nearest=own.nearest
@@ -249,6 +264,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
           if target then
             p.trafficPassTarget=nearest.index
             p.trafficPassDelta=target-base
+            p.trafficPassSide=target>=obstacleLateral and 1 or -1
             p.trafficPassGap=nearestGap
             activePass=nearest
           end
