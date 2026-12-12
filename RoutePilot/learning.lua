@@ -42,9 +42,10 @@ local function addSample(w,clean,risk,corner,lateral,slip,wheel,speed)
   w.speedSum=w.speedSum+speed
 end
 local function serialize()
-  return table.concat({MAGIC,string.format("G|%.5f|%d|%d|%d|%.4f|%d",
-    clamp(global.lateralG,1.2,3.8),global.clean,global.risks,
-    global.revision,clamp(global.passFactor,1.0,1.75),global.samples)},"\n")
+  return table.concat({MAGIC,string.format("G|%.5f|%.4f|%d|%d|%d|%.4f|%d",
+    clamp(global.lateralG,1.2,3.8),clamp(global.lineAggression,0.0,1.0),
+    global.clean,global.risks,global.revision,
+    clamp(global.passFactor,1.0,1.75),global.samples)},"\n")
 end
 local function load()
   if not filePath or not io or type(io.load)~="function" then return end
