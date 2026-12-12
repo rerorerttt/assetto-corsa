@@ -327,7 +327,8 @@ local function planTargetSpeed(p,speed)
         p.learningCarId,p.routeProgress+distance,rawLimit,p) or rawLimit
       lateralLimit=clamp(lateralLimit,rawLimit*0.88,26.0)*0.98
       local learnedSpeed=Knowledge and Knowledge.speedFactor(curvature,currentSpeed,
-        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 1.0
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+        safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
       local curveSpeed=math.sqrt(lateralLimit/curvature)*clamp(learnedSpeed,0.72,1.08)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -439,7 +440,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local currentCurvature=math.abs(safeNumber(current.k))
   local ahead=clamp(8.0+speed*0.32,10.0,32.0)
   local learnedTurn=Knowledge and Knowledge.turnInFactor(currentCurvature,speed,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 1.0
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
   ahead=clamp(ahead*clamp(learnedTurn,0.72,1.18),7.0,34.0)
   p.learningTurnInFactor=learnedTurn
   if currentCurvature>0.020 then
@@ -1502,7 +1504,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             follower.p.learningCarId,18.0) or 18.0
         local learnedPass=Knowledge and Knowledge.passAnticipation(
           math.abs(safeNumber(follower.p.pathCurvature)),follower.speed,
-          safeNumber(follower.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 20.0
+          safeNumber(follower.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+          safeNumber(follower.p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 20.0
         passAnticipation=math.max(passAnticipation,learnedPass)
         local trigger=followerHalf+leaderHalf+
           math.max(passAnticipation,
@@ -1889,7 +1892,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
   local learnedThrottle=Knowledge and Knowledge.throttleFactor(
     math.abs(safeNumber(p.pathCurvature)),speed,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 1.0
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
   gas=gas*p.tractionScale*cornerScale*
     clamp(safeNumber(p.learningThrottleTrim,1.0),0.78,1.0)*
     clamp(learnedThrottle,0.65,1.0)
