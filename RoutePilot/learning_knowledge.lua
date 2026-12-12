@@ -129,8 +129,12 @@ function K.failure(p,requested)
   c.failure=(c.failure or 0)+1
   totalEvents=totalEvents+1;totalFailure=totalFailure+1
   dirty=true
-  p.learningKnowledgeCell=i;p.learningKnowledgeReason=reason
-  if reason=="PASS" then p.learningPassKnowledgeCell=i end
+  if reason=="PASS" then
+    p.learningPassKnowledgeCell=i
+    p.learningKnowledgeCell=nil;p.learningKnowledgeReason=nil
+  else
+    p.learningKnowledgeCell=i;p.learningKnowledgeReason=reason
+  end
   log("KNOWLEDGE_CORRECTION reason=%s cell=%d speed=%.3f turn=%.3f throttle=%.3f pass=%.1f failures=%d",
     reason,i,c.speed,c.turn,c.throttle,c.pass,c.failure)
 end
