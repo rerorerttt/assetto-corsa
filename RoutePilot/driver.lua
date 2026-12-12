@@ -65,7 +65,7 @@ function Driver.setup(cfg, st, helpers)
   if Learning then
     local appDir = ""
     if ac.getFolder and ac.FolderID then appDir = ac.getFolder(ac.FolderID.ACApps) or "" end
-    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v6.dat") or
+    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v7.dat") or
       "learning_global_v6.dat"
     Learning.setup(path, st.activeTrackTag or "track", H.log)
   end
@@ -795,7 +795,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,6.0,
+    safeNumber(p.latOff,base),preferredOffset,fixedOffset,math.min(150.0,horizon),8.0,
     previousPlan,previousAdvance,fixedTransitionDistance,plannerGrip)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
@@ -847,7 +847,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanTargetOffset=fixedOffset
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
-  p.racingPlanTimer=math.min(0.20,7.0/math.max(35.0,speed))
+  p.racingPlanTimer=clamp(24.0/math.max(35.0,speed),0.45,0.90)
   p.learningLineLogTimer=math.max(0,safeNumber(p.learningLineLogTimer)-dt)
   if p.racingPlan and p.learningLineLogTimer<=0 then
     p.learningLineLogTimer=1.0
@@ -2062,16 +2062,13 @@ function Driver.update(carIndex, car, dt)
     -- ac.getCar() returns CSP state_car userdata; it has no carID/model/id fields.
     -- The stable session car index is the safe per-car learning key.
     p.learningCarId = p.learningCarId or ("CAR_" .. tostring(carIndex))
-    local learningSample=Geometry.sample(state.routeGeometry,progress)
-    if learningSample then
-      local okLearning,learningErr=pcall(Learning.observe,
-        state.activeTrackTag or "track",p.learningCarId,progress,
-        state.routeLength or 0,safeNumber(learningSample.k),p,
-        dt/math.max(1,learningPopulation))
-      if not okLearning and not p.learningErrorLogged then
-        p.learningErrorLogged=true
-        H.log("LEARNING_RUNTIME_ERROR id=%d err=%s",carIndex,tostring(learningErr))
-      end
+    -- Reuse the last steering curvature; the learner samples internally at 5 Hz.
+    local okLearning,learningErr=pcall(Learning.observe,
+      state.activeTrackTag or "track",p.learningCarId,progress,
+      state.routeLength or 0,safeNumber(p.pathCurvature),p,dt)
+    if not okLearning and not p.learningErrorLogged then
+      p.learningErrorLogged=true
+      H.log("LEARNING_RUNTIME_ERROR id=%d err=%s",carIndex,tostring(learningErr))
     end
   end
 
