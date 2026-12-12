@@ -1083,8 +1083,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local raceTarget=p.racingPlan and (p.racingPlanGlobal or targetPlanDistance<=p.racingPlan.horizon) and
     RacingLine.sample(p.racingPlan,targetPlanDistance) or nil
   if raceTarget then
-    local currentGeometry=Geometry.sample(route,projection.s+math.max(0,planAdvance))
-    local targetGeometry=Geometry.sample(route,projection.s+targetPlanDistance)
+    local currentGeometry=Geometry.sample(route,math.max(0,planAdvance))
+    local targetGeometry=Geometry.sample(route,targetPlanDistance)
     if currentRace and currentGeometry then
       currentRace.x=currentRace.x-currentGeometry.tz*trafficOffsetCurrent
       currentRace.z=currentRace.z+currentGeometry.tx*trafficOffsetCurrent
@@ -1131,7 +1131,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local pathX,pathZ,pathTx,pathTz,pathCurvature
   if currentRace then
     pathX,pathZ=currentRace.x,currentRace.z
-    local tangentSample=Geometry.sample(route,projection.s+math.max(0,planAdvance)+2.0)
+    local tangentSample=Geometry.sample(route,math.max(0,planAdvance)+2.0)
     if tangentSample then
       local tangentPlan=RacingLine.sample(p.racingPlan,math.max(0,planAdvance+2.0))
       local tangentOffset=(tangentPlan and tangentPlan.offset or currentRace.offset)+
