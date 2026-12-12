@@ -1773,7 +1773,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
        p.deadbandActive and 1 or 0,target,
       safeNumber(p.steerFiltered),safeNumber(p.steerRateLimitDemand),safeNumber(p.steerRateLimitApplied),
       p.steerRateLimited and 1 or 0,final,safeNumber(p.raceOffsetCurrent),safeNumber(p.raceOffsetRaw),
-      safeNumber(p.overtakeSide),0,controlWriteOk and 1 or 0)
+      controlWriteOk and 1 or 0)
   end
   p.diagPreviousTarget=target
   p.diagPreviousFinal=final
