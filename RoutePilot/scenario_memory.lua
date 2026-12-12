@@ -184,7 +184,8 @@ function M.update(route, progress, p, carId, dt)
     if signature then
       local previous = p.scenarioKey
       if previous and previous ~= signature and not p.offTrackRecovering and
-          not p.projectionLost and num(p.learningSpeed, 0) > 8.0 then
+          not p.projectionLost and num(p.learningSpeed, 0) > 8.0 and
+          math.abs(num(p.slipAngle, 0)) < 0.24 and num(p.wheelSlip, 0) < 0.55 then
         p.scenarioOutcomeKey = previous
         M.success(p, p.learningSpeed)
         p.scenarioOutcomeKey = nil
