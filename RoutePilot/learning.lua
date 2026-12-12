@@ -1,83 +1,72 @@
--- Universal online driving learner.
--- No track IDs, fixed distance buckets or section boundaries: the policy is
--- updated continuously from normalized vehicle response on every road.
+-- RoutePilot profile learner V3.
+-- Telemetry is sampled cheaply; policy changes happen only in batch rebuilds.
 local Learning = {}
-local MAGIC = "RP_UNIVERSAL_ONLINE_V2"
-local global = {
-  lateralG = 1.90, -- initial exploration target, m/s^2 normalized by vehicle mass
-  confidence = 0, clean = 0, risks = 0,
-  passFactor = 1.0, revision = 0
-}
+local MAGIC = "RP_PROFILE_LEARNING_V3"
+local global = { lateralG=1.90, clean=0, risks=0, samples=0,
+  passFactor=1.0, revision=0, window=nil, profileTimer=0 }
 local cars = {}
 local filePath, log = nil, function() end
 local dirty, saveTimer, saveBusy = false, 0, false
-local SAVE_INTERVAL = 2.0
+local SAVE_INTERVAL, SAMPLE_INTERVAL, PROFILE_INTERVAL = 15.0, 0.20, 15.0
+local MIN_BATCH_SAMPLES = 40
 
-local function clamp(v, lo, hi) return math.max(lo, math.min(hi, v)) end
+local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
 local function finite(v)
   return type(v)=="number" and v==v and v~=math.huge and v~=-math.huge
 end
-local function number(v, fallback)
-  return finite(v) and v or fallback
+local function number(v,fb) return finite(v) and v or fb end
+local function freshWindow()
+  return {samples=0,clean=0,risks=0,corners=0,cleanCorners=0,
+    lateralSum=0,slipSum=0,wheelSum=0,speedSum=0}
 end
 local function carModel(id)
   local key=tostring(id or "shared"):gsub("[^%w_%-]","_")
-  if not cars[key] then
-    cars[key]={ lateralG=global.lateralG, clean=0, risks=0, confidence=0,
-      throttleTrim=1.0, attempts=0 }
+  local c=cars[key]
+  if not c then
+    c={lateralG=global.lateralG,confidence=0,clean=0,risks=0,window=freshWindow()}
+    cars[key]=c
   end
-  return cars[key]
+  return c,key
 end
-
+local function addSample(w,clean,risk,corner,lateral,slip,wheel,speed)
+  w.samples=w.samples+1
+  if clean then w.clean=w.clean+1 end
+  if risk then w.risks=w.risks+1 end
+  if corner then
+    w.corners=w.corners+1
+    if clean then w.cleanCorners=w.cleanCorners+1 end
+  end
+  w.lateralSum=w.lateralSum+lateral
+  w.slipSum=w.slipSum+slip
+  w.wheelSum=w.wheelSum+wheel
+  w.speedSum=w.speedSum+speed
+end
 local function serialize()
-  local out={MAGIC,string.format("G|%.5f|%d|%d|%d|%.4f",
+  return table.concat({MAGIC,string.format("G|%.5f|%d|%d|%d|%.4f|%d",
     clamp(global.lateralG,1.2,3.8),global.clean,global.risks,
-    global.revision,clamp(global.passFactor,1.0,1.75))}
-  local keys={}
-  for k in pairs(cars) do keys[#keys+1]=k end
-  table.sort(keys)
-  for _,k in ipairs(keys) do
-    local c=cars[k]
-    out[#out+1]=string.format("C|%s|%.5f|%d|%d|%.4f|%d",
-      k,clamp(c.lateralG,1.2,3.8),c.clean,c.risks,
-      clamp(c.throttleTrim,0.65,1.0),c.confidence)
-  end
-  return table.concat(out,"\n")
+    global.revision,clamp(global.passFactor,1.0,1.75),global.samples)},"\n")
 end
-
 local function load()
   if not filePath or not io or type(io.load)~="function" then return end
   local ok,raw=pcall(io.load,filePath)
   if not ok or type(raw)~="string" then return end
   if raw:match("^([^\r\n]+)")~=MAGIC then
-    log("LEARNING_STORE_NEW_POLICY old_data_preserved=true")
+    log("LEARNING_PROFILE_NEW_STORE old_data_preserved=true")
     return
   end
-  local count=0
-  for line in raw:gmatch("[^\r\n]+") do
-    local g,clean,risks,revision,pass=line:match(
-      "^G|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
-    if g then
-      global.lateralG=clamp(tonumber(g) or 1.90,1.2,3.8)
-      global.clean,global.risks=tonumber(clean) or 0,tonumber(risks) or 0
-      global.revision=tonumber(revision) or 0
-      global.passFactor=clamp(tonumber(pass) or 1.0,1.0,1.75)
-    else
-      local key,grip,good,bad,trim,confidence=line:match(
-        "^C|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|([%d%.%-]+)|(%d+)$")
-      if key then
-        cars[key]={lateralG=clamp(tonumber(grip) or global.lateralG,1.2,3.8),
-          clean=tonumber(good) or 0,risks=tonumber(bad) or 0,
-          throttleTrim=clamp(tonumber(trim) or 1.0,0.65,1.0),
-          confidence=tonumber(confidence) or 0}
-        count=count+1
-      end
-    end
+  local g,clean,risks,revision,pass,samples=raw:match(
+    "G|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|(%d+)")
+  if g then
+    global.lateralG=clamp(tonumber(g) or 1.90,1.2,3.8)
+    global.clean=tonumber(clean) or 0
+    global.risks=tonumber(risks) or 0
+    global.revision=tonumber(revision) or 0
+    global.passFactor=clamp(tonumber(pass) or 1.0,1.0,1.75)
+    global.samples=tonumber(samples) or 0
   end
-  log("LEARNING_UNIVERSAL_LOADED cars=%d lateral_g=%.3f revision=%d",
-    count,global.lateralG,global.revision)
+  log("LEARNING_PROFILE_LOADED lateral_g=%.3f revision=%d samples=%d",
+    global.lateralG,global.revision,global.samples)
 end
-
 local function save()
   if not dirty or saveBusy or not filePath or not io or
       type(io.saveAsync)~="function" then return end
@@ -86,123 +75,123 @@ local function save()
   saveBusy=true
   local ok,err=pcall(io.saveAsync,filePath,payload,function(problem)
     saveBusy=false
-    if problem then
-      dirty=true
-      log("LEARNING_SAVE_FAILED err=%s",tostring(problem))
-    end
+    if problem then dirty=true; log("LEARNING_SAVE_FAILED err=%s",tostring(problem)) end
   end,true)
   if not ok then
-    saveBusy=false
-    dirty=true
+    saveBusy=false; dirty=true
     log("LEARNING_SAVE_START_FAILED err=%s",tostring(err))
   end
 end
 
-function Learning.setup(path, track, logger)
+function Learning.setup(path,track,logger)
   filePath=path
   log=logger or function() end
   load()
-  log("LEARNING_POLICY_READY scope=ALL_TRACKS_ALL_CARS mode=ONLINE")
+  log("LEARNING_PROFILE_READY scope=ALL_TRACKS_SHARED_POLICY mode=BATCHED")
 end
 
-function Learning.limit(track, carId, progress, base, p)
+-- Hot-path lookup reads the last committed profile; it never learns or allocates.
+function Learning.limit(track,carId,progress,base,p)
   base=clamp(number(base,18.0),7.5,26.0)
-  local c=carModel(carId)
-  -- Transfer only normalized lateral capability. Each car adapts around the
-  -- shared prior; no donor car's raw grip or engine data is copied.
+  local key=tostring(carId or "shared"):gsub("[^%w_%-]","_")
+  local c=cars[key]
   local learnedG=global.lateralG
-  if c.confidence>=20 then
-    learnedG=learnedG*0.55+c.lateralG*0.45
-  end
-  -- A car-specific correction may trim the local cornering envelope by at
-  -- most 12%; the shared model remains untouched for other vehicles.
+  if c and c.confidence>=12 then learnedG=learnedG*0.65+c.lateralG*0.35 end
   local limit=clamp(learnedG*9.81,base*0.88,26.0)
   if p then
     p.learningLateralLimit=limit
     p.learningRevision=global.revision
+    p.learningThrottleTrim=1.0
   end
   return limit
 end
 
-function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
+-- O(1) telemetry accumulator, sampled at 5 Hz per car. No policy mutation here.
+function Learning.observe(track,carId,progress,routeLength,curvature,p,dt)
   if not p then return end
+  local step=clamp(number(dt,0.016),0,0.10)
+  p.learningSampleTimer=(p.learningSampleTimer or 0)+step
+  if p.learningSampleTimer<SAMPLE_INTERVAL then return end
+  p.learningSampleTimer=p.learningSampleTimer-SAMPLE_INTERVAL
+  if p.learningSampleTimer>SAMPLE_INTERVAL then p.learningSampleTimer=0 end
+
   local speed=math.max(0,number(p.learningSpeed,0))
-  local step=clamp(number(dt,0.016),0,0.05)
   local lateral=math.abs(number(p.lateralAccel,0))
   local slip=math.abs(number(p.slipAngle,0))
   local wheel=math.max(0,number(p.wheelSlip,0))
   local yaw=math.abs(number(p.measuredYawRate,number(p.yawRate,0)))
   local roadK=math.abs(number(curvature,0))
+  local corner=roadK>0.00035 and speed*speed*roadK>0.8
+  local recovering=p.offTrackRecovering==true or p.projectionLost==true
+  local risk=slip>0.42 or wheel>0.90 or yaw>4.5 or recovering
+  local clean=speed>12 and slip<0.24 and wheel<0.55 and yaw<3.2 and not recovering
   local c=carModel(carId)
+  addSample(c.window,clean,risk,corner,lateral,slip,wheel,speed)
+  if not global.window then global.window=freshWindow() end
+  addSample(global.window,clean,risk,corner,lateral,slip,wheel,speed)
+  p.learningRisk=risk
+  p.learningIsCorner=corner
+  p.learningLateralLimit=clamp(global.lateralG*9.81,7.5,26.0)
+  p.learningThrottleTrim=1.0
+  p.learningRevision=global.revision
+end
 
-  -- Continuous state classification is geometry-based, not distance-based.
-  local cornerLoad=speed*speed*roadK
-  local isCorner=roadK>0.00035 and cornerLoad>0.8
-  local stable=speed>12 and slip<0.24 and wheel<0.55 and yaw<3.2 and
-    not p.offTrackRecovering and not p.projectionLost
-  local severe=slip>0.42 or wheel>0.9 or yaw>4.5 or
-    p.offTrackRecovering==true or p.projectionLost==true
-
-  p.learningRisk=severe
-  p.learningIsCorner=isCorner
-  p.learningTargetG=global.lateralG
-
-  -- A clean, loaded corner is evidence that the car can carry more speed.
-  -- Small per-observation steps make the response visible within the same lap.
-  if isCorner and stable and lateral>2.0 then
-    c.promotionTimer=(c.promotionTimer or 0)+step
-    if c.promotionTimer>=0.25 then
-      c.promotionTimer=c.promotionTimer-0.25
-      local measuredG=lateral/9.81
-      local target=clamp(measuredG*1.08,1.2,3.8)
-      if target>global.lateralG then
-        local delta=math.min(0.003,(target-global.lateralG)*0.025)
-        global.lateralG=clamp(global.lateralG+delta,1.2,3.8)
-        c.lateralG=clamp(c.lateralG+delta*0.8,1.2,3.8)
-        c.clean=c.clean+1
-        global.clean=global.clean+1
-        c.confidence=c.confidence+1
-        global.revision=global.revision+1
-        dirty=true
-        p.learningEvent="PROMOTE"
-        if global.revision%20==1 then
-          log("LEARNING_LIVE_PROMOTION car=%s lateral_g=%.3f measured_g=%.3f revision=%d",
-            tostring(carId),global.lateralG,measuredG,global.revision)
-        end
-      end
-    end
-  elseif severe then
-    c.riskTimer=(c.riskTimer or 0)+step
-    if c.riskTimer>=0.25 then
-      c.riskTimer=c.riskTimer-0.25
-      c.risks=c.risks+1
-      global.risks=global.risks+1
-      -- Failure changes only this car's local corner/traction response.
-      if isCorner then
-        c.lateralG=clamp(c.lateralG-0.008,1.2,3.8)
-        c.confidence=c.confidence+1
-      end
-      if wheel>0.9 and slip>0.30 then
-        c.throttleTrim=math.max(0.78,c.throttleTrim-0.01)
-        p.learningEvent="TRACTION_CORRECTION"
-      else
-        p.learningEvent=isCorner and "LOCAL_CORNER_CORRECTION" or "RISK_RECORDED"
-      end
+local function rebuildWindow(w,scope,carKey)
+  if w.samples<MIN_BATCH_SAMPLES then return false end
+  local cleanRatio=w.clean/math.max(1,w.samples)
+  local riskRatio=w.risks/math.max(1,w.samples)
+  local cornerRatio=w.cleanCorners/math.max(1,w.corners)
+  local meanLateral=w.lateralSum/math.max(1,w.samples)
+  local old=scope=="GLOBAL" and global.lateralG or cars[carKey].lateralG
+  local nextValue=old
+  if w.corners>=12 and cornerRatio>=0.88 and cleanRatio>=0.82 and
+      riskRatio<=0.08 and meanLateral>old*9.81*0.62 then
+    local observedG=meanLateral/9.81
+    local target=clamp(observedG*1.10,old,3.2)
+    nextValue=math.min(target,old+0.025)
+  end
+  local promoted=nextValue>old+0.0005
+  if scope=="GLOBAL" then
+    global.clean=global.clean+w.clean
+    global.risks=global.risks+w.risks
+    global.samples=global.samples+w.samples
+    if promoted then global.lateralG=nextValue; global.revision=global.revision+1; dirty=true end
+    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f lateral_g=%.3f promoted=%s revision=%d",
+      w.samples,cleanRatio,riskRatio,w.corners,cornerRatio,meanLateral,
+      global.lateralG,tostring(promoted),global.revision)
+  else
+    local c=cars[carKey]
+    c.clean=c.clean+w.clean
+    c.risks=c.risks+w.risks
+    c.confidence=c.confidence+w.cleanCorners
+    if promoted then
+      c.lateralG=nextValue
+      global.revision=global.revision+1
       dirty=true
     end
-  elseif stable then
-    -- Recover local torque allowance after a stable interval; full throttle
-    -- remains available on straights and when the wheels are hooked up.
-    c.throttleTrim=math.min(1.0,c.throttleTrim+step*0.12)
+    log("LEARNING_PROFILE_REBUILD scope=CAR car=%s samples=%d clean=%.3f risk=%.3f corners=%d lateral_g=%.3f promoted=%s",
+      carKey,w.samples,cleanRatio,riskRatio,w.corners,c.lateralG,tostring(promoted))
   end
+  return true
+end
 
-  local policyG=global.lateralG
-  if c.confidence>=20 then policyG=policyG*0.55+c.lateralG*0.45 end
-  p.learningLateralLimit=clamp(policyG*9.81,
-    number(p.lateralAccelLimit,18.0)*0.88,26.0)
-  p.learningThrottleTrim=c.throttleTrim
-  p.learningRevision=global.revision
-  p.learningProfileConfidence=c.confidence
+function Learning.update(dt)
+  local step=math.max(0,number(dt,0))
+  saveTimer=saveTimer+step
+  global.profileTimer=global.profileTimer+step
+  if global.profileTimer>=PROFILE_INTERVAL then
+    global.profileTimer=global.profileTimer-PROFILE_INTERVAL
+    if global.window and rebuildWindow(global.window,"GLOBAL") then
+      global.window=freshWindow()
+    end
+    for key,c in pairs(cars) do
+      if rebuildWindow(c.window,"CAR",key) then c.window=freshWindow() end
+    end
+  end
+  if saveTimer>=SAVE_INTERVAL then
+    saveTimer=saveTimer-SAVE_INTERVAL
+    save()
+  end
 end
 
 function Learning.passWindow(track,carId,base)
@@ -215,13 +204,6 @@ function Learning.passResult(track,carId,success,elapsed)
     dirty=true
     log("LEARNING_PASS_SUCCESS car=%s anticipation=%.2f revision=%d",
       tostring(carId),global.passFactor,global.revision)
-  end
-end
-function Learning.update(dt)
-  saveTimer=saveTimer+math.max(0,number(dt,0))
-  if saveTimer>=SAVE_INTERVAL then
-    saveTimer=saveTimer-SAVE_INTERVAL
-    save()
   end
 end
 function Learning.flush() save() end
