@@ -1425,89 +1425,34 @@ end
 local function updateRacingPlan(carIndex,car,p,speed,dt)
   refreshRouteMetrics()
   if p.offTrackRecovering or not state.routeGeometry or p.routeProgress==nil then
-    p.racingPlan=nil; p.racingPlanGlobal=false; p.racingPlanBlocked=false
+    p.racingPlan=nil
+    p.racingPlanGlobal=false
+    p.racingPlanBlocked=false
     p.trafficPathClear=false
     return
   end
+  -- The only geometric plan is the cached full-lap line. Traffic never invokes
+  -- the dynamic-programming optimizer; it is handled by a cheap lateral offset.
   local fullTrackPlan=getFullTrackRacingLine(car,p)
   p.fullTrackRacingPlan=fullTrackPlan
-  if not fullTrackPlan then p.racingPlan=nil; p.racingPlanGlobal=false; p.trafficPathClear=false; return end
-  local obstacles=p.trafficObstacles or {}
-  if #obstacles==0 then
-    if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1 end
-    p.racingPlan=fullTrackPlan; p.racingPlanStartProgress=0
-    p.racingPlanGlobal=true; p.racingPlanMode="OPEN_FULL_TRACK"
-    p.racingPlanBlocked=false; p.racingPlanBlockedDistance=nil
-    p.trafficPathClear=true; p.racingPlanTimer=0.15
+  if not fullTrackPlan then
+    p.racingPlan=nil
+    p.racingPlanGlobal=false
+    p.racingPlanBlocked=false
+    p.trafficPathClear=false
     return
   end
-  p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-math.max(0,dt))
-  if p.racingPlanTimer>0 and p.racingPlan~=nil and
-      ((p.racingPlanMode=="UNIFIED_TRAFFIC" and p.trafficPathClear) or
-       (p.racingPlanMode=="OPEN_FULL_TRACK" and not p.trafficPathClear and
-        p.lastTrafficPlanFailure~=nil)) then return end
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.0,20.0)
-  local horizon=clamp(math.max(75.0,speed*2.0,speed*speed/(2.0*brakeAccel)+speed*0.8+30.0),75.0,145.0)
-  local preferred=RacingLine.sample(fullTrackPlan,p.routeProgress)
-  local baseOffset=preferred and safeNumber(preferred.offset,p.latOff) or safeNumber(p.latOff)
-  local previousPlan=p.racingPlanMode=="UNIFIED_TRAFFIC" and p.racingPlan or nil
-  local previousAdvance=previousPlan and p.racingPlanStartProgress and math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
-  local trafficContext={obstacles=obstacles,
-    ownSpeed=math.max(4.0,math.abs(safeNumber(p.trafficAlongSpeed,speed))),
-    halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5),
-    halfLength=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5),
-    sideBias=p.trafficSideBias or 1}
-  local nextPlan,planFailure,blockedDistance=RacingLine.plan(
-    state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,baseOffset),baseOffset,nil,horizon,6.0,
-    previousPlan,previousAdvance,18.0,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)*RACE_PACE.PLANNER_GRIP_SCALE,
-    false,6,false,state.trackAnalysis,trafficContext)
-  if nextPlan then
-    if nextPlan~=p.racingPlan then p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1 end
-    p.racingPlan=nextPlan; p.racingPlanStartProgress=p.routeProgress
-    p.racingPlanGlobal=false; p.racingPlanMode="UNIFIED_TRAFFIC"
-    p.racingPlanBlocked=false; p.racingPlanBlockedDistance=nextPlan.blockedDistance
-    p.trafficPathClear=true; p.trafficAction="AVOID_OR_PASS"
-    p.trafficReason="collision_free_path_found"; p.trafficBlockedDistance=nil
-    p.trafficPlannedLeaderIndex=p.trafficNearest and p.trafficNearest.index or nil
-    p.trafficPlannedLeaderGap=p.trafficNearest and p.trafficNearest.gap or math.huge
-    local nearest=p.trafficNearest
-    if nearest then
-      local ownAlong=math.max(4.0,math.abs(safeNumber(p.trafficAlongSpeed,speed)))
-      local closing=ownAlong-safeNumber(nearest.speed)
-      if closing>1.0 then
-        local passDistance=nearest.gap*ownAlong/closing
-        if passDistance>=0 and passDistance<=horizon then
-          local passPoint=RacingLine.sample(nextPlan,passDistance)
-          local required=trafficContext.halfWidth+nearest.halfWidth+0.45
-          if passPoint and math.abs(passPoint.offset-nearest.lateral)>=required then
-            p.trafficAction="PASSING"
-            p.trafficReason="predicted_clearance_path"
-            if p.lastPassingTarget~=nearest.index then
-              p.lastPassingTarget=nearest.index
-              H.log("UNIFIED_TRAFFIC_PASS_PATH id=%d target=%d gap=%.1f pass_distance=%.1f offset=%.2f obstacle_offset=%.2f",
-                carIndex,nearest.index,nearest.gap,passDistance,passPoint.offset,nearest.lateral)
-            end
-          end
-        end
-      end
-    end
-  else
-    p.racingPlan=fullTrackPlan; p.racingPlanStartProgress=0
-    p.racingPlanGlobal=true; p.racingPlanMode="OPEN_FULL_TRACK"
-    p.trafficPathClear=false
-    p.trafficBlockedDistance=blockedDistance or (p.trafficNearest and p.trafficNearest.gap) or -1
-    p.trafficAction="FOLLOW"; p.trafficReason=planFailure or "no_collision_free_trajectory"
-    p.trafficPlannedLeaderIndex=p.trafficNearest and p.trafficNearest.index or nil
-    p.trafficPlannedLeaderGap=p.trafficNearest and p.trafficNearest.gap or math.huge
-    if p.lastTrafficPlanFailure~=planFailure then
-      p.lastTrafficPlanFailure=planFailure
-      H.log("UNIFIED_TRAFFIC_NO_PATH id=%d obstacles=%d reason=%s distance=%.1f",
-        carIndex,#obstacles,tostring(planFailure or "UNKNOWN"),safeNumber(p.trafficBlockedDistance,-1))
-    end
+  if p.racingPlan~=fullTrackPlan or not p.racingPlanGlobal then
+    p.racingPlanGeneration=(p.racingPlanGeneration or 0)+1
   end
-  p.racingPlanTimer=clamp(6.0/math.max(1.0,speed),0.08,0.18)
+  p.racingPlan=fullTrackPlan
+  p.racingPlanStartProgress=0
+  p.racingPlanGlobal=true
+  p.racingPlanMode=safeNumber(p.trafficOffsetTarget)~=0 and
+    "TRAFFIC_OFFSET" or "OPEN_FULL_TRACK"
+  p.racingPlanBlocked=false
+  p.racingPlanBlockedDistance=nil
+  p.racingPlanTimer=0.25
 end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
@@ -1518,7 +1463,18 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   refreshRouteMetrics()
   if not RaceTraffic or not sim or not state.routeGeometry then return end
   RaceTraffic.prepare(sim,driveOrder,dt,{state=state,Geometry=Geometry,
-    routeProjection=routeProjection,routeGap=routeGap,newPersonality=newPersonality})
+    routeProjection=routeProjection,routeGap=routeGap,newPersonality=newPersonality,
+    baseOffsetAt=function(index,car,p,progress)
+      local plan=p.fullTrackRacingPlan or getFullTrackRacingLine(car,p)
+      local point=plan and RacingLine.sample(plan,progress)
+      return point and safeNumber(point.offset) or safeNumber(p.latOff)
+    end,
+    boundsAtProgress=function(progress)
+      local sample=Geometry.sample(state.routeGeometry,progress)
+      if not sample then return nil end
+      local left,right=routeBoundsAtSample(sample)
+      return {left,right}
+    end})
 end
 
 local function readWheelSlip(car, p)
