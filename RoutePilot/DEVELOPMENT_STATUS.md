@@ -1,3 +1,11 @@
+# 2026-12-12 Race 2.1 low-cost traffic redesign
+
+The Race 2.0 per-car obstacle trajectory optimizer is superseded. The reported severe FPS loss and unstable/colliding traffic are treated as a design failure, not as a tuning issue. Race 2.1 removes per-frame calls to `RacingLine.plan()` from traffic handling. All cars share one cached full-track racing line; the shared traffic snapshot reuses managed-car route projections, evaluates simple relative gaps, and permits a pass only when a continuous lateral merge/pass corridor fits inside recorded road bounds and is clear of other cars. Cars follow/brake when no safe pass exists. The old fixed-lane coordinator remains removed.
+
+Source-only checks: balanced Lua blocks/delimiters; only the one-time shared full-track geometry build calls `RacingLine.plan()`; traffic snapshot does not call the optimizer. No Lua compiler or Assetto Corsa/CSP runtime was available, so FPS and in-game safety remain unverified. Do not describe this branch as fully validated until its runtime trace confirms stable frame time, speed, and non-overlapping vehicle footprints.
+
+---
+
 # Development status — superseded architecture notice
 
 **Current experimental branch:** `Race_2.0-Unified-Trajectory-Traffic`.
