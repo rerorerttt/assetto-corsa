@@ -290,8 +290,9 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   p.learningSampleCountdown = (p.learningSampleCountdown or 0) - delta
   if p.learningSampleCountdown > 0 then return end
   p.learningSampleCountdown = SAMPLE_DISTANCE
-  if math.abs(curvature) <= 0.0008 or speed <= 8.0 then return end
-  p.learningSectionHadCorner = true
+  if speed <= 8.0 then return end
+  local inCorner = math.abs(curvature) > 0.0008
+  if inCorner then p.learningSectionHadCorner = true end
 
   local lateral = math.abs(finite(p.lateralAccel) and p.lateralAccel or 0)
   local slipAngle = math.abs(finite(p.slipAngle) and p.slipAngle or 0)
@@ -304,16 +305,22 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   local risk = slipAngle > 0.16 or wheelSlip > 0.34 or
     (yawRate > 1.8 and lateral > 5.0) or p.offTrackRecovering == true
   if risk then
-    local observed = lateral > 2.0 and lateral or math.min(shared.grip, specific.grip)
-    local reduced = clamp(math.min(shared.grip, specific.grip, observed * 0.92),
-      MIN_GRIP, MAX_GRIP)
-    shared.grip, specific.grip = math.min(shared.grip, reduced), math.min(specific.grip, reduced)
+    if inCorner and (slipAngle > 0.16 or
+        (yawRate > 1.8 and lateral > 5.0)) then
+      local observed = lateral > 2.0 and lateral or math.min(shared.grip, specific.grip)
+      local reduced = clamp(math.min(shared.grip, specific.grip, observed * 0.92),
+        MIN_GRIP, MAX_GRIP)
+      shared.grip = math.min(shared.grip, reduced)
+      specific.grip = math.min(specific.grip, reduced)
+    end
+    -- Wheelspin can occur on corner exit or a straight, so throttle learning
+    -- is deliberately independent of the corner-grip learner.
     if wheelSlip > 0.34 then
       specific.throttleSensitivity = clamp(specific.throttleSensitivity + 0.025, 0.80, 1.50)
       shared.throttleSensitivity = clamp(math.max(shared.throttleSensitivity,
         specific.throttleSensitivity), 0.80, 1.50)
     end
-    if yawRate > 1.8 and lateral > 5.0 then
+    if inCorner and yawRate > 1.8 and lateral > 5.0 then
       specific.yawGain = clamp(specific.yawGain + 0.015, 0.75, 1.30)
       shared.yawGain = clamp(math.max(shared.yawGain, specific.yawGain), 0.75, 1.30)
     end
