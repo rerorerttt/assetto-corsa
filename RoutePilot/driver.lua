@@ -1193,7 +1193,9 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
   record.p.coordinatorOffset=record.lanes.centers[targetLane]
   record.p.baseLaneOffset=record.p.coordinatorOffset
   record.p.laneOffset=record.p.coordinatorOffset
-  record.p.coordinatorChangeT=3.0
+  -- Do not leave a follower trapped behind a slower car during a long
+  -- coordinator cooldown; retry the free adjacent lane promptly.
+  record.p.coordinatorChangeT=0.50
   if reason=="PASS" then
     record.p.passTargetIndex=otherIndex
     record.p.yieldingFor=nil
@@ -1772,8 +1774,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   gas=gas*p.tractionScale*cornerScale
   p.gasAfterLimits=gas
 
-  -- Keep the known launch limit while traction is being restored.
-  if speed<5 then gas=math.min(gas,0.6) end
+  -- No artificial launch throttle cap: an open-lane car must accelerate
+  -- immediately. Traction and cornering limits above remain authoritative.
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
