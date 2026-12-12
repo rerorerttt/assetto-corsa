@@ -1730,10 +1730,23 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
-  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
+
+  -- The forward speed planner already decides where the car must slow down.
+  -- If it permits acceleration, request full engine torque instead of feeding
+  -- a small proportional pedal value that makes every car crawl toward target.
+  local gasDemand
+  if error>=0.25 then
+    gasDemand=CFG.MAX_GAS
+  else
+    gasDemand=clamp(error*3.0,0,CFG.MAX_GAS)
+  end
+  p.gasDemand=gasDemand
+
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
 
-  -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
+  -- Wheelspin intervention is deliberately bounded: the previous 88% cut
+  -- reduced an open-road leader to 12% throttle after a brief launch slip.
+  -- Recover quickly when measured slip falls instead of carrying a stale cut.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
     math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
@@ -1746,16 +1759,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
   end
 
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
-  local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  gas=gas*p.tractionScale*cornerScale
+  -- Corner speed is handled by planTargetSpeed(). Applying another lateral
+  -- throttle cut here duplicated the corner limit and starved corner exits.
+  local cornerScale=1.0
+  p.cornerScale=cornerScale
+  local gas=gasDemand*p.tractionScale*cornerScale
+  p.gasAfterLimits=gas
 
-  -- No artificial launch ceiling: measured wheel-slip feedback is the only
-  -- traction limiter, so an open-road car can build speed immediately.
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
@@ -2183,9 +2193,9 @@ function Driver.telemetryLine(i, car, p)
   local mode=p.player and " MODE=PLAYER" or
     (p.playerAutopilot and " MODE=AI_AUTOPILOT" or "")
   return string.format(
-    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f BRAKE=%.3f TARGET_SPEED=%.2f CAR_GAS=%.3f CAR_BRAKE=%.3f CLUTCH=%.3f GEAR=%.0f RPM=%.0f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f",
+    "CAR=%d POS=(%.2f,%.2f,%.2f) SPEED=%.2f STEER=%.3f GAS=%.3f GAS_DEMAND=%.3f BRAKE=%.3f TARGET_SPEED=%.2f CAR_GAS=%.3f CAR_BRAKE=%.3f CLUTCH=%.3f GEAR=%.0f RPM=%.0f LINE_ERROR=%.2f SEGMENT=%d PACE=%.2f BOUNDS=[%.1f,%.1f] OFF=%.1f OT_SIDE=%d CROSS=%.2f HEAD=%.3f CURVE=%.4f ROUTE=%.1f LANE=%.2f SAT=%d WHEEL_SLIP=%.3f TC_SCALE=%.2f STEER_CURV=%.4f BOUNDARY=%.2f SAFE=[%.2f,%.2f] BODY=%.2f DEFICIT=%.2f BRAKE_ACC=%.2f DRIVE_ACC=%.2f GRIP=%.2f STUCK=%.1f AXLE_VALID=%d FRONT_AXLE_RAD=%.3f REAR_AXLE_RAD=%.3f FRONT_TIRE_DEG=%.2f REAR_TIRE_DEG=%.2f FRONT_NDSLIP=%.3f REAR_NDSLIP=%.3f YAW_RATE_RAD=%.3f WHEELBASE_M=%.2f STEER_LOCK_DEG=%.1f STEER_TARGET=%.3f SLIP_ANGLE_DEG=%.2f YAW_EST_RAD=%.3f PASS_BLOCKED=%.1f PASS_TIME=%.1f LOOKAHEAD=%.1f PP_CURV=%.5f BOUND_STEER=%.4f LAT_VEL=%.3f PREVIEW_OFFSET=%.2f PLAN_BLOCKED=%d PLAN_BLOCK_DIST=%.1f TRAFFIC_STATE=%s TRAFFIC_TARGET=%d TRAFFIC_GAP=%.1f TRAFFIC_LEADER_SPEED=%.1f TRAFFIC_PRIORITY=%.0f TRAFFIC_OFFSET=%.2f TRAFFIC_REASON=%s%s LANE_SLOT=%d/%d OFFTRACK_T=%.1f",
     i, car.position.x, car.position.y, car.position.z,
-    safeNumber(car.speedMs), p.steer, p.gas, p.brake, p.targetSpeed,
+    safeNumber(car.speedMs), p.steer, p.gas, safeNumber(p.gasDemand), p.brake, p.targetSpeed,
     safeNumber(car.gas),safeNumber(car.brake),safeNumber(car.clutch),
     safeNumber(car.gear),safeNumber(car.rpm),
     p.lineDist, p.segIdx, (p.pace or 0), bl, br, p.latOff, p.overtakeSide,
