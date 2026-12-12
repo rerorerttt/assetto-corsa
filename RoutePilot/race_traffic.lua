@@ -154,6 +154,43 @@ function Traffic.prepare(sim, driveOrder, dt, context)
   state.raceTrafficRecords=records
   local pairChecks=0
 
+  -- Phase 1: calculate every managed car's nearest physical-path conflict
+  -- before authorizing any pass. This makes group decisions independent of
+  -- driveOrder iteration and prevents a follower from passing a car that is
+  -- itself preparing to pass another vehicle.
+  for _,own in ipairs(records) do
+    if own.managed and own.sample then
+      local p=own.p
+      local base=context.baseOffsetAt(own.index,own.car,p,own.progress)
+      local ownPathOffset=base+safe(p.trafficOffsetCurrent)
+      local nearest,nearestGap,nearestLateral,nearestSpeed=nil,nil,nil,nil
+      for _,other in ipairs(records) do
+        if other.index~=own.index then
+          pairChecks=pairChecks+1
+          local gap,lateral,otherSpeed=gapBetween(own,other,context)
+          if gap and gap>=-2.0 and gap<=math.max(90.0,own.speed*3.0+20.0) and
+              math.abs(lateral-ownPathOffset)<own.halfWidth+other.halfWidth+0.3 then
+            if not nearest or gap<nearestGap then
+              nearest,nearestGap,nearestLateral,nearestSpeed=other,gap,lateral,otherSpeed
+            end
+          end
+        end
+      end
+      own.nearest=nearest
+      own.nearestGap=nearestGap
+      own.nearestLateral=nearestLateral
+      own.nearestSpeed=nearestSpeed
+      p.trafficNearest=nearest and {
+        index=nearest.index,gap=nearestGap,speed=nearestSpeed,
+        halfWidth=nearest.halfWidth,halfLength=nearest.halfLength,
+        lateral=nearestLateral
+      } or nil
+    end
+  end
+
+  -- Phase 2: preserve active passes, then authorize at most one level of
+  -- passing in a convoy. A car already following a leader that is preparing
+  -- its own pass waits; it cannot launch a competing side-by-side maneuver.
   for _,own in ipairs(records) do
     if own.managed and own.sample then
       local p=own.p
@@ -172,53 +209,44 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         p.trafficPassDelta=0
       end
 
-      local nearest,nearestGap,nearestLateral,nearestSpeed=nil,nil,nil,nil
-      local ownPathOffset=context.baseOffsetAt(own.index,own.car,p,own.progress)+
-        safe(p.trafficOffsetCurrent)
-      for _,other in ipairs(records) do
-        if other.index~=own.index then
-          pairChecks=pairChecks+1
-          local gap,lateral,otherSpeed=gapBetween(own,other,context)
-          if gap and gap>=-2.0 and gap<=math.max(90.0,own.speed*3.0+20.0) and
-              math.abs(lateral-ownPathOffset)<own.halfWidth+other.halfWidth+0.3 then
-            if not nearest or gap<nearestGap then
-              nearest,nearestGap,nearestLateral,nearestSpeed=other,gap,lateral,otherSpeed
-            end
+      local nearest=own.nearest
+      local nearestGap=own.nearestGap
+      local nearestLateral=own.nearestLateral
+      local nearestSpeed=own.nearestSpeed
+      if not activePass and own.p.fullTrackRacingPlan and nearest and
+          nearest.managed and nearest.sign==own.sign and
+          nearestSpeed<own.alongSpeed-1.5 and
+          nearestGap>math.max(22.0,own.speed*0.80+8.0) then
+        local targetHasLeader=nearest.p.trafficNearest and
+          nearest.p.trafficNearest.gap>0
+        local targetAlreadyPassing=nearest.p.trafficPassTarget~=nil or
+          math.abs(safe(nearest.p.trafficOffsetTarget))>0.3
+        if not targetHasLeader and not targetAlreadyPassing then
+          local required=own.halfWidth+nearest.halfWidth+0.9
+          local base=context.baseOffsetAt(own.index,own.car,p,
+            own.progress+nearestGap*own.sign)
+          local leftTarget=nearestLateral-required
+          local rightTarget=nearestLateral+required
+          local leftOK,leftRoom=sideIsFree(own,records,nearest,leftTarget,nearestGap,context)
+          local rightOK,rightRoom=sideIsFree(own,records,nearest,rightTarget,nearestGap,context)
+          local target,room
+          if leftOK and rightOK then
+            if math.abs(leftRoom-rightRoom)<0.25 then
+              if own.index%2==0 then target,room=rightTarget,rightRoom
+              else target,room=leftTarget,leftRoom end
+            elseif leftRoom>rightRoom then target,room=leftTarget,leftRoom
+            else target,room=rightTarget,rightRoom end
+          elseif leftOK then target,room=leftTarget,leftRoom
+          elseif rightOK then target,room=rightTarget,rightRoom end
+          if target then
+            p.trafficPassTarget=nearest.index
+            p.trafficPassDelta=target-base
+            p.trafficPassGap=nearestGap
+            activePass=nearest
           end
         end
       end
 
-      if not activePass and own.p.fullTrackRacingPlan and nearest and nearest.managed and
-          nearest.sign==own.sign and nearestSpeed<own.alongSpeed-1.5 and
-          nearestGap>math.max(22.0,own.speed*0.80+8.0) then
-        local required=own.halfWidth+nearest.halfWidth+0.9
-        local base=context.baseOffsetAt(own.index,own.car,p,own.progress+nearestGap*own.sign)
-        local leftTarget=nearestLateral-required
-        local rightTarget=nearestLateral+required
-        local leftOK,leftRoom=sideIsFree(own,records,nearest,leftTarget,nearestGap,context)
-        local rightOK,rightRoom=sideIsFree(own,records,nearest,rightTarget,nearestGap,context)
-        local target,room
-        if leftOK and rightOK then
-          if math.abs(leftRoom-rightRoom)<0.25 then
-            if own.index%2==0 then target,room=rightTarget,rightRoom
-            else target,room=leftTarget,leftRoom end
-          elseif leftRoom>rightRoom then target,room=leftTarget,leftRoom
-          else target,room=rightTarget,rightRoom end
-        elseif leftOK then target,room=leftTarget,leftRoom
-        elseif rightOK then target,room=rightTarget,rightRoom end
-        if target then
-          p.trafficPassTarget=nearest.index
-          p.trafficPassDelta=target-base
-          p.trafficPassGap=nearestGap
-          activePass=nearest
-        end
-      end
-
-      p.trafficNearest=nearest and {
-        index=nearest.index,gap=nearestGap,speed=nearestSpeed,
-        halfWidth=nearest.halfWidth,halfLength=nearest.halfLength,
-        lateral=nearestLateral
-      } or nil
       p.trafficLeaderIndex=nearest and nearest.index or -1
       p.trafficGap=nearest and nearestGap or -1
       p.trafficLeaderSpeed=nearest and nearestSpeed or 0
