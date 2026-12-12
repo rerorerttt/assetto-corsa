@@ -267,9 +267,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
             math.sqrt(lateralGrip/math.max(math.abs(k),0.0008)),8.0,110.0)
           local segmentTime=segmentLength/estimatedCornerSpeed
           local extraLength=math.max(0,segmentLength-step)
-          local curvatureChange=k-safe(samples[station].k)
           local cost=node.cost+segmentTime*12.0+
-            curvatureChange*curvatureChange*2.0+second*second*0.055+
+            second*second*0.055+
             slope*slope*0.035+extraLength*0.08+
             0.000015/math.max(0.12,clearance+0.12)+
             stabilityCost(station+1,offC)
