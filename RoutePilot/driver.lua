@@ -406,10 +406,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Ordinary driving and the post-pass return target the racing corridor,
   -- not the legacy left-lane slot. A discrete lane offset is active only
   -- while a pass or an explicit yield reservation is in progress.
+  local laneReserved=p.emergencyEscape or p.passTargetIndex~=nil or
+    p.yieldingFor~=nil or p.coordinatorReturn==true
   p.baseLaneOffset=safeNumber(p.coordinatorOffset,
     p.baseLaneOffset or roadCenter)
-  p.laneOffset=p.baseLaneOffset
-  local laneTarget=p.laneOffset or roadCenter
+  -- A dormant coordinator lane must not steer an open car away from its
+  -- racing line, including when the short-horizon planner falls back.
+  p.laneOffset=laneReserved and p.baseLaneOffset or roadCenter
+  local laneTarget=p.laneOffset
   local corridorMin,corridorMax=safeCorridorForPreview(
     route,projection.s,ahead,car,fx,fz)
   if corridorMin and corridorMax then
@@ -718,11 +722,11 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- a hard path constraint only while a pass/yield/return reservation is active.
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
-  p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
   local mode="LANE"
   local laneReserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
     p.coordinatorReturn==true
+  p.laneOffset=laneReserved and base or mid
   -- The coordinator's lane is a reservation, not the normal racing line.
   -- Open cars are free to optimize across the complete road width.
   local fixedOffset=laneReserved and base or nil
@@ -2038,8 +2042,11 @@ function Driver.update(carIndex, car, dt)
   end
   local blockingGap=nil
   if not p.projectionLost then
-    blockingGap=select(1,carAheadInLane(carIndex,car,
-      safeNumber(p.coordinatorOffset,p.latOff or 0)))
+    local laneReserved=p.emergencyEscape or p.passTargetIndex~=nil or
+      p.yieldingFor~=nil or p.coordinatorReturn==true
+    local trafficLateral=laneReserved and
+      safeNumber(p.coordinatorOffset,p.latOff or 0) or safeNumber(p.latOff,0)
+    blockingGap=select(1,carAheadInLane(carIndex,car,trafficLateral))
   end
   local trafficBlocked=blockingGap~=nil and blockingGap<18.0
   if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
