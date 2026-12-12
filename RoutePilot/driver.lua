@@ -2066,6 +2066,7 @@ function Driver.update(carIndex, car, dt)
   end
 
   local speed, fx, fz = readVehicleDynamics(car, p, dt)
+  p.learningLapElapsed=safeNumber(p.learningLapElapsed)+math.max(0,dt or 0)
   local previousRouteProgress=p.routeProgress
   local recovering=p.offTrackRecovering==true or safeNumber(p.offTrackT)>0
   local projectionHint=p.routeProgress
@@ -2112,6 +2113,27 @@ function Driver.update(carIndex, car, dt)
   else
     p.frameProgressDelta=0
     p.projectionLost = true
+  end
+  if progress~=nil and previousRouteProgress~=nil and state.loopRoute and
+      safeNumber(state.routeLength)>100.0 and not p.offTrackRecovering and
+      not p.routeReacquired and
+      previousRouteProgress>state.routeLength*0.80 and
+      progress<state.routeLength*0.20 then
+    if p.learningLapStarted then
+      local lapTime=safeNumber(p.learningLapElapsed)
+      local previousLap=safeNumber(p.learningPreviousLap)
+      local bestLap=safeNumber(p.learningBestLap,math.huge)
+      if lapTime>5.0 and lapTime<3600.0 then
+        if lapTime<bestLap then p.learningBestLap=lapTime;bestLap=lapTime end
+        H.log("KNOWLEDGE_LAP_TIME id=%d lap=%.3f previous=%.3f delta=%.3f best=%.3f best_gain=%.3f",
+          carIndex,lapTime,previousLap,previousLap>0 and lapTime-previousLap or 0,
+          bestLap,previousLap>0 and previousLap-lapTime or 0)
+        p.learningPreviousLap=lapTime
+      end
+    else
+      p.learningLapStarted=true
+    end
+    p.learningLapElapsed=0
   end
   readWheelSlip(car,p)
 
