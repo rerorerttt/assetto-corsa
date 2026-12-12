@@ -110,7 +110,7 @@ end
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
     fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,
-    straightAnchor,trackAnalysis)
+    straightAnchor,trackAnalysis,trafficContext)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
@@ -170,6 +170,44 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   -- segment. The centre path alone is never accepted as proof of clearance.
   local bodySampleCache={}
   local bodyBoundsCache={}
+  local function trafficCollisionAt(distance,point)
+    if not trafficContext or not trafficContext.obstacles then return true,0 end
+    local roadSample=sampleFn(route,progress+distance)
+    if not roadSample then return true,0 end
+    local offset=(point.x-roadSample.x)*(-roadSample.tz)+
+      (point.z-roadSample.z)*roadSample.tx
+    local ownSpeed=math.max(4.0,safe(trafficContext.ownSpeed,12.0))
+    local ownHalfWidth=math.max(0.75,safe(trafficContext.halfWidth,halfWidth))
+    local ownHalfLength=math.max(1.5,safe(trafficContext.halfLength,halfLength))
+    local time=distance/ownSpeed
+    local penalty=0
+    for _,obstacle in ipairs(trafficContext.obstacles) do
+      local otherSpeed=safe(obstacle.speedAlong)
+      local separation=safe(obstacle.gap)+(otherSpeed-ownSpeed)*time-distance
+      local closing=math.max(0,ownSpeed-otherSpeed)
+      local longitudinalClearance=ownHalfLength+
+        math.max(1.5,safe(obstacle.halfLength,2.25))+1.2+closing*0.10
+      if math.abs(separation)<longitudinalClearance+4.0 then
+        local obstacleOffset=safe(obstacle.lateral)+
+          safe(obstacle.lateralVelocity)*time
+        local lateralGap=math.abs(offset-obstacleOffset)
+        local lateralClearance=ownHalfWidth+
+          math.max(0.75,safe(obstacle.halfWidth,1.0))+0.45
+        if math.abs(separation)<longitudinalClearance and
+            lateralGap<lateralClearance then
+          return false,0
+        end
+        if lateralGap<lateralClearance+2.0 then
+          penalty=penalty+(lateralClearance+2.0-lateralGap)*0.12
+          local side=offset>=obstacleOffset and 1 or -1
+          if trafficContext.sideBias and side~=trafficContext.sideBias then
+            penalty=penalty+0.035
+          end
+        end
+      end
+    end
+    return true,penalty
+  end
   local function bodyFitsAt(distance,point,hx,hz)
     local headingLength=math.sqrt(hx*hx+hz*hz)
     if headingLength<0.001 then return false end
@@ -203,7 +241,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
         checked=checked+1
       end
     end
-    return checked>0
+    local obstacleClear=trafficCollisionAt(distance,point)
+    return checked>0 and obstacleClear==true
   end
 
   local straightAnchorCount=0
@@ -393,10 +432,11 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           -- reference spline wiggles. Make sustained radius improvement
           -- materially cheaper than tracing those tiny direction changes.
           -- Road/body clearance remains a hard constraint in bodyFitsAt().
+          local _,trafficPenalty=trafficCollisionAt(station*step,pointC)
           local cost=node.cost+segmentTime*14.0+k*k*2500.0+
             second*second*0.65+slope*slope*0.12+extraLength*0.20+
             0.00008/math.max(0.12,clearance+0.12)+
-            stabilityCost(station+1,offC)
+            stabilityCost(station+1,offC)+trafficPenalty
           local key=node.b*100+c
           local existing=bestByPair[key]
           if not existing or cost<existing.cost then
