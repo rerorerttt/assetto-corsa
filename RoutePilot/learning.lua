@@ -150,39 +150,46 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   -- A clean, loaded corner is evidence that the car can carry more speed.
   -- Small per-observation steps make the response visible within the same lap.
   if isCorner and stable and lateral>2.0 then
-    local measuredG=lateral/9.81
-    local target=clamp(measuredG*1.08,1.2,3.8)
-    if target>global.lateralG then
-      local delta=math.min(0.012,(target-global.lateralG)*0.035)
-      global.lateralG=clamp(global.lateralG+delta,1.2,3.8)
-      c.lateralG=clamp(c.lateralG+delta*0.8,1.2,3.8)
-      c.clean=c.clean+1
-      global.clean=global.clean+1
-      c.confidence=c.confidence+1
-      global.revision=global.revision+1
-      dirty=true
-      p.learningEvent="PROMOTE"
-      if global.revision%20==1 then
-        log("LEARNING_LIVE_PROMOTION car=%s lateral_g=%.3f measured_g=%.3f revision=%d",
-          tostring(carId),global.lateralG,measuredG,global.revision)
+    c.promotionTimer=(c.promotionTimer or 0)+step
+    if c.promotionTimer>=0.25 then
+      c.promotionTimer=c.promotionTimer-0.25
+      local measuredG=lateral/9.81
+      local target=clamp(measuredG*1.08,1.2,3.8)
+      if target>global.lateralG then
+        local delta=math.min(0.003,(target-global.lateralG)*0.025)
+        global.lateralG=clamp(global.lateralG+delta,1.2,3.8)
+        c.lateralG=clamp(c.lateralG+delta*0.8,1.2,3.8)
+        c.clean=c.clean+1
+        global.clean=global.clean+1
+        c.confidence=c.confidence+1
+        global.revision=global.revision+1
+        dirty=true
+        p.learningEvent="PROMOTE"
+        if global.revision%20==1 then
+          log("LEARNING_LIVE_PROMOTION car=%s lateral_g=%.3f measured_g=%.3f revision=%d",
+            tostring(carId),global.lateralG,measuredG,global.revision)
+        end
       end
     end
   elseif severe then
-    c.risks=c.risks+1
-    global.risks=global.risks+1
-    -- Do not lower the global pace because one car made a mistake. Apply a
-    -- short-lived, local torque trim only when wheelspin and yaw occur together.
-    if isCorner then
-      c.lateralG=clamp(c.lateralG-0.008,1.2,3.8)
-      c.confidence=c.confidence+1
+    c.riskTimer=(c.riskTimer or 0)+step
+    if c.riskTimer>=0.25 then
+      c.riskTimer=c.riskTimer-0.25
+      c.risks=c.risks+1
+      global.risks=global.risks+1
+      -- Failure changes only this car's local corner/traction response.
+      if isCorner then
+        c.lateralG=clamp(c.lateralG-0.008,1.2,3.8)
+        c.confidence=c.confidence+1
+      end
+      if wheel>0.9 and slip>0.30 then
+        c.throttleTrim=math.max(0.78,c.throttleTrim-0.01)
+        p.learningEvent="TRACTION_CORRECTION"
+      else
+        p.learningEvent=isCorner and "LOCAL_CORNER_CORRECTION" or "RISK_RECORDED"
+      end
+      dirty=true
     end
-    if wheel>0.9 and slip>0.30 then
-      c.throttleTrim=math.max(0.78,c.throttleTrim-0.01)
-      p.learningEvent="TRACTION_CORRECTION"
-    else
-      p.learningEvent=isCorner and "LOCAL_CORNER_CORRECTION" or "RISK_RECORDED"
-    end
-    dirty=true
   elseif stable then
     -- Recover local torque allowance after a stable interval; full throttle
     -- remains available on straights and when the wheels are hooked up.
