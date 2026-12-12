@@ -163,7 +163,7 @@ local function rebuildWindow(w,scope,carKey)
     nextValue=math.min(target,old+0.025)
   end
   local promoted=nextValue>old+0.0005
-  if cleanRatio>=0.84 and riskRatio<=0.08 then
+  if w.corners>=12 and cornerRatio>=0.88 and cleanRatio>=0.84 and riskRatio<=0.08 then
     nextAggression=math.min(0.90,oldAggression+0.015)
   elseif riskRatio>=0.12 then
     nextAggression=math.max(0.20,oldAggression-0.020)
@@ -177,9 +177,11 @@ local function rebuildWindow(w,scope,carKey)
     if promoted then global.lateralG=nextValue end
     if aggressionChanged then global.lineAggression=nextAggression end
     if promoted or aggressionChanged then global.revision=global.revision+1; dirty=true end
-    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f lateral_g=%.3f line_aggression=%.3f promoted=%s revision=%d",
+    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f mean_slip=%.3f mean_wheel=%.3f mean_speed=%.2f lateral_g=%.3f line_aggression=%.3f promoted=%s revision=%d",
       w.samples,cleanRatio,riskRatio,w.corners,cornerRatio,meanLateral,
-      global.lateralG,global.lineAggression,tostring(promoted),global.revision)
+      w.slipSum/math.max(1,w.samples),w.wheelSum/math.max(1,w.samples),
+      w.speedSum/math.max(1,w.samples),global.lateralG,global.lineAggression,
+      tostring(promoted),global.revision)
   else
     local c=cars[carKey]
     c.clean=c.clean+w.clean
