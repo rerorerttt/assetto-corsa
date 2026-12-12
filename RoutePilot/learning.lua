@@ -117,7 +117,7 @@ function Learning.setup(path,track,logger)
   filePath=path
   log=logger or function() end
   load()
-  log("LEARNING_PROFILE_READY scope=ALL_TRACKS_SHARED_POLICY mode=BATCHED")
+  log("LEARNING_PROFILE_READY scope=ALL_TRACKS_SHARED_POLICY mode=AUTONOMOUS_BATCHED steering=ADAPTIVE")
 end
 
 -- Hot-path lookup reads the last committed profile; it never learns or allocates.
@@ -166,7 +166,7 @@ function Learning.observe(track,carId,progress,routeLength,curvature,p,dt)
     reversal=true
     p.learningSteerReversalCount=(p.learningSteerReversalCount or 0)+1
   end
-  p.learningPreviousSteer=steer
+  p.learningPreviousSteer=straight and steer or nil
 
   local corner=roadK>0.00035 and speed*speed*roadK>0.8
   local recovering=p.offTrackRecovering==true or p.projectionLost==true
@@ -228,10 +228,11 @@ local function rebuildWindow(w,scope,carKey)
     if aggressionChanged then global.lineAggression=nextAggression end
     if steerChanged then global.steerScale=nextSteer end
     if promoted or aggressionChanged or steerChanged then global.revision=global.revision+1; dirty=true end
-    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f mean_slip=%.3f mean_wheel=%.3f mean_speed=%.2f lateral_g=%.3f line_aggression=%.3f promoted=%s revision=%d",
+    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f mean_slip=%.3f mean_wheel=%.3f mean_speed=%.2f lateral_g=%.3f line_aggression=%.3f steer_scale=%.3f reversals=%d straight=%d promoted=%s revision=%d",
       w.samples,cleanRatio,riskRatio,w.corners,cornerRatio,meanLateral,
       w.slipSum/math.max(1,w.samples),w.wheelSum/math.max(1,w.samples),
       w.speedSum/math.max(1,w.samples),global.lateralG,global.lineAggression,
+      global.steerScale,w.steerReversals or 0,straightCount,
       tostring(promoted),global.revision)
   else
     local c=cars[carKey]
