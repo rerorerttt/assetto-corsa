@@ -55,28 +55,44 @@ local function gapBetween(own, other, context)
 end
 
 local function sideIsFree(own, records, obstacle, targetOffset, passGap, context)
-  local bounds=context.boundsAtProgress(own.progress+passGap)
-  if not bounds then return false,0 end
-  local left,right=bounds[1],bounds[2]
   local ownHalf=own.halfWidth
   local margin=0.65
-  if targetOffset-ownHalf-margin<left or targetOffset+ownHalf+margin>right then
-    return false,0
-  end
-  for i=1,#records do
-    local other=records[i]
-    if other.index~=own.index and other.index~=obstacle.index then
-      local gap,lateral=gapBetween(own,other,context)
-      local nearOwn=gap and math.abs(gap)<(own.halfLength+other.halfLength+12.0)
-      local nearObstacle=gap and math.abs(gap-passGap)<
-        (own.halfLength+other.halfLength+7.0)
-      if (nearOwn or nearObstacle) and
-          math.abs(lateral-targetOffset)<(own.halfWidth+other.halfWidth+0.8) then
-        return false,0
+  local baseAtObstacle=context.baseOffsetAt(
+    own.index,own.car,own.p,own.progress+passGap)
+  local delta=targetOffset-baseAtObstacle
+  local minimumRoom=math.huge
+  -- Check the entire merge and passing corridor, not just the point beside
+  -- the slower car. The path is sampled at four cheap route stations.
+  for step=1,4 do
+    local fraction=step*0.25
+    local distance=passGap*fraction
+    local bounds=context.boundsAtProgress(own.progress+distance)
+    if not bounds then return false,0 end
+    local base=context.baseOffsetAt(own.index,own.car,own.p,own.progress+distance)
+    local candidate=base+delta
+    local left,right=bounds[1],bounds[2]
+    local room=math.min(candidate-ownHalf-margin-left,
+      right-candidate-ownHalf-margin)
+    if room<0 then return false,0 end
+    minimumRoom=math.min(minimumRoom,room)
+    for i=1,#records do
+      local other=records[i]
+      if other.index~=own.index and other.index~=obstacle.index then
+        local gap,lateral=gapBetween(own,other,context)
+        if gap and math.abs(gap-distance)<
+            (own.halfLength+other.halfLength+7.0) and
+            math.abs(lateral-candidate)<
+              (own.halfWidth+other.halfWidth+0.8) then
+          return false,0
+        end
+        if step==1 and gap and math.abs(gap)<(own.halfLength+other.halfLength+12.0) and
+            math.abs(lateral-candidate)<(own.halfWidth+other.halfWidth+0.8) then
+          return false,0
+        end
       end
     end
   end
-  return true,math.min(targetOffset-left,right-targetOffset)
+  return true,minimumRoom
 end
 
 function Traffic.prepare(sim, driveOrder, dt, context)
