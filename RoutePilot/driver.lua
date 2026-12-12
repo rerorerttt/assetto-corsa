@@ -177,6 +177,7 @@ end
 function Driver.setup(cfg, st, helpers)
   CFG, state, H = cfg, st, helpers
   state.racingLineTrackPlansByModel = {}
+  state.raceTrafficObserver = {}
   state.routeGeometry = Geometry.build(state.nodes, state.loopRoute, 8)
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
   buildTrackAnalysis()
@@ -206,6 +207,7 @@ local function refreshRouteMetrics()
   state.routeLength = state.routeGeometry and state.routeGeometry.total or 0
   buildTrackAnalysis()
   state.racingLineTrackPlansByModel = {}
+  state.raceTrafficObserver = {}
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
@@ -1885,7 +1887,7 @@ function Driver.update(carIndex, car, dt)
   local trafficBlocked=p.trafficNearest~=nil and safeNumber(p.trafficGap,math.huge)<18.0 and not p.trafficPathClear
   if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
       not trafficBlocked and not p.projectionLost and
-      not p.offTrackRecovering and not trafficBlocked then
+      not p.offTrackRecovering then
     p.stuck=p.stuck+dt
   else
     p.stuck=0
