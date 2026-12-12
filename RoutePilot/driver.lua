@@ -35,8 +35,10 @@ elseif type(VehicleLearning) ~= "table" or
   VehicleLearning = nil
 end
 local okRaceTraffic, RaceTraffic = pcall(require, "race_traffic")
+local RaceTrafficLoadError = not okRaceTraffic and tostring(RaceTraffic) or nil
 if not okRaceTraffic or type(RaceTraffic) ~= "table" or
     type(RaceTraffic.prepare) ~= "function" or type(RaceTraffic.speedLimit) ~= "function" then
+  RaceTrafficLoadError = RaceTrafficLoadError or "UNIFIED_TRAFFIC_REQUIRED_API_MISSING"
   RaceTraffic = nil
 end
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
