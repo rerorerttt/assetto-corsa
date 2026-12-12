@@ -134,7 +134,15 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         if other.index ~= own.index then
           local gap, lateral, otherAlong, otherLateralSpeed
           local sameDirection = other.sample and own.sign == other.sign
-          if sameDirection and other.progress ~= nil then
+          if own.sign > 0 and other.progress ~= nil then
+            -- Route-progress distance remains meaningful around bends. Keep
+            -- the opponent's signed velocity so head-on closing is predicted.
+            gap = context.routeGap(own.progress, other.progress)
+            lateral = other.lateral
+            otherAlong = sameDirection and math.abs(other.alongSpeed) or
+              -math.abs(other.alongSpeed)
+            otherLateralSpeed = other.lateralSpeed
+          elseif sameDirection and other.progress ~= nil then
             gap = context.routeGap(own.progress, other.progress)
             if own.sign < 0 then gap = -gap end
             lateral = other.lateral
