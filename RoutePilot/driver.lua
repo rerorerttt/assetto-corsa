@@ -576,6 +576,26 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
   local rawSteer=pursuitSteer+boundaryCurvatureSteer+
     yawStabilitySteer+boundarySteer
+
+  -- A large body/velocity slip is a spin, not a cornering target. Countersteer
+  -- from the measured velocity slip sign and temporarily stop adding drive
+  -- torque; never apply handbrake or a braking pulse to "fix" the spin.
+  local absoluteSlip=math.abs(safeNumber(p.slipAngle))
+  local absoluteYaw=math.abs(yawActual)
+  if speed>8.0 and (absoluteSlip>0.38 or
+      (absoluteSlip>0.22 and absoluteYaw>1.8)) then
+    p.spinRecoveryT=0.85
+  else
+    p.spinRecoveryT=math.max(0,safeNumber(p.spinRecoveryT)-math.max(0,dt))
+  end
+  if p.spinRecoveryT>0 then
+    local slipSign=p.slipAngle>=0 and 1 or -1
+    local counter=clamp((absoluteSlip-0.10)*2.8,0.22,0.85)
+    rawSteer=-slipSign*counter
+    p.spinCountersteer=rawSteer
+  else
+    p.spinCountersteer=0
+  end
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -631,7 +651,7 @@ local function filterSteering(p, target, dt)
     p.emergencyUntil=math.max(0,safeNumber(p.emergencyUntil)-dt)
   end
   local maxChange=CFG.STEER_RATE*dt*
-    ((p.emergencyEscape or emergencyActive) and 1.8 or 1.0)
+    ((p.emergencyEscape or emergencyActive or safeNumber(p.spinRecoveryT)>0) and 2.2 or 1.0)
   local requestedChange=p.steerFiltered-p.steer
   local appliedChange=clamp(requestedChange,-maxChange,maxChange)
   p.steerRateLimited=math.abs(requestedChange)>maxChange+1e-6
@@ -1824,6 +1844,10 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   gas=gas*p.tractionScale*cornerScale*
     clamp(safeNumber(p.learningThrottleTrim,1.0),0.78,1.0)
 
+  if safeNumber(p.spinRecoveryT)>0 then
+    gas=math.min(gas,0.18)
+    brake=0
+  end
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
@@ -2125,6 +2149,23 @@ function Driver.update(carIndex, car, dt)
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  -- A genuinely straight 50 m corridor is an acceleration zone. Do not let
+  -- tiny spline/planner curvature noise request braking there; traffic,
+  -- recovery and projection safety limits are applied afterwards.
+  if not p.projectionLost and not p.offTrackRecovering and state.routeGeometry then
+    local s=p.routeProgress or 0
+    local k0=Geometry.sample(state.routeGeometry,s)
+    local k15=Geometry.sample(state.routeGeometry,s+15.0)
+    local k30=Geometry.sample(state.routeGeometry,s+30.0)
+    local k50=Geometry.sample(state.routeGeometry,s+50.0)
+    local maxK=math.max(math.abs(safeNumber(k0 and k0.k)),
+      math.abs(safeNumber(k15 and k15.k)),math.abs(safeNumber(k30 and k30.k)),
+      math.abs(safeNumber(k50 and k50.k)))
+    p.accelerationZone=maxK<0.0012
+    if p.accelerationZone then targetSpeed=200.0 end
+  else
+    p.accelerationZone=false
+  end
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end
