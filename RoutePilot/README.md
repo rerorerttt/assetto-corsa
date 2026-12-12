@@ -1,4 +1,4 @@
-# RoutePilot 0.9.1 — experimental traffic avoidance 9_Обгон_обе_линии
+# RoutePilot — unified trajectory traffic — experimental traffic avoidance 9_Обгон_обе_линии
 
 CSP Lua app for Assetto Corsa. Records a route from the player's car and uses it to control AI cars without relying on the track's stock AI fast lane.
 
@@ -102,3 +102,8 @@ The branch `routepilot/racing-corridor-optimizer-2026-11-25` adds `racing_line.l
 - The steering input is no longer artificially capped at 75%; the initial lateral-acceleration target is raised to 8 m/s².
 - This branch is experimental and has **not** been validated in Assetto Corsa/CSP. In-game tests are required for corner entry/exit speed, road-boundary clearance, side-by-side traffic, opposing traffic, and multi-car pass reservations. Do not treat source-level changes as proof of collision-free driving.
 
+
+
+## Unified Race traffic planner
+
+Race uses one continuous-space trajectory planner for both single cars and groups. Every active vehicle is predicted as a dynamic obstacle; the planner searches collision-free paths inside recorded road boundaries. Passing is a natural result of the same path optimization, not a lane assignment or a separate overtake state. If no collision-free path exists, the car follows a physically safe speed envelope until a passing path becomes available. The system does not use the game's native AI fast line.
