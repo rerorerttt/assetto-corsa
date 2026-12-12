@@ -174,6 +174,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         own.p.racingPlanTimer=0
       end
       own.p.trafficObstacleCount=#obstacles
+      own.p.trafficAlongSpeed=own.alongSpeed
       own.p.trafficObstacles = obstacles
       own.p.trafficNearest = nearest
       own.p.trafficLeaderIndex = nearest and nearest.index or -1
