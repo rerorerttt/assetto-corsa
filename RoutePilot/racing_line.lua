@@ -42,7 +42,7 @@ end
 -- follows the reserved passing corridor instead.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
-    fixedTransitionDistance,lateralAccelLimit)
+    fixedTransitionDistance,lateralAccelLimit,lineAggression)
   if not route or not progress or not boundsAt then return nil end
   local size = car and car.aabbSize
   local halfWidth = math.max(0.75, safe(size and size.x, 2.0) * 0.5)
@@ -160,7 +160,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   -- A previous line is a warm start, not a straight-line leash. Keep only
   -- enough temporal weight to avoid visible lateral chatter while allowing
   -- the optimizer to cut small reference-spline kinks.
-  local stabilityWeight=straightOpen and 0.012 or 0.035
+  local stabilityWeight=(straightOpen and 0.012 or 0.035)*
+    (1.0-0.85*clamp(safe(lineAggression,0.55),0.0,1.0))
   local function stabilityCost(index,value)
     local previous=previousOffsets[index]
     if previous==nil then return 0 end
