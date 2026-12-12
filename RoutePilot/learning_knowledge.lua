@@ -145,10 +145,12 @@ function K.success(p,requested)
   local currentIndex=index(curvature,speed,num(p.lateralAccelLimit,12))
   local reason=requested or p.learningKnowledgeReason
   local i=currentIndex
+  local validatedPrior=false
   if reason=="PASS" then
     i=p.learningPassKnowledgeCell or currentIndex
   elseif reason and p.learningKnowledgeCell then
-    if currentIndex==p.learningKnowledgeCell then i=p.learningKnowledgeCell
+    if currentIndex==p.learningKnowledgeCell then
+      i=p.learningKnowledgeCell;validatedPrior=true
     else reason=nil end
   end
   local c=cell(i)
@@ -164,8 +166,8 @@ function K.success(p,requested)
   totalEvents=totalEvents+1;totalSuccess=totalSuccess+1
   if reason=="PASS" then
     p.learningPassKnowledgeCell=nil;p.learningKnowledgeCell=nil;p.learningKnowledgeReason=nil
-  else
-    p.learningKnowledgeCell=nil
+  elseif validatedPrior then
+    p.learningKnowledgeCell=nil;p.learningKnowledgeReason=nil
   end
   dirty=true
   log("KNOWLEDGE_VALIDATION result=CLEAN cell=%d reason=%s speed=%.3f turn=%.3f throttle=%.3f pass=%.1f successes=%d",
