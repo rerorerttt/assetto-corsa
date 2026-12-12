@@ -15,6 +15,11 @@
 local Driver = {}
 local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
+local okLearning, Learning = pcall(require, "learning")
+if not okLearning or type(Learning) ~= "table" or
+    type(Learning.observe) ~= "function" or type(Learning.limit) ~= "function" then
+  Learning = nil
+end
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then
@@ -57,6 +62,13 @@ function Driver.setup(cfg, st, helpers)
   state.routeMetricCount = #state.nodes
   state.routeMetricLoop = state.loopRoute
   state.playerTelemetry = nil
+  if Learning then
+    local appDir = ""
+    if ac.getFolder and ac.FolderID then appDir = ac.getFolder(ac.FolderID.ACApps) or "" end
+    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v5.dat") or
+      "learning_global_v5.dat"
+    Learning.setup(path, st.activeTrackTag or "track", H.log)
+  end
 end
 
 local function refreshRouteMetrics()
@@ -281,7 +293,10 @@ local function planTargetSpeed(p,speed)
     -- Braking must use the same optimized path that steering follows.
     local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
+      local rawLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+      local lateralLimit=Learning and Learning.limit(state.activeTrackTag or "track",
+        p.learningCarId,p.routeProgress+distance,rawLimit,p) or rawLimit
+      lateralLimit=clamp(lateralLimit,rawLimit,20.0)*0.98
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -720,8 +735,11 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.baseLaneOffset=base
   p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
-  local mode="LANE"
-  local fixedOffset=base
+  local mode="RACE"
+  local reserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+    safeNumber(p.coordinatorChangeT)>0.02 or p.emergencyEscape==true or
+    safeNumber(p.overtakeSide)~=0
+  local fixedOffset=reserved and base or nil
   local fixedTransitionDistance=22.0
   if p.racingPlanTimer>0 and p.racingPlanMode==mode and
       p.racingPlanTargetOffset~=nil and
@@ -752,8 +770,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
+  -- Open racing optimizes the full verified road corridor; explicit traffic
+  -- reservations remain hard constraints during passing and yielding.
   local preferredOffset=base
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
@@ -1983,6 +2001,19 @@ function Driver.update(carIndex, car, dt)
     p.offTrackT=0
     p.offTrackRecovering=false
     p.offTrackRecoveryLogged=false
+  end
+
+  if Learning and progress~=nil then
+    local learningSample=Geometry.sample(state.routeGeometry,progress)
+    if learningSample then
+      local okLearning,learningErr=pcall(Learning.observe,
+        state.activeTrackTag or "track",p.learningCarId,progress,
+        state.routeLength or 0,safeNumber(learningSample.k),p,dt)
+      if not okLearning and not p.learningErrorLogged then
+        p.learningErrorLogged=true
+        H.log("LEARNING_RUNTIME_ERROR id=%d err=%s",carIndex,tostring(learningErr))
+      end
+    end
   end
 
   p.rescueRetryT=math.max(0,safeNumber(p.rescueRetryT)-dt)
