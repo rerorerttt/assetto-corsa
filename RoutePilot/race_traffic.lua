@@ -155,7 +155,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
             }
             if gap > 0 and
                 math.abs(safe(lateral) - safe(own.p.latOff)) <
-                  own.halfWidth + other.halfWidth + 2.5 and
+                  own.halfWidth + other.halfWidth + 6.0 and
                 (not nearest or gap < nearest.gap) then
               nearest = {index=other.index, gap=gap, speed=safe(otherAlong),
                 lateral=safe(lateral), halfWidth=other.halfWidth,
