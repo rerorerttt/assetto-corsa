@@ -49,7 +49,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local halfLength = math.max(1.5, safe(size and size.z, 4.5) * 0.5)
   local margin = 0.22
   local lateralGrip=clamp(safe(lateralAccelLimit,18.0),6.0,26.0)
-  local step = math.max(4.0, spacing or 5.0)
+  local step = math.max(4.0, spacing or 6.0)
   local length = math.min(180.0, math.max(45.0, horizon or 120.0))
   local count = math.floor(length / step) + 1
   local samples, bounds, offsets = {}, {}, {}
@@ -194,8 +194,8 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
       local d=(i-1)*step
-      for c=0,12 do
-        local value=lo+(hi-lo)*c/12
+      for c=0,8 do
+        local value=lo+(hi-lo)*c/8
         addCandidate(list,value,lo,hi)
       end
       addCandidate(list,preferred,lo,hi)
