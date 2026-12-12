@@ -183,7 +183,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     local penalty=0
     for _,obstacle in ipairs(trafficContext.obstacles) do
       local otherSpeed=safe(obstacle.speedAlong)
-      local separation=safe(obstacle.gap)+(otherSpeed-ownSpeed)*time-distance
+      local separation=safe(obstacle.gap)+(otherSpeed-ownSpeed)*time
       local closing=math.max(0,ownSpeed-otherSpeed)
       local longitudinalClearance=ownHalfLength+
         math.max(1.5,safe(obstacle.halfLength,2.25))+1.2+closing*0.10
