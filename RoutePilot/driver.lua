@@ -350,9 +350,15 @@ local function planTargetSpeed(p,speed)
         safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
         safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
       p.learningSpeedFactor=learnedSpeed
+      local scenarioSpeed=1.0
       if Scenario and p.scenarioKey then
         learnedSpeed=learnedSpeed*Scenario.speedFactor(p.scenarioKey,p.learningCarId)
+        if Scenario.actionFactors then
+          scenarioSpeed=select(1,Scenario.actionFactors(p.scenarioKey,p.learningCarId))
+          learnedSpeed=learnedSpeed*scenarioSpeed
+        end
       end
+      p.learningScenarioSpeedFactor=scenarioSpeed
       local curveSpeed=math.sqrt(lateralLimit/curvature)*clamp(learnedSpeed,0.72,1.08)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -471,8 +477,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local learnedTurn=Knowledge and Knowledge.turnInFactor(currentCurvature,speed,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
+  local scenarioTurn=1.0
+  if Scenario and p.scenarioKey and Scenario.actionFactors then
+    local _,turnFactor=Scenario.actionFactors(p.scenarioKey,p.learningCarId)
+    scenarioTurn=turnFactor or 1.0
+  end
+  learnedTurn=learnedTurn*scenarioTurn
   ahead=clamp(ahead*clamp(learnedTurn,0.72,1.18),6.0,32.0)
   p.learningTurnInFactor=learnedTurn
+  p.learningScenarioTurnFactor=scenarioTurn
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
   if not future or not curvePreview then return 0 end
@@ -1934,10 +1947,17 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
     math.abs(safeNumber(p.pathCurvature)),speed,
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
     safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
+  local scenarioThrottle=1.0
+  if Scenario and p.scenarioKey and Scenario.actionFactors then
+    local _,_,throttleFactor=Scenario.actionFactors(p.scenarioKey,p.learningCarId)
+    scenarioThrottle=throttleFactor or 1.0
+  end
+  learnedThrottle=learnedThrottle*scenarioThrottle
   gas=gas*p.tractionScale*cornerScale*
     clamp(safeNumber(p.learningThrottleTrim,1.0),0.78,1.0)*
     clamp(learnedThrottle,0.65,1.0)
   p.learningThrottleFactor=learnedThrottle
+  p.learningScenarioThrottleFactor=scenarioThrottle
 
   if safeNumber(p.spinRecoveryT)>0 then
     gas=0
@@ -2224,19 +2244,26 @@ function Driver.update(carIndex, car, dt)
     if p.learningRiskTimer>=0.18 and not p.learningRiskLatched then
       p.learningSpeed=speed
       p.learningOutsideBounds=false
-      if Knowledge then
-        Knowledge.failure(p)
-        local k=math.abs(safeNumber(p.pathCurvature))
-        local g=safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
-        local b=safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)
-        H.log("LEARNING_LIVE_CORRECTION id=%d model=%s cause=%s curvature=%.5f speed=%.2f slip=%.3f wheel=%.3f yaw=%.3f demand=%.2f grip=%.2f speed_factor=%.3f turn_factor=%.3f throttle_factor=%.3f",
-          carIndex,tostring(p.learningCarId),
-          tractionRisk and "TRACTION" or "LATERAL_OVERLOAD",
-          k,speed,absSlip,wheelSlip,absYaw,lateralDemand,gripLimit,
-          Knowledge.speedFactor(k,speed,g,b),
-          Knowledge.turnInFactor(k,speed,g,b),
-          Knowledge.throttleFactor(k,speed,g,b))
+      local actionReason=tractionRisk and "TRACTION" or
+        (cornerLoadRisk and "SPEED" or "TURN_IN")
+      if Knowledge then Knowledge.failure(p) end
+      if Scenario and Scenario.failure then Scenario.failure(p,actionReason) end
+      local k=math.abs(safeNumber(p.pathCurvature))
+      local g=safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
+      local b=safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)
+      local learnedSpeed=Knowledge and Knowledge.speedFactor(k,speed,g,b) or 1.0
+      local learnedTurn=Knowledge and Knowledge.turnInFactor(k,speed,g,b) or 1.0
+      local learnedThrottle=Knowledge and Knowledge.throttleFactor(k,speed,g,b) or 1.0
+      local scenarioSpeed,scenarioTurn,scenarioThrottle=1.0,1.0,1.0
+      if Scenario and p.scenarioKey and Scenario.actionFactors then
+        scenarioSpeed,scenarioTurn,scenarioThrottle=
+          Scenario.actionFactors(p.scenarioKey,p.learningCarId)
       end
+      H.log("LEARNING_LIVE_CORRECTION id=%d model=%s cause=%s scenario=%s curvature=%.5f speed=%.2f slip=%.3f wheel=%.3f yaw=%.3f demand=%.2f grip=%.2f knowledge=(%.3f,%.3f,%.3f) scenario=(%.3f,%.3f,%.3f)",
+        carIndex,tostring(p.learningCarId),actionReason,tostring(p.scenarioKind),
+        k,speed,absSlip,wheelSlip,absYaw,lateralDemand,gripLimit,
+        learnedSpeed,learnedTurn,learnedThrottle,
+        scenarioSpeed,scenarioTurn,scenarioThrottle)
       p.learningRiskLatched=true
     end
   else
