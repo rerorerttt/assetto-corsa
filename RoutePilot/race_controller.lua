@@ -27,6 +27,7 @@ local runtime = {
   followGap = 8.0,
   logsEnabled = true,
   steeringDiagnostics = false,
+  trafficPrepareFailed = false,
 }
 local initialized = false
 
@@ -46,6 +47,7 @@ function Race.start(config, context, helpers)
   if not Driver then return false, "Race driver module unavailable" end
   if initialized then Race.stop() end
   runtime.p = {}
+  runtime.trafficPrepareFailed = false
   runtime.playerTelemetry = nil
   runtime.spawnHints = {}
   runtime.rescueWatch = {}
@@ -167,8 +169,9 @@ function Race.updateRescueWatchdog(index, car, dt, teleportHome, log)
   local gas = safeNumber(car.gas)
   local speed = math.abs(safeNumber(car.speedMs))
   local carState = runtime.p[index]
-  local trafficWaiting = carState and
-    (safeNumber(carState.emergencyBlockedT)>0 or carState.trafficAction=="EMERGENCY_WAIT")
+  local trafficWaiting = carState and carState.trafficAction=="FOLLOW" and
+    safeNumber(carState.trafficGap,math.huge)<
+      math.max(12.0,speed*0.8)
   w.progressCheckT = safeNumber(w.progressCheckT) + dt
   if w.progressCheckT >= 1.0 then
     local px = car.position.x - safeNumber(w.progressPositionX,car.position.x)
@@ -226,16 +229,14 @@ function Race.updateAll(sim, dt, helpers)
 
   if type(Driver.prepareTraffic) == "function" then
     local ok, err = pcall(Driver.prepareTraffic, sim, driveOrder, dt)
+    runtime.trafficPrepareFailed = not ok
     if not ok and helpers.log then
-      helpers.log("TRAFFIC_COORDINATOR_ERROR err=%s", tostring(err))
+      helpers.log("UNIFIED_TRAFFIC_PREPARE_ERROR err=%s", tostring(err))
     end
   end
 
   table.sort(driveOrder, function(a, b)
     local pa, pb = runtime.p[a], runtime.p[b]
-    local priorityA = safeNumber(pa and pa.trafficPriority)
-    local priorityB = safeNumber(pb and pb.trafficPriority)
-    if priorityA ~= priorityB then return priorityA > priorityB end
     local progressA, progressB = pa and pa.routeProgress, pb and pb.routeProgress
     if progressA ~= nil and progressB ~= nil and progressA ~= progressB then
       return progressA < progressB
@@ -276,12 +277,6 @@ function Race.removeCar(index)
     pcall(Driver.releaseCar,index)
   end
   runtime.p[index] = nil
-end
-
-function Race.getCarVisualState(index)
-  local carState = runtime.p[index]
-  if not carState then return nil end
-  return {overtakeSide = safeNumber(carState.overtakeSide)}
 end
 
 function Race.hasCarState(index)

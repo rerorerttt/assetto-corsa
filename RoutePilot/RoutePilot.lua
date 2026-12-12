@@ -2144,12 +2144,7 @@ local function drawMapInRect(q0,q1)
           if i==0 then
             ui.drawCircleFilled(s,5,rgbm(0.0,0.8,1.0,1.0),12)
           else
-            local p=RaceController.getCarVisualState(i)
-            if p and p.overtakeSide~=0 then
-              ui.drawCircleFilled(s,4,rgbm(0.2,1.0,0.4,1.0),10)
-            else
-              ui.drawCircleFilled(s,4,rgbm(1,1,1,0.95),10)
-            end
+            ui.drawCircleFilled(s,4,rgbm(1,1,1,0.95),10)
           end
         end
       end
