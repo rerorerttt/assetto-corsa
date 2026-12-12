@@ -253,43 +253,61 @@ local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
-  local target=p.cruiseSpeed
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+
+  -- This profile is calculated from this car's own route projection,
+  -- measured braking response and cornering limit. No group/model averages.
+  local target=math.huge
   local currentSpeed=math.max(0,safeNumber(speed))
-  local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
-  local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
-  if p.racingPlanBlockedDistance then
-    local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
-    local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
-    target=math.min(target,corridorSpeed)
-  end
-  local distance=0
+  local brakeAccel=clamp(
+    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+  local lateralLimit=clamp(
+    math.min(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+      CFG.MAX_LATERAL_ACCEL)*0.82,5.5,14.0)
+
+  local brakingDistance=currentSpeed*currentSpeed/(2.0*brakeAccel)
+  local horizon=math.min(180.0,math.max(CFG.PLAN_HORIZON,
+    brakingDistance+currentSpeed*1.5+40.0))
+  local planAdvance=p.racingPlanStartProgress and
+    math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
+  local responseDistance=currentSpeed*0.25+2.0
+  local distance=0.0
+
   while distance<=horizon do
-    local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
-    local planDistance=distance+math.max(0,planAdvance)
-    local planned=p.racingPlan and planDistance<=p.racingPlan.horizon and
+    local planDistance=distance+planAdvance
+    local planned=p.racingPlan and
+      planDistance<=p.racingPlan.horizon and
       RacingLine.sample(p.racingPlan,planDistance) or nil
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
-    local sample=planned or roadSample
-    if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
-    if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
-      local curveSpeed=math.sqrt(lateralLimit/curvature)
-      local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
-      local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
-        2*brakeAccel*brakingDistanceAvailable)
-      if safeSpeed<target then target=safeSpeed end
+    if not roadSample then break end
+
+    -- Use the curvature of the path the car will actually follow.
+    -- Sample a short neighbourhood to avoid missing a sharp kink between
+    -- stations or reacting to a single noisy curvature value.
+    local curvature=math.abs(safeNumber(
+      planned and planned.k or roadSample.k))
+    local before=distance>0 and
+      Geometry.sample(route,p.routeProgress+math.max(0,distance-2.5)) or nil
+    local after=Geometry.sample(route,p.routeProgress+distance+2.5)
+    if not planned then
+      curvature=math.max(curvature,
+        math.abs(safeNumber(before and before.k)),
+        math.abs(safeNumber(after and after.k)))
     end
-    distance=distance+5.0
+
+    if curvature>0.0008 then
+      local curveSpeed=math.sqrt(lateralLimit/curvature)
+      local available=math.max(0.0,distance-responseDistance)
+      local reachableSpeed=math.sqrt(curveSpeed*curveSpeed+
+        2.0*brakeAccel*available)
+      if reachableSpeed<target then target=reachableSpeed end
+    end
+    distance=distance+2.5
     if not route.loop and p.routeProgress+distance>=route.total then break end
+  end
+
+  if p.racingPlanBlockedDistance then
+    local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
+    target=math.min(target,math.sqrt(2.0*brakeAccel*stoppingRoom))
   end
   return math.max(0,target)
 end
