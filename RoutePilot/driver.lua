@@ -2043,15 +2043,13 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
 end
 
 function Driver.update(carIndex, car, dt)
-  if Learning and Learning.update then
-    if state.learningUpdateOwner==nil or
-        state.p[state.learningUpdateOwner]==nil then
-      state.learningUpdateOwner=carIndex
-    end
-    if carIndex==state.learningUpdateOwner then
-      Learning.update(math.max(0,dt or 0))
-      if Knowledge and Knowledge.update then Knowledge.update(math.max(0,dt or 0)) end
-    end
+  if state.learningUpdateOwner==nil or
+      state.p[state.learningUpdateOwner]==nil then
+    state.learningUpdateOwner=carIndex
+  end
+  if carIndex==state.learningUpdateOwner then
+    if Learning and Learning.update then Learning.update(math.max(0,dt or 0)) end
+    if Knowledge and Knowledge.update then Knowledge.update(math.max(0,dt or 0)) end
   end
   local p = state.p[carIndex]
   if not p then
