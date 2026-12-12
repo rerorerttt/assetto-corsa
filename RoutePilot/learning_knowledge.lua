@@ -144,9 +144,13 @@ function K.success(p,requested)
   local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
   local currentIndex=index(curvature,speed,num(p.lateralAccelLimit,12))
   local reason=requested or p.learningKnowledgeReason
-  local i=(reason=="PASS" and p.learningPassKnowledgeCell) or
-    ((reason and p.learningKnowledgeCell) or currentIndex)
-  i=i or currentIndex
+  local i=currentIndex
+  if reason=="PASS" then
+    i=p.learningPassKnowledgeCell or currentIndex
+  elseif reason and p.learningKnowledgeCell then
+    if currentIndex==p.learningKnowledgeCell then i=p.learningKnowledgeCell
+    else reason=nil end
+  end
   local c=cell(i)
   if reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
   elseif reason=="TURN_IN" or reason=="LINE" then c.turn=math.min(1.18,c.turn+0.003)
