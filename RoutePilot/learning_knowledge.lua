@@ -31,6 +31,16 @@ local function cell(i)
   if not c then c=fresh();cells[i]=c end
   return c
 end
+local function comparable(a,b)
+  if not a or not b then return false end
+  local ka=(a-1)%CURV_BINS
+  local kb=(b-1)%CURV_BINS
+  local va=math.floor((a-1)/CURV_BINS)%SPEED_BINS
+  local vb=math.floor((b-1)/CURV_BINS)%SPEED_BINS
+  local ga=math.floor((a-1)/(CURV_BINS*SPEED_BINS))
+  local gb=math.floor((b-1)/(CURV_BINS*SPEED_BINS))
+  return ka==kb and ga==gb and math.abs(va-vb)<=1
+end
 local function serialize()
   local out={MAGIC,string.format("T|%d|%d|%d",totalEvents,totalSuccess,totalFailure)}
   for i,c in pairs(cells) do
@@ -149,7 +159,7 @@ function K.success(p,requested)
   if reason=="PASS" then
     i=p.learningPassKnowledgeCell or currentIndex
   elseif reason and p.learningKnowledgeCell then
-    if currentIndex==p.learningKnowledgeCell then
+    if comparable(currentIndex,p.learningKnowledgeCell) then
       i=p.learningKnowledgeCell;validatedPrior=true
     else reason=nil end
   end
@@ -158,9 +168,6 @@ function K.success(p,requested)
   elseif reason=="TURN_IN" or reason=="LINE" then c.turn=math.min(1.18,c.turn+0.003)
   elseif reason=="TRACTION" then c.throttle=math.min(1.0,c.throttle+0.003)
   elseif reason=="PASS" then c.pass=math.max(18,c.pass-0.5)
-  else
-    c.speed=math.min(1.08,c.speed+0.001)
-    c.turn=math.min(1.18,c.turn+0.001)
   end
   c.success=(c.success or 0)+1
   totalEvents=totalEvents+1;totalSuccess=totalSuccess+1
