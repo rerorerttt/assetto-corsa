@@ -515,12 +515,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Lateral-velocity damping is boundary protection, not a permanent
   -- straight-line steering input. Fade it in only as the predicted vehicle
   -- footprint approaches either safe corridor edge.
-  local predictedClearance=math.min(
-    safePredicted-safeMin,safeMax-safePredicted)
-  local boundaryRisk=clamp((1.5-predictedClearance)/1.5,0,1)
-  local lateralDamping=p.lateralVelocityFiltered*0.035*boundaryRisk
-  local boundarySteer=clamp(
-    boundaryError*0.075-lateralDamping,-0.22,0.22)
+  -- Do not steer away from a boundary merely because it is nearby.
+  -- Boundary assistance is active only after the predicted body centre
+  -- actually crosses the safe corridor; ordinary tiny bound fluctuations
+  -- must never become a steering command on a straight.
+  local predictedOutside=predictedLateral<safeMin or predictedLateral>safeMax
+  local boundaryRisk=predictedOutside and 1.0 or 0.0
+  local boundarySteer=predictedOutside and
+    clamp(boundaryError*0.035,-0.055,0.055) or 0.0
   p.boundaryRisk=boundaryRisk
   p.boundarySteer=boundarySteer
   p.boundaryCurvature=boundaryCurvature
