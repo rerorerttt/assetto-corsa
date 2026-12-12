@@ -29,6 +29,7 @@ local function recordFor(index, car, p, managed, progress, lateral, sample, sign
     lateral=safe(lateral), sample=sample, sign=sign,
     speed=math.max(0, safe(car.speedMs)),
     alongSpeed=(sample and dotVelocity(car, sample.tx, sample.tz) or 0)*sign,
+    lateralSpeed=sample and dotVelocity(car,-sample.tz,sample.tx) or 0,
     halfWidth=hw, halfLength=hl
   }
 end
@@ -81,14 +82,17 @@ local function sideIsFree(own, records, obstacle, targetOffset, passGap, context
       local other=records[i]
       if other.index~=own.index and other.index~=obstacle.index then
         local gap,lateral=gapBetween(own,other,context)
+        local predictedLateral=lateral+safe(other.lateralSpeed)*
+          (distance/math.max(5.0,own.speed))
         if gap and math.abs(gap-distance)<
             (own.halfLength+other.halfLength+7.0) and
-            math.abs(lateral-candidate)<
+            math.abs(predictedLateral-candidate)<
               (own.halfWidth+other.halfWidth+0.8) then
           return false,0
         end
         if step==1 and gap and math.abs(gap)<(own.halfLength+other.halfLength+12.0) and
-            math.abs(lateral-candidate)<(own.halfWidth+other.halfWidth+0.8) then
+            math.abs(lateral+safe(other.lateralSpeed)*(distance/math.max(5.0,own.speed))-candidate)<
+              (own.halfWidth+other.halfWidth+0.8) then
           return false,0
         end
       end
