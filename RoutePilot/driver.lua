@@ -2114,7 +2114,8 @@ function Driver.update(carIndex, car, dt)
     p.frameProgressDelta=0
     p.projectionLost = true
   end
-  if progress~=nil and previousRouteProgress~=nil and state.loopRoute and
+  if progress~=nil and previousRouteProgress~=nil and
+      safeNumber(p.frameProgressDelta)>0 and state.loopRoute and
       safeNumber(state.routeLength)>100.0 and not p.offTrackRecovering and
       not p.routeReacquired and
       previousRouteProgress>state.routeLength*0.80 and
