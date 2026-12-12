@@ -2049,6 +2049,7 @@ function Driver.update(carIndex, car, dt)
     end
     if carIndex==state.learningUpdateOwner then
       Learning.update(math.max(0,dt or 0))
+      if Knowledge and Knowledge.update then Knowledge.update(math.max(0,dt or 0)) end
     end
   end
   local p = state.p[carIndex]
@@ -2115,6 +2116,7 @@ function Driver.update(carIndex, car, dt)
   end
   readWheelSlip(car,p)
 
+  p.learningSpeed=speed
   local outsideBounds=false
   if progress~=nil and projectedLateral~=nil then
     local left,right=H.boundsAt(p.segIdx)
