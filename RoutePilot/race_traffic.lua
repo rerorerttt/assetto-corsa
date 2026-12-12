@@ -57,8 +57,9 @@ end
 local function sideIsFree(own, records, obstacle, targetOffset, passGap, context)
   local ownHalf=own.halfWidth
   local margin=0.65
+  local obstacleProgress=own.progress+passGap*own.sign
   local baseAtObstacle=context.baseOffsetAt(
-    own.index,own.car,own.p,own.progress+passGap)
+    own.index,own.car,own.p,obstacleProgress)
   local delta=targetOffset-baseAtObstacle
   local minimumRoom=math.huge
   -- Check the entire merge and passing corridor, not just the point beside
@@ -66,9 +67,10 @@ local function sideIsFree(own, records, obstacle, targetOffset, passGap, context
   for step=1,4 do
     local fraction=step*0.25
     local distance=passGap*fraction
-    local bounds=context.boundsAtProgress(own.progress+distance)
+    local sampleProgress=own.progress+distance*own.sign
+    local bounds=context.boundsAtProgress(sampleProgress)
     if not bounds then return false,0 end
-    local base=context.baseOffsetAt(own.index,own.car,own.p,own.progress+distance)
+    local base=context.baseOffsetAt(own.index,own.car,own.p,sampleProgress)
     local candidate=base+delta
     local left,right=bounds[1],bounds[2]
     local room=math.min(candidate-ownHalf-margin-left,
@@ -190,7 +192,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
           nearest.sign==own.sign and nearestSpeed<own.alongSpeed-1.5 and
           nearestGap>math.max(22.0,own.speed*0.80+8.0) then
         local required=own.halfWidth+nearest.halfWidth+0.9
-        local base=context.baseOffsetAt(own.index,own.car,p,own.progress+nearestGap)
+        local base=context.baseOffsetAt(own.index,own.car,p,own.progress+nearestGap*own.sign)
         local leftTarget=nearestLateral-required
         local rightTarget=nearestLateral+required
         local leftOK,leftRoom=sideIsFree(own,records,nearest,leftTarget,nearestGap,context)
