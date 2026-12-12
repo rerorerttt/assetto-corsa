@@ -1964,12 +1964,18 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
 end
 
 function Driver.update(carIndex, car, dt)
-  local learningPopulation=1
+  local learningPopulation=math.max(1,state.learningPopulation or 1)
   if Learning and Learning.update then
-    local count = 0
-    for _ in pairs(state.p) do count = count + 1 end
-    learningPopulation=math.max(1,count)
-    Learning.update(math.max(0,dt or 0) / learningPopulation)
+    state.learningPopulationTimer=math.max(0,
+      safeNumber(state.learningPopulationTimer)-math.max(0,dt or 0))
+    if state.learningPopulationTimer<=0 then
+      local count=0
+      for _ in pairs(state.p) do count=count+1 end
+      learningPopulation=math.max(1,count)
+      state.learningPopulation=learningPopulation
+      state.learningPopulationTimer=1.0
+    end
+    Learning.update(math.max(0,dt or 0)/learningPopulation)
   end
   local p = state.p[carIndex]
   if not p then
