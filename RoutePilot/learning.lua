@@ -1,9 +1,11 @@
 -- RoutePilot profile learner V3.
 -- Telemetry is sampled cheaply; policy changes happen only in batch rebuilds.
 local Learning = {}
-local MAGIC = "RP_PROFILE_LEARNING_V3"
-local global = { lateralG=1.90, lineAggression=0.55, clean=0, risks=0, samples=0,
-  passFactor=1.0, revision=0, window=nil, profileTimer=0 }
+local MAGIC = "RP_PROFILE_LEARNING_V4"
+local LEGACY_MAGIC = "RP_PROFILE_LEARNING_V3"
+local global = { lateralG=1.90, lineAggression=0.55, steerScale=1.0,
+  clean=0, risks=0, samples=0, passFactor=1.0, revision=0,
+  window=nil, profileTimer=0 }
 local cars = {}
 local filePath, log = nil, function() end
 local dirty, saveTimer, saveBusy = false, 0, false
@@ -17,13 +19,14 @@ end
 local function number(v,fb) return finite(v) and v or fb end
 local function freshWindow()
   return {samples=0,clean=0,risks=0,corners=0,cleanCorners=0,
-    cleanCornerLateralSum=0,lateralSum=0,slipSum=0,wheelSum=0,speedSum=0}
+    cleanCornerLateralSum=0,lateralSum=0,slipSum=0,wheelSum=0,speedSum=0,
+    straightSamples=0,steerReversals=0}
 end
 local function carModel(id)
   local key=tostring(id or "shared"):gsub("[^%w_%-]","_")
   local c=cars[key]
   if not c then
-    c={lateralG=global.lateralG,lineAggression=global.lineAggression,confidence=0,clean=0,risks=0,window=freshWindow()}
+    c={lateralG=global.lateralG,lineAggression=global.lineAggression,steerScale=1.0,confidence=0,steerConfidence=0,clean=0,risks=0,window=freshWindow()}
     cars[key]=c
   end
   return c,key
@@ -45,33 +48,55 @@ local function addSample(w,clean,risk,corner,lateral,slip,wheel,speed)
   w.speedSum=w.speedSum+speed
 end
 local function serialize()
-  return table.concat({MAGIC,string.format("G|%.5f|%.4f|%d|%d|%d|%.4f|%d",
+  local lines={MAGIC,string.format("G|%.5f|%.4f|%.4f|%d|%d|%d|%.4f|%d",
     clamp(global.lateralG,1.2,3.8),clamp(global.lineAggression,0.0,1.0),
-    global.clean,global.risks,global.revision,
-    clamp(global.passFactor,1.0,1.75),global.samples)},"\n")
+    clamp(global.steerScale,0.65,1.10),global.clean,global.risks,
+    global.revision,clamp(global.passFactor,1.0,1.75),global.samples)}
+  for key,c in pairs(cars) do
+    lines[#lines+1]=string.format("C|%s|%.5f|%.4f|%.4f|%d",
+      key,clamp(c.lateralG,1.2,3.8),clamp(c.lineAggression,0,1),
+      clamp(c.steerScale,0.65,1.10),math.floor(c.steerConfidence or 0))
+  end
+  return table.concat(lines,"\\n")
 end
+
 local function load()
   if not filePath or not io or type(io.load)~="function" then return end
   local ok,raw=pcall(io.load,filePath)
   if not ok or type(raw)~="string" then return end
-  if raw:match("^([^\r\n]+)")~=MAGIC then
+  local magic=raw:match("^([^\\r\\n]+)")
+  if magic~=MAGIC and magic~=LEGACY_MAGIC then
     log("LEARNING_PROFILE_NEW_STORE old_data_preserved=true")
     return
   end
-  local g,aggression,clean,risks,revision,pass,samples=raw:match(
-    "G|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|(%d+)")
+  local g,aggression,steer,clean,risks,revision,pass,samples=
+    raw:match("G|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|(%d+)")
+  if not g then
+    g,aggression,clean,risks,revision,pass,samples=
+      raw:match("G|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|(%d+)")
+  end
   if g then
     global.lateralG=clamp(tonumber(g) or 1.90,1.2,3.8)
-    global.lineAggression=clamp(tonumber(aggression) or 0.55,0.0,1.0)
+    global.lineAggression=clamp(tonumber(aggression) or 0.55,0,1)
+    global.steerScale=clamp(tonumber(steer) or 1.0,0.65,1.10)
     global.clean=tonumber(clean) or 0
     global.risks=tonumber(risks) or 0
     global.revision=tonumber(revision) or 0
     global.passFactor=clamp(tonumber(pass) or 1.0,1.0,1.75)
     global.samples=tonumber(samples) or 0
   end
-  log("LEARNING_PROFILE_LOADED lateral_g=%.3f revision=%d samples=%d",
-    global.lateralG,global.revision,global.samples)
+  for key,lat,agg,scale,confidence in raw:gmatch(
+      "C|([%w_%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)") do
+    local car=carModel(key)
+    car.lateralG=clamp(tonumber(lat) or global.lateralG,1.2,3.8)
+    car.lineAggression=clamp(tonumber(agg) or global.lineAggression,0,1)
+    car.steerScale=clamp(tonumber(scale) or 1.0,0.65,1.10)
+    car.steerConfidence=tonumber(confidence) or 0
+  end
+  log("LEARNING_PROFILE_LOADED lateral_g=%.3f steer_scale=%.3f revision=%d samples=%d",
+    global.lateralG,global.steerScale,global.revision,global.samples)
 end
+
 local function save()
   if not dirty or saveBusy or not filePath or not io or
       type(io.saveAsync)~="function" then return end
@@ -131,12 +156,27 @@ function Learning.observe(track,carId,progress,routeLength,curvature,p,dt)
   local wheel=math.max(0,number(p.wheelSlip,0))
   local yaw=math.abs(number(p.measuredYawRate,number(p.yawRate,0)))
   local roadK=math.abs(number(curvature,0))
+  local straight=p.roadStraight==true
+  local steer=number(p.rawSteer,0)
+  if straight then
+    if p.learningPreviousSteer~=nil and
+       steer*p.learningPreviousSteer<0 and
+       math.abs(steer)>0.035 and math.abs(p.learningPreviousSteer)>0.035 then
+      c.window.steerReversals=c.window.steerReversals+1
+      p.learningSteerReversalCount=(p.learningSteerReversalCount or 0)+1
+    end
+  end
+  p.learningPreviousSteer=steer
+
   local corner=roadK>0.00035 and speed*speed*roadK>0.8
   local recovering=p.offTrackRecovering==true or p.projectionLost==true
   local risk=slip>0.42 or wheel>0.90 or yaw>4.5 or recovering
   local clean=speed>12 and slip<0.24 and wheel<0.55 and yaw<3.2 and not recovering
   local c=carModel(carId)
   addSample(c.window,clean,risk,corner,lateral,slip,wheel,speed)
+  if straight then
+    c.window.straightSamples=c.window.straightSamples+1
+  end
   if not global.window then global.window=freshWindow() end
   addSample(global.window,clean,risk,corner,lateral,slip,wheel,speed)
   p.learningRisk=risk
@@ -162,6 +202,16 @@ local function rebuildWindow(w,scope,carKey)
     local target=clamp(observedG*1.10,old,3.2)
     nextValue=math.min(target,old+0.025)
   end
+  local oldSteer=scope=="GLOBAL" and global.steerScale or cars[carKey].steerScale
+  local nextSteer=oldSteer
+  local straightCount=w.straightSamples or 0
+  local reversalRate=(w.steerReversals or 0)/math.max(1,straightCount)
+  if straightCount>=20 and reversalRate>0.16 then
+    nextSteer=math.max(0.65,oldSteer-0.035)
+  elseif straightCount>=40 and reversalRate<0.035 and cleanRatio>=0.88 and riskRatio<=0.04 then
+    nextSteer=math.min(1.10,oldSteer+0.008)
+  end
+  local steerChanged=math.abs(nextSteer-oldSteer)>0.0005
   local promoted=nextValue>old+0.0005
   if w.corners>=12 and cornerRatio>=0.88 and cleanRatio>=0.84 and riskRatio<=0.08 then
     nextAggression=math.min(0.90,oldAggression+0.015)
@@ -176,7 +226,8 @@ local function rebuildWindow(w,scope,carKey)
     dirty=true
     if promoted then global.lateralG=nextValue end
     if aggressionChanged then global.lineAggression=nextAggression end
-    if promoted or aggressionChanged then global.revision=global.revision+1; dirty=true end
+    if steerChanged then global.steerScale=nextSteer end
+    if promoted or aggressionChanged or steerChanged then global.revision=global.revision+1; dirty=true end
     log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f mean_slip=%.3f mean_wheel=%.3f mean_speed=%.2f lateral_g=%.3f line_aggression=%.3f promoted=%s revision=%d",
       w.samples,cleanRatio,riskRatio,w.corners,cornerRatio,meanLateral,
       w.slipSum/math.max(1,w.samples),w.wheelSum/math.max(1,w.samples),
@@ -191,9 +242,12 @@ local function rebuildWindow(w,scope,carKey)
     end
     if promoted then c.lateralG=nextValue end
     if aggressionChanged then c.lineAggression=nextAggression end
-    if promoted or aggressionChanged then global.revision=global.revision+1; dirty=true end
+    if steerChanged then c.steerScale=nextSteer end
+    c.steerConfidence=(c.steerConfidence or 0)+straightCount
+    if promoted or aggressionChanged or steerChanged then global.revision=global.revision+1; dirty=true end
     log("LEARNING_PROFILE_REBUILD scope=CAR car=%s samples=%d clean=%.3f risk=%.3f corners=%d lateral_g=%.3f line_aggression=%.3f promoted=%s",
       carKey,w.samples,cleanRatio,riskRatio,w.corners,c.lateralG,c.lineAggression,tostring(promoted))
+    log("LEARNING_STEER_ADAPT scope=CAR car=%s straight=%d reversals=%d rate=%.3f scale=%.3f changed=%s",carKey,straightCount,w.steerReversals or 0,reversalRate,c.steerScale,tostring(steerChanged))
   end
   return true
 end
@@ -215,6 +269,15 @@ function Learning.update(dt)
     saveTimer=saveTimer-SAVE_INTERVAL
     save()
   end
+end
+
+function Learning.steeringScale(carId)
+  local key=tostring(carId or "shared"):gsub("[^%w_%-]","_")
+  local c=cars[key]
+  if c and (c.steerConfidence or 0)>=20 then
+    return clamp(global.steerScale*0.35+c.steerScale*0.65,0.65,1.10)
+  end
+  return clamp(global.steerScale,0.65,1.10)
 end
 
 function Learning.lineAggression(carId)
