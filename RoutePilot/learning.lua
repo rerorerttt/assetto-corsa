@@ -82,11 +82,14 @@ local function save()
   if not dirty or saveBusy or not filePath or not io or
       type(io.saveAsync)~="function" then return end
   local payload=serialize()
+  dirty=false
   saveBusy=true
   local ok,err=pcall(io.saveAsync,filePath,payload,function(problem)
     saveBusy=false
-    if problem then log("LEARNING_SAVE_FAILED err=%s",tostring(problem))
-    else dirty=false end
+    if problem then
+      dirty=true
+      log("LEARNING_SAVE_FAILED err=%s",tostring(problem))
+    end
   end,true)
   if not ok then
     saveBusy=false
