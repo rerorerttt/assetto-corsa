@@ -2038,6 +2038,7 @@ function Driver.update(carIndex, car, dt)
     controls.gas = p.gas
     controls.brake = p.brake
     controls.handbrake = 0
+    controls.clutch = 0.0 -- SDK: 0 = clutch released; force AI clutch fully engaged
   end
   p.controlWriteOk=ok and controls~=nil
 
