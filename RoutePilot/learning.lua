@@ -203,11 +203,21 @@ function Learning.policy(track, carId, progress)
   if not finite(progress) then
     return { throttleSensitivity = 1.0, yawGain = 1.0 }
   end
-  local _, _, selected = selectRecord(cleanKey(track or trackTag), carId, bucketAt(progress))
-  selected = selected or nil
+  local trackKey = cleanKey(track or trackTag)
+  local _, _, selected = selectRecord(trackKey, carId, bucketAt(progress))
+  local global = records[makeKey("GLOBAL", 0, "*")]
+  -- Global response knowledge transfers across tracks; local knowledge can
+  -- only make the intervention more conservative until clean time gains
+  -- demonstrate that the local car/track combination can safely relax it.
+  local throttle = selected and selected.throttleSensitivity or 1.0
+  local yaw = selected and selected.yawGain or 1.0
+  if global then
+    throttle = math.max(throttle, global.throttleSensitivity or 1.0)
+    yaw = math.max(yaw, global.yawGain or 1.0)
+  end
   return {
-    throttleSensitivity = selected and clamp(selected.throttleSensitivity, 0.80, 1.50) or 1.0,
-    yawGain = selected and clamp(selected.yawGain, 0.75, 1.30) or 1.0
+    throttleSensitivity = clamp(throttle, 0.80, 1.50),
+    yawGain = clamp(yaw, 0.75, 1.30)
   }
 end
 
@@ -307,6 +317,12 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
       specific.yawGain = clamp(specific.yawGain + 0.015, 0.75, 1.30)
       shared.yawGain = clamp(math.max(shared.yawGain, specific.yawGain), 0.75, 1.30)
     end
+    -- Cross-track global prior: only normalized tyre-slip/yaw response is
+    -- shared here. Track-specific grip and section times remain separate.
+    local global = getRecord(makeKey("GLOBAL", 0, "*"), 12.0)
+    global.throttleSensitivity = math.max(global.throttleSensitivity,
+      shared.throttleSensitivity, specific.throttleSensitivity)
+    global.yawGain = math.max(global.yawGain, shared.yawGain, specific.yawGain)
     shared.risks, specific.risks = shared.risks + 1, specific.risks + 1
     p.learningSectionClean = false
     log("LEARNING_RISK track=%s bucket=%d car=%s slip=%.3f wheel=%.3f lat=%.2f throttle=%.2f yawGain=%.2f",
