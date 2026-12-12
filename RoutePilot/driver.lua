@@ -250,67 +250,17 @@ local function readVehicleDynamics(car, p, dt)
 end
 
 local function planTargetSpeed(p,speed)
-  refreshRouteMetrics()
-  local route=state.routeGeometry
-  if not route or not p.routeProgress then return 11.0 end
-  local target=p.cruiseSpeed
-  p.diagCruiseSpeed=target
+  -- Unrestricted race pace: curvature, optimizer blockage and estimated grip
+  -- must not impose a cruising speed. Boundary steering remains responsible
+  -- for keeping the complete car footprint on the recorded road.
+  p.diagCruiseSpeed=1000.0
   p.diagCurveLimit=math.huge
   p.diagCurveDistance=-1
   p.diagCurveK=0
   p.diagCurveSpeed=math.huge
-  p.diagSpeedLimitReason="CRUISE"
-  local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
-  local currentSpeed=math.max(0,safeNumber(speed))
-  local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
-  local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
-  if p.racingPlanBlockedDistance then
-    local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
-    local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
-    if corridorSpeed<target then
-      target=corridorSpeed
-      p.diagSpeedLimitReason="PLAN_BLOCK"
-      p.diagCurveLimit=corridorSpeed
-      p.diagCurveDistance=math.max(0,p.racingPlanBlockedDistance-10.0)
-    end
-  end
-  local distance=0
-  while distance<=horizon do
-    local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
-    local planDistance=distance+math.max(0,planAdvance)
-    local planned=p.racingPlan and planDistance<=p.racingPlan.horizon and
-      RacingLine.sample(p.racingPlan,planDistance) or nil
-    local roadSample=Geometry.sample(route,p.routeProgress+distance)
-    local sample=planned or roadSample
-    if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
-    if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
-      local curveSpeed=math.sqrt(lateralLimit/curvature)
-      local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
-      local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
-        2*brakeAccel*brakingDistanceAvailable)
-      if safeSpeed<target then
-        target=safeSpeed
-        p.diagSpeedLimitReason="CURVATURE"
-        p.diagCurveLimit=safeSpeed
-        p.diagCurveDistance=distance
-        p.diagCurveK=curvature
-        p.diagCurveSpeed=curveSpeed
-      end
-    end
-    distance=distance+5.0
-    if not route.loop and p.routeProgress+distance>=route.total then break end
-  end
-  p.diagTargetPlanner=math.max(0,target)
-  return math.max(0,target)
+  p.diagSpeedLimitReason="UNRESTRICTED"
+  p.diagTargetPlanner=1000.0
+  return 1000.0
 end
 
 local function routeBoundsAtSample(sample)
@@ -880,18 +830,8 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
   p.trafficLeaderSpeed=leaderSpeed or 0
   if p.emergencyEscape then
     p.trafficAction="EMERGENCY_ESCAPE"
-    p.trafficReason="physical_lateral_clearance"
+    p.trafficReason="collision_clearance"
     p.trafficPriority=1100000
-    -- FOLLOW braking against the obstacle being escaped would prevent any
-    -- lateral movement. Keep a controlled crawl, unless another oncoming
-    -- conflict has explicitly ordered this car to stop.
-    local escapeSpeed=clamp(math.max(0,safeNumber(gap,8.0))*0.55,2.5,5.0)
-    if p.coordinatorConflictSpeed~=nil then
-      escapeSpeed=math.min(escapeSpeed,p.coordinatorConflictSpeed)
-      p.trafficAction="CONFLICT_BRAKE"
-      p.trafficReason="head_on_yield"
-    end
-    return escapeSpeed
   end
   if p.passTargetIndex~=nil then
     p.trafficAction="PASSING"
@@ -907,8 +847,24 @@ local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
     p.trafficPriority=0
   end
   if gap~=nil then
-    local safeSpeed=safeFollowingSpeed(gap,leaderSpeed or 0,p.brakeAccelEstimate)
-    targetSpeed=math.min(targetSpeed,safeSpeed)
+    -- Brake only when the closing trajectory enters the physical stopping
+    -- envelope. Ordinary following distance must not cap race speed.
+    local halfOwn=math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.z,4.5)*0.5)
+    local other=leaderIndex~=nil and ac.getCar(leaderIndex) or nil
+    local halfOther=math.max(1.5,safeNumber(other and other.aabbSize and other.aabbSize.z,4.5)*0.5)
+    local closing=leaderSpeed and leaderSpeed<0 and
+      speed+math.abs(leaderSpeed) or math.max(0,speed-safeNumber(leaderSpeed))
+    local decel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+    local collisionGap=halfOwn+halfOther+math.max(2.0,closing*0.45+
+      closing*closing/(2.0*decel))
+    if gap<=collisionGap then
+      local previousFollowGap=state.followGap
+      state.followGap=halfOwn+halfOther
+      local safeSpeed=safeFollowingSpeed(gap,leaderSpeed or 0,p.brakeAccelEstimate)
+      state.followGap=previousFollowGap
+      targetSpeed=math.min(targetSpeed,safeSpeed)
+      p.trafficReason="collision_envelope"
+    end
   end
   -- Keep the coordinator's no-slot decision authoritative even if the
   -- ordinary lane-based detector misses an off-line or partially displaced car.
@@ -1750,38 +1706,17 @@ local function readWheelSlip(car, p)
 end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
+  -- Full acceleration whenever the collision controller has not requested
+  -- braking. No traction-control torque cut, corner throttle cut or launch cap.
   local error=targetSpeed-speed
-  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
+  local gas=error>0.15 and CFG.MAX_GAS or 0.0
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
   p.gasRaw=gas
   p.throttleSpeedError=error
-
-  -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
-  local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
-    math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
-  p.tractionScale=p.tractionScale or 1.0
-  if desiredScale<p.tractionScale then
-    p.tractionScale=desiredScale
-  else
-    p.tractionScale=math.min(desiredScale,
-      p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
-  end
-
-  -- Leave grip reserve for cornering instead of applying full drive torque
-  -- while lateral acceleration is already close to the route limit.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
-  local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
-    math.max(0.1,lateralLimit),0,1)
-  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  p.cornerScale=cornerScale
-  gas=gas*p.tractionScale
+  p.tractionScale=1.0
+  p.cornerScale=1.0
   p.gasAfterTraction=gas
-  gas=gas*cornerScale
   p.gasAfterCorner=gas
-
-  if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
@@ -2057,7 +1992,7 @@ function Driver.update(carIndex, car, dt)
   end
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
-  local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  local targetSpeed = p.projectionLost and 0 or planTargetSpeed(p,speed)
   p.diagTargetPlanner=targetSpeed
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
