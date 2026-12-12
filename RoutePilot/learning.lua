@@ -4,7 +4,7 @@
 local Learning = {}
 local MAGIC = "RP_UNIVERSAL_ONLINE_V2"
 local global = {
-  lateralG = 1.65, -- initial exploration target, m/s^2 normalized by vehicle mass
+  lateralG = 1.90, -- initial exploration target, m/s^2 normalized by vehicle mass
   confidence = 0, clean = 0, risks = 0,
   passFactor = 1.0, revision = 0
 }
@@ -58,7 +58,7 @@ local function load()
     local g,clean,risks,revision,pass=line:match(
       "^G|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
     if g then
-      global.lateralG=clamp(tonumber(g) or 1.65,1.2,3.8)
+      global.lateralG=clamp(tonumber(g) or 1.90,1.2,3.8)
       global.clean,global.risks=tonumber(clean) or 0,tonumber(risks) or 0
       global.revision=tonumber(revision) or 0
       global.passFactor=clamp(tonumber(pass) or 1.0,1.0,1.75)
@@ -93,6 +93,7 @@ local function save()
   end,true)
   if not ok then
     saveBusy=false
+    dirty=true
     log("LEARNING_SAVE_START_FAILED err=%s",tostring(err))
   end
 end
