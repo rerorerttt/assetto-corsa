@@ -1305,6 +1305,15 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
     record.p.yieldingFor=nil
     record.p.coordinatorReturn=false
     record.p.overtakeSide=targetLane>current and 1 or -1
+    if Knowledge and Knowledge.preferredPassSide then
+      local preferred=Knowledge.preferredPassSide(
+        math.abs(safeNumber(record.p.pathCurvature)),safeNumber(record.speed),
+        safeNumber(record.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+        safeNumber(record.p.brakeAccelEstimate,CFG.BRAKE_ACCEL))
+      if preferred~=0 and preferred==record.p.overtakeSide then
+        H.log("KNOWLEDGE_RECIPE_REUSED type=PASS id=%d side=%d",record.index,preferred)
+      end
+    end
     if Knowledge and Knowledge.passStarted then Knowledge.passStarted(record.p) end
   elseif reason=="YIELD" then
     record.p.passTargetIndex=nil
