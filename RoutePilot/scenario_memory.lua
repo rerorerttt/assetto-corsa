@@ -41,14 +41,15 @@ end
 -- The resulting signature survives changes of track location and scale.
 function M.describe(route, progress)
   if not route or not finite(progress) then return nil end
-  local tokens, maxK, sumK, signChanges, active = {}, 0, 0, 0, 0
+  local tokens, magnitudes, maxK, maxIndex, sumK, signChanges, active = {}, {}, 0, 1, 0, 0, 0
   local previousSign = 0
   for i = 0, 9 do
     local sample = Geometry.sample(route, progress + i * 10.0)
     if not sample then return nil end
     local k = num(sample.k, 0)
     local magnitude = math.abs(k)
-    maxK = math.max(maxK, magnitude)
+    magnitudes[#magnitudes + 1] = magnitude
+    if magnitude > maxK then maxK, maxIndex = magnitude, i + 1 end
     sumK = sumK + magnitude
     local sign = magnitude < 0.00045 and 0 or (k < 0 and -1 or 1)
     if sign ~= 0 then
@@ -67,7 +68,13 @@ function M.describe(route, progress)
   elseif maxK >= 0.0045 then kind = "CORNER"
   elseif meanK >= 0.0018 then kind = "SWEEPER"
   else kind = "FAST_BEND" end
-  return table.concat(tokens, ""), kind, maxK, meanK, signChanges
+  local phase
+  if kind == "STRAIGHT" then phase = "ACCEL"
+  elseif maxIndex >= 4 and magnitudes[1] < maxK * 0.65 then phase = "APPROACH"
+  elseif maxIndex <= 2 then phase = "ENTRY"
+  elseif maxIndex >= 8 and magnitudes[10] < magnitudes[8] then phase = "EXIT"
+  else phase = "APEX" end
+  return table.concat(tokens, ""), kind, maxK, meanK, phase
 end
 
 -- A mild, sustained bend is not automatically a corner-speed command.
@@ -173,7 +180,7 @@ function M.update(route, progress, p, carId, dt)
   local anchor = p.scenarioAnchorProgress
   local moved = anchor == nil or math.abs(progress - anchor) >= 18.0
   if moved then
-    local signature, kind, maxK, meanK = M.describe(route, progress)
+    local signature, kind, maxK, meanK, phase = M.describe(route, progress)
     if signature then
       local previous = p.scenarioKey
       if previous and previous ~= signature and not p.offTrackRecovering and
@@ -183,10 +190,10 @@ function M.update(route, progress, p, carId, dt)
         p.scenarioOutcomeKey = nil
       end
       if signature ~= previous then
-        log("SCENARIO_PATTERN id=%s kind=%s key=%s max_k=%.5f mean_k=%.5f",
-          tostring(modelKey), tostring(kind), signature, maxK, meanK)
+        log("SCENARIO_PATTERN id=%s kind=%s phase=%s key=%s max_k=%.5f mean_k=%.5f",
+          tostring(modelKey), tostring(kind), tostring(phase), signature, maxK, meanK)
       end
-      p.scenarioKey, p.scenarioKind = signature, kind
+      p.scenarioKey, p.scenarioKind, p.scenarioPhase = signature, kind, phase
       p.scenarioAnchorProgress = progress
       p.scenarioMaxCurvature, p.scenarioMeanCurvature = maxK, meanK
     end
