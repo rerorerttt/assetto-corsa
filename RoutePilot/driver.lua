@@ -2189,6 +2189,16 @@ function Driver.update(carIndex, car, dt)
   local steer = filterSteering(p, steerTarget, dt)
 
   calculateThrottle(p, speed, targetSpeed, dt)
+  -- On a verified open straight, command full drive torque whenever the
+  -- traffic target leaves at least 5 m/s of headroom. Do not carry corner
+  -- traction scaling or a learned throttle trim onto a straight.
+  if p.accelerationZone and safeNumber(p.spinRecoveryT)<=0 and
+      not p.offTrackRecovering and not p.projectionLost and
+      targetSpeed>=speed+5.0 and p.coordinatorConflictSpeed==nil then
+    p.tractionScale=1.0
+    p.gas=CFG.MAX_GAS
+    p.brake=0
+  end
   if p.projectionLost then p.gas=0; p.brake=1 end
 
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
