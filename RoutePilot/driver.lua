@@ -349,6 +349,7 @@ local function planTargetSpeed(p,speed)
       local learnedSpeed=Knowledge and Knowledge.speedFactor(curvature,currentSpeed,
         safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
         safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
+      p.learningSpeedFactor=learnedSpeed
       if Scenario and p.scenarioKey then
         learnedSpeed=learnedSpeed*Scenario.speedFactor(p.scenarioKey,p.learningCarId)
       end
@@ -2197,10 +2198,55 @@ function Driver.update(carIndex, car, dt)
       p.learningOutsideBounds=outsideBounds
       if Knowledge then Knowledge.failure(p,learningFailureType) end
       if Scenario and Scenario.failure then Scenario.failure(p,learningFailureType) end
+      p.learningRiskLatched=true
     end
     p.learningFailureType=learningFailureType
   else
     p.learningFailureType=nil
+  end
+
+  -- Live driving-policy feedback: do not wait for an actual boundary exit.
+  -- Sustained wheelspin, excessive slip/yaw or lateral-demand overload is
+  -- treated as a failed control attempt and updates the policy immediately.
+  local absSlip=math.abs(safeNumber(p.slipAngle))
+  local absYaw=math.abs(safeNumber(p.measuredYawRate,safeNumber(p.yawRate)))
+  local wheelSlip=safeNumber(p.wheelSlip)
+  local lateralDemand=speed*speed*math.abs(safeNumber(p.pathCurvature))
+  local gripLimit=math.max(4.0,safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL))
+  local tractionRisk=wheelSlip>0.72 or (absSlip>0.38 and absYaw>1.8)
+  local cornerLoadRisk=lateralDemand>gripLimit*1.12 and
+    math.abs(safeNumber(p.pathCurvature))>0.0015
+  local liveRisk=(tractionRisk or cornerLoadRisk) and
+    not outsideBounds and not p.projectionLost and not p.offTrackRecovering
+  if liveRisk then
+    p.learningRiskTimer=safeNumber(p.learningRiskTimer)+dt
+    p.learningStableTimer=0
+    if p.learningRiskTimer>=0.18 and not p.learningRiskLatched then
+      p.learningSpeed=speed
+      p.learningOutsideBounds=false
+      if Knowledge then
+        Knowledge.failure(p)
+        local k=math.abs(safeNumber(p.pathCurvature))
+        local g=safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
+        local b=safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)
+        H.log("LEARNING_LIVE_CORRECTION id=%d model=%s cause=%s curvature=%.5f speed=%.2f slip=%.3f wheel=%.3f yaw=%.3f demand=%.2f grip=%.2f speed_factor=%.3f turn_factor=%.3f throttle_factor=%.3f",
+          carIndex,tostring(p.learningCarId),
+          tractionRisk and "TRACTION" or "LATERAL_OVERLOAD",
+          k,speed,absSlip,wheelSlip,absYaw,lateralDemand,gripLimit,
+          Knowledge.speedFactor(k,speed,g,b),
+          Knowledge.turnInFactor(k,speed,g,b),
+          Knowledge.throttleFactor(k,speed,g,b))
+      end
+      p.learningRiskLatched=true
+    end
+  else
+    p.learningRiskTimer=0
+    if not outsideBounds and not p.projectionLost and not p.offTrackRecovering then
+      p.learningStableTimer=safeNumber(p.learningStableTimer)+dt
+      if p.learningStableTimer>=0.75 then p.learningRiskLatched=false end
+    else
+      p.learningStableTimer=0
+    end
   end
   if outsideBounds or p.projectionLost then
     p.offTrackT=safeNumber(p.offTrackT)+dt
