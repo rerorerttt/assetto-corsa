@@ -149,6 +149,15 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         end
       end
       table.sort(obstacles, function(a, b) return a.gap < b.gap end)
+      local previousCount=safe(own.p.trafficObstacleCount,-1)
+      local previousLeader=own.p.trafficPlannedLeaderIndex
+      local previousGap=safe(own.p.trafficPlannedLeaderGap,math.huge)
+      if previousCount~=#obstacles or
+          (nearest and (previousLeader~=nearest.index or nearest.gap<previousGap-math.max(2.5,own.speed*0.08))) then
+        own.p.trafficPathClear=false
+        own.p.racingPlanTimer=0
+      end
+      own.p.trafficObstacleCount=#obstacles
       own.p.trafficObstacles = obstacles
       own.p.trafficNearest = nearest
       own.p.trafficLeaderIndex = nearest and nearest.index or -1
