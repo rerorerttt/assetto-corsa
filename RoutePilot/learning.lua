@@ -31,7 +31,8 @@ local function newRecord(seed)
   return {
     grip = clamp(seed or 12.0, MIN_GRIP, MAX_GRIP),
     samples = 0, risks = 0, attempts = 0, bestTime = 0,
-    throttleSensitivity = 1.0, yawGain = 1.0
+    throttleSensitivity = 1.0, yawGain = 1.0,
+    bestOffset = 0.0, offsetSamples = 0
   }
 end
 local function getRecord(key, seed)
@@ -66,29 +67,33 @@ local function serialize()
       math.max(0, math.floor(r.attempts or 0)),
       math.max(0, r.bestTime or 0),
       clamp(r.throttleSensitivity or 1.0, 0.80, 1.50),
-      clamp(r.yawGain or 1.0, 0.75, 1.30))
+      clamp(r.yawGain or 1.0, 0.75, 1.30),
+      finite(r.bestOffset) and r.bestOffset or 0.0,
+      math.max(0, math.floor(r.offsetSamples or 0)))
   end
   return table.concat(out, "\n")
 end
 
 local function parseRecord(line, isLegacy)
   local track, bucket, car, grip, samples, risks, attempts, bestTime,
-    throttleSensitivity, yawGain
+    throttleSensitivity, yawGain, bestOffset, offsetSamples
   if isLegacy then
     track, bucket, car, grip, samples, risks, attempts, bestTime =
       line:match("^([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
   else
     track, bucket, car, grip, samples, risks, attempts, bestTime,
-      throttleSensitivity, yawGain =
-      line:match("^([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)$")
+      throttleSensitivity, yawGain, bestOffset, offsetSamples =
+      line:match("^([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)$")
   end
   if not track then return nil end
   grip, samples, risks = tonumber(grip), tonumber(samples), tonumber(risks)
   attempts, bestTime = tonumber(attempts), tonumber(bestTime)
   throttleSensitivity, yawGain = tonumber(throttleSensitivity) or 1.0,
     tonumber(yawGain) or 1.0
+  bestOffset, offsetSamples = tonumber(bestOffset) or 0.0, tonumber(offsetSamples) or 0
   if not finite(grip) or not samples or not risks or not attempts or
-      not finite(bestTime) or not finite(throttleSensitivity) or not finite(yawGain) then
+      not finite(bestTime) or not finite(throttleSensitivity) or not finite(yawGain) or
+      not finite(bestOffset) then
     return nil
   end
   local key = track .. "|" .. bucket .. "|" .. car
@@ -98,7 +103,9 @@ local function parseRecord(line, isLegacy)
     samples = math.max(0, samples), risks = math.max(0, risks),
     attempts = math.max(0, attempts), bestTime = math.max(0, bestTime),
     throttleSensitivity = clamp(throttleSensitivity, 0.80, 1.50),
-    yawGain = clamp(yawGain, 0.75, 1.30)
+    yawGain = clamp(yawGain, 0.75, 1.30),
+    bestOffset = clamp(bestOffset, -12.0, 12.0),
+    offsetSamples = math.max(0, offsetSamples)
   }
 end
 
@@ -199,6 +206,15 @@ end
 
 -- Returns bounded, normalized policy multipliers. Shared records are the
 -- cross-car prior; a car-specific policy is trusted only after 3 corner samples.
+function Learning.offset(track, carId, progress, fallback)
+  if not finite(progress) then return fallback or 0.0 end
+  local shared, specific = selectRecord(cleanKey(track or trackTag), carId, bucketAt(progress))
+  local selected = specific and specific.attempts >= 1 and specific.offsetSamples > 0 and
+    specific or shared
+  if not selected or (selected.offsetSamples or 0) <= 0 then return fallback or 0.0 end
+  return clamp(selected.bestOffset or fallback or 0.0, -12.0, 12.0)
+end
+
 function Learning.policy(track, carId, progress)
   if not finite(progress) then
     return { throttleSensitivity = 1.0, yawGain = 1.0 }
@@ -223,6 +239,9 @@ end
 
 local function finishSection(track, carId, bucket, p)
   local distance, elapsed = p.learningSectionDistance or 0, p.learningSectionTime or 0
+  local offsetCount = p.learningSectionOffsetCount or 0
+  local averageOffset = offsetCount > 0 and
+    (p.learningSectionOffsetSum or 0) / offsetCount or nil
   if p.learningSectionClean ~= true or p.learningSectionHadCorner ~= true or
       distance < 20.0 or elapsed < 0.35 or elapsed > 20.0 then return end
   local trackKey = cleanKey(track or trackTag)
@@ -232,11 +251,24 @@ local function finishSection(track, carId, bucket, p)
   local improved = specific.bestTime > 0 and elapsed < specific.bestTime * 0.995
   if specific.bestTime <= 0 then
     specific.bestTime = elapsed
+    if averageOffset then
+      specific.bestOffset, specific.offsetSamples = averageOffset, 1
+      shared.bestOffset = shared.offsetSamples > 0 and
+        (shared.bestOffset * 0.9 + averageOffset * 0.1) or averageOffset
+      shared.offsetSamples = shared.offsetSamples + 1
+    end
     log("LEARNING_BASELINE track=%s bucket=%d car=%s time=%.3f",
       trackKey, bucket, cleanKey(carId), elapsed)
   elseif improved then
     local previous = specific.bestTime
     specific.bestTime = elapsed
+    if averageOffset then
+      specific.bestOffset = averageOffset
+      specific.offsetSamples = specific.offsetSamples + 1
+      shared.bestOffset = shared.offsetSamples > 0 and
+        (shared.bestOffset * 0.9 + averageOffset * 0.1) or averageOffset
+      shared.offsetSamples = shared.offsetSamples + 1
+    end
     specific.grip = clamp(specific.grip + 0.12, MIN_GRIP, MAX_GRIP)
     shared.grip = clamp(shared.grip + 0.025, MIN_GRIP, MAX_GRIP)
     -- Only a verified faster clean run relaxes the extra intervention. The
@@ -245,6 +277,11 @@ local function finishSection(track, carId, bucket, p)
     shared.throttleSensitivity = clamp(shared.throttleSensitivity - 0.002, 0.80, 1.50)
     specific.yawGain = clamp(specific.yawGain - 0.005, 0.75, 1.30)
     shared.yawGain = clamp(shared.yawGain - 0.001, 0.75, 1.30)
+    local global = records[makeKey("GLOBAL", 0, "*")]
+    if global then
+      global.throttleSensitivity = clamp(global.throttleSensitivity - 0.001, 0.80, 1.50)
+      global.yawGain = clamp(global.yawGain - 0.0005, 0.75, 1.30)
+    end
     log("LEARNING_PROMOTION track=%s bucket=%d car=%s time=%.3f previous=%.3f grip=%.2f",
       trackKey, bucket, cleanKey(carId), elapsed, previous, specific.grip)
   end
@@ -266,11 +303,13 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
     p.learningSectionClean, p.learningSectionHadCorner = true, false
+    p.learningSectionOffsetSum, p.learningSectionOffsetCount = 0.0, 0
   elseif bucket ~= p.learningSectionBucket then
     finishSection(track, carId, p.learningSectionBucket, p)
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
     p.learningSectionClean, p.learningSectionHadCorner = true, false
+    p.learningSectionOffsetSum, p.learningSectionOffsetCount = 0.0, 0
   end
 
   local speed = math.max(0, finite(p.learningSpeed) and p.learningSpeed or 0)
@@ -278,6 +317,10 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   if speed > 3.0 then
     p.learningSectionTime = (p.learningSectionTime or 0) + stepTime
     p.learningSectionDistance = (p.learningSectionDistance or 0) + delta
+    if finite(p.laneOffsetCurrent) then
+      p.learningSectionOffsetSum = (p.learningSectionOffsetSum or 0) + p.laneOffsetCurrent
+      p.learningSectionOffsetCount = (p.learningSectionOffsetCount or 0) + 1
+    end
   else
     p.learningSectionClean = false
   end
