@@ -2098,9 +2098,9 @@ function Driver.update(carIndex, car, dt)
   -- are sampled after the control write and retain each speed-limit stage.
   if state.logsEnabled then
     p.groupSpeedDiagTimer=(p.groupSpeedDiagTimer or 0)+math.max(0,safeNumber(dt))
-    if p.groupSpeedDiagTimer>=0.10 then
-      p.groupSpeedDiagTimer=p.groupSpeedDiagTimer-0.10
-      if p.groupSpeedDiagTimer>0.20 then p.groupSpeedDiagTimer=0 end
+    if p.groupSpeedDiagTimer>=0.20 then
+      p.groupSpeedDiagTimer=p.groupSpeedDiagTimer-0.20
+      if p.groupSpeedDiagTimer>0.40 then p.groupSpeedDiagTimer=0 end
       local wheels=car.wheels
       local slipMax,slipMin,speedDiffMax=0,0,0
       if wheels then
