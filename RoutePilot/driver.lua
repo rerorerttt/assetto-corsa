@@ -57,6 +57,8 @@ local STEER_DEAD   = 0.002  -- suppress only sub-resolution steering noise
 -- Race-only pace envelope; geometry and full-car boundary checks stay intact.
 -- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
 local RACE_PACE = {
+  -- Hard straight-line pace target: 170 km/h, expressed in m/s.
+  MAX_STRAIGHT_SPEED = 47.22,
   AI_GRIP_MULTIPLIER = 1.50,
   AI_GRIP_RESET = 1.20,
   INITIAL_LATERAL_ACCEL = 13.5,
@@ -78,9 +80,9 @@ local RACE_PACE = {
   -- Control longitudinal wheelspin directly. The old controller gated
   -- traction intervention on lateral/yaw instability and allowed straight
   -- wheelspin to train its own threshold upward.
-  TC_SLIP_START = 0.16,
-  TC_SLIP_FULL = 0.70,
-  TC_MAX_CUT = 0.82,
+  TC_SLIP_START = 0.20,
+  TC_SLIP_FULL = 0.85,
+  TC_MAX_CUT = 0.55,
   TC_RECOVERY_RATE = 2.50,
   TC_CORNER_CUT = 0.0,
 }
@@ -796,7 +798,7 @@ local function ensureRaceSpeedProfile(p,plan)
     p.raceSpeedProfileAnalysis~=state.trackAnalysis
   if rebuild then
     local profile=RacingLine.buildSpeedProfile(
-      plan,grip,braking,90.0,state.trackAnalysis)
+      plan,grip,braking,RACE_PACE.MAX_STRAIGHT_SPEED,state.trackAnalysis)
     p.raceSpeedProfile=profile
     p.raceSpeedProfilePlan=plan
     p.raceSpeedProfileGrip=grip
@@ -820,7 +822,9 @@ local function planTargetSpeed(p,speed)
   refreshRouteMetrics()
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
-  local target=p.cruiseSpeed
+  local target=math.min(
+    safeNumber(p.cruiseSpeed,RACE_PACE.MAX_STRAIGHT_SPEED),
+    RACE_PACE.MAX_STRAIGHT_SPEED)
   -- Use a small reserve below the observed full-pedal limit so braking
   -- starts from the actual measured capability without planning at the cliff.
   local brakeAccel=clamp(
