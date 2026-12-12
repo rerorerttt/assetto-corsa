@@ -287,10 +287,14 @@ local function planTargetSpeed(p,speed)
     local centerK=safeNumber(maneuvering and planned and planned.k or roadSample.k)
     local before=Geometry.sample(route,p.routeProgress+distance-5.0)
     local after=Geometry.sample(route,p.routeProgress+distance+5.0)
-    local beforeK=before and safeNumber(maneuvering and
-      (RacingLine.sample(p.racingPlan,math.max(0,planDistance-5.0)) or {}).k or before.k) or centerK
-    local afterK=after and safeNumber(maneuvering and
-      (RacingLine.sample(p.racingPlan,planDistance+5.0) or {}).k or after.k) or centerK
+    local beforePlan=maneuvering and p.racingPlan and
+      RacingLine.sample(p.racingPlan,math.max(0,planDistance-5.0)) or nil
+    local afterPlan=maneuvering and p.racingPlan and
+      RacingLine.sample(p.racingPlan,planDistance+5.0) or nil
+    local beforeK=beforePlan and safeNumber(beforePlan.k) or
+      (before and safeNumber(before.k) or centerK)
+    local afterK=afterPlan and safeNumber(afterPlan.k) or
+      (after and safeNumber(after.k) or centerK)
     local curvature=math.abs((beforeK+2.0*centerK+afterK)*0.25)
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
