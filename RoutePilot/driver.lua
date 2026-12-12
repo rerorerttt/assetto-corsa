@@ -1797,7 +1797,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local clearance=math.max(8.0,
         safeNumber(rec.car.aabbSize and rec.car.aabbSize.z,4.5)*0.5+
         safeNumber(target and target.car.aabbSize and target.car.aabbSize.z,4.5)*0.5+3.0)
-      if not target or (gap and gap< -clearance) then
+      if not target or (gap and gap< -clearance) or
+          (target and (p.learningPassElapsed or 0)>20.0) then
         if target and gap and gap< -clearance then
           if Learning and Learning.passResult then
             Learning.passResult(state.activeTrackTag or "track",
