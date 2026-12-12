@@ -756,7 +756,14 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   -- A learned line is allowed to use the verified road corridor during open
   -- running. Explicit pass/yield/lane-change reservations remain fixed so
   -- trajectory learning cannot override traffic coordination.
-  local reserved = p.passTargetIndex ~= nil or p.yieldingFor ~= nil or
+  local nearbyTraffic = false
+  for otherIndex, otherP in pairs(state.p) do
+    if otherIndex ~= carIndex and otherP and otherP.routeProgress ~= nil then
+      local gap = math.abs(routeGap(p.routeProgress, otherP.routeProgress))
+      if gap < 100.0 then nearbyTraffic = true; break end
+    end
+  end
+  local reserved = nearbyTraffic or p.passTargetIndex ~= nil or p.yieldingFor ~= nil or
     safeNumber(p.coordinatorChangeT) > 0.02 or p.emergencyEscape == true or
     safeNumber(p.overtakeSide) ~= 0
   local fixedOffset = reserved and base or nil
