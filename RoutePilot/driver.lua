@@ -2372,6 +2372,123 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
     end
   end
 
+  -- Proactive overtake planning: detect a slower same-lane leader from the
+  -- follower's unconstrained pace target, not from its already-reduced speed.
+  -- This prevents FOLLOW from reducing both cars to the same crawl before a
+  -- pass is even considered.
+  local function passLaneFree(owner,targetLane)
+    local center=owner.lanes.centers[targetLane]
+    if center==nil then return false end
+    local ownHalf=math.max(1.5,
+      safeNumber(owner.car.aabbSize and owner.car.aabbSize.z,4.5)*0.5)
+    for _,other in ipairs(records) do
+      if other.index~=owner.index and other.p.routeProgress~=nil then
+        local gap=coordinatorGap(owner,other)
+        if gap~=nil and coordinatorLateralOverlap(owner,other,center) then
+          local otherHalf=math.max(1.5,
+            safeNumber(other.car.aabbSize and other.car.aabbSize.z,4.5)*0.5)
+          local sameDirection=coordinatorSameDirection(owner,other)
+          local distance=math.abs(gap)
+          if not sameDirection then
+            local closing=owner.speed+other.speed
+            if distance<ownHalf+otherHalf+math.max(12.0,closing*1.35) then
+              return false
+            end
+          elseif gap>0 then
+            -- A car already in the destination lane ahead is acceptable if
+            -- there is room to merge behind it; very close cars block entry.
+            if distance<ownHalf+otherHalf+7.0 then return false end
+          else
+            -- Protect against a fast car arriving from behind during the
+            -- complete lateral transition and initial acceleration phase.
+            local closing=math.max(0,other.speed-owner.speed)
+            local rearClearance=ownHalf+otherHalf+8.0+closing*1.8
+            if distance<rearClearance then return false end
+          end
+        end
+      end
+    end
+    return true
+  end
+
+  for _,rec in ipairs(records) do
+    if rec.managed and not rec.p.emergencyEscape and
+        rec.p.passTargetIndex==nil and rec.p.yieldingFor==nil and
+        rec.p.coordinatorReturn~=true and rec.p.coordinatorChangeT<=0 then
+      local p=rec.p
+      local current=p.coordinatedLane or 1
+      local currentOffset=rec.lanes.centers[current] or p.coordinatorOffset or p.latOff or 0
+      local bestLeader,bestGap,bestAdvantage=nil,nil,nil
+      local freePace=math.max(safeNumber(p.profileTargetSpeed),
+        safeNumber(p.targetSpeed),rec.speed+3.0)
+      for _,other in ipairs(records) do
+        if other.index~=rec.index and coordinatorSameDirection(rec,other) then
+          local gap=coordinatorGap(rec,other)
+          if gap and gap>0.0 and gap<125.0 and
+              coordinatorLateralOverlap(rec,other,currentOffset) then
+            local advantage=freePace-other.speed
+            local closing=rec.speed-other.speed
+            -- The target pace is deliberately used as well as measured
+            -- closing speed: FOLLOW may already have suppressed the latter.
+            if advantage>=2.0 and
+                (closing>=-0.5 or advantage>=5.0) and
+                (not bestGap or gap<bestGap) then
+              bestLeader,bestGap,bestAdvantage=other,gap,advantage
+            end
+          end
+        end
+      end
+      if bestLeader then
+        local candidates={}
+        for lane=1,rec.lanes.count do
+          if math.abs(lane-current)==1 then
+            candidates[#candidates+1]={
+              lane=lane,
+              cost=math.abs(rec.lanes.centers[lane]-currentOffset)
+            }
+          end
+        end
+        table.sort(candidates,function(a,b) return a.cost<b.cost end)
+        local selected=nil
+        for _,candidate in ipairs(candidates) do
+          if passLaneFree(rec,candidate.lane) then
+            selected=candidate.lane
+            break
+          end
+        end
+        if selected then
+          p.coordinatorFromLane=current
+          p.coordinatorTargetLane=selected
+          p.coordinatedLane=selected
+          p.coordinatorOffset=rec.lanes.centers[selected]
+          p.baseLaneOffset=p.coordinatorOffset
+          p.laneOffset=p.coordinatorOffset
+          p.coordinatorChangeT=1.0
+          p.passTargetIndex=bestLeader.index
+          p.yieldingFor=nil
+          p.coordinatorReturn=false
+          p.overtakeSide=selected>current and 1 or -1
+          p.racingPlanTimer=0
+          p.racingPlanTargetOffset=nil
+          H.log("TRAFFIC_OVERTAKE_COMMIT id=%d target=%d gap=%.1f own_v=%.1f target_v=%.1f free_pace=%.1f advantage=%.1f from_lane=%d to_lane=%d",
+            rec.index,bestLeader.index,bestGap,rec.speed,bestLeader.speed,
+            freePace,bestAdvantage,current,selected)
+        else
+          p.overtakeWaitTarget=bestLeader.index
+          p.overtakeWaitGap=bestGap
+          if p.lastOvertakeWaitTarget~=bestLeader.index then
+            p.lastOvertakeWaitTarget=bestLeader.index
+            H.log("TRAFFIC_OVERTAKE_WAIT id=%d target=%d gap=%.1f advantage=%.1f reason=NO_SAFE_ADJACENT_LANE",
+              rec.index,bestLeader.index,bestGap,bestAdvantage)
+          end
+        end
+      else
+        p.overtakeWaitTarget=nil
+        p.lastOvertakeWaitTarget=nil
+      end
+    end
+  end
+
   -- Existing assignments are retained unless a real predicted conflict exists.
   -- Resolve the closest/highest-closing pairs first so both cars see one decision.
   table.sort(records,function(a,b)
@@ -2435,7 +2552,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
           follower.p.coordinatedLane~=leader.p.coordinatedLane and
           activeLaneReservation
-        local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
+        local alreadyCommittedPass=
+          follower.p.passTargetIndex==leader.index
+        local sameLane=(emergencyPair or (lateralOverlap and not distinctReservedLanes))
+          and not alreadyCommittedPass
         local physicalClearance=followerHalf+leaderHalf+1.5
         local conflictDistance
         local opposingApproach=not sameDirection and directionKnown and
