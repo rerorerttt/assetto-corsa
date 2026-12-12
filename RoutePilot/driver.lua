@@ -2184,14 +2184,6 @@ function Driver.update(carIndex, car, dt)
   readWheelSlip(car,p)
 
   p.learningSpeed=speed
-  if progress ~= nil and Scenario and Scenario.update then
-    local okScenarioUpdate, scenarioErr = pcall(Scenario.update,
-      state.routeGeometry, progress, p, p.learningCarId, dt)
-    if not okScenarioUpdate and not p.scenarioErrorLogged then
-      p.scenarioErrorLogged = true
-      H.log("SCENARIO_RUNTIME_ERROR id=%d err=%s", carIndex, tostring(scenarioErr))
-    end
-  end
   local outsideBounds=false
   if progress~=nil and projectedLateral~=nil then
     local left,right=H.boundsAt(p.segIdx)
@@ -2226,6 +2218,15 @@ function Driver.update(carIndex, car, dt)
     p.offTrackT=0
     p.offTrackRecovering=false
     p.offTrackRecoveryLogged=false
+  end
+
+  if progress ~= nil and Scenario and Scenario.update then
+    local okScenarioUpdate, scenarioErr = pcall(Scenario.update,
+      state.routeGeometry, progress, p, p.learningCarId, dt)
+    if not okScenarioUpdate and not p.scenarioErrorLogged then
+      p.scenarioErrorLogged = true
+      H.log("SCENARIO_RUNTIME_ERROR id=%d err=%s", carIndex, tostring(scenarioErr))
+    end
   end
 
   if Learning and progress~=nil then
