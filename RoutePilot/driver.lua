@@ -1523,13 +1523,24 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             end
           end
           if not moved and sameDirection and follower.managed then
-            -- A failed lane reservation is a mandatory braking decision,
-            -- not permission to continue at the previous target speed.
-            local safeSpeed=safeFollowingSpeed(distance,leader.speed,
-              follower.p.brakeAccelEstimate)
-            follower.p.coordinatorConflictSpeed=math.min(
-              safeNumber(follower.p.coordinatorConflictSpeed,math.huge),
-              safeSpeed)
+            -- A failed lane reservation alone is not a reason to slow down.
+            -- Apply a speed cap only when closing distance enters the actual
+            -- physical collision envelope; ordinary traffic spacing is free.
+            local ownHalf=math.max(1.5,
+              safeNumber(follower.car.aabbSize and follower.car.aabbSize.z,4.5)*0.5)
+            local otherHalf=math.max(1.5,
+              safeNumber(leader.car.aabbSize and leader.car.aabbSize.z,4.5)*0.5)
+            local closing=math.max(0,follower.speed-leader.speed)
+            local decel=clamp(safeNumber(follower.p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
+            local collisionGap=ownHalf+otherHalf+math.max(2.0,
+              closing*0.45+closing*closing/(2.0*decel))
+            if distance<=collisionGap then
+              local safeSpeed=safeFollowingSpeed(distance,leader.speed,
+                follower.p.brakeAccelEstimate)
+              follower.p.coordinatorConflictSpeed=math.min(
+                safeNumber(follower.p.coordinatorConflictSpeed,math.huge),
+                safeSpeed)
+            end
           end
           if not moved and math.abs(gap)<5.0 then
             H.log("TRAFFIC_CONFLICT_NO_SLOT follower=%d leader=%d gap=%.2f lane=%d",
