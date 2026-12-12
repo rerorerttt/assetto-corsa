@@ -20,7 +20,7 @@ local function number(v,fb) return finite(v) and v or fb end
 local function freshWindow()
   return {samples=0,clean=0,risks=0,corners=0,cleanCorners=0,
     cleanCornerLateralSum=0,lateralSum=0,slipSum=0,wheelSum=0,speedSum=0,
-    straightSamples=0,steerReversals=0}
+    straightSamples=0,steerReversals=0,steerRisks=0}
 end
 local function carModel(id)
   local key=tostring(id or "shared"):gsub("[^%w_%-]","_")
@@ -175,10 +175,14 @@ function Learning.observe(track,carId,progress,routeLength,curvature,p,dt)
   addSample(c.window,clean,risk,corner,lateral,slip,wheel,speed)
   if straight then c.window.straightSamples=c.window.straightSamples+1 end
   if reversal then c.window.steerReversals=c.window.steerReversals+1 end
+  local steeringRisk=slip>0.42 or
+    (speed>15 and math.abs(number(p.yawRateFeedbackError,0))>0.60)
+  if steeringRisk then c.window.steerRisks=c.window.steerRisks+1 end
   if not global.window then global.window=freshWindow() end
   addSample(global.window,clean,risk,corner,lateral,slip,wheel,speed)
   if straight then global.window.straightSamples=global.window.straightSamples+1 end
   if reversal then global.window.steerReversals=global.window.steerReversals+1 end
+  if steeringRisk then global.window.steerRisks=global.window.steerRisks+1 end
   p.learningRisk=risk
   p.learningIsCorner=corner
   p.learningLateralLimit=clamp(global.lateralG*9.81,7.5,26.0)
@@ -206,7 +210,10 @@ local function rebuildWindow(w,scope,carKey)
   local nextSteer=oldSteer
   local straightCount=w.straightSamples or 0
   local reversalRate=(w.steerReversals or 0)/math.max(1,straightCount)
-  if straightCount>=20 and reversalRate>0.16 then
+  local steeringRiskRate=(w.steerRisks or 0)/math.max(1,w.samples)
+  if steeringRiskRate>0.12 then
+    nextSteer=math.max(0.65,oldSteer-0.025)
+  elseif straightCount>=20 and reversalRate>0.16 then
     nextSteer=math.max(0.65,oldSteer-0.035)
   elseif straightCount>=40 and reversalRate<0.035 and cleanRatio>=0.88 and riskRatio<=0.04 then
     nextSteer=math.min(1.10,oldSteer+0.008)
@@ -228,11 +235,11 @@ local function rebuildWindow(w,scope,carKey)
     if aggressionChanged then global.lineAggression=nextAggression end
     if steerChanged then global.steerScale=nextSteer end
     if promoted or aggressionChanged or steerChanged then global.revision=global.revision+1; dirty=true end
-    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f mean_slip=%.3f mean_wheel=%.3f mean_speed=%.2f lateral_g=%.3f line_aggression=%.3f steer_scale=%.3f reversals=%d straight=%d promoted=%s revision=%d",
+    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f mean_slip=%.3f mean_wheel=%.3f mean_speed=%.2f lateral_g=%.3f line_aggression=%.3f steer_scale=%.3f reversals=%d straight=%d steer_risk=%.3f promoted=%s revision=%d",
       w.samples,cleanRatio,riskRatio,w.corners,cornerRatio,meanLateral,
       w.slipSum/math.max(1,w.samples),w.wheelSum/math.max(1,w.samples),
       w.speedSum/math.max(1,w.samples),global.lateralG,global.lineAggression,
-      global.steerScale,w.steerReversals or 0,straightCount,
+      global.steerScale,w.steerReversals or 0,straightCount,steeringRiskRate,
       tostring(promoted),global.revision)
   else
     local c=cars[carKey]
@@ -248,7 +255,7 @@ local function rebuildWindow(w,scope,carKey)
     if promoted or aggressionChanged or steerChanged then global.revision=global.revision+1; dirty=true end
     log("LEARNING_PROFILE_REBUILD scope=CAR car=%s samples=%d clean=%.3f risk=%.3f corners=%d lateral_g=%.3f line_aggression=%.3f promoted=%s",
       carKey,w.samples,cleanRatio,riskRatio,w.corners,c.lateralG,c.lineAggression,tostring(promoted))
-    log("LEARNING_STEER_ADAPT scope=CAR car=%s straight=%d reversals=%d rate=%.3f scale=%.3f changed=%s",carKey,straightCount,w.steerReversals or 0,reversalRate,c.steerScale,tostring(steerChanged))
+    log("LEARNING_STEER_ADAPT scope=CAR car=%s straight=%d reversals=%d rate=%.3f risk=%.3f scale=%.3f changed=%s",carKey,straightCount,w.steerReversals or 0,reversalRate,steeringRiskRate,c.steerScale,tostring(steerChanged))
   end
   return true
 end
