@@ -1305,6 +1305,7 @@ local function coordinatorMove(record,targetLane,records,reason,otherIndex)
     record.p.yieldingFor=nil
     record.p.coordinatorReturn=false
     record.p.overtakeSide=targetLane>current and 1 or -1
+    if Knowledge and Knowledge.passStarted then Knowledge.passStarted(record.p) end
   elseif reason=="YIELD" then
     record.p.passTargetIndex=nil
     record.p.yieldingFor=otherIndex
@@ -1617,12 +1618,15 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
               local candidates={}
               for targetLane=1,follower.lanes.count do
                 if targetLane~=lane then
-                  candidates[#candidates+1]={
-                    lane=targetLane,
-                    cost=math.abs(follower.lanes.centers[targetLane]-
-                      safeNumber(follower.p.latOff,
-                        follower.lanes.centers[lane]))
-                  }
+                  local side=targetLane>lane and 1 or -1
+                  local preferred=Knowledge and Knowledge.preferredPassSide(
+                    math.abs(safeNumber(follower.p.pathCurvature)),follower.speed,
+                    safeNumber(follower.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
+                    safeNumber(follower.p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 0
+                  local cost=math.abs(follower.lanes.centers[targetLane]-
+                    safeNumber(follower.p.latOff,follower.lanes.centers[lane]))
+                  if preferred~=0 and side~=preferred then cost=cost+2.0 end
+                  candidates[#candidates+1]={lane=targetLane,cost=cost}
                 end
               end
               table.sort(candidates,function(x,y) return x.cost<y.cost end)
