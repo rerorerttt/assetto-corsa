@@ -578,14 +578,19 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawTarget=desiredCurvature*math.max(0,speed)
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
-  -- Keep steering feed-forward and geometric path tracking only.
-  -- Yaw-rate feedback is telemetry-only until its sign and gain are verified
-  -- against live CSP data; a wrong sign creates positive feedback in bends.
+  -- Damped yaw-rate feedback: align CSP yaw with route convention, then
+  -- correct only a fraction of the demanded-vs-measured rotation error.
+  -- This is the stabilizing feedback that prevents pure-pursuit weave.
   local yawFeedbackCurvature=0
+  if yawSpeedFade>0 then
+    yawFeedbackCurvature=clamp(
+      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
+  end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
-  local yawStabilitySteer=0
-  local rawSteer=pursuitSteer+boundaryCurvatureSteer+boundarySteer
+  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
+  local rawSteer=pursuitSteer+boundaryCurvatureSteer+
+    yawStabilitySteer+boundarySteer
 
   -- Detect loss of control for throttle protection only. Do not infer a
   -- steering direction from body slip: its sign is not a safe countersteer
