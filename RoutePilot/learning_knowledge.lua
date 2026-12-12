@@ -154,7 +154,11 @@ function K.success(p,requested)
   end
   c.success=(c.success or 0)+1
   totalEvents=totalEvents+1;totalSuccess=totalSuccess+1
-  if reason=="PASS" then p.learningPassKnowledgeCell=nil else p.learningKnowledgeCell=nil end
+  if reason=="PASS" then
+    p.learningPassKnowledgeCell=nil;p.learningKnowledgeCell=nil;p.learningKnowledgeReason=nil
+  else
+    p.learningKnowledgeCell=nil
+  end
   dirty=true
   log("KNOWLEDGE_VALIDATION result=CLEAN cell=%d reason=%s speed=%.3f turn=%.3f throttle=%.3f pass=%.1f successes=%d",
     i,tostring(reason),c.speed,c.turn,c.throttle,c.pass,c.success)
