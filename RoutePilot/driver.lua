@@ -2059,8 +2059,9 @@ function Driver.update(carIndex, car, dt)
 
   if Learning and progress~=nil then
     p.learningSpeed = speed
-    p.learningCarId = p.learningCarId or tostring(
-      car.carID or car.model or car.id or carIndex)
+    -- ac.getCar() returns CSP state_car userdata; it has no carID/model/id fields.
+    -- The stable session car index is the safe per-car learning key.
+    p.learningCarId = p.learningCarId or ("CAR_" .. tostring(carIndex))
     local learningSample=Geometry.sample(state.routeGeometry,progress)
     if learningSample then
       local okLearning,learningErr=pcall(Learning.observe,
@@ -2220,7 +2221,8 @@ function Driver.observePlayer(car, dt, steerInput)
   p.pace=0
   p.player=true
   p.learningSpeed=speed
-  p.learningCarId=p.learningCarId or tostring(car.carID or car.model or car.id or "PLAYER")
+  -- Player telemetry is a CSP state_car userdata, not a Lua table with carID.
+  p.learningCarId=p.learningCarId or "PLAYER"
   if Learning then
     pcall(Learning.observe,state.activeTrackTag or "track",p.learningCarId,
       p.routeProgress,state.routeLength or 0,p.pathCurvature,p,dt or 0.016)
