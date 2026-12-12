@@ -23,7 +23,7 @@ local function freshScenario()
 end
 local function freshVehicle()
   return { accel = 4.0, brake = 8.5, lateral = 12.0, steer = 1.0,
-    samples = 0, clean = 0, failures = 0, confidence = 0 }
+    samples = 0, clean = 0, failures = 0, confidence = 0, actions = {} }
 end
 local function scenarioFor(key)
   local s = scenarios[key]
@@ -108,6 +108,13 @@ local function serialize()
     for signature, factor in pairs(v.scenarios or {}) do
       out[#out + 1] = string.format("C|%s|%s|%.4f", k, signature, clamp(factor, 0.78, 1.06))
     end
+    for signature, action in pairs(v.actions or {}) do
+      out[#out + 1] = string.format("A|%s|%s|%.4f|%.4f|%.4f|%d|%d",
+        k, signature, clamp(action.speed or 1.0,0.72,1.08),
+        clamp(action.turn or 1.0,0.72,1.18),
+        clamp(action.throttle or 1.0,0.65,1.0),
+        action.clean or 0, action.failures or 0)
+    end
   end
   return table.concat(out, "\n")
 end
@@ -127,6 +134,17 @@ local function load()
     local v = vehicleFor(carKey)
     v.scenarios = v.scenarios or {}
     v.scenarios[signature] = clamp(tonumber(factor) or 1, 0.78, 1.06)
+  end
+  for carKey, signature, speed, turn, throttle, clean, failures in raw:gmatch(
+      "A|([%w_%-]+)|([%w_%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)") do
+    local v = vehicleFor(carKey)
+    v.actions = v.actions or {}
+    v.actions[signature] = {
+      speed=clamp(tonumber(speed) or 1.0,0.72,1.08),
+      turn=clamp(tonumber(turn) or 1.0,0.72,1.18),
+      throttle=clamp(tonumber(throttle) or 1.0,0.65,1.0),
+      clean=tonumber(clean) or 0, failures=tonumber(failures) or 0
+    }
   end
   for k, accel, brake, lateral, steer, samples, clean, failures, confidence in raw:gmatch(
       "V|([%w_%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|(%d+)") do
@@ -187,8 +205,11 @@ function M.update(route, progress, p, carId, dt)
           not p.projectionLost and num(p.learningSpeed, 0) > 8.0 and
           math.abs(num(p.slipAngle, 0)) < 0.24 and num(p.wheelSlip, 0) < 0.55 then
         p.scenarioOutcomeKey = previous
+        p.scenarioOutcomeReason = p.scenarioFailureReason
         M.success(p, p.learningSpeed)
         p.scenarioOutcomeKey = nil
+        p.scenarioOutcomeReason = nil
+        p.scenarioFailureReason = nil
       end
       if signature ~= previous then
         log("SCENARIO_PATTERN id=%s kind=%s phase=%s key=%s max_k=%.5f mean_k=%.5f",
@@ -232,20 +253,55 @@ function M.speedFactor(signature, carId)
   return clamp(base * learned, 0.72, 1.06)
 end
 
+function M.actionFactors(signature, carId)
+  local v = vehicles[keyPart(carId)]
+  local a = v and v.actions and v.actions[signature]
+  if not a then return 1.0, 1.0, 1.0 end
+  return clamp(a.speed or 1.0,0.72,1.08),
+    clamp(a.turn or 1.0,0.72,1.18),
+    clamp(a.throttle or 1.0,0.65,1.0)
+end
+
 function M.failure(p, reason)
   if not p or not p.scenarioKey then return end
   local s = scenarioFor(p.scenarioKey)
   s.failures = (s.failures or 0) + 1
-  s.pace = math.max(0.90, s.pace * 0.985)
-  local v = vehicleFor(p.scenarioVehicleId)
-  v.scenarios = v.scenarios or {}
-  local old = v.scenarios[p.scenarioKey] or 1.0
-  v.scenarios[p.scenarioKey] = math.max(0.78, old * 0.94)
+  local v, modelKey = vehicleFor(p.scenarioVehicleId)
+  v.actions = v.actions or {}
+  local a = v.actions[p.scenarioKey]
+  if not a then
+    a = {speed=1.0,turn=1.0,throttle=1.0,clean=0,failures=0}
+    v.actions[p.scenarioKey] = a
+  end
+  local action = reason
+  if action ~= "TRACTION" and action ~= "SPEED" and
+      action ~= "TURN_IN" and action ~= "LINE" then
+    local slip = math.abs(num(p.slipAngle,0))
+    local yaw = math.abs(num(p.measuredYawRate,num(p.yawRate,0)))
+    if num(p.wheelSlip,0)>0.72 or (slip>0.38 and yaw>1.8) then
+      action = "TRACTION"
+    elseif math.abs(num(p.rawSteer,0))>0.72 or
+        math.abs(num(p.headingError,0))>0.22 or
+        math.abs(num(p.crossTrackError,0))>0.85 then
+      action = "TURN_IN"
+    else
+      action = "SPEED"
+    end
+  end
+  if action == "TRACTION" then
+    a.throttle = math.max(0.65,(a.throttle or 1.0)*0.90)
+  elseif action == "TURN_IN" or action == "LINE" then
+    a.turn = math.max(0.72,(a.turn or 1.0)*0.92)
+  else
+    a.speed = math.max(0.72,(a.speed or 1.0)*0.94)
+  end
+  a.failures = (a.failures or 0) + 1
+  a.clean = 0
+  p.scenarioFailureReason = action
   v.failures = (v.failures or 0) + 1
   dirty = true
-  log("SCENARIO_FAILURE type=%s kind=%s key=%s shared_pace=%.3f car_pace=%.3f",
-    tostring(reason), tostring(p.scenarioKind), p.scenarioKey, s.pace,
-    v.scenarios[p.scenarioKey])
+  log("SCENARIO_ACTION_CORRECTION model=%s type=%s key=%s speed=%.3f turn=%.3f throttle=%.3f failures=%d",
+    modelKey,action,p.scenarioKey,a.speed,a.turn,a.throttle,a.failures)
 end
 
 function M.success(p, speed)
@@ -254,13 +310,31 @@ function M.success(p, speed)
   local s = scenarioFor(signature)
   s.clean = (s.clean or 0) + 1
   s.bestSpeed = math.max(s.bestSpeed or 0, num(speed, 0))
-  -- Promote only after repeated clean samples; one lucky pass cannot overwrite
-  -- a safer profile or a previously established best.
+  local v, modelKey = vehicleFor(p.scenarioVehicleId)
+  v.actions = v.actions or {}
+  local action = p.scenarioOutcomeReason
+  local a = v.actions[signature]
+  if action and a then
+    a.clean = (a.clean or 0) + 1
+    -- A corrected action is promoted only after a clean traversal of the
+    -- same spatial pattern. The update is small and model-specific.
+    if action == "TRACTION" then
+      a.throttle = math.min(1.0,(a.throttle or 1.0)+0.006)
+    elseif action == "TURN_IN" or action == "LINE" then
+      a.turn = math.min(1.18,(a.turn or 1.0)+0.008)
+    else
+      a.speed = math.min(1.08,(a.speed or 1.0)+0.006)
+    end
+    dirty = true
+    log("SCENARIO_ACTION_VALIDATED model=%s type=%s key=%s clean=%d speed=%.3f turn=%.3f throttle=%.3f",
+      modelKey,action,signature,a.clean,a.speed,a.turn,a.throttle)
+  end
+  -- Preserve the existing conservative pace probe, but it is no longer the
+  -- only learned output: per-model action factors are applied live below.
   if s.clean >= 3 and s.failures <= math.max(1, s.clean * 0.10) then
     s.pace = math.min(1.06, s.pace + 0.002)
-    local v = vehicleFor(p.scenarioVehicleId)
+    local old = v.scenarios and v.scenarios[signature] or 1.0
     v.scenarios = v.scenarios or {}
-    local old = v.scenarios[signature] or 1.0
     v.scenarios[signature] = math.min(1.06, old + 0.003)
     dirty = true
     log("SCENARIO_RECIPE_VALIDATED kind=%s key=%s clean=%d failures=%d pace=%.3f car_pace=%.3f",
