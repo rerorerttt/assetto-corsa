@@ -62,6 +62,30 @@ local function serialize()
   end
   return table.concat(out, "\n")
 end
+
+-- V3 keys themselves contain two separators:
+-- track|25m_bucket|car_id|grip|samples|risks|attempts|best_time.
+-- The old loader treated only the track name as the key and consequently
+-- rejected every real V3 record. Parse all eight columns explicitly.
+local function parseRecord(line)
+  local track, bucket, car, grip, samples, risks, attempts, bestTime =
+    line:match("^([^|]+)|(%d+)|([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
+  if not track then return nil end
+  grip, samples, risks = tonumber(grip), tonumber(samples), tonumber(risks)
+  attempts, bestTime = tonumber(attempts), tonumber(bestTime)
+  if not finite(grip) or not samples or not risks or not attempts or
+      not finite(bestTime) then return nil end
+  local key = track .. "|" .. bucket .. "|" .. car
+  if #key > 180 then return nil end
+  return key, {
+    grip = clamp(grip, MIN_GRIP, MAX_GRIP),
+    samples = math.max(0, samples),
+    risks = math.max(0, risks),
+    attempts = math.max(0, attempts),
+    bestTime = math.max(0, bestTime)
+  }
+end
+
 local function load()
   if not filePath or not io or type(io.load) ~= "function" then
     log("LEARNING_STORAGE_UNAVAILABLE")
@@ -77,24 +101,27 @@ local function load()
     log("LEARNING_STORE_VERSION_REJECTED header=%s", tostring(header))
     return
   end
-  local loaded = 0
+  local loaded, rejected = 0, 0
   for line in raw:gmatch("[^\r\n]+") do
-    local key, grip, samples, risks, attempts, bestTime =
-      line:match("^([^|]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)$")
-    grip, samples, risks = tonumber(grip), tonumber(samples), tonumber(risks)
-    attempts, bestTime = tonumber(attempts), tonumber(bestTime)
-    if key and finite(grip) and samples and risks and attempts and
-        finite(bestTime) and #key <= 180 and not records[key] and loaded < MAX_RECORDS then
-      loaded = loaded + 1
-      records[key] = { grip = clamp(grip, MIN_GRIP, MAX_GRIP),
-        samples = samples, risks = risks, attempts = attempts, bestTime = math.max(0, bestTime) }
-      recordOrder[loaded] = key
+    if line ~= MAGIC then
+      local key, record = parseRecord(line)
+      if key and record and not records[key] and loaded < MAX_RECORDS then
+        loaded = loaded + 1
+        records[key] = record
+        recordOrder[loaded] = key
+      else
+        rejected = rejected + 1
+      end
     end
   end
   recordCount = loaded
   recordCursor = loaded >= MAX_RECORDS and 1 or loaded + 1
-  log("LEARNING_STORE_LOADED records=%d", loaded)
+  -- A successful load is a clean baseline; do not immediately rewrite the
+  -- user's existing file merely because it was read.
+  dirty, revision, savedRevision = false, 0, 0
+  log("LEARNING_STORE_LOADED records=%d rejected=%d", loaded, rejected)
 end
+
 local function save()
   if not dirty or saveBusy or not filePath or not io or
       type(io.saveAsync) ~= "function" then return end
@@ -116,15 +143,18 @@ local function save()
     log("LEARNING_SAVE_START_FAILED err=%s", tostring(err))
   end
 end
+
 function Learning.setup(path, track, logger)
   filePath = path
   trackTag = cleanKey(track or "track")
   log = type(logger) == "function" and logger or function() end
   load()
 end
+
 local function bucketAt(progress)
   return math.floor(math.max(0, progress or 0) / 25.0)
 end
+
 function Learning.limit(track, carId, progress, fallback)
   if not finite(progress) then return clamp(fallback or 12.0, MIN_GRIP, MAX_GRIP) end
   local bucket = bucketAt(progress)
@@ -154,7 +184,6 @@ local function finishSection(track, carId, bucket, p)
   elseif improved then
     local previous = specific.bestTime
     specific.bestTime = elapsed
-    -- A faster clean traversal is the only positive promotion signal.
     specific.grip = clamp(specific.grip + 0.12, MIN_GRIP, MAX_GRIP)
     shared.grip = clamp(shared.grip + 0.025, MIN_GRIP, MAX_GRIP)
     log("LEARNING_PROMOTION track=%s bucket=%d car=%s time=%.3f previous=%.3f grip=%.2f",
