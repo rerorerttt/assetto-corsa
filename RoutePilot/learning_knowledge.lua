@@ -1,0 +1,162 @@
+-- RoutePilot universal driving knowledge V1.
+-- Event-driven policy memory. Hot-path access is numeric O(1); learning and disk I/O
+-- happen only on discrete failures/successes and the low-frequency save clock.
+local K={}
+local MAGIC="RP_UNIVERSAL_KNOWLEDGE_V1"
+local CURV_BINS=6
+local SPEED_BINS=6
+local GRIP_BINS=3
+local CELLS=CURV_BINS*SPEED_BINS*GRIP_BINS
+local cells={}
+local filePath,log=nil,function() end
+local dirty,saveBusy,saveTimer=false,false,0
+local SAVE_INTERVAL=12.0
+local totalEvents,totalSuccess,totalFailure=0,0,0
+local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
+local function num(v,d) return type(v)=="number" and v==v and v~=math.huge and v~=-math.huge and v or d end
+local function fresh()
+  return {speed=1.0,turn=1.0,throttle=1.0,pass=20.0,success=0,failure=0}
+end
+local function index(curvature,speed,grip)
+  local k=math.abs(num(curvature,0))
+  local v=math.max(0,num(speed,0))
+  local g=clamp(num(grip,12),4,26)
+  local kb=clamp(math.floor(k/0.018)+1,1,CURV_BINS)
+  local vb=clamp(math.floor(v/12)+1,1,SPEED_BINS)
+  local gb=clamp(math.floor((g-4)/8)+1,1,GRIP_BINS)
+  return (gb-1)*CURV_BINS*SPEED_BINS+(vb-1)*CURV_BINS+kb
+end
+local function cell(i)
+  local c=cells[i]
+  if not c then c=fresh();cells[i]=c end
+  return c
+end
+local function serialize()
+  local out={MAGIC,string.format("T|%d|%d|%d",totalEvents,totalSuccess,totalFailure)}
+  for i,c in pairs(cells) do
+    out[#out+1]=string.format("P|%d|%.4f|%.4f|%.4f|%.2f|%d|%d",
+      i,clamp(c.speed,0.72,1.08),clamp(c.turn,0.72,1.18),
+      clamp(c.throttle,0.65,1.0),clamp(c.pass,18,42),
+      c.success or 0,c.failure or 0)
+  end
+  return table.concat(out,"\n")
+end
+local function load()
+  if not filePath or not io or type(io.load)~="function" then return end
+  local ok,raw=pcall(io.load,filePath)
+  if not ok or type(raw)~="string" or raw:match("^([^\r\n]+)")~=MAGIC then return end
+  local a,b,c=raw:match("T|(%d+)|(%d+)|(%d+)")
+  totalEvents,totalSuccess,totalFailure=tonumber(a) or 0,tonumber(b) or 0,tonumber(c) or 0
+  for i,s,t,h,p,sc,fc in raw:gmatch("P|(%d+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|(%d+)|(%d+)") do
+    i=tonumber(i)
+    if i and i>=1 and i<=CELLS then
+      local x=cell(i)
+      x.speed=clamp(tonumber(s) or 1,0.72,1.08)
+      x.turn=clamp(tonumber(t) or 1,0.72,1.18)
+      x.throttle=clamp(tonumber(h) or 1,0.65,1)
+      x.pass=clamp(tonumber(p) or 20,18,42)
+      x.success=tonumber(sc) or 0
+      x.failure=tonumber(fc) or 0
+    end
+  end
+  log("KNOWLEDGE_LOADED cells=%d events=%d success=%d failure=%d",
+    (function() local n=0;for _ in pairs(cells) do n=n+1 end;return n end)(),
+    totalEvents,totalSuccess,totalFailure)
+end
+local function save()
+  if not dirty or saveBusy or not filePath or not io or type(io.saveAsync)~="function" then return end
+  saveBusy=true;dirty=false
+  local ok,err=pcall(io.saveAsync,filePath,serialize(),function(problem)
+    saveBusy=false
+    if problem then dirty=true;log("KNOWLEDGE_SAVE_FAILED err=%s",tostring(problem)) end
+  end,true)
+  if not ok then saveBusy=false;dirty=true;log("KNOWLEDGE_SAVE_START_FAILED err=%s",tostring(err)) end
+end
+function K.setup(path,logger)
+  filePath=path;log=logger or function() end
+  load()
+  log("KNOWLEDGE_READY scope=UNIVERSAL scenario_cells=%d live_policy=true",CELLS)
+end
+function K.speedFactor(curvature,speed,grip)
+  return cell(index(curvature,speed,grip)).speed
+end
+function K.turnInFactor(curvature,speed,grip)
+  return cell(index(curvature,speed,grip)).turn
+end
+function K.throttleFactor(curvature,speed,grip)
+  return cell(index(curvature,speed,grip)).throttle
+end
+function K.passAnticipation(curvature,speed,grip)
+  return cell(index(curvature,speed,grip)).pass
+end
+local function classify(p,requested)
+  if requested=="PASS" then return "PASS" end
+  if requested=="PROJECTION" or p.projectionLost then return "PROJECTION" end
+  local speed=math.max(0,num(p.learningSpeed,0))
+  local target=num(p.targetSpeed,speed)
+  local k=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
+  local grip=clamp(num(p.lateralAccelLimit,12),4,26)
+  local slip=math.abs(num(p.slipAngle,0))
+  local wheel=math.max(0,num(p.wheelSlip,0))
+  local yaw=math.abs(num(p.measuredYawRate,0))
+  if wheel>0.72 or (slip>0.38 and yaw>1.8) then return "TRACTION" end
+  if k>0.0015 and (speed>target+2.5 or speed*speed*k>grip*1.12) then return "SPEED" end
+  if math.abs(num(p.rawSteer,0))>0.72 or math.abs(num(p.headingError,0))>0.22 or
+     math.abs(num(p.crossTrackError,0))>0.85 then return "TURN_IN" end
+  if k>0.0015 then return "SPEED" end
+  return "LINE"
+end
+function K.failure(p,requested)
+  if not p then return end
+  local speed=math.max(0,num(p.learningSpeed,0))
+  local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
+  local grip=num(p.lateralAccelLimit,12)
+  local i=index(curvature,speed,grip)
+  local reason=classify(p,requested)
+  local c=cell(i)
+  if reason=="PROJECTION" then
+    log("KNOWLEDGE_EVENT type=PROJECTION action=NO_POLICY_CHANGE confidence=GEOMETRY")
+    return
+  elseif reason=="SPEED" then
+    c.speed=math.max(0.72,c.speed*0.94)
+  elseif reason=="TURN_IN" or reason=="LINE" then
+    c.turn=math.max(0.72,c.turn*0.94)
+  elseif reason=="TRACTION" then
+    c.throttle=math.max(0.65,c.throttle*0.90)
+  elseif reason=="PASS" then
+    c.pass=math.min(42,c.pass+3.0)
+  end
+  c.failure=(c.failure or 0)+1
+  totalEvents=totalEvents+1;totalFailure=totalFailure+1
+  dirty=true
+  p.learningKnowledgeCell=i;p.learningKnowledgeReason=reason
+  log("KNOWLEDGE_CORRECTION reason=%s cell=%d speed=%.3f turn=%.3f throttle=%.3f pass=%.1f failures=%d",
+    reason,i,c.speed,c.turn,c.throttle,c.pass,c.failure)
+end
+function K.success(p,requested)
+  if not p then return end
+  local speed=math.max(0,num(p.learningSpeed,0))
+  local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
+  local i=index(curvature,speed,num(p.lateralAccelLimit,12))
+  local c=cell(i)
+  local reason=requested or p.learningKnowledgeReason
+  if reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
+  elseif reason=="TURN_IN" or reason=="LINE" then c.turn=math.min(1.18,c.turn+0.003)
+  elseif reason=="TRACTION" then c.throttle=math.min(1.0,c.throttle+0.003)
+  elseif reason=="PASS" then c.pass=math.max(18,c.pass-0.5)
+  else
+    c.speed=math.min(1.08,c.speed+0.001)
+    c.turn=math.min(1.18,c.turn+0.001)
+  end
+  c.success=(c.success or 0)+1
+  totalEvents=totalEvents+1;totalSuccess=totalSuccess+1
+  dirty=true
+  log("KNOWLEDGE_VALIDATION result=CLEAN cell=%d reason=%s speed=%.3f turn=%.3f throttle=%.3f pass=%.1f successes=%d",
+    i,tostring(reason),c.speed,c.turn,c.throttle,c.pass,c.success)
+end
+function K.update(dt)
+  saveTimer=saveTimer+math.max(0,num(dt,0))
+  if saveTimer>=SAVE_INTERVAL then saveTimer=saveTimer-SAVE_INTERVAL;save() end
+end
+function K.flush() save() end
+return K
