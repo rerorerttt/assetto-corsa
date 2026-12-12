@@ -418,12 +418,22 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- Preview the complete vehicle footprint through the steering horizon.
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
-  local ahead=clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
-    CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
   local current=Geometry.sample(route,projection.s)
+  if not current then return 0 end
+  -- Keep the pursuit target close enough to describe the actual bend.
+  -- A long speed-only lookahead cuts across the inside of curves and delays
+  -- turn-in, after which boundary feedback makes the car dart away from walls.
+  local ahead=clamp(8.0+speed*0.32,10.0,32.0)
+  local currentCurvature=math.abs(safeNumber(current.k))
+  if currentCurvature>0.020 then
+    ahead=ahead*0.62
+  elseif currentCurvature>0.008 then
+    ahead=ahead*0.78
+  end
+  ahead=clamp(ahead,8.0,32.0)
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
-  if not current or not future or not curvePreview then return 0 end
+  if not future or not curvePreview then return 0 end
 
   local halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
   local bl,br=routeBoundsAtSample(current)
