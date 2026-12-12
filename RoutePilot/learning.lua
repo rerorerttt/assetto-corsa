@@ -5,7 +5,7 @@
 local Learning = {}
 local MAGIC = "RP_AGGRESSIVE_V1"
 local records, order = {}, {}
-local global = { factor = 1.0, samples = 0, risks = 0 }
+local global = { factor = 1.0, passFactor = 1.0, samples = 0, risks = 0 }
 local filePath, trackTag, log = nil, "track", function() end
 local dirty, saveTimer, saveBusy = false, 0, false
 local MAX_RECORDS, SAVE_INTERVAL = 2500, 20.0
@@ -36,8 +36,9 @@ end
 local function bucketAt(progress) return math.floor(math.max(0, progress) / 50.0) end
 
 local function serialize()
-  local out = { MAGIC, string.format("G|%.5f|%d|%d",
-    clamp(global.factor, 1.0, 1.55), global.samples, global.risks) }
+  local out = { MAGIC, string.format("G|%.5f|%.5f|%d|%d",
+    clamp(global.factor, 1.0, 1.55),
+    clamp(global.passFactor, 1.0, 1.75), global.samples, global.risks) }
   local keys = {}
   for k in pairs(records) do keys[#keys + 1] = k end
   table.sort(keys)
@@ -65,10 +66,12 @@ local function load()
   local loaded = 0
   for line in raw:gmatch("[^\r\n]+") do
     if line:sub(1, 2) == "G|" then
-      local factor, samples, risks = line:match("^G|([%d%.%-]+)|(%d+)|(%d+)$")
+      local factor, passFactor, samples, risks =
+        line:match("^G|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)$")
       if factor then
-        global.factor, global.samples, global.risks =
+        global.factor, global.passFactor, global.samples, global.risks =
           clamp(tonumber(factor) or 1.0, 1.0, 1.55),
+          clamp(tonumber(passFactor) or 1.0, 1.0, 1.75),
           tonumber(samples) or 0, tonumber(risks) or 0
       end
     elseif line:sub(1, 2) == "R|" then
@@ -112,6 +115,21 @@ function Learning.setup(path, track, logger)
   filePath, trackTag = path, keyPart(track or "track")
   log = logger or function() end
   load()
+end
+
+function Learning.passWindow(track, carId, base)
+  return math.max(0, finite(base) and base or 18.0) *
+    clamp(global.passFactor, 1.0, 1.75)
+end
+
+function Learning.passResult(track, carId, success, elapsed)
+  if not success then return end
+  global.passFactor = clamp(global.passFactor + 0.035, 1.0, 1.75)
+  global.samples = global.samples + 1
+  dirty = true
+  log("LEARNING_PASS_SUCCESS track=%s car=%s elapsed=%.2f anticipation=%.2f",
+    keyPart(track), keyPart(carId), math.max(0, elapsed or 0),
+    global.passFactor)
 end
 
 function Learning.limit(track, carId, progress, base, p)
