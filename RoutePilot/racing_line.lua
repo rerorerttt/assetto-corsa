@@ -225,9 +225,13 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local kc=safe(samples[i].k)
       local kn=safe(following and following.k,kc)
       local smoothCurvature=(kp+2.0*kc+kn)*0.25
+      -- The curvature seed must obey the same continuity window as the
+      -- regular candidates; otherwise it can bypass the leash and reintroduce
+      -- a large lateral jump at exactly the start of a bend.
       local curvatureCandidate=clamp(
-        preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),lo,hi)
-      addCandidate(list,curvatureCandidate,lo,hi)
+        preferred+clamp(-smoothCurvature*90.0,-2.8,2.8),
+        continuityMin,continuityMax)
+      addCandidate(list,curvatureCandidate,continuityMin,continuityMax)
       candidateSets[i]=list
     end
 
