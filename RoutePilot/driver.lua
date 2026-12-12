@@ -957,7 +957,29 @@ local function coordinatorGap(a,b)
   local ownSign=coordinatorTravelSign(a)
   local otherSign=coordinatorTravelSign(b)
   if ownSign==otherSign then
-    return routeGap(a.p.routeProgress,b.p.routeProgress)*ownSign
+    local routeDistance=routeGap(a.p.routeProgress,b.p.routeProgress)*ownSign
+    -- Route progress is oriented along the recorded spline, while spawned AI
+    -- can be facing either way (setAICarPosition receives an explicit vector).
+    -- For nearby cars, verify who is physically in front using CSP's forward
+    -- body vector. This prevents a reversed route/sign convention from making
+    -- the rear car the coordinator's "leader" and braking the actual leader.
+    local look=a.car and a.car.look
+    if look then
+      local fx,fz=normalize2(safeNumber(look.x),safeNumber(look.z))
+      local dx=safeNumber(b.car.position.x)-safeNumber(a.car.position.x)
+      local dz=safeNumber(b.car.position.z)-safeNumber(a.car.position.z)
+      local worldDistance=math.sqrt(dx*dx+dz*dz)
+      local forwardGap=dx*fx+dz*fz
+      if worldDistance<=85.0 and math.abs(forwardGap)>=2.0 and
+          math.abs(forwardGap)>=worldDistance*0.25 then
+        if routeDistance*forwardGap<0 then
+          H.log("TRAFFIC_ORDER_CORRECTED rear=%d front=%d route_gap=%.2f body_gap=%.2f dir=%d",
+            a.index,b.index,routeDistance,forwardGap,ownSign)
+        end
+        return forwardGap
+      end
+    end
+    return routeDistance
   end
   local longitudinal=relativeToRoute(b.car.position,ownSample)
   return longitudinal*ownSign
