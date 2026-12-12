@@ -2387,9 +2387,13 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         if gap~=nil and coordinatorLateralOverlap(owner,other,center) then
           local otherHalf=math.max(1.5,
             safeNumber(other.car.aabbSize and other.car.aabbSize.z,4.5)*0.5)
-          local sameDirection=coordinatorSameDirection(owner,other)
+          local sameDirection,directionKnown=coordinatorSameDirection(owner,other)
           local distance=math.abs(gap)
-          if not sameDirection then
+          if not directionKnown then
+            -- Unknown route direction is treated as occupied space, never as
+            -- a safe passing opportunity.
+            return false
+          elseif not sameDirection then
             local closing=owner.speed+other.speed
             if distance<ownHalf+otherHalf+math.max(12.0,closing*1.35) then
               return false
@@ -2422,7 +2426,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local freePace=math.max(safeNumber(p.profileTargetSpeed),
         safeNumber(p.targetSpeed),rec.speed+3.0)
       for _,other in ipairs(records) do
-        if other.index~=rec.index and coordinatorSameDirection(rec,other) then
+        local sameDirection,directionKnown=coordinatorSameDirection(rec,other)
+        if other.index~=rec.index and directionKnown and sameDirection then
           local gap=coordinatorGap(rec,other)
           if gap and gap>0.0 and gap<125.0 and
               coordinatorLateralOverlap(rec,other,currentOffset) then
