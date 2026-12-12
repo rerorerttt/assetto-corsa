@@ -176,7 +176,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         if other.index~=own.index then
           local gap,lateral,otherSpeed=gapBetween(own,other,context)
           if gap and gap>=-2.0 and gap<=math.max(90.0,own.speed*3.0+20.0) and
-              math.abs(lateral-ownPathOffset)<own.halfWidth+other.halfWidth+2.2 then
+              math.abs(lateral-ownPathOffset)<own.halfWidth+other.halfWidth+0.3 then
             if not nearest or gap<nearestGap then
               nearest,nearestGap,nearestLateral,nearestSpeed=other,gap,lateral,otherSpeed
             end
@@ -221,7 +221,7 @@ function Traffic.prepare(sim, driveOrder, dt, context)
       p.trafficOffsetTarget=activePass and safe(p.trafficPassDelta) or 0
       local offsetReady=activePass and
         math.abs(safe(p.trafficOffsetCurrent)-safe(p.trafficOffsetTarget))<0.45
-      p.trafficPathClear=nearest==nil or offsetReady
+      p.trafficPathClear=nearest==nil
       if activePass then
         p.trafficAction=offsetReady and "PASSING" or "PASS_PREPARE"
         p.trafficReason="continuous_clearance_offset"
