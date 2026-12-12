@@ -272,14 +272,16 @@ local function planTargetSpeed(p,speed)
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
     local sample=planned or roadSample
     if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
+    -- Normal running (including the group leader on an open road) must
+    -- take its speed profile from the recorded road, not from optimizer
+    -- curvature. The optimizer can briefly create sharp local kinks while
+    -- rebuilding a line and those kinks must never make a leader cruise at
+    -- 50 km/h on a straight. Use planned-path curvature only while a car is
+    -- deliberately changing lanes to pass, yield, or return.
+    local maneuvering=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+      p.coordinatorReturn==true or p.emergencyEscape==true
+    local curvature=math.abs(safeNumber(
+      maneuvering and planned and planned.k or roadSample.k))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
       local curveSpeed=math.sqrt(lateralLimit/curvature)
