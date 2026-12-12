@@ -107,11 +107,12 @@ function Learning.limit(track, carId, progress, base, p)
   -- Transfer only normalized lateral capability. Each car adapts around the
   -- shared prior; no donor car's raw grip or engine data is copied.
   local learnedG=global.lateralG
-  if c.confidence>=8 then
-    learnedG=learnedG*0.35+c.lateralG*0.65
+  if c.confidence>=20 then
+    learnedG=learnedG*0.55+c.lateralG*0.45
   end
-  local physicalBase=math.max(base,number(p and p.lateralAccelLimit,base))
-  local limit=clamp(math.max(physicalBase,learnedG*9.81),physicalBase,26.0)
+  -- A car-specific correction may trim the local cornering envelope by at
+  -- most 12%; the shared model remains untouched for other vehicles.
+  local limit=clamp(learnedG*9.81,base*0.88,26.0)
   if p then
     p.learningLateralLimit=limit
     p.learningRevision=global.revision
@@ -167,11 +168,15 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     global.risks=global.risks+1
     -- Do not lower the global pace because one car made a mistake. Apply a
     -- short-lived, local torque trim only when wheelspin and yaw occur together.
+    if isCorner then
+      c.lateralG=clamp(c.lateralG-0.008,1.2,3.8)
+      c.confidence=c.confidence+1
+    end
     if wheel>0.9 and slip>0.30 then
       c.throttleTrim=math.max(0.78,c.throttleTrim-0.01)
       p.learningEvent="TRACTION_CORRECTION"
     else
-      p.learningEvent="RISK_RECORDED"
+      p.learningEvent=isCorner and "LOCAL_CORNER_CORRECTION" or "RISK_RECORDED"
     end
     dirty=true
   elseif stable then
@@ -180,8 +185,10 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
     c.throttleTrim=math.min(1.0,c.throttleTrim+step*0.12)
   end
 
-  p.learningLateralLimit=clamp(math.max(
-    number(p.lateralAccelLimit,18.0),global.lateralG*9.81),7.5,26.0)
+  local policyG=global.lateralG
+  if c.confidence>=20 then policyG=policyG*0.55+c.lateralG*0.45 end
+  p.learningLateralLimit=clamp(policyG*9.81,
+    number(p.lateralAccelLimit,18.0)*0.88,26.0)
   p.learningThrottleTrim=c.throttleTrim
   p.learningRevision=global.revision
   p.learningProfileConfidence=c.confidence
