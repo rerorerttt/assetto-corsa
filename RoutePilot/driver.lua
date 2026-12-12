@@ -17,7 +17,8 @@ local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
 local okLearning, Learning = pcall(require, "learning")
 if not okLearning or type(Learning) ~= "table" or
-    type(Learning.observe) ~= "function" or type(Learning.limit) ~= "function" then
+    type(Learning.observe) ~= "function" or type(Learning.limit) ~= "function" or
+    type(Learning.policy) ~= "function" then
   Learning = nil
 end
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
@@ -67,8 +68,8 @@ function Driver.setup(cfg, st, helpers)
     if ac.getFolder and ac.FolderID then
       appDir = ac.getFolder(ac.FolderID.ACApps) or ""
     end
-    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v3.dat") or
-      "learning_global_v2.dat"
+    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_global_v4.dat") or
+      "learning_global_v4.dat"
     Learning.setup(path, st.activeTrackTag or "track", H.log)
   end
 end
@@ -566,7 +567,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawFeedbackCurvature=0
   if yawSpeedFade>0 then
     yawFeedbackCurvature=clamp(
-      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
+      yawError*1.6*clamp(safeNumber(p.learningYawGain,1.0),0.75,1.30)/
+        math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
   end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
@@ -1765,8 +1767,14 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
-    math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
+  -- The learned sensitivity moves the intervention thresholds, not the
+  -- vehicle's physics or the hard safety cut. A shared policy learned from
+  -- another car can therefore transfer to this car without copying its grip.
+  local sensitivity=clamp(safeNumber(p.learningThrottleSensitivity,1.0),0.80,1.50)
+  local slipStart=CFG.TC_SLIP_START/sensitivity
+  local slipFull=CFG.TC_SLIP_FULL/sensitivity
+  local slipAmount=clamp((slip-slipStart)/
+    math.max(0.01,slipFull-slipStart),0,1)
   local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
@@ -2025,6 +2033,12 @@ function Driver.update(carIndex, car, dt)
       if not okLearningObserve and not p.learningErrorLogged then
         p.learningErrorLogged = true
         H.log("LEARNING_RUNTIME_ERROR id=%d err=%s",carIndex,tostring(learningError))
+      end
+      if okLearningObserve then
+        local policy = Learning.policy(state.activeTrackTag or "track",
+          p.learningCarId, progress)
+        p.learningThrottleSensitivity = policy.throttleSensitivity
+        p.learningYawGain = policy.yawGain
       end
     end
   end
