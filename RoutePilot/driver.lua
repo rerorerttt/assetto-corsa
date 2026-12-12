@@ -341,7 +341,7 @@ local function newPersonality(carIndex, car)
     steer = 0, steerFiltered = 0, gas = 0, brake = 0,
     vehicleDynamicsState = VehicleDynamics and VehicleDynamics.newState() or nil,
     raceGripApplied = false, raceGripResetCounter = 0,
-    carIndex = carIndex,
+    carIndex = carIndex, retireT = 2.0,
     modelId = carStringMethod(car,"id"),
     tractionType = type(car and car.tractionType)=="number" and car.tractionType or -1,
     vehicleMass = safeNumber(car and car.mass),
@@ -1125,8 +1125,8 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     end
   end
   if not pathTx or not pathTz or pathTx*pathTx+pathTz*pathTz<0.5 then
-    pathX=current.x-current.tz*p.laneOffsetCurrent
-    pathZ=current.z+current.tx*p.laneOffsetCurrent
+    pathX=current.x-current.tz*p.raceOffsetCurrent
+    pathZ=current.z+current.tx*p.raceOffsetCurrent
     pathTx,pathTz=current.tx,current.tz
     pathCurvature=safeNumber(current.k)
   end
@@ -1192,7 +1192,7 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     math.abs(p.roadCurvature50))<0.0012
 
   p.headingError=signedAngle(fx,fz,future.tx,future.tz)
-  p.crossTrackError=p.laneOffsetCurrent-projection.lateral
+  p.crossTrackError=p.raceOffsetCurrent-projection.lateral
   p.pathCurvature=safeNumber(currentRace and currentRace.k or current.k)
   p.steerCurvature=desiredCurvature
   p.projectionProgressDelta=projection.delta or 0
@@ -1766,7 +1766,7 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
        safeNumber(p.yawRateFeedbackError),safeNumber(p.rawSteer),
        p.deadbandActive and 1 or 0,target,
       safeNumber(p.steerFiltered),safeNumber(p.steerRateLimitDemand),safeNumber(p.steerRateLimitApplied),
-      p.steerRateLimited and 1 or 0,final,safeNumber(p.laneOffsetCurrent),safeNumber(p.raceOffsetRaw),
+      p.steerRateLimited and 1 or 0,final,safeNumber(p.raceOffsetCurrent),safeNumber(p.raceOffsetRaw),
       safeNumber(p.overtakeSide),0,controlWriteOk and 1 or 0)
   end
   p.diagPreviousTarget=target
@@ -1886,7 +1886,7 @@ function Driver.update(carIndex, car, dt)
   local trafficBlocked=p.trafficNearest~=nil and safeNumber(p.trafficGap,math.huge)<18.0 and not p.trafficPathClear
   if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and
       not trafficBlocked and not p.projectionLost and
-      not p.offTrackRecovering and safeNumber(p.emergencyBlockedT)<=0 then
+      not p.offTrackRecovering and not trafficBlocked then
     p.stuck=p.stuck+dt
   else
     p.stuck=0
@@ -2012,7 +2012,7 @@ function Driver.observePlayer(car, dt, steerInput)
       steer=0, gas=0, brake=0, targetSpeed=-1,
       lineDist=0, latOff=0, crossTrackError=0,
       headingError=0, pathCurvature=0,
-      overtakeSide=0, laneOffsetCurrent=0, pace=0,
+      raceOffsetCurrent=0, pace=0,
       slipAngle=0, lateralAccel=0, yawRate=0,
       slipSeverity=0, stability=1, wheelSlip=0, tractionScale=1,
       steerCurvature=0
