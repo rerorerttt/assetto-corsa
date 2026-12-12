@@ -1464,12 +1464,16 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     p.racingPlanBlocked=false; p.racingPlanBlockedDistance=nextPlan.blockedDistance
     p.trafficPathClear=true; p.trafficAction="AVOID_OR_PASS"
     p.trafficReason="collision_free_path_found"; p.trafficBlockedDistance=nil
+    p.trafficPlannedLeaderIndex=p.trafficNearest and p.trafficNearest.index or nil
+    p.trafficPlannedLeaderGap=p.trafficNearest and p.trafficNearest.gap or math.huge
   else
     p.racingPlan=fullTrackPlan; p.racingPlanStartProgress=0
     p.racingPlanGlobal=true; p.racingPlanMode="OPEN_FULL_TRACK"
     p.trafficPathClear=false
     p.trafficBlockedDistance=blockedDistance or (p.trafficNearest and p.trafficNearest.gap) or -1
     p.trafficAction="FOLLOW"; p.trafficReason=planFailure or "no_collision_free_trajectory"
+    p.trafficPlannedLeaderIndex=p.trafficNearest and p.trafficNearest.index or nil
+    p.trafficPlannedLeaderGap=p.trafficNearest and p.trafficNearest.gap or math.huge
     if p.lastTrafficPlanFailure~=planFailure then
       p.lastTrafficPlanFailure=planFailure
       H.log("UNIFIED_TRAFFIC_NO_PATH id=%d obstacles=%d reason=%s distance=%.1f",
