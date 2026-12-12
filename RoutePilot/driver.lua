@@ -796,7 +796,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,math.min(150.0,horizon),8.0,
-    previousPlan,previousAdvance,fixedTransitionDistance,plannerGrip)
+    previousPlan,previousAdvance,fixedTransitionDistance,plannerGrip,
+    Learning and Learning.lineAggression(p.learningCarId) or 0.55)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
   -- The controller falls back to the recorded route spline and the lane target
@@ -2223,7 +2224,9 @@ function Driver.observePlayer(car, dt, steerInput)
   if Learning then
     pcall(Learning.observe,state.activeTrackTag or "track",p.learningCarId,
       p.routeProgress,state.routeLength or 0,p.pathCurvature,p,dt or 0.016)
-    if Learning.update then Learning.update(dt or 0.016) end
+    -- AI updates advance the shared batch clock. A manual-only session still
+    -- advances it here, without double-counting when AI cars are active.
+    if Learning.update and next(state.p)==nil then Learning.update(dt or 0.016) end
   end
 
   -- Manual player driving does not pass through Driver.update(), so the
