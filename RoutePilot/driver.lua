@@ -258,11 +258,6 @@ local function planTargetSpeed(p,speed)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
   local horizon=math.max(CFG.PLAN_HORIZON,brakingDistance+currentSpeed*1.5+35.0)
-  if p.racingPlanBlockedDistance then
-    local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
-    local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
-    target=math.min(target,corridorSpeed)
-  end
   local distance=0
   while distance<=horizon do
     local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
@@ -272,14 +267,15 @@ local function planTargetSpeed(p,speed)
     local roadSample=Geometry.sample(route,p.routeProgress+distance)
     local sample=planned or roadSample
     if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
+    -- Open-road speed control follows the physical route curvature.
+    -- The optimizer's sparse offset polyline is a steering path, not a road
+    -- speed limit: small station-to-station kinks must never slow every car
+    -- on a straight, especially the leader with no traffic ahead.
+    -- During an actual reserved pass/yield/return, use that manoeuvre path.
+    local reservedLine=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+      p.coordinatorReturn==true or p.emergencyEscape==true
+    local speedCurvature=(reservedLine and planned and planned.k) or roadSample.k
+    local curvature=math.abs(safeNumber(speedCurvature))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)*0.90
       local curveSpeed=math.sqrt(lateralLimit/curvature)
@@ -403,13 +399,16 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local bodyEnvelope=halfWidth+BOUND_MARGIN
   local laneLeft,laneRight=H.boundsAt(p.segIdx)
   local roadCenter=(laneLeft+laneRight)*0.5
-  -- Ordinary driving and the post-pass return target the racing corridor,
-  -- not the legacy left-lane slot. A discrete lane offset is active only
-  -- while a pass or an explicit yield reservation is in progress.
+  -- Open running falls back to the road corridor, not a dormant lane ID.
+  -- A discrete lane offset is active only during pass/yield/return or escape.
+  local laneReserved=p.emergencyEscape or p.passTargetIndex~=nil or
+    p.yieldingFor~=nil or p.coordinatorReturn==true
   p.baseLaneOffset=safeNumber(p.coordinatorOffset,
     p.baseLaneOffset or roadCenter)
-  p.laneOffset=p.baseLaneOffset
-  local laneTarget=p.laneOffset or roadCenter
+  -- A dormant coordinator lane must not steer an open car away from its
+  -- racing line, including when the short-horizon planner falls back.
+  p.laneOffset=laneReserved and p.baseLaneOffset or roadCenter
+  local laneTarget=p.laneOffset
   local corridorMin,corridorMax=safeCorridorForPreview(
     route,projection.s,ahead,car,fx,fz)
   if corridorMin and corridorMax then
@@ -651,7 +650,7 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
         local otherRouteSample=progress and Geometry.sample(state.routeGeometry,progress)
         local directionDot=otherRouteSample and
           (otherFx*otherRouteSample.tx+otherFz*otherRouteSample.tz) or 1.0
-        if progress~=nil and directionDot>=-0.25 then
+        if progress~=nil and directionDot>=-0.45 then
           gap=routeGap(ownProgress,progress);actualLateral=lateral
         else
           local dx=safeNumber(other.position.x)-ownSample.x
@@ -665,19 +664,26 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
         local lateralSeparation=(math.max(1.5,safeNumber(car.aabbSize and car.aabbSize.x,2.0))+
           math.max(1.5,safeNumber(other.aabbSize and other.aabbSize.x,2.0)))*0.5+0.4
         local otherSpeed=math.max(0,safeNumber(other.speedMs))
-        local detectionHorizon=directionDot < -0.25 and
+        local detectionHorizon=directionDot < -0.45 and
           (ownSpeed+otherSpeed)*2.0+30.0 or ownSpeed*3.0+30.0
         -- A same-direction car behind is never a FOLLOW leader. The old
         -- negative-gap allowance made a just-overtaken vehicle look like an
         -- obstacle ahead, so the passer braked to zero immediately after
         -- clearing it.
-        if gap and actualLateral and gap>0.0 and
+        -- Managed race-field cars are coordinated by prepareTraffic().
+        -- They must never become one another's FOLLOW speed limiter: the
+        -- trailing car should seek a passing lane, while the front car keeps
+        -- its own racing target speed. Keep unmanaged/player obstacles here.
+        local managedGroupPair=own.coordinatedLane~=nil and
+          otherState~=nil and otherState.coordinatedLane~=nil and
+          directionDot>=-0.45
+        if not managedGroupPair and gap and actualLateral and gap>0.0 and
            gap<math.max(110.0,detectionHorizon) and
            math.abs(actualLateral-laneOffset)<lateralSeparation and
            (not bestGap or gap<bestGap) then
           bestGap=gap
           local measuredOtherSpeed=math.max(0,safeNumber(other.speedMs))
-          bestSpeed=directionDot < -0.25 and -measuredOtherSpeed or measuredOtherSpeed
+          bestSpeed=directionDot < -0.45 and -measuredOtherSpeed or measuredOtherSpeed
           bestIndex=i;bestLateral=actualLateral
         end
       end
@@ -714,18 +720,23 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- The coordinator supplies a discrete lane centre for every managed car.
-  -- The trajectory planner smooths the transition but does not choose lanes.
+  -- Lane assignments are traffic metadata during open running. They become
+  -- a hard path constraint only while a pass/yield/return reservation is active.
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
-  p.laneOffset=base
   p.racingPlanTimer=math.max(0,safeNumber(p.racingPlanTimer)-dt)
   local mode="LANE"
-  local fixedOffset=base
+  local laneReserved=p.passTargetIndex~=nil or p.yieldingFor~=nil or
+    p.coordinatorReturn==true
+  p.laneOffset=laneReserved and base or mid
+  -- The coordinator's lane is a reservation, not the normal racing line.
+  -- Open cars are free to optimize across the complete road width.
+  local fixedOffset=laneReserved and base or nil
   local fixedTransitionDistance=22.0
-  if p.racingPlanTimer>0 and p.racingPlanMode==mode and
-      p.racingPlanTargetOffset~=nil and
-      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05 then
+  local samePlanTarget=(p.racingPlanTargetOffset==nil and fixedOffset==nil) or
+    (p.racingPlanTargetOffset~=nil and fixedOffset~=nil and
+      math.abs(p.racingPlanTargetOffset-fixedOffset)<0.05)
+  if p.racingPlanTimer>0 and p.racingPlanMode==mode and samePlanTarget then
     return
   end
   if fixedOffset~=nil then
@@ -752,9 +763,9 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
-  local preferredOffset=base
+  -- In open running, prefer the road midpoint but allow the optimizer to use
+  -- the complete recorded corridor. During a reservation, prefer its lane.
+  local preferredOffset=laneReserved and base or mid
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
     safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
@@ -786,8 +797,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanFallback=fallbackKind
   p.racingPlanTrafficBlocked=false
   p.racingPlanTrafficBlockedDistance=nil
-  p.racingPlanBlockedDistance=p.racingPlan and
-    p.racingPlan.blockedDistance or nil
+  p.racingPlanBlockedDistance=nil
   if fallbackKind and (p.racingPlanLastFallback~=fallbackKind or
       p.racingPlanLastFallbackReason~=originalFailure) then
     H.log("RACE_LINE_FALLBACK id=%d mode=%s type=%s cause=%s",
@@ -842,7 +852,12 @@ local function safeFollowingSpeed(gap,leaderSpeed,brakeAccel)
 end
 
 local function updateTrafficControl(carIndex,car,p,speed,targetSpeed,dt)
-  local laneOffset=safeNumber(p.coordinatorOffset,p.baseLaneOffset or p.latOff or 0)
+  local laneReserved=p.emergencyEscape or p.passTargetIndex~=nil or
+    p.yieldingFor~=nil or p.coordinatorReturn==true
+  -- In open running, traffic is compared against the car's actual lateral
+  -- position. A dormant lane assignment is not a physical obstacle corridor.
+  local laneOffset=laneReserved and
+    safeNumber(p.coordinatorOffset,p.latOff or 0) or safeNumber(p.latOff,0)
   p.trafficTargetOffset=laneOffset
   local gap,leaderSpeed,leaderIndex,leaderLateral=
     carAheadInLane(carIndex,car,laneOffset)
@@ -922,24 +937,16 @@ local function coordinatorTravelSign(record)
   if not record or not record.p or record.p.routeProgress==nil then return 1 end
   local sample=Geometry.sample(state.routeGeometry,record.p.routeProgress)
   if not sample then return 1 end
-  -- Direction is a property of the car's orientation relative to the route,
-  -- not its instantaneous velocity. In a tight bend, lateral slip can make
-  -- velocity project backwards onto the local tangent even while the car is
-  -- facing and driving along the route. That false sign change classifies two
-  -- same-direction cars as head-on and makes the coordinator stop both.
+  -- Use body heading, never velocity: lateral tyre slip can reverse the
+  -- velocity projection without the car actually reversing on the route.
   local look=record.car and record.car.look
   if look then
     local along=safeNumber(look.x)*sample.tx+safeNumber(look.z)*sample.tz
-    if math.abs(along)>0.25 then return along>0 and 1 or -1 end
+    if along>0.45 then return 1 end
+    if along< -0.45 then return -1 end
   end
   local stored=record.p.routeTravelSign
   if stored==1 or stored==-1 then return stored end
-  local velocity=record.car and record.car.velocity
-  if velocity then
-    local along=safeNumber(velocity.x)*sample.tx+
-      safeNumber(velocity.z)*sample.tz
-    if math.abs(along)>1.0 then return along>0 and 1 or -1 end
-  end
   return 1
 end
 
@@ -960,6 +967,13 @@ local function coordinatorSameDirection(a,b)
   return coordinatorTravelSign(a)==coordinatorTravelSign(b)
 end
 
+local function coordinatorHasLaneReservation(record)
+  if not record or not record.managed or not record.p then return false end
+  local p=record.p
+  return p.emergencyEscape==true or p.passTargetIndex~=nil or
+    p.yieldingFor~=nil or p.coordinatorReturn==true
+end
+
 -- Test the physical lateral corridor occupied by another car, including
 -- its already-reserved lane transition. Lane numbers are local to a road
 -- segment and are not globally meaningful around bends; never use lane-index
@@ -971,7 +985,7 @@ local function coordinatorLateralOverlap(owner,other,targetCenter)
     safeNumber(other.car.aabbSize and other.car.aabbSize.x,2.0)*0.5)
   local current=safeNumber(other.p.latOff,targetCenter)
   local target=current
-  if other.managed and other.lanes then
+  if coordinatorHasLaneReservation(other) and other.lanes then
     local targetLane=other.p.coordinatorTargetLane or other.p.coordinatedLane
     target=safeNumber(other.lanes.centers[targetLane],current)
   end
@@ -1224,22 +1238,20 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local p=state.p[index]
       if not p then newPersonality(index);p=state.p[index] end
       local speed=math.max(0,safeNumber(car.speedMs))
-      local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
         not p.routeLocked,p.routeProgress,speed,dt)
       if progress~=nil then
         local routeSample=Geometry.sample(state.routeGeometry,progress)
-        local velocity=car.velocity
-        if routeSample and velocity then
-          local along=safeNumber(velocity.x)*routeSample.tx+
-            safeNumber(velocity.z)*routeSample.tz
-          if math.abs(along)>1.0 then
-            p.routeTravelSign=along>0 and 1 or -1
-          elseif previousProgress~=nil then
-            local delta=routeGap(previousProgress,progress)
-            if math.abs(delta)>0.08 then
-              p.routeTravelSign=delta>0 and 1 or -1
-            end
+        local heading=car.look
+        -- A sideways velocity vector during a drift is not reverse travel.
+        -- Retain the last stable heading sign inside the +/-0.45 deadband.
+        if routeSample and heading then
+          local headingAlong=safeNumber(heading.x)*routeSample.tx+
+            safeNumber(heading.z)*routeSample.tz
+          if headingAlong>0.45 then
+            p.routeTravelSign=1
+          elseif headingAlong< -0.45 then
+            p.routeTravelSign=-1
           end
         end
         p.routeTravelSign=p.routeTravelSign or 1
@@ -1290,10 +1302,18 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             local error=math.abs(lanes.centers[n]-(lateral or 0))
             if error<best then best=error;lane=n end
           end
+          local routeSample=Geometry.sample(state.routeGeometry,progress)
+          local heading=car.look
+          local travelSign=1
+          if routeSample and heading then
+            local headingAlong=safeNumber(heading.x)*routeSample.tx+
+              safeNumber(heading.z)*routeSample.tz
+            if headingAlong< -0.45 then travelSign=-1 end
+          end
           records[#records+1]={index=index,car=car,
             p={routeProgress=progress,routeLocked=true,segIdx=seg or 1,
               latOff=lateral or 0,coordinatedLane=lane,
-              coordinatorTargetLane=lane},
+              coordinatorTargetLane=lane,routeTravelSign=travelSign},
             lanes=lanes,speed=math.max(0,safeNumber(car.speedMs)),
             accel=0,managed=false}
         end
@@ -1406,7 +1426,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         -- into their lane centres after a pass. A temporary swept-body
         -- overlap must not revoke lane ownership or stop the trailing car.
         local distinctReservedLanes=sameDirection and
-          follower.managed and leader.managed and
+          coordinatorHasLaneReservation(follower) and
+          coordinatorHasLaneReservation(leader) and
           follower.p.coordinatedLane~=nil and leader.p.coordinatedLane~=nil and
           follower.p.coordinatedLane~=leader.p.coordinatedLane
         local sameLane=emergencyPair or (lateralOverlap and not distinctReservedLanes)
@@ -1547,15 +1568,12 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
               end
             end
           end
-          if not moved and sameDirection and follower.managed then
-            -- A failed lane reservation is a mandatory braking decision,
-            -- not permission to continue at the previous target speed.
-            local safeSpeed=safeFollowingSpeed(distance,leader.speed,
-              follower.p.brakeAccelEstimate)
-            follower.p.coordinatorConflictSpeed=math.min(
-              safeNumber(follower.p.coordinatorConflictSpeed,math.huge),
-              safeSpeed)
-          end
+          -- A managed car must not be speed-capped by another managed
+          -- car merely because a passing slot is temporarily unavailable.
+          -- Keep retrying the lane reservation; ordinary FOLLOW braking is
+          -- also bypassed for managed pairs in carAheadInLane().
+          -- Physical emergency stops for external/oncoming obstacles remain.
+
           if not moved and math.abs(gap)<5.0 then
             H.log("TRAFFIC_CONFLICT_NO_SLOT follower=%d leader=%d gap=%.2f lane=%d",
               follower.index,leader.index,math.abs(gap),lane)
@@ -1603,7 +1621,8 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
             ownHalf+otherHalf+0.35
           -- A transient footprint overlap during a managed pass must not
           -- revoke the distinct lane reservations of the two cars.
-          local distinctReservedLanes=other.managed and
+          local distinctReservedLanes=coordinatorHasLaneReservation(rec) and
+            coordinatorHasLaneReservation(other) and
             other.p.coordinatedLane~=nil and p.coordinatedLane~=nil and
             other.p.coordinatedLane~=p.coordinatedLane
           -- Only a vehicle ahead can trigger a same-direction emergency.
@@ -1709,22 +1728,41 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
 end
 
 local function readWheelSlip(car, p)
-  -- Documented CSP StateCar.wheels[0..3] fields. Positive longitudinal
-  -- slip is wheelspin; negative braking slip does not trigger torque cut.
-  local maxSlip=0
+  -- CSP tractionType: 0=RWD, 1=FWD, 2/3=AWD. Only powered tyres can
+  -- report engine wheelspin; non-driven tyre scrub must not cut engine torque.
+  -- StateWheel.slipRatio is the normalized slip signal. speedDifference is
+  -- a signed contact-speed difference and is retained for diagnostics only.
   local wheels=car and car.wheels
+  local tractionType=car and car.tractionType
+  local first,last
+  if tractionType==0 then
+    first,last=2,3
+  elseif tractionType==1 then
+    first,last=0,1
+  elseif tractionType==2 or tractionType==3 then
+    first,last=0,3
+  else
+    -- Unknown drivetrain: fail open rather than interpreting tyre scrub as
+    -- wheelspin and permanently choking a car with an unsupported layout.
+    p.tractionType=-1
+    p.wheelSlip=0
+    p.wheelSlipAvailable=false
+    return 0
+  end
+  local maxSlip=0
+  local found=false
   if wheels then
-    for i=0,3 do
+    for i=first,last do
       local wheel=wheels[i]
-      if wheel then
-        local ratio=safeNumber(wheel.slipRatio)
-        local speedDiff=safeNumber(wheel.speedDifference)
-        local normalizedDiff=speedDiff/math.max(3.0,safeNumber(car.speedMs))
-        maxSlip=math.max(maxSlip,ratio,normalizedDiff)
+      if wheel and type(wheel.slipRatio)=="number" then
+        found=true
+        maxSlip=math.max(maxSlip,safeNumber(wheel.slipRatio))
       end
     end
   end
-  p.wheelSlip=math.max(0,maxSlip)
+  p.tractionType=tractionType
+  p.wheelSlipAvailable=found
+  p.wheelSlip=found and math.max(0,maxSlip) or 0
   return p.wheelSlip
 end
 
@@ -1735,9 +1773,18 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
-    math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
-  local desiredScale=1.0-slipAmount*CFG.TC_MAX_CUT
+  -- The old calibration could remove 88% of engine torque at a slipRatio of
+  -- only 0.28. In a group this became a self-sustaining crawl: wheelspin
+  -- triggered a near-zero throttle command, so the cars never accelerated
+  -- back into their useful speed range. Keep a meaningful torque floor and
+  -- spread intervention across a wider slip range; still ease off under
+  -- genuine sustained wheelspin instead of ignoring it.
+  local slipStart=math.max(safeNumber(CFG.TC_SLIP_START,0.16),0.16)
+  local slipFull=math.max(safeNumber(CFG.TC_SLIP_FULL,0.65),0.65)
+  local maxTorqueCut=math.min(math.max(0,safeNumber(CFG.TC_MAX_CUT,0.50)),0.50)
+  local slipAmount=clamp((slip-slipStart)/
+    math.max(0.01,slipFull-slipStart),0,1)
+  local desiredScale=1.0-slipAmount*maxTorqueCut
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
@@ -2002,8 +2049,11 @@ function Driver.update(carIndex, car, dt)
   end
   local blockingGap=nil
   if not p.projectionLost then
-    blockingGap=select(1,carAheadInLane(carIndex,car,
-      safeNumber(p.coordinatorOffset,p.latOff or 0)))
+    local laneReserved=p.emergencyEscape or p.passTargetIndex~=nil or
+      p.yieldingFor~=nil or p.coordinatorReturn==true
+    local trafficLateral=laneReserved and
+      safeNumber(p.coordinatorOffset,p.latOff or 0) or safeNumber(p.latOff,0)
+    blockingGap=select(1,carAheadInLane(carIndex,car,trafficLateral))
   end
   local trafficBlocked=blockingGap~=nil and blockingGap<18.0
   if speed<RESCUE_SPEED and safeNumber(car.gas)>=0.55 and

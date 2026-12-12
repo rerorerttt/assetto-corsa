@@ -53,7 +53,6 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   local length = math.min(135.0, math.max(35.0, horizon or 95.0))
   local count = math.floor(length / step) + 1
   local samples, bounds, offsets = {}, {}, {}
-  local blockedDistance=nil
   local initial = safe(startOffset, safe(baseOffset, 0))
   local preferred = safe(baseOffset, initial)
 
@@ -82,10 +81,12 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       halfLength * math.abs(math.sin(angle)) + margin
     local lo, hi = left + bodyEnvelope, right - bodyEnvelope
     if lo > hi then
-      -- A near-field corridor that cannot contain the car is an immediate
-      -- hard stop. A distant narrowing becomes a braking constraint instead.
+      -- The projected rectangle envelope is deliberately conservative on
+      -- bends. A future envelope overlap is not a physical road blockage and
+      -- must not truncate the plan or make the leader crawl toward a virtual
+      -- stop point. Keep the path on the road centre through that station;
+      -- only an immediate no-fit remains a hard safety stop.
       if d <= 10.0 then return nil, "NO_FIT" end
-      blockedDistance=blockedDistance or d
       local center=(left+right)*0.5
       lo,hi=center,center
     end
@@ -348,8 +349,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
     spacing = step,
     count = n,
     horizon = (n - 1) * step,
-    fixed = fixedOffset ~= nil,
-    blockedDistance = blockedDistance
+    fixed = fixedOffset ~= nil
   }
 end
 
@@ -357,9 +357,7 @@ function RacingLine.sample(plan, distance)
   if not plan or not plan.points or plan.count < 2 then return nil end
   distance=safe(distance)
   if distance<0 or distance>plan.horizon then return nil end
-  local usableDistance=plan.blockedDistance and
-    math.max(0,plan.blockedDistance-10.0) or distance
-  local position = clamp(usableDistance / plan.spacing, 0, plan.count - 1)
+  local position = clamp(distance / plan.spacing, 0, plan.count - 1)
   local index = math.floor(position) + 1
   local nextIndex = math.min(plan.count, index + 1)
   local t = position - math.floor(position)
