@@ -253,10 +253,10 @@ local function readVehicleDynamics(car, p, dt)
   -- Explore the grip envelope instead of shrinking it after every slip.
   -- Instability is recorded by Learning; only sustained measured cornering
   -- load can promote the limit. A single risky attempt never slows later laps.
-  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,26.0)
   if speed>12.0 and math.abs(p.slipAngle)<0.24 and
       safeNumber(p.wheelSlip)<0.55 and p.lateralAccel>grip*0.55 then
-    grip=lerp(grip,clamp(p.lateralAccel*1.20,grip,20.0),0.025)
+    grip=lerp(grip,clamp(p.lateralAccel*1.20,grip,26.0),0.025)
   end
   p.lateralAccelLimit=grip
   return speed, fx, fz
@@ -294,10 +294,10 @@ local function planTargetSpeed(p,speed)
     -- Braking must use the same optimized path that steering follows.
     local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
-      local rawLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+      local rawLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,26.0)
       local lateralLimit=Learning and Learning.limit(state.activeTrackTag or "track",
         p.learningCarId,p.routeProgress+distance,rawLimit,p) or rawLimit
-      lateralLimit=clamp(lateralLimit,rawLimit,20.0)*0.98
+      lateralLimit=clamp(lateralLimit,rawLimit,26.0)*0.98
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
@@ -763,7 +763,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
 
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local v=math.max(0,speed)
-  local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+35.0),CFG.PLAN_HORIZON,135.0)
+  local horizon=clamp(math.max(CFG.PLAN_HORIZON,v*v/(2*brakeAccel)+v*1.5+45.0),CFG.PLAN_HORIZON,180.0)
   local planFailure=nil
   -- Traffic is deliberately not fed into the geometric racing-line optimizer.
   -- Following, passing and collision reservations have one owner below:
@@ -782,7 +782,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,7.5,
+    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,5.0,
     previousPlan,previousAdvance,fixedTransitionDistance,plannerGrip)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
@@ -834,7 +834,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanTargetOffset=fixedOffset
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
-  p.racingPlanTimer=math.min(0.65,20.0/math.max(30.0,speed))
+  p.racingPlanTimer=math.min(0.18,7.0/math.max(35.0,speed))
   if p.racingPlan then
     p.racingPlanCurvature=safeNumber(p.racingPlan.curvature[2])
     local feature=p.racingPlan.feature and p.racingPlan.feature[2] or "UNKNOWN"
@@ -1786,11 +1786,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
 
   -- Leave grip reserve for cornering instead of applying full drive torque
   -- while lateral acceleration is already close to the route limit.
-  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
+  local lateralLimit=clamp(safeNumber(p.learningLateralLimit,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)),4.0,26.0)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  gas=gas*p.tractionScale*cornerScale
+  gas=gas*p.tractionScale*cornerScale*
+    clamp(safeNumber(p.learningThrottleTrim,1.0),0.78,1.0)
 
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
@@ -2030,7 +2032,8 @@ function Driver.update(carIndex, car, dt)
 
   if Learning and progress~=nil then
     p.learningSpeed = speed
-    p.learningCarId = p.learningCarId or tostring(carIndex)
+    p.learningCarId = p.learningCarId or tostring(
+      car.carID or car.model or car.id or carIndex)
     local learningSample=Geometry.sample(state.routeGeometry,progress)
     if learningSample then
       local okLearning,learningErr=pcall(Learning.observe,
@@ -2188,6 +2191,13 @@ function Driver.observePlayer(car, dt, steerInput)
   p.trafficTargetOffset=safeNumber(p.latOff)
   p.pace=0
   p.player=true
+  p.learningSpeed=speed
+  p.learningCarId=p.learningCarId or tostring(car.carID or car.model or car.id or "PLAYER")
+  if Learning then
+    pcall(Learning.observe,state.activeTrackTag or "track",p.learningCarId,
+      p.routeProgress,state.routeLength or 0,p.pathCurvature,p,dt or 0.016)
+    if Learning.update then Learning.update(dt or 0.016) end
+  end
 
   -- Manual player driving does not pass through Driver.update(), so the
   -- AI-only steering diagnostics above would otherwise never run for CAR=0.
