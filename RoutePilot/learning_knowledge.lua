@@ -115,14 +115,30 @@ function K.setup(path,logger)
   load()
   log("KNOWLEDGE_READY scope=UNIVERSAL scenario_cells=%d live_policy=true",CELLS)
 end
+local function learnedFactor(field,curvature,speed,grip,brake)
+  local v=math.max(0,num(speed,0))
+  local center=clamp(math.floor(v/12)+1,1,SPEED_BINS)
+  local best=1.0
+  local found=false
+  -- A correction must remain active when it changes the speed enough to
+  -- cross a 12 m/s bin boundary on the next attempt.
+  for bin=math.max(1,center-1),math.min(SPEED_BINS,center+1) do
+    local probeSpeed=(bin-0.5)*12
+    local c=cells[index(curvature,probeSpeed,grip,brake)]
+    if c and type(c[field])=="number" then
+      best=math.min(best,c[field]);found=true
+    end
+  end
+  return found and best or 1.0
+end
 function K.speedFactor(curvature,speed,grip,brake)
-  return cell(index(curvature,speed,grip,brake)).speed
+  return learnedFactor("speed",curvature,speed,grip,brake)
 end
 function K.turnInFactor(curvature,speed,grip,brake)
-  return cell(index(curvature,speed,grip,brake)).turn
+  return learnedFactor("turn",curvature,speed,grip,brake)
 end
 function K.throttleFactor(curvature,speed,grip,brake)
-  return cell(index(curvature,speed,grip,brake)).throttle
+  return learnedFactor("throttle",curvature,speed,grip,brake)
 end
 function K.passAnticipation(curvature,speed,grip,brake)
   return cell(index(curvature,speed,grip,brake)).pass
@@ -150,7 +166,13 @@ local function classify(p,requested)
   local wheel=math.max(0,num(p.wheelSlip,0))
   local yaw=math.abs(num(p.measuredYawRate,0))
   if wheel>0.72 or (slip>0.38 and yaw>1.8) then return "TRACTION" end
-  if k>0.0015 and (speed>target+2.5 or speed*speed*k>grip*1.12) then return "SPEED" end
+  local lateralDemand=speed*speed*k
+  -- When the car is already outside the recorded road, use a lower
+  -- overload threshold: waiting for 112% of the estimated grip repeats exits.
+  local overload=p.learningOutsideBounds and 0.90 or 1.12
+  if k>0.0015 and (speed>target+2.5 or lateralDemand>grip*overload) then
+    return "SPEED"
+  end
   if math.abs(num(p.rawSteer,0))>0.72 or math.abs(num(p.headingError,0))>0.22 or
      math.abs(num(p.crossTrackError,0))>0.85 then return "TURN_IN" end
   if k>0.0015 then return "SPEED" end
