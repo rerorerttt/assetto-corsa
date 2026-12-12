@@ -2135,6 +2135,7 @@ function Driver.update(carIndex, car, dt)
     end
     p.learningLapElapsed=0
   end
+  p.routeReacquired=false
   readWheelSlip(car,p)
 
   p.learningSpeed=speed
