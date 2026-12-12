@@ -311,36 +311,39 @@ local function planTargetSpeed(p,speed)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
     target=math.min(target,corridorSpeed)
   end
-  local distance=0
-  while distance<=horizon do
-    local planAdvance=p.racingPlanStartProgress and routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
-    local planDistance=distance+math.max(0,planAdvance)
-    local planned=p.racingPlan and planDistance<=p.racingPlan.horizon and
-      RacingLine.sample(p.racingPlan,planDistance) or nil
-    local roadSample=Geometry.sample(route,p.routeProgress+distance)
-    local sample=planned or roadSample
-    if not sample or not roadSample then break end
-    -- On an open run, use the recorded road curvature for braking.
-    -- The optimizer's first plan stations can contain a short-lived geometric
-    -- kink while the path is being rebuilt; treating that single value as a
-    -- real corner can command a large speed drop on a visually straight.
-    -- During a pass/return, the actual offset path is authoritative because
-    -- the car is deliberately leaving the reference line.
-    -- Braking must use the same optimized path that steering follows.
-    local pathCurvature
-    if planned then
-      pathCurvature=safeNumber(planned.k)
-    else
-      -- Beyond the optimized path horizon, filter the reference spline over
-      -- 20 m so a single recording kink cannot trigger a false brake pulse.
-      local before=Geometry.sample(route,p.routeProgress+distance-10.0)
-      local after=Geometry.sample(route,p.routeProgress+distance+10.0)
-      local k0=safeNumber(before and before.k,roadSample.k)
-      local k1=safeNumber(roadSample.k)
-      local k2=safeNumber(after and after.k,k1)
-      pathCurvature=(k0+2.0*k1+k2)*0.25
+
+  -- Curvature from a single spline/optimizer station is not a corner.
+  -- Use the median of a 20 m spatial window: isolated recording kinks and
+  -- short-lived optimizer spikes are rejected, while a bend sustained across
+  -- the road remains visible to the braking profile.
+  local function filteredCurvature(distance, planAdvance)
+    local values={}
+    for offset=-10.0,10.0,5.0 do
+      local sampleDistance=distance+offset
+      local planDistance=sampleDistance+math.max(0,planAdvance)
+      local sample=nil
+      if p.racingPlan and planDistance>=0 and
+          planDistance<=p.racingPlan.horizon then
+        sample=RacingLine.sample(p.racingPlan,planDistance)
+      end
+      if not sample then
+        sample=Geometry.sample(route,p.routeProgress+sampleDistance)
+      end
+      values[#values+1]=math.abs(safeNumber(sample and sample.k))
     end
-    local curvature=math.abs(pathCurvature)
+    table.sort(values)
+    return values[3] or 0
+  end
+
+  local distance=0
+  local maxProfileCurvature=0
+  while distance<=horizon do
+    local planAdvance=p.racingPlanStartProgress and
+      routeGap(p.racingPlanStartProgress,p.routeProgress) or 0
+    local roadSample=Geometry.sample(route,p.routeProgress+distance)
+    if not roadSample then break end
+    local curvature=filteredCurvature(distance,planAdvance)
+    if curvature>maxProfileCurvature then maxProfileCurvature=curvature end
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local rawLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,26.0)
       local lateralLimit=Learning and Learning.limit(state.activeTrackTag or "track",
@@ -368,6 +371,7 @@ local function planTargetSpeed(p,speed)
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
+  p.speedPlanPeakCurvature=maxProfileCurvature
   return math.max(0,target)
 end
 
