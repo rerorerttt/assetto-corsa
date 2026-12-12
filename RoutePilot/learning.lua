@@ -138,12 +138,14 @@ local function finishSection(track, carId, bucket, p)
   if improved then
     local previous = specific.bestTime
     specific.bestTime = elapsed
-    specific.grip = clamp(specific.grip + 0.18, 7.5, 20.0)
-    shared.grip = clamp(math.max(shared.grip, specific.grip), 7.5, 20.0)
-    global.factor = clamp(global.factor + 0.0025, 1.0, 1.55)
-    log("LEARNING_PROMOTION track=%s bucket=%d car=%s time=%.3f previous=%.3f grip=%.2f global=%.3f",
+    if p.learningSectionHadCorner then
+      specific.grip = clamp(specific.grip + 0.18, 7.5, 20.0)
+      shared.grip = clamp(math.max(shared.grip, specific.grip), 7.5, 20.0)
+      global.factor = clamp(global.factor + 0.0025, 1.0, 1.55)
+    end
+    log("LEARNING_PROMOTION track=%s bucket=%d car=%s time=%.3f previous=%.3f corner=%d grip=%.2f global=%.3f",
       keyPart(track), bucket, keyPart(carId), elapsed, previous,
-      specific.grip, global.factor)
+      p.learningSectionHadCorner and 1 or 0, specific.grip, global.factor)
   end
   dirty = true
 end
@@ -161,21 +163,22 @@ function Learning.observe(track, carId, progress, routeLength, curvature, p, dt)
   if p.learningSectionBucket == nil then
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
-    p.learningSectionClean = true
+    p.learningSectionClean, p.learningSectionHadCorner = true, false
   elseif bucket ~= p.learningSectionBucket then
     finishSection(track or trackTag, carId, p.learningSectionBucket, p)
     p.learningSectionBucket = bucket
     p.learningSectionTime, p.learningSectionDistance = 0, 0
-    p.learningSectionClean = true
+    p.learningSectionClean, p.learningSectionHadCorner = true, false
   end
 
+  if math.abs(finite(curvature) and curvature or 0) > 0.0008 then
+    p.learningSectionHadCorner = true
+  end
   local speed = math.max(0, finite(p.learningSpeed) and p.learningSpeed or 0)
   local step = clamp(finite(dt) and dt or 0, 0, 0.1)
   if speed > 8.0 then
     p.learningSectionTime = (p.learningSectionTime or 0) + step
     p.learningSectionDistance = (p.learningSectionDistance or 0) + delta
-  else
-    p.learningSectionClean = false
   end
   if p.offTrackRecovering or p.projectionLost or p.emergencyEscape or
       (p.trafficGap and p.trafficGap >= 0 and p.trafficGap < 35.0) then
