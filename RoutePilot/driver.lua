@@ -1469,6 +1469,27 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     p.trafficReason="collision_free_path_found"; p.trafficBlockedDistance=nil
     p.trafficPlannedLeaderIndex=p.trafficNearest and p.trafficNearest.index or nil
     p.trafficPlannedLeaderGap=p.trafficNearest and p.trafficNearest.gap or math.huge
+    local nearest=p.trafficNearest
+    if nearest then
+      local ownAlong=math.max(4.0,math.abs(safeNumber(p.trafficAlongSpeed,speed)))
+      local closing=ownAlong-safeNumber(nearest.speed)
+      if closing>1.0 then
+        local passDistance=nearest.gap*ownAlong/closing
+        if passDistance>=0 and passDistance<=horizon then
+          local passPoint=RacingLine.sample(nextPlan,passDistance)
+          local required=trafficContext.halfWidth+nearest.halfWidth+0.45
+          if passPoint and math.abs(passPoint.offset-nearest.lateral)>=required then
+            p.trafficAction="PASSING"
+            p.trafficReason="predicted_clearance_path"
+            if p.lastPassingTarget~=nearest.index then
+              p.lastPassingTarget=nearest.index
+              H.log("UNIFIED_TRAFFIC_PASS_PATH id=%d target=%d gap=%.1f pass_distance=%.1f offset=%.2f obstacle_offset=%.2f",
+                carIndex,nearest.index,nearest.gap,passDistance,passPoint.offset,nearest.lateral)
+            end
+          end
+        end
+      end
+    end
   else
     p.racingPlan=fullTrackPlan; p.racingPlanStartProgress=0
     p.racingPlanGlobal=true; p.racingPlanMode="OPEN_FULL_TRACK"
