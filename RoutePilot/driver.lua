@@ -782,7 +782,7 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
     safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
-    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,5.0,
+    safeNumber(p.latOff,base),preferredOffset,fixedOffset,horizon,6.0,
     previousPlan,previousAdvance,fixedTransitionDistance,plannerGrip)
 
   -- A failed dynamic-programming search is not proof that the road is blocked.
@@ -834,12 +834,12 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   p.racingPlanTargetOffset=fixedOffset
   -- Keep the plan's origin close enough to the car that the preview point
   -- remains inside the sampled horizon even at extreme speed.
-  p.racingPlanTimer=math.min(0.18,7.0/math.max(35.0,speed))
+  p.racingPlanTimer=math.min(0.20,7.0/math.max(35.0,speed))
   p.learningLineLogTimer=math.max(0,safeNumber(p.learningLineLogTimer)-dt)
   if p.racingPlan and p.learningLineLogTimer<=0 then
     p.learningLineLogTimer=1.0
     local oldOffset=safeNumber(previousPlan and
-      RacingLine.sample(previousPlan,math.max(0,previousAdvance+7.5)) and
+      RacingLine.sample(previousPlan,math.max(0,previousAdvance+6.0)) and
       RacingLine.sample(previousPlan,math.max(0,previousAdvance+7.5)).offset,base)
     local newOffset=safeNumber(p.racingPlan.points[2] and
       p.racingPlan.points[2].offset,base)
