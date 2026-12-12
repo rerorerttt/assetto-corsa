@@ -233,9 +233,6 @@ function Race.updateAll(sim, dt, helpers)
 
   table.sort(driveOrder, function(a, b)
     local pa, pb = runtime.p[a], runtime.p[b]
-    local priorityA = safeNumber(pa and pa.trafficPriority)
-    local priorityB = safeNumber(pb and pb.trafficPriority)
-    if priorityA ~= priorityB then return priorityA > priorityB end
     local progressA, progressB = pa and pa.routeProgress, pb and pb.routeProgress
     if progressA ~= nil and progressB ~= nil and progressA ~= progressB then
       return progressA < progressB
@@ -276,12 +273,6 @@ function Race.removeCar(index)
     pcall(Driver.releaseCar,index)
   end
   runtime.p[index] = nil
-end
-
-function Race.getCarVisualState(index)
-  local carState = runtime.p[index]
-  if not carState then return nil end
-  return {overtakeSide = safeNumber(carState.overtakeSide)}
 end
 
 function Race.hasCarState(index)
