@@ -71,6 +71,10 @@ function Driver.setup(cfg, st, helpers)
   end
 end
 
+function Driver.flushLearning()
+  if Learning and Learning.flush then Learning.flush() end
+end
+
 local function refreshRouteMetrics()
   if state.routeGeometry and state.routeMetricCount == #state.nodes and
      state.routeMetricLoop == state.loopRoute then return end
@@ -1916,6 +1920,11 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
 end
 
 function Driver.update(carIndex, car, dt)
+  if Learning and Learning.update then
+    local count = 0
+    for _ in pairs(state.p) do count = count + 1 end
+    Learning.update(math.max(0,dt or 0) / math.max(1,count))
+  end
   local p = state.p[carIndex]
   if not p then
     newPersonality(carIndex)
@@ -2004,6 +2013,8 @@ function Driver.update(carIndex, car, dt)
   end
 
   if Learning and progress~=nil then
+    p.learningSpeed = speed
+    p.learningCarId = p.learningCarId or tostring(carIndex)
     local learningSample=Geometry.sample(state.routeGeometry,progress)
     if learningSample then
       local okLearning,learningErr=pcall(Learning.observe,
