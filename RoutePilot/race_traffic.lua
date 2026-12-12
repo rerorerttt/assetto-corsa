@@ -200,8 +200,12 @@ function Traffic.speedLimit(p, speed, targetSpeed, brakeAccel, followGap)
   local reactionDistance = math.max(2.0, speed * 0.30)
   local available = math.max(0, physicalGap - math.max(3.0, safe(followGap, 8.0)) - reactionDistance)
   local decel = math.max(2.5, math.min(18.0, safe(brakeAccel, 8.0)))
-  local leaderSpeed = math.max(0, nearest.speed)
-  local limit = math.sqrt(math.max(0, leaderSpeed * leaderSpeed + 2.0 * decel * available))
+  -- Limit relative closing speed, not absolute vehicle speed. For an
+  -- oncoming car nearest.speed is negative, so the safe target approaches zero
+  -- early enough to account for both vehicles moving toward each other.
+  local leaderSpeed = safe(nearest.speed)
+  local closingAllowance = math.sqrt(math.max(0, 2.0 * decel * available))
+  local limit = math.max(0, leaderSpeed + closingAllowance)
   p.trafficAction = "FOLLOW"
   p.trafficReason = "no_collision_free_trajectory"
   p.trafficSafeSpeed = limit
