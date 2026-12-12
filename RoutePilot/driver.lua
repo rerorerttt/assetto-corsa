@@ -193,6 +193,10 @@ local function newPersonality(carIndex)
     state.spawnHints[carIndex]=nil
   end
   state.p[carIndex] = p
+  if state.learningUpdateOwner==nil or
+      state.p[state.learningUpdateOwner]==nil then
+    state.learningUpdateOwner=carIndex
+  end
   H.log("CAR_INIT id=%d lane=LEFT cruise=PHYSICS_LIMITED",
     carIndex)
 end
@@ -1964,18 +1968,22 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
 end
 
 function Driver.update(carIndex, car, dt)
-  local learningPopulation=math.max(1,state.learningPopulation or 1)
   if Learning and Learning.update then
-    state.learningPopulationTimer=math.max(0,
-      safeNumber(state.learningPopulationTimer)-math.max(0,dt or 0))
-    if state.learningPopulationTimer<=0 then
-      local count=0
-      for _ in pairs(state.p) do count=count+1 end
-      learningPopulation=math.max(1,count)
-      state.learningPopulation=learningPopulation
-      state.learningPopulationTimer=1.0
+    if state.learningUpdateOwner==nil or
+        state.p[state.learningUpdateOwner]==nil then
+      state.learningUpdateOwner=carIndex
     end
-    Learning.update(math.max(0,dt or 0)/learningPopulation)
+    if carIndex==state.learningUpdateOwner then
+      state.learningPopulationTimer=math.max(0,
+        safeNumber(state.learningPopulationTimer)-math.max(0,dt or 0))
+      if state.learningPopulationTimer<=0 then
+        local count=0
+        for _ in pairs(state.p) do count=count+1 end
+        state.learningPopulation=math.max(1,count)
+        state.learningPopulationTimer=1.0
+      end
+      Learning.update(math.max(0,dt or 0))
+    end
   end
   local p = state.p[carIndex]
   if not p then
