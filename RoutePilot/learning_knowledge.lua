@@ -1,8 +1,8 @@
--- RoutePilot universal driving knowledge V2.
+-- RoutePilot universal driving knowledge V3: reusable action recipes + safe pace probes.
 -- Event-driven policy memory. Hot-path access is numeric O(1); learning and disk I/O
 -- happen only on discrete failures/successes and the low-frequency save clock.
 local K={}
-local MAGIC="RP_UNIVERSAL_KNOWLEDGE_V2"
+local MAGIC="RP_UNIVERSAL_KNOWLEDGE_V3"
 local CURV_BINS=6
 local SPEED_BINS=6
 local GRIP_BINS=3
@@ -16,7 +16,7 @@ local totalEvents,totalSuccess,totalFailure=0,0,0
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function num(v,d) return type(v)=="number" and v==v and v~=math.huge and v~=-math.huge and v or d end
 local function fresh()
-  return {speed=1.0,turn=1.0,throttle=1.0,pass=20.0,success=0,failure=0,frozen=false}
+  return {speed=1.0,turn=1.0,throttle=1.0,pass=20.0,passSide=0,passSuccess=0,cleanStreak=0,success=0,failure=0,frozen=false}
 end
 local function index(curvature,speed,grip,brake)
   local k=math.abs(num(curvature,0))
@@ -51,30 +51,50 @@ end
 local function serialize()
   local out={MAGIC,string.format("T|%d|%d|%d",totalEvents,totalSuccess,totalFailure)}
   for i,c in pairs(cells) do
-    out[#out+1]=string.format("P|%d|%.4f|%.4f|%.4f|%.2f|%d|%d|%d",
+    out[#out+1]=string.format("P|%d|%.4f|%.4f|%.4f|%.2f|%d|%d|%d|%d|%d|%d",
       i,clamp(c.speed,0.72,1.08),clamp(c.turn,0.72,1.18),
       clamp(c.throttle,0.65,1.0),clamp(c.pass,18,42),
-      c.success or 0,c.failure or 0,c.frozen and 1 or 0)
+      c.success or 0,c.failure or 0,c.frozen and 1 or 0,
+      c.passSide or 0,c.passSuccess or 0,c.cleanStreak or 0)
   end
   return table.concat(out,"\n")
 end
 local function load()
   if not filePath or not io or type(io.load)~="function" then return end
   local ok,raw=pcall(io.load,filePath)
-  if not ok or type(raw)~="string" or raw:match("^([^\r\n]+)")~=MAGIC then return end
+  if not ok or type(raw)~="string" then return end
+  local fileMagic=raw:match("^([^\r\n]+)")
+  if fileMagic~="RP_UNIVERSAL_KNOWLEDGE_V2" and fileMagic~=MAGIC then return end
   local a,b,c=raw:match("T|(%d+)|(%d+)|(%d+)")
   totalEvents,totalSuccess,totalFailure=tonumber(a) or 0,tonumber(b) or 0,tonumber(c) or 0
-  for i,s,t,h,p,sc,fc,fr in raw:gmatch("P|(%d+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|(%d+)|(%d+)|(%d+)") do
-    i=tonumber(i)
-    if i and i>=1 and i<=CELLS then
-      local x=cell(i)
-      x.speed=clamp(tonumber(s) or 1,0.72,1.08)
-      x.turn=clamp(tonumber(t) or 1,0.72,1.18)
-      x.throttle=clamp(tonumber(h) or 1,0.65,1)
-      x.pass=clamp(tonumber(p) or 20,18,42)
-      x.success=tonumber(sc) or 0
-      x.failure=tonumber(fc) or 0
-      x.frozen=tonumber(fr)==1
+  if fileMagic==MAGIC then
+    for i,s,t,h,p,sc,fc,fr,side,passCount,streak in raw:gmatch(
+      "P|(%d+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|(%d+)|(%d+)|(%d+)|([%-]?%d+)|(%d+)|(%d+)") do
+      i=tonumber(i)
+      if i and i>=1 and i<=CELLS then
+        local x=cell(i)
+        x.speed=clamp(tonumber(s) or 1,0.72,1.08)
+        x.turn=clamp(tonumber(t) or 1,0.72,1.18)
+        x.throttle=clamp(tonumber(h) or 1,0.65,1)
+        x.pass=clamp(tonumber(p) or 20,18,42)
+        x.success=tonumber(sc) or 0;x.failure=tonumber(fc) or 0
+        x.frozen=tonumber(fr)==1;x.passSide=clamp(tonumber(side) or 0,-1,1)
+        x.passSuccess=tonumber(passCount) or 0;x.cleanStreak=tonumber(streak) or 0
+      end
+    end
+  else
+    for i,s,t,h,p,sc,fc,fr in raw:gmatch(
+      "P|(%d+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|(%d+)|(%d+)|(%d+)") do
+      i=tonumber(i)
+      if i and i>=1 and i<=CELLS then
+        local x=cell(i)
+        x.speed=clamp(tonumber(s) or 1,0.72,1.08)
+        x.turn=clamp(tonumber(t) or 1,0.72,1.18)
+        x.throttle=clamp(tonumber(h) or 1,0.65,1)
+        x.pass=clamp(tonumber(p) or 20,18,42)
+        x.success=tonumber(sc) or 0;x.failure=tonumber(fc) or 0
+        x.frozen=tonumber(fr)==1
+      end
     end
   end
   log("KNOWLEDGE_LOADED cells=%d events=%d success=%d failure=%d",
@@ -106,6 +126,17 @@ function K.throttleFactor(curvature,speed,grip,brake)
 end
 function K.passAnticipation(curvature,speed,grip,brake)
   return cell(index(curvature,speed,grip,brake)).pass
+end
+function K.passStarted(p)
+  if not p then return end
+  local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
+  p.learningPassKnowledgeCell=index(curvature,p.learningSpeed,
+    p.lateralAccelLimit,p.brakeAccelEstimate)
+end
+function K.preferredPassSide(curvature,speed,grip,brake)
+  local c=cells[index(curvature,speed,grip,brake)]
+  if not c or (c.passSuccess or 0)<2 then return 0 end
+  return c.passSide or 0
 end
 local function classify(p,requested)
   if requested=="PASS" then return "PASS" end
@@ -178,12 +209,30 @@ function K.success(p,requested)
     else reason=nil end
   end
   local c=cell(i)
-  if not c.frozen and reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
+  if reason=="PASS" then
+    local side=clamp(num(p.overtakeSide,0),-1,1)
+    if side~=0 then
+      c.passSide=side;c.passSuccess=(c.passSuccess or 0)+1
+      log("KNOWLEDGE_REUSE_RECIPE type=PASS cell=%d side=%d validated=%d",i,side,c.passSuccess)
+    end
+  elseif not c.frozen and reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
   elseif not c.frozen and (reason=="TURN_IN" or reason=="LINE") then c.turn=math.min(1.18,c.turn+0.003)
   elseif not c.frozen and reason=="TRACTION" then c.throttle=math.min(1.0,c.throttle+0.003)
   elseif not c.frozen and reason=="PASS" then c.pass=math.max(18,c.pass-0.5)
   end
   c.success=(c.success or 0)+1
+  if reason~="PASS" then
+    c.cleanStreak=(c.cleanStreak or 0)+1
+    if c.cleanStreak>=3 then
+      local oldSpeed=c.speed
+      c.speed=math.min(1.08,c.speed+0.0025)
+      c.throttle=math.min(1.0,c.throttle+0.0015)
+      c.cleanStreak=0
+      if c.speed>oldSpeed then
+        log("KNOWLEDGE_PACE_PROBE cell=%d speed_factor=%.4f throttle_factor=%.4f",i,c.speed,c.throttle)
+      end
+    end
+  end
   if not c.frozen and c.success>=12 and c.failure<=math.max(1,c.success*0.10) then
     c.frozen=true
     log("KNOWLEDGE_CELL_FROZEN cell=%d successes=%d failures=%d",i,c.success,c.failure or 0)
