@@ -714,8 +714,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   end
   local bl,br=H.boundsAt(p.segIdx)
   local mid=(bl+br)*0.5
-  -- The coordinator supplies a discrete lane centre for every managed car.
-  -- The trajectory planner smooths the transition but does not choose lanes.
+  -- Lane assignments are traffic metadata during open running. They become
+  -- a hard path constraint only while a pass/yield/return reservation is active.
   local base=safeNumber(p.coordinatorOffset,p.baseLaneOffset or mid)
   p.baseLaneOffset=base
   p.laneOffset=base
@@ -757,8 +757,8 @@ local function updateRacingPlan(carIndex,car,p,speed,dt)
   local previousAdvance=previousPlan and p.racingPlanStartProgress and
     math.max(0,routeGap(p.racingPlanStartProgress,p.routeProgress)) or 0
   local nextPlan
-  -- Fixed lane offset is the preferred path; the optimiser may smooth its
-  -- geometry but cannot move the car into another logical lane.
+  -- In open running, prefer the road midpoint but allow the optimizer to use
+  -- the complete recorded corridor. During a reservation, prefer its lane.
   local preferredOffset=laneReserved and base or mid
   nextPlan,planFailure=RacingLine.plan(
     state.routeGeometry,Geometry.sample,p.routeProgress,car,routeBoundsAtSample,
@@ -1233,7 +1233,6 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local p=state.p[index]
       if not p then newPersonality(index);p=state.p[index] end
       local speed=math.max(0,safeNumber(car.speedMs))
-      local previousProgress=p.routeProgress
       local progress,lateral,seg=routeProjection(car,p.segIdx,
         not p.routeLocked,p.routeProgress,speed,dt)
       if progress~=nil then
