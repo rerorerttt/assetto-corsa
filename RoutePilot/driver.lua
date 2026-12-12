@@ -1733,6 +1733,60 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
 end
 
+-- Observation-only forensic trace for diagnosing wheelspin and lost acceleration.
+-- Uses only fields documented by the CSP SDK; it never changes vehicle controls.
+local function logPowertrainForensics(carIndex,car,p,dt,controlWriteOk)
+  if not state.logsEnabled then return end
+  p.powertrainTraceTimer=(p.powertrainTraceTimer or 0)+math.max(0,safeNumber(dt))
+  if p.powertrainTraceTimer<0.10 then return end
+  p.powertrainTraceTimer=p.powertrainTraceTimer-0.10
+  if p.powertrainTraceTimer>0.20 then p.powertrainTraceTimer=0 end
+
+  local wheels=car.wheels
+  local wheelFields={}
+  for wi=0,3 do
+    local w=wheels and wheels[wi] or nil
+    if w then
+      wheelFields[#wheelFields+1]=string.format(
+        "w%d(ar=%.4f rad=%.4f dv=%.4f sr=%.4f nd=%.4f sa=%.3f load=%.1f loadk=%.4f fx=%.1f fy=%.1f grip=%.4f bt=%.1f surf=%d origin=%d)",
+        wi,safeNumber(w.angularSpeed),safeNumber(w.tyreRadius),
+        safeNumber(w.speedDifference),safeNumber(w.slipRatio),
+        safeNumber(w.ndSlip),safeNumber(w.slipAngle),safeNumber(w.load),
+        safeNumber(w.loadK),safeNumber(w.fx),safeNumber(w.fy),
+        safeNumber(w.surfaceGrip),safeNumber(w.brakeTemperature),
+        math.floor(safeNumber(w.surfaceSectionIndex,-1)),
+        math.floor(safeNumber(w.surfaceOriginIndex,-1)))
+    else
+      wheelFields[#wheelFields+1]=string.format("w%d(NA)",wi)
+    end
+  end
+  local a=car.acceleration
+  H.log("POWERTRAIN_FORENSIC id=%d v=%.4f vkmh=%.2f accel=(%.4f,%.4f,%.4f) gas_cmd=%.4f brake_cmd=%.4f gas_state=%.4f brake_state=%.4f clutch_state=%.4f handbrake_state=%.4f steer_state=%.4f rpm=%.1f rpm_min=%.1f rpm_lim=%.1f gear=%d engaged=%d drive_speed=%.4f turbo=%.4f traction_type=%d tc_modes=%d restrictor=%.4f ballast=%.2f mass=%.1f gearbox_damage=%.4f engine_life=%.2f ai=%d ai_level=%.3f ai_aggr=%.3f collided=%d collision_depth=%.4f wheels_out=%d target_plan=%.3f target_recovery=%.3f target_traffic=%.3f target_final=%.3f speed_error=%.3f planner_reason=%s traffic_action=%s traffic_reason=%s traffic_gap=%.3f traffic_leader=%d leader_speed=%.3f conflict_cap=%.3f projection_lost=%d offtrack=%d boundary_emergency=%d control_ok=%d %s %s %s %s",
+    carIndex,safeNumber(car.speedMs),safeNumber(car.speedKmh),
+    safeNumber(a and a.x),safeNumber(a and a.y),safeNumber(a and a.z),
+    safeNumber(p.gas),safeNumber(p.brake),safeNumber(car.gas),
+    safeNumber(car.brake),safeNumber(car.clutch),safeNumber(car.handbrake),
+    safeNumber(car.steer),safeNumber(car.rpm),safeNumber(car.rpmMinimum),
+    safeNumber(car.rpmLimiter),math.floor(safeNumber(car.gear)),
+    math.floor(safeNumber(car.engagedGear)),safeNumber(car.drivetrainSpeed),
+    safeNumber(car.turboBoost),math.floor(safeNumber(car.tractionType,-1)),
+    math.floor(safeNumber(car.tractionControlModes)),
+    safeNumber(car.restrictor),safeNumber(car.ballast),safeNumber(car.mass),
+    safeNumber(car.gearboxDamage),safeNumber(car.engineLifeLeft),
+    car.isAIControlled and 1 or 0,safeNumber(car.aiLevel),safeNumber(car.aiAggression),
+    math.floor(safeNumber(car.collidedWith,-1)),safeNumber(car.collisionDepth),
+    math.floor(safeNumber(car.wheelsOutside)),
+    safeNumber(p.diagTargetPlanner),safeNumber(p.diagTargetAfterRecovery),
+    safeNumber(p.diagTargetAfterTraffic),safeNumber(p.targetSpeed),
+    safeNumber(p.throttleSpeedError),tostring(p.diagSpeedLimitReason or "UNKNOWN"),
+    tostring(p.trafficAction or "UNKNOWN"),tostring(p.trafficReason or "unknown"),
+    safeNumber(p.trafficGap,-1),math.floor(safeNumber(p.trafficLeaderIndex,-1)),
+    safeNumber(p.trafficLeaderSpeed),safeNumber(p.coordinatorConflictSpeed,-1),
+    p.projectionLost and 1 or 0,p.offTrackRecovering and 1 or 0,
+    p.boundaryEmergency and 1 or 0,controlWriteOk and 1 or 0,
+    wheelFields[1],wheelFields[2],wheelFields[3],wheelFields[4])
+end
+
 -- High-rate dynamics trace. This is observation-only: it never changes controls.
 -- Stable running is sampled at 10 Hz; suspected instability is sampled at 20 Hz.
 local function logDynamicsTrace(carIndex,car,p,dt,controlWriteOk)
@@ -2041,6 +2095,9 @@ function Driver.update(carIndex, car, dt)
     controls.clutch = 0.0 -- SDK: 0 = clutch released; force AI clutch fully engaged
   end
   p.controlWriteOk=ok and controls~=nil
+
+  -- High-rate powertrain/wheel forensic sampling; observation only.
+  logPowertrainForensics(carIndex,car, p, dt, p.controlWriteOk)
 
   -- Group-speed forensic trace: log every managed car, including stationary
   -- cars, independently of the optional steering diagnostics switch. Values
