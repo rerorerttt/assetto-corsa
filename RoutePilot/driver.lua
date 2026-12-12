@@ -788,7 +788,16 @@ local function ensureRaceSpeedProfile(p,plan)
   -- limits are not: tyres, wear, temperature, fuel and setup can differ.
   -- Keep a per-car envelope and rebuild only after a material change, not
   -- every frame while the adaptive estimates converge.
-  local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
+  -- The AI receives extra grip through physics.setExtraAIGrip(). The
+  -- adaptive lateralAccelLimit is learned from the unboosted baseline and is
+  -- capped below the effective AI grip, so using it directly here makes the
+  -- speed profile brake for corners the AI can physically take much faster.
+  -- Keep the speed envelope consistent with the grip used to build the path.
+  local nominalAIGrip=math.min(20.0,math.max(
+    safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
+    RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
+  local grip=clamp(math.max(
+    safeNumber(p.lateralAccelLimit,nominalAIGrip),nominalAIGrip),7.5,20.0)
   local braking=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),3.5,22.0)
   local rebuild=p.raceSpeedProfilePlan~=plan or p.raceSpeedProfile==nil or
     math.abs(grip-safeNumber(p.raceSpeedProfileGrip,-100.0))>=0.75 or
@@ -914,10 +923,14 @@ local function planTargetSpeed(p,speed)
       -- The AI receives extra physics grip. Keep speed planning above the
       -- nominal AI baseline even when a noisy slip sample temporarily lowers
       -- this car's adaptive handling estimate.
-      local nominalGrip=math.min(20.0,math.max(CFG.MAX_LATERAL_ACCEL,
+      local nominalGrip=math.min(20.0,math.max(
+        safeNumber(CFG.MAX_LATERAL_ACCEL,12.0),
         RACE_PACE.INITIAL_LATERAL_ACCEL)*RACE_PACE.AI_GRIP_MULTIPLIER)
-      local plannerGrip=clamp(
-        safeNumber(p.lateralAccelLimit,nominalGrip),7.5,20.0)
+      -- Match the effective grip applied to the AI. The previous expression
+      -- computed nominalGrip but then ignored it, silently retaining the
+      -- lower learned baseline and imposing an artificial corner-speed cap.
+      local plannerGrip=clamp(math.max(
+        safeNumber(p.lateralAccelLimit,nominalGrip),nominalGrip),7.5,20.0)
       local lateralLimit=clamp(plannerGrip,7.5,20.0)*
         RACE_PACE.CURVE_GRIP_UTILIZATION
       local curveSpeed=math.sqrt(lateralLimit/curvature)
