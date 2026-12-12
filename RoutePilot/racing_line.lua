@@ -160,8 +160,9 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
   -- A previous line is a warm start, not a straight-line leash. Keep only
   -- enough temporal weight to avoid visible lateral chatter while allowing
   -- the optimizer to cut small reference-spline kinks.
-  local stabilityWeight=(straightOpen and 0.012 or 0.035)*
-    (1.0-0.85*clamp(safe(lineAggression,0.55),0.0,1.0))
+  -- Keep the selected corridor temporally stable. Small changes in
+  -- sampled road bounds must not make the car jump sideways between plans.
+  local stabilityWeight=(straightOpen and 0.24 or 0.16)
   local function stabilityCost(index,value)
     local previous=previousOffsets[index]
     if previous==nil then return 0 end
@@ -195,15 +196,28 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
       local lo,hi=bounds[i][1],bounds[i][2]
       local list={}
       local d=(i-1)*step
-      for c=0,6 do
-        local value=lo+(hi-lo)*c/6
-        addCandidate(list,value,lo,hi)
-      end
-      addCandidate(list,preferred,lo,hi)
-      -- Keep the exact previous lateral position available. Without this
-      -- candidate, temporal cost alone cannot prevent hopping between grid slots.
       local previousOffset=previousOffsets[i]
-      if previousOffset~=nil then addCandidate(list,previousOffset,lo,hi) end
+      -- Limit lateral movement between consecutive plans. If the old path
+      -- still fits the newly sampled road, candidates stay within 0.55 m of
+      -- it; if the road genuinely narrows past it, clamp to the legal edge.
+      local continuityMin,continuityMax=lo,hi
+      if previousOffset~=nil then
+        local retained=clamp(previousOffset,lo,hi)
+        if math.abs(retained-previousOffset)<0.05 then
+          continuityMin=math.max(lo,retained-0.55)
+          continuityMax=math.min(hi,retained+0.55)
+        end
+      end
+      for c=0,6 do
+        local value=continuityMin+(continuityMax-continuityMin)*c/6
+        addCandidate(list,value,continuityMin,continuityMax)
+      end
+      addCandidate(list,clamp(preferred,continuityMin,continuityMax),
+        continuityMin,continuityMax)
+      -- Retain the previous offset exactly whenever it remains legal.
+      if previousOffset~=nil then
+        addCandidate(list,clamp(previousOffset,lo,hi),continuityMin,continuityMax)
+      end
       local previous=sampleFn(route,progress+math.max(0,d-step))
       local following=sampleFn(route,progress+d+step)
       local kp=safe(previous and previous.k)
