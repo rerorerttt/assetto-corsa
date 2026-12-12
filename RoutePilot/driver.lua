@@ -292,7 +292,20 @@ local function planTargetSpeed(p,speed)
     -- During a pass/return, the actual offset path is authoritative because
     -- the car is deliberately leaving the reference line.
     -- Braking must use the same optimized path that steering follows.
-    local curvature=math.abs(safeNumber(planned and planned.k or roadSample.k))
+    local pathCurvature
+    if planned then
+      pathCurvature=safeNumber(planned.k)
+    else
+      -- Beyond the optimized path horizon, filter the reference spline over
+      -- 20 m so a single recording kink cannot trigger a false brake pulse.
+      local before=Geometry.sample(route,p.routeProgress+distance-10.0)
+      local after=Geometry.sample(route,p.routeProgress+distance+10.0)
+      local k0=safeNumber(before and before.k,roadSample.k)
+      local k1=safeNumber(roadSample.k)
+      local k2=safeNumber(after and after.k,k1)
+      pathCurvature=(k0+2.0*k1+k2)*0.25
+    end
+    local curvature=math.abs(pathCurvature)
     if curvature>math.max(CFG.CURVE_MIN,0.0018) then
       local rawLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,26.0)
       local lateralLimit=Learning and Learning.limit(state.activeTrackTag or "track",
