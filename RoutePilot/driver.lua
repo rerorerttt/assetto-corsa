@@ -1474,8 +1474,11 @@ end
 function Driver.prepareTraffic(sim,driveOrder,dt)
   refreshRouteMetrics()
   if not RaceTraffic or not sim or not state.routeGeometry then return end
-  RaceTraffic.prepare(sim,driveOrder,dt,{state=state,Geometry=Geometry,
-    routeProjection=routeProjection,routeGap=routeGap,newPersonality=newPersonality,
+  local clock=os and type(os.clock)=="function" and os.clock or nil
+  local started=clock and clock() or 0
+  local recordCount,pairChecks=RaceTraffic.prepare(sim,driveOrder,dt,{
+    state=state,Geometry=Geometry,routeProjection=routeProjection,
+    routeGap=routeGap,newPersonality=newPersonality,
     baseOffsetAt=function(index,car,p,progress)
       local plan=p.fullTrackRacingPlan
       local point=plan and RacingLine.sample(plan,progress)
@@ -1487,6 +1490,21 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
       local left,right=routeBoundsAtSample(sample)
       return {left,right}
     end})
+  if clock then
+    local elapsed=math.max(0,clock()-started)
+    state.trafficPerfElapsed=safeNumber(state.trafficPerfElapsed)+elapsed
+    state.trafficPerfFrames=safeNumber(state.trafficPerfFrames)+1
+    state.trafficPerfTimer=safeNumber(state.trafficPerfTimer)+math.max(0,safeNumber(dt))
+    if state.trafficPerfTimer>=1.0 then
+      H.log("TRAFFIC_PREP_PERF cars=%d pairs=%d avg_cpu_ms=%.3f frames=%d",
+        math.floor(safeNumber(recordCount)),math.floor(safeNumber(pairChecks)),
+        state.trafficPerfElapsed*1000/math.max(1,state.trafficPerfFrames),
+        math.floor(state.trafficPerfFrames))
+      state.trafficPerfTimer=state.trafficPerfTimer-1.0
+      state.trafficPerfElapsed=0
+      state.trafficPerfFrames=0
+    end
+  end
 end
 
 local function readWheelSlip(car, p)
