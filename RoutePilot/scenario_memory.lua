@@ -1,7 +1,8 @@
 -- RoutePilot spatial scenario memory V1.
 -- Track-independent road-pattern fingerprints with per-vehicle adaptation.
 -- Hot-path reads are constant-time; geometry sampling and persistence are throttled.
-local M = {}\nlocal Geometry = require("route_geometry")
+local M = {}
+local Geometry = require("route_geometry")
 local MAGIC = "RP_SPATIAL_SCENARIO_V1"
 local scenarios, vehicles = {}, {}
 local path, log = nil, function() end
