@@ -105,8 +105,8 @@ local function curvature(a, b, c)
 end
 
 -- boundsAt(sample) returns left/right offsets in the spline's local frame.
--- fixedOffset is used while passing: it disables racing-line optimization and
--- follows the reserved passing corridor instead.
+-- fixedOffset is an explicit path constraint for specialized callers; the
+-- race traffic planner does not use lane reservations or fixed passing slots.
 function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, baseOffset,
     fixedOffset, horizon, spacing, previousPlan, previousAdvance,
     fixedTransitionDistance,lateralAccelLimit,loopPlan,candidateDivisions,
