@@ -1732,6 +1732,8 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
   local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
+  p.gasRaw=gas
+  p.throttleSpeedError=error
 
   -- Fast torque cut on wheelspin, slow recovery to avoid repeated grip/spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
@@ -1752,7 +1754,10 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
-  gas=gas*p.tractionScale*cornerScale
+  gas=gas*p.tractionScale
+  p.gasAfterTraction=gas
+  gas=gas*cornerScale
+  p.gasAfterCorner=gas
 
   if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
@@ -2031,10 +2036,13 @@ function Driver.update(carIndex, car, dt)
 
   if not p.projectionLost then updateRacingPlan(carIndex,car,p,speed,dt) end
   local targetSpeed = (p.projectionLost or p.racingPlanBlocked) and 0 or planTargetSpeed(p,speed)
+  p.diagTargetPlanner=targetSpeed
   if p.offTrackRecovering and not p.projectionLost then
     targetSpeed=math.min(targetSpeed,8.0)
   end
+  p.diagTargetAfterRecovery=targetSpeed
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
+  p.diagTargetAfterTraffic=targetSpeed
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
   -- Overtake state can change in this frame; rebuild the steering path before
   -- issuing controls so the first lateral movement follows the reserved side.
@@ -2064,6 +2072,55 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
+
+  -- Group-speed forensic trace: log every managed car, including stationary
+  -- cars, independently of the optional steering diagnostics switch. Values
+  -- are sampled after the control write and retain each speed-limit stage.
+  if state.logsEnabled then
+    p.groupSpeedDiagTimer=(p.groupSpeedDiagTimer or 0)+math.max(0,safeNumber(dt))
+    if p.groupSpeedDiagTimer>=0.10 then
+      p.groupSpeedDiagTimer=p.groupSpeedDiagTimer-0.10
+      if p.groupSpeedDiagTimer>0.20 then p.groupSpeedDiagTimer=0 end
+      local wheels=car.wheels
+      local slipMax,slipMin,speedDiffMax=0,0,0
+      if wheels then
+        slipMin=math.huge
+        for wi=0,3 do
+          local w=wheels[wi]
+          if w then
+            local sr=safeNumber(w.slipRatio)
+            slipMax=math.max(slipMax,sr)
+            slipMin=math.min(slipMin,sr)
+            speedDiffMax=math.max(speedDiffMax,math.abs(safeNumber(w.speedDifference)))
+          end
+        end
+      end
+      if slipMin==math.huge then slipMin=0 end
+      H.log("GROUP_SPEED_DIAG id=%d v=%.3f target_plan=%.3f target_recovery=%.3f target_traffic=%.3f speed_error=%.3f gas_raw=%.3f gas_tc=%.3f gas_corner=%.3f gas_cmd=%.3f brake_cmd=%.3f obs_gas=%.3f obs_brake=%.3f clutch=%.3f rpm=%.1f gear=%d wheel_slip=%.4f slip_min=%.4f slip_max=%.4f speed_diff_max=%.3f tc_scale=%.3f corner_scale=%.3f accel_est=%.3f brake_acc=%.3f curve=%.5f pp_curve=%.5f lateral=%.3f lat_limit=%.3f yaw=%.3f slip_angle=%.2f route=%.2f route_delta=%.3f projection_lost=%d offtrack=%d plan_blocked=%d traffic=%s reason=%s gap=%.2f leader=%d leader_speed=%.3f conflict_speed=%.3f lane=%d/%d lane_offset=%.2f pass=%d yield=%d emergency=%d control_ok=%d",
+        carIndex,safeNumber(car.speedMs),safeNumber(p.diagTargetPlanner),
+        safeNumber(p.diagTargetAfterRecovery),safeNumber(p.diagTargetAfterTraffic),
+        safeNumber(p.throttleSpeedError),safeNumber(p.gasRaw),
+        safeNumber(p.gasAfterTraction),safeNumber(p.gasAfterCorner),
+        safeNumber(p.gas),safeNumber(p.brake),safeNumber(car.gas),
+        safeNumber(car.brake),safeNumber(car.clutch),safeNumber(car.rpm),
+        math.floor(safeNumber(car.gear)),safeNumber(p.wheelSlip),slipMin,slipMax,
+        speedDiffMax,safeNumber(p.tractionScale,1),safeNumber(p.cornerScale,1),
+        safeNumber(p.accelEstimate),safeNumber(p.brakeAccelEstimate),
+        safeNumber(p.pathCurvature),safeNumber(p.pursuitCurvature),
+        safeNumber(p.lateralAccel),safeNumber(p.lateralAccelLimit),
+        safeNumber(p.measuredYawRate),math.deg(safeNumber(p.slipAngle)),
+        safeNumber(p.routeProgress),safeNumber(p.frameProgressDelta),
+        p.projectionLost and 1 or 0,p.offTrackRecovering and 1 or 0,
+        p.racingPlanBlocked and 1 or 0,tostring(p.trafficAction or "UNKNOWN"),
+        tostring(p.trafficReason or "unknown"),safeNumber(p.trafficGap,-1),
+        safeNumber(p.trafficLeaderIndex,-1),safeNumber(p.trafficLeaderSpeed),
+        safeNumber(p.coordinatorConflictSpeed,-1),math.floor(safeNumber(p.coordinatedLane,-1)),
+        math.floor(safeNumber(p.coordinatorLaneCount,1)),
+        safeNumber(p.coordinatorOffset),p.passTargetIndex and 1 or 0,
+        p.yieldingFor and 1 or 0,p.emergencyEscape and 1 or 0,
+        p.controlWriteOk and 1 or 0)
+    end
+  end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
 end
