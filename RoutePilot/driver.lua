@@ -1950,10 +1950,12 @@ local function logSteeringDiagnostics(carIndex,car,p,dt,controlWriteOk)
 end
 
 function Driver.update(carIndex, car, dt)
+  local learningPopulation=1
   if Learning and Learning.update then
     local count = 0
     for _ in pairs(state.p) do count = count + 1 end
-    Learning.update(math.max(0,dt or 0) / math.max(1,count))
+    learningPopulation=math.max(1,count)
+    Learning.update(math.max(0,dt or 0) / learningPopulation)
   end
   local p = state.p[carIndex]
   if not p then
@@ -2050,7 +2052,8 @@ function Driver.update(carIndex, car, dt)
     if learningSample then
       local okLearning,learningErr=pcall(Learning.observe,
         state.activeTrackTag or "track",p.learningCarId,progress,
-        state.routeLength or 0,safeNumber(learningSample.k),p,dt)
+        state.routeLength or 0,safeNumber(learningSample.k),p,
+        dt/math.max(1,learningPopulation))
       if not okLearning and not p.learningErrorLogged then
         p.learningErrorLogged=true
         H.log("LEARNING_RUNTIME_ERROR id=%d err=%s",carIndex,tostring(learningErr))
