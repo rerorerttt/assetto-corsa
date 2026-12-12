@@ -250,16 +250,13 @@ local function readVehicleDynamics(car, p, dt)
   p.previousSpeed = speed
   p.previousFx, p.previousFz = fx, fz
   p.lateralAccel = math.abs(p.yawRate * speed)
-  -- Learn usable cornering grip from actual vehicle response. Increase the
-  -- limit only while the car is stable; reduce it when slip indicates loss.
+  -- Explore the grip envelope instead of shrinking it after every slip.
+  -- Instability is recorded by Learning; only sustained measured cornering
+  -- load can promote the limit. A single risky attempt never slows later laps.
   local grip=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,20.0)
-  if speed>12.0 and math.abs(p.slipAngle)<0.08 and
-     safeNumber(p.wheelSlip)<0.20 and p.lateralAccel>grip*0.70 then
-    grip=lerp(grip,clamp(p.lateralAccel*1.18,grip,20.0),0.015)
-  elseif speed>12.0 and
-     (math.abs(p.slipAngle)>0.15 or safeNumber(p.wheelSlip)>0.30) and
-     p.lateralAccel>3.0 then
-    grip=lerp(grip,clamp(p.lateralAccel*0.95,7.5,grip),0.08)
+  if speed>12.0 and math.abs(p.slipAngle)<0.24 and
+      safeNumber(p.wheelSlip)<0.55 and p.lateralAccel>grip*0.55 then
+    grip=lerp(grip,clamp(p.lateralAccel*1.20,grip,20.0),0.025)
   end
   p.lateralAccelLimit=grip
   return speed, fx, fz
