@@ -174,7 +174,10 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         if other.index~=own.index then
           pairChecks=pairChecks+1
           local gap,lateral,otherSpeed=gapBetween(own,other,context)
-          if gap and gap>=-2.0 and gap<=math.max(90.0,own.speed*3.0+20.0) and
+          -- Only a vehicle strictly ahead in this car's direction of travel is
+          -- a braking obstacle. A follower must never impose a speed cap on
+          -- the car it is chasing (including the near-zero bumper overlap).
+          if gap and gap>0.5 and gap<=math.max(90.0,own.speed*3.0+20.0) and
               math.abs(lateral-ownPathOffset)<own.halfWidth+other.halfWidth+0.3 then
             if not nearest or gap<nearestGap then
               nearest,nearestGap,nearestLateral,nearestSpeed=other,gap,lateral,otherSpeed
@@ -297,7 +300,9 @@ end
 
 function Traffic.speedLimit(p, speed, targetSpeed, brakeAccel, followGap)
   local nearest=p and p.trafficNearest
-  if not nearest or p.trafficPathClear then return targetSpeed end
+  if not nearest or p.trafficPathClear or safe(nearest.gap)<=0.5 then
+    return targetSpeed
+  end
   local ownHalf=math.max(1.5,safe(p.vehicleLength,4.5)*0.5)
   local physicalGap=nearest.gap-ownHalf-nearest.halfLength
   local reactionDistance=math.max(2.0,speed*0.15)
