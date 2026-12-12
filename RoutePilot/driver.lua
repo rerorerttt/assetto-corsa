@@ -651,8 +651,12 @@ local function carAheadInLane(carIndex,car,laneOffset,ignoreIndex)
         local otherRouteSample=progress and Geometry.sample(state.routeGeometry,progress)
         local directionDot=otherRouteSample and
           (otherFx*otherRouteSample.tx+otherFz*otherRouteSample.tz) or 1.0
-        if progress~=nil and directionDot>=-0.25 then
-          gap=routeGap(ownProgress,progress);actualLateral=lateral
+        if progress~=nil then
+          -- Route progress remains valid when a car is sideways or spun around.
+          -- Projecting a reversed car onto the local tangent can put a car that
+          -- is physically ahead behind us, incorrectly reporting OPEN traffic.
+          gap=routeGap(ownProgress,progress)
+          actualLateral=lateral
         else
           local dx=safeNumber(other.position.x)-ownSample.x
           local dz=safeNumber(other.position.z)-ownSample.z
@@ -1133,6 +1137,7 @@ local function coordinatorEmergencyMove(record,targetLane,records,otherIndex)
   p.coordinatorChangeT=0.10
   p.emergencyUntil=1.25
   p.emergencyBlockedT=0
+  p.emergencyClearT=0
   p.emergencyRescueReady=false
   p.passTargetIndex=nil
   p.yieldingFor=nil
@@ -1150,6 +1155,7 @@ local function coordinatorEmergencyHold(record,obstacleIndex,dt,reason)
   if not record or not record.managed then return end
   local p=record.p
   p.coordinatorConflictSpeed=0.0
+  p.emergencyClearT=0
   if not p.emergencyBlockedByOncoming then
     p.emergencyBlockedT=safeNumber(p.emergencyBlockedT)+math.max(0,dt or 0)
   end
@@ -1569,9 +1575,17 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
   for _,rec in ipairs(records) do
     if rec.managed then
       local p=rec.p
-      if p._headOnWasBlocked and not p._headOnActive then
-        p.emergencyBlockedT=0
-        p.emergencyRescueReady=false
+      if p._headOnActive then
+        p.emergencyClearT=0
+      elseif safeNumber(p.emergencyBlockedT)>0 then
+        -- A one-frame gap in conflict detection must not erase a prolonged
+        -- deadlock timer. Clear only after a full second without a head-on hold.
+        p.emergencyClearT=safeNumber(p.emergencyClearT)+math.max(0,dt or 0)
+        if p.emergencyClearT>=1.0 then
+          p.emergencyBlockedT=0
+          p.emergencyClearT=0
+          p.emergencyRescueReady=false
+        end
       end
       if not p._headOnActive then
         p.headOnWaitLogged=false
@@ -1730,23 +1744,12 @@ end
 
 local function calculateThrottle(p, speed, targetSpeed, dt)
   local error=targetSpeed-speed
-
-  -- The forward speed planner already decides where the car must slow down.
-  -- If it permits acceleration, request full engine torque instead of feeding
-  -- a small proportional pedal value that makes every car crawl toward target.
-  local gasDemand
-  if error>=0.25 then
-    gasDemand=CFG.MAX_GAS
-  else
-    gasDemand=clamp(error*3.0,0,CFG.MAX_GAS)
-  end
-  p.gasDemand=gasDemand
-
+  local gas=clamp(error*CFG.GAS_GAIN,0,CFG.MAX_GAS)
+  p.gasDemand=gas
   local brake=clamp(-error*CFG.BRAKE_GAIN,0,CFG.MAX_BRAKE)
 
-  -- Wheelspin intervention is deliberately bounded: the previous 88% cut
-  -- reduced an open-road leader to 12% throttle after a brief launch slip.
-  -- Recover quickly when measured slip falls instead of carrying a stale cut.
+  -- Retain the proven Race_0.01 traction response. Strong wheelspin must
+  -- remove drive torque; a fixed 32% ceiling allowed sustained rear-wheel spin.
   local slip=math.max(0,safeNumber(p.wheelSlip))
   local slipAmount=clamp((slip-CFG.TC_SLIP_START)/
     math.max(0.01,CFG.TC_SLIP_FULL-CFG.TC_SLIP_START),0,1)
@@ -1759,13 +1762,18 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
       p.tractionScale+math.max(0,dt or 0)*CFG.TC_RECOVERY_RATE)
   end
 
-  -- Corner speed is handled by planTargetSpeed(). Applying another lateral
-  -- throttle cut here duplicated the corner limit and starved corner exits.
-  local cornerScale=1.0
+  -- Preserve the original combined-grip reserve so the rear axle is not
+  -- asked for full drive torque while cornering at the tyre limit.
+  local lateralLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),4.0,20.0)
+  local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
+    math.max(0.1,lateralLimit),0,1)
+  local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
   p.cornerScale=cornerScale
-  local gas=gasDemand*p.tractionScale*cornerScale
+  gas=gas*p.tractionScale*cornerScale
   p.gasAfterLimits=gas
 
+  -- Keep the known launch limit while traction is being restored.
+  if speed<5 then gas=math.min(gas,0.6) end
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
@@ -2074,7 +2082,7 @@ function Driver.update(carIndex, car, dt)
     controls.brake = p.brake
     -- combineAxis=false replaces pedal inputs as a set. Preserve the AI's
     -- live clutch command instead of leaving the clutch axis unspecified.
-    controls.clutch = clamp(safeNumber(car.clutch),0,1)
+    controls.clutch = 1.0
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
