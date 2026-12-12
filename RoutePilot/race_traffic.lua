@@ -67,7 +67,10 @@ local function sideIsFree(own, records, obstacle, targetOffset, passGap, context
     local other=records[i]
     if other.index~=own.index and other.index~=obstacle.index then
       local gap,lateral=gapBetween(own,other,context)
-      if gap and math.abs(gap-passGap)<(own.halfLength+other.halfLength+7.0) and
+      local nearOwn=gap and math.abs(gap)<(own.halfLength+other.halfLength+12.0)
+      local nearObstacle=gap and math.abs(gap-passGap)<
+        (own.halfLength+other.halfLength+7.0)
+      if (nearOwn or nearObstacle) and
           math.abs(lateral-targetOffset)<(own.halfWidth+other.halfWidth+0.8) then
         return false,0
       end
@@ -165,9 +168,9 @@ function Traffic.prepare(sim, driveOrder, dt, context)
         end
       end
 
-      if not activePass and nearest and nearest.managed and
+      if not activePass and own.p.fullTrackRacingPlan and nearest and nearest.managed and
           nearest.sign==own.sign and nearestSpeed<own.alongSpeed-1.5 and
-          nearestGap>math.max(own.halfLength+nearest.halfLength+3.0,8.0) then
+          nearestGap>math.max(22.0,own.speed*0.80+8.0) then
         local required=own.halfWidth+nearest.halfWidth+0.9
         local base=context.baseOffsetAt(own.index,own.car,p,own.progress+nearestGap)
         local leftTarget=nearestLateral-required
@@ -222,7 +225,7 @@ function Traffic.speedLimit(p, speed, targetSpeed, brakeAccel, followGap)
   if not nearest or p.trafficPathClear then return targetSpeed end
   local ownHalf=math.max(1.5,safe(p.vehicleLength,4.5)*0.5)
   local physicalGap=nearest.gap-ownHalf-nearest.halfLength
-  local reactionDistance=math.max(2.0,speed*0.30)
+  local reactionDistance=math.max(2.0,speed*0.15)
   local available=math.max(0,physicalGap-math.max(3.0,safe(followGap,8.0))-reactionDistance)
   local decel=math.max(2.5,math.min(18.0,safe(brakeAccel,8.0)))
   local closingAllowance=math.sqrt(math.max(0,2.0*decel*available))
