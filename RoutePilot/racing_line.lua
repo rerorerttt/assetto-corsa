@@ -227,6 +227,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
          bodyFitsAt(step,pointB,hx,hz) then
         local clearance=math.min(off1-bounds[2][1],bounds[2][2]-off1)
         local cost=(off1-off0)^2*0.02+
+          (off1-preferred)^2*0.035+
           0.00008/math.max(0.12,clearance+0.12)+
           stabilityCost(2,off1)
         firstLayer[#firstLayer+1]={a=1,b=j,cost=cost,prev=nil}
@@ -267,6 +268,7 @@ function RacingLine.plan(route, sampleFn, progress, car, boundsAt, startOffset, 
           local segmentTime=segmentLength/estimatedCornerSpeed
           local extraLength=math.max(0,segmentLength-step)
           local cost=node.cost+segmentTime*8.0+k*k*45.0+
+            (offC-preferred)^2*0.035+
             excess*excess*200000.0+second*second*0.18+
             slope*slope*0.075+extraLength*0.35+
             0.00008/math.max(0.12,clearance+0.12)+
