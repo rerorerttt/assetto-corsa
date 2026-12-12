@@ -254,6 +254,12 @@ local function planTargetSpeed(p,speed)
   local route=state.routeGeometry
   if not route or not p.routeProgress then return 11.0 end
   local target=p.cruiseSpeed
+  p.diagCruiseSpeed=target
+  p.diagCurveLimit=math.huge
+  p.diagCurveDistance=-1
+  p.diagCurveK=0
+  p.diagCurveSpeed=math.huge
+  p.diagSpeedLimitReason="CRUISE"
   local brakeAccel=clamp(safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL),2.5,22.0)
   local currentSpeed=math.max(0,safeNumber(speed))
   local brakingDistance=currentSpeed*currentSpeed/(2*brakeAccel)
@@ -261,7 +267,12 @@ local function planTargetSpeed(p,speed)
   if p.racingPlanBlockedDistance then
     local stoppingRoom=math.max(0,p.racingPlanBlockedDistance-10.0)
     local corridorSpeed=math.sqrt(2.0*brakeAccel*stoppingRoom)
-    target=math.min(target,corridorSpeed)
+    if corridorSpeed<target then
+      target=corridorSpeed
+      p.diagSpeedLimitReason="PLAN_BLOCK"
+      p.diagCurveLimit=corridorSpeed
+      p.diagCurveDistance=math.max(0,p.racingPlanBlockedDistance-10.0)
+    end
   end
   local distance=0
   while distance<=horizon do
@@ -286,11 +297,19 @@ local function planTargetSpeed(p,speed)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
-      if safeSpeed<target then target=safeSpeed end
+      if safeSpeed<target then
+        target=safeSpeed
+        p.diagSpeedLimitReason="CURVATURE"
+        p.diagCurveLimit=safeSpeed
+        p.diagCurveDistance=distance
+        p.diagCurveK=curvature
+        p.diagCurveSpeed=curveSpeed
+      end
     end
     distance=distance+5.0
     if not route.loop and p.routeProgress+distance>=route.total then break end
   end
+  p.diagTargetPlanner=math.max(0,target)
   return math.max(0,target)
 end
 
@@ -2097,8 +2116,11 @@ function Driver.update(carIndex, car, dt)
         end
       end
       if slipMin==math.huge then slipMin=0 end
-      H.log("GROUP_SPEED_DIAG id=%d v=%.3f target_plan=%.3f target_recovery=%.3f target_traffic=%.3f speed_error=%.3f gas_raw=%.3f gas_tc=%.3f gas_corner=%.3f gas_cmd=%.3f brake_cmd=%.3f obs_gas=%.3f obs_brake=%.3f clutch=%.3f rpm=%.1f gear=%d wheel_slip=%.4f slip_min=%.4f slip_max=%.4f speed_diff_max=%.3f tc_scale=%.3f corner_scale=%.3f accel_est=%.3f brake_acc=%.3f curve=%.5f pp_curve=%.5f lateral=%.3f lat_limit=%.3f yaw=%.3f slip_angle=%.2f route=%.2f route_delta=%.3f projection_lost=%d offtrack=%d plan_blocked=%d traffic=%s reason=%s gap=%.2f leader=%d leader_speed=%.3f conflict_speed=%.3f lane=%d/%d lane_offset=%.2f pass=%d yield=%d emergency=%d control_ok=%d",
+      H.log("GROUP_SPEED_DIAG id=%d v=%.3f target_plan=%.3f cruise=%.3f limit=%s curve_cap=%.3f cap_dist=%.2f cap_k=%.5f curve_speed=%.3f target_recovery=%.3f target_traffic=%.3f speed_error=%.3f gas_raw=%.3f gas_tc=%.3f gas_corner=%.3f gas_cmd=%.3f brake_cmd=%.3f obs_gas=%.3f obs_brake=%.3f clutch=%.3f rpm=%.1f gear=%d wheel_slip=%.4f slip_min=%.4f slip_max=%.4f speed_diff_max=%.3f tc_scale=%.3f corner_scale=%.3f accel_est=%.3f brake_acc=%.3f curve=%.5f pp_curve=%.5f lateral=%.3f lat_limit=%.3f yaw=%.3f slip_angle=%.2f route=%.2f route_delta=%.3f projection_lost=%d offtrack=%d plan_blocked=%d traffic=%s reason=%s gap=%.2f leader=%d leader_speed=%.3f conflict_speed=%.3f lane=%d/%d lane_offset=%.2f pass=%d yield=%d emergency=%d control_ok=%d",
         carIndex,safeNumber(car.speedMs),safeNumber(p.diagTargetPlanner),
+        safeNumber(p.diagCruiseSpeed),tostring(p.diagSpeedLimitReason or "UNKNOWN"),
+        safeNumber(p.diagCurveLimit,-1),safeNumber(p.diagCurveDistance,-1),
+        safeNumber(p.diagCurveK),safeNumber(p.diagCurveSpeed,-1),
         safeNumber(p.diagTargetAfterRecovery),safeNumber(p.diagTargetAfterTraffic),
         safeNumber(p.throttleSpeedError),safeNumber(p.gasRaw),
         safeNumber(p.gasAfterTraction),safeNumber(p.gasAfterCorner),
