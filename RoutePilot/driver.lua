@@ -2333,7 +2333,6 @@ function Driver.update(carIndex, car, dt)
       math.abs(safeNumber(p.slipAngle))<0.24 and safeNumber(p.wheelSlip)<0.55 and
       math.abs(safeNumber(p.crossTrackError))<0.80 then
     Knowledge.success(p,p.learningKnowledgeReason)
-    if Scenario and Scenario.success then Scenario.success(p,speed) end
     p.learningKnowledgeReason=nil
   end
   p.learningCornerActive=not p.roadStraight and
