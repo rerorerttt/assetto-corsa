@@ -16,6 +16,9 @@ local Driver = {}
 local Geometry = require("route_geometry")
 local RacingLine = require("racing_line")
 local okLearning, Learning = pcall(require, "learning")
+local okKnowledge, Knowledge = pcall(require, "learning_knowledge")
+if not okKnowledge or type(Knowledge) ~= "table" or
+    type(Knowledge.failure) ~= "function" then Knowledge = nil end
 if not okLearning or type(Learning) ~= "table" or
     type(Learning.observe) ~= "function" or type(Learning.limit) ~= "function" then
   Learning = nil
@@ -69,10 +72,18 @@ function Driver.setup(cfg, st, helpers)
       "learning_global_v6.dat"
     Learning.setup(path, st.activeTrackTag or "track", H.log)
   end
+  if Knowledge then
+    local appDir = ""
+    if ac.getFolder and ac.FolderID then appDir = ac.getFolder(ac.FolderID.ACApps) or "" end
+    local path = appDir ~= "" and (appDir .. "/lua/RoutePilot/learning_knowledge_v1.dat") or
+      "learning_knowledge_v1.dat"
+    Knowledge.setup(path, H.log)
+  end
 end
 
 function Driver.flushLearning()
   if Learning and Learning.flush then Learning.flush() end
+  if Knowledge and Knowledge.flush then Knowledge.flush() end
 end
 
 local function refreshRouteMetrics()
@@ -315,7 +326,9 @@ local function planTargetSpeed(p,speed)
       local lateralLimit=Learning and Learning.limit(state.activeTrackTag or "track",
         p.learningCarId,p.routeProgress+distance,rawLimit,p) or rawLimit
       lateralLimit=clamp(lateralLimit,rawLimit*0.88,26.0)*0.98
-      local curveSpeed=math.sqrt(lateralLimit/curvature)
+      local learnedSpeed=Knowledge and Knowledge.speedFactor(curvature,currentSpeed,
+        safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 1.0
+      local curveSpeed=math.sqrt(lateralLimit/curvature)*clamp(learnedSpeed,0.72,1.08)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
         2*brakeAccel*brakingDistanceAvailable)
@@ -424,6 +437,10 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- A long speed-only lookahead cuts across the inside of curves and delays
   -- turn-in, after which boundary feedback makes the car dart away from walls.
   local ahead=clamp(8.0+speed*0.32,10.0,32.0)
+  local learnedTurn=Knowledge and Knowledge.turnInFactor(currentCurvature,speed,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 1.0
+  ahead=clamp(ahead*clamp(learnedTurn,0.72,1.18),7.0,34.0)
+  p.learningTurnInFactor=learnedTurn
   local currentCurvature=math.abs(safeNumber(current.k))
   if currentCurvature>0.020 then
     ahead=ahead*0.62
@@ -1483,6 +1500,10 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         local passAnticipation=Learning and Learning.passWindow and
           Learning.passWindow(state.activeTrackTag or "track",
             follower.p.learningCarId,18.0) or 18.0
+        local learnedPass=Knowledge and Knowledge.passAnticipation(
+          math.abs(safeNumber(follower.p.pathCurvature)),follower.speed,
+          safeNumber(follower.p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 20.0
+        passAnticipation=math.max(passAnticipation,learnedPass)
         local trigger=followerHalf+leaderHalf+
           math.max(passAnticipation,
             math.max(0,closing)*maneuverTime+passAnticipation)
@@ -1777,9 +1798,16 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         safeNumber(rec.car.aabbSize and rec.car.aabbSize.z,4.5)*0.5+
         safeNumber(target and target.car.aabbSize and target.car.aabbSize.z,4.5)*0.5+3.0)
       if not target or (gap and gap< -clearance) then
-        if target and gap and gap< -clearance and Learning and Learning.passResult then
-          Learning.passResult(state.activeTrackTag or "track",
-            p.learningCarId,true,p.learningPassElapsed or 0)
+        if target and gap and gap< -clearance then
+          if Learning and Learning.passResult then
+            Learning.passResult(state.activeTrackTag or "track",
+              p.learningCarId,true,p.learningPassElapsed or 0)
+          end
+          if Knowledge then Knowledge.success(p,"PASS") end
+        elseif target and (p.learningPassElapsed or 0)>20.0 then
+          if Knowledge then Knowledge.failure(p,"PASS") end
+          H.log("KNOWLEDGE_PASS_FAILURE id=%d target=%d elapsed=%.2f",
+            rec.index,p.passTargetIndex,p.learningPassElapsed or 0)
         end
         p.learningPassElapsed=nil
         p.learningPassStartProgress=nil
@@ -1858,8 +1886,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
+  local learnedThrottle=Knowledge and Knowledge.throttleFactor(
+    math.abs(safeNumber(p.pathCurvature)),speed,
+    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL)) or 1.0
   gas=gas*p.tractionScale*cornerScale*
-    clamp(safeNumber(p.learningThrottleTrim,1.0),0.78,1.0)
+    clamp(safeNumber(p.learningThrottleTrim,1.0),0.78,1.0)*
+    clamp(learnedThrottle,0.65,1.0)
+  p.learningThrottleFactor=learnedThrottle
 
   if safeNumber(p.spinRecoveryT)>0 then
     gas=0
@@ -2088,6 +2121,11 @@ function Driver.update(carIndex, car, dt)
     outsideBounds=projectedLateral<left or projectedLateral>right
   end
   if outsideBounds or p.projectionLost then
+    if not p.offTrackRecovering and Knowledge then
+      p.learningSpeed=speed
+      p.learningOutsideBounds=outsideBounds
+      Knowledge.failure(p,p.projectionLost and "PROJECTION" or "OFFTRACK")
+    end
     p.offTrackT=safeNumber(p.offTrackT)+dt
     p.offTrackRecovering=true
     if not p.offTrackRecoveryLogged then
@@ -2195,8 +2233,17 @@ function Driver.update(carIndex, car, dt)
   p.targetSpeed = targetSpeed
 
   p.boundaryEmergency=false
+  local wasLearningCorner=p.learningCornerActive==true
   local steerTarget = calculateSteering(car, p, speed, fx, fz, dt)
   p.steerTarget = steerTarget
+  if Knowledge and wasLearningCorner and p.roadStraight and
+      not p.offTrackRecovering and math.abs(safeNumber(p.slipAngle))<0.24 and
+      safeNumber(p.wheelSlip)<0.55 and math.abs(safeNumber(p.latOff))<1.0 then
+    Knowledge.success(p,p.learningKnowledgeReason)
+    p.learningKnowledgeReason=nil
+  end
+  p.learningCornerActive=not p.roadStraight and
+    math.abs(safeNumber(p.pathCurvature))>0.0015
   if p.projectionLost then targetSpeed=0 end
   -- Boundary correction is a steering task, not a reason to stop.
   -- The predictive footprint guard already bends the target path back into
