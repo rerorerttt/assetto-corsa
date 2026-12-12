@@ -2,7 +2,7 @@
 -- Telemetry is sampled cheaply; policy changes happen only in batch rebuilds.
 local Learning = {}
 local MAGIC = "RP_PROFILE_LEARNING_V3"
-local global = { lateralG=1.90, clean=0, risks=0, samples=0,
+local global = { lateralG=1.90, lineAggression=0.55, clean=0, risks=0, samples=0,
   passFactor=1.0, revision=0, window=nil, profileTimer=0 }
 local cars = {}
 local filePath, log = nil, function() end
@@ -23,7 +23,7 @@ local function carModel(id)
   local key=tostring(id or "shared"):gsub("[^%w_%-]","_")
   local c=cars[key]
   if not c then
-    c={lateralG=global.lateralG,confidence=0,clean=0,risks=0,window=freshWindow()}
+    c={lateralG=global.lateralG,lineAggression=global.lineAggression,confidence=0,clean=0,risks=0,window=freshWindow()}
     cars[key]=c
   end
   return c,key
@@ -54,10 +54,11 @@ local function load()
     log("LEARNING_PROFILE_NEW_STORE old_data_preserved=true")
     return
   end
-  local g,clean,risks,revision,pass,samples=raw:match(
-    "G|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|(%d+)")
+  local g,aggression,clean,risks,revision,pass,samples=raw:match(
+    "G|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|([%d%.%-]+)|(%d+)")
   if g then
     global.lateralG=clamp(tonumber(g) or 1.90,1.2,3.8)
+    global.lineAggression=clamp(tonumber(aggression) or 0.55,0.0,1.0)
     global.clean=tonumber(clean) or 0
     global.risks=tonumber(risks) or 0
     global.revision=tonumber(revision) or 0
@@ -144,6 +145,8 @@ local function rebuildWindow(w,scope,carKey)
   local meanLateral=w.lateralSum/math.max(1,w.samples)
   local old=scope=="GLOBAL" and global.lateralG or cars[carKey].lateralG
   local nextValue=old
+  local oldAggression=scope=="GLOBAL" and global.lineAggression or cars[carKey].lineAggression
+  local nextAggression=oldAggression
   if w.corners>=12 and cornerRatio>=0.88 and cleanRatio>=0.82 and
       riskRatio<=0.08 and meanLateral>old*9.81*0.62 then
     local observedG=meanLateral/9.81
@@ -151,26 +154,32 @@ local function rebuildWindow(w,scope,carKey)
     nextValue=math.min(target,old+0.025)
   end
   local promoted=nextValue>old+0.0005
+  if cleanRatio>=0.84 and riskRatio<=0.08 then
+    nextAggression=math.min(0.90,oldAggression+0.015)
+  elseif riskRatio>=0.12 then
+    nextAggression=math.max(0.20,oldAggression-0.020)
+  end
+  local aggressionChanged=math.abs(nextAggression-oldAggression)>0.0005
   if scope=="GLOBAL" then
     global.clean=global.clean+w.clean
     global.risks=global.risks+w.risks
     global.samples=global.samples+w.samples
-    if promoted then global.lateralG=nextValue; global.revision=global.revision+1; dirty=true end
-    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f lateral_g=%.3f promoted=%s revision=%d",
+    if promoted then global.lateralG=nextValue end
+    if aggressionChanged then global.lineAggression=nextAggression end
+    if promoted or aggressionChanged then global.revision=global.revision+1; dirty=true end
+    log("LEARNING_PROFILE_REBUILD scope=GLOBAL samples=%d clean=%.3f risk=%.3f corners=%d corner_clean=%.3f mean_lat=%.2f lateral_g=%.3f line_aggression=%.3f promoted=%s revision=%d",
       w.samples,cleanRatio,riskRatio,w.corners,cornerRatio,meanLateral,
-      global.lateralG,tostring(promoted),global.revision)
+      global.lateralG,global.lineAggression,tostring(promoted),global.revision)
   else
     local c=cars[carKey]
     c.clean=c.clean+w.clean
     c.risks=c.risks+w.risks
     c.confidence=c.confidence+w.cleanCorners
-    if promoted then
-      c.lateralG=nextValue
-      global.revision=global.revision+1
-      dirty=true
-    end
-    log("LEARNING_PROFILE_REBUILD scope=CAR car=%s samples=%d clean=%.3f risk=%.3f corners=%d lateral_g=%.3f promoted=%s",
-      carKey,w.samples,cleanRatio,riskRatio,w.corners,c.lateralG,tostring(promoted))
+    if promoted then c.lateralG=nextValue end
+    if aggressionChanged then c.lineAggression=nextAggression end
+    if promoted or aggressionChanged then global.revision=global.revision+1; dirty=true end
+    log("LEARNING_PROFILE_REBUILD scope=CAR car=%s samples=%d clean=%.3f risk=%.3f corners=%d lateral_g=%.3f line_aggression=%.3f promoted=%s",
+      carKey,w.samples,cleanRatio,riskRatio,w.corners,c.lateralG,c.lineAggression,tostring(promoted))
   end
   return true
 end
@@ -192,6 +201,15 @@ function Learning.update(dt)
     saveTimer=saveTimer-SAVE_INTERVAL
     save()
   end
+end
+
+function Learning.lineAggression(carId)
+  local key=tostring(carId or "shared"):gsub("[^%w_%-]","_")
+  local c=cars[key]
+  if c and c.confidence>=12 then
+    return clamp(global.lineAggression*0.65+c.lineAggression*0.35,0.0,1.0)
+  end
+  return clamp(global.lineAggression,0.0,1.0)
 end
 
 function Learning.passWindow(track,carId,base)
