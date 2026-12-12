@@ -1808,7 +1808,11 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
           end
           if Knowledge then Knowledge.success(p,"PASS") end
         elseif target and (p.learningPassElapsed or 0)>20.0 then
-          if Knowledge then Knowledge.failure(p,"PASS") end
+          if Knowledge then
+            local reason=(p.trafficReason=="no_safe_lane_reserved" or
+              p.trafficReason=="all_lanes_occupied") and "PASS_NO_SLOT" or "PASS"
+            Knowledge.failure(p,reason)
+          end
           H.log("KNOWLEDGE_PASS_FAILURE id=%d target=%d elapsed=%.2f",
             rec.index,p.passTargetIndex,p.learningPassElapsed or 0)
         end
