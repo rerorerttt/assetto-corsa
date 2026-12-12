@@ -132,11 +132,12 @@ function K.failure(p,requested)
   local i=index(curvature,speed,grip,p.brakeAccelEstimate)
   local reason=classify(p,requested)
   local c=cell(i)
-  c.frozen=false
   if reason=="PROJECTION" then
     log("KNOWLEDGE_EVENT type=PROJECTION action=NO_POLICY_CHANGE confidence=GEOMETRY")
     return
-  elseif reason=="SPEED" then
+  end
+  c.frozen=false
+  if reason=="SPEED" then
     c.speed=math.max(0.72,c.speed*0.94)
   elseif reason=="TURN_IN" or reason=="LINE" then
     c.turn=math.max(0.72,c.turn*0.94)
