@@ -1754,6 +1754,7 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local lateralUse=clamp(math.abs(safeNumber(p.lateralAccel))/
     math.max(0.1,lateralLimit),0,1)
   local cornerScale=1.0-CFG.TC_CORNER_CUT*lateralUse*lateralUse
+  p.cornerScale=cornerScale
   gas=gas*p.tractionScale
   p.gasAfterTraction=gas
   gas=gas*cornerScale
