@@ -166,11 +166,29 @@ function M.update(route, progress, p, carId, dt)
   p.scenarioSampleTimer = num(p.scenarioSampleTimer, 0) + math.max(0, num(dt, 0))
   if p.scenarioSampleTimer < SAMPLE_INTERVAL then return end
   p.scenarioSampleTimer = p.scenarioSampleTimer - SAMPLE_INTERVAL
-  local signature, kind, maxK, meanK, changes = M.describe(route, progress)
-  if not signature then return end
   local model, modelKey = vehicleFor(carId)
-  p.scenarioKey, p.scenarioKind = signature, kind
-  p.scenarioMaxCurvature, p.scenarioMeanCurvature = maxK, meanK
+  local anchor = p.scenarioAnchorProgress
+  local moved = anchor == nil or math.abs(progress - anchor) >= 18.0
+  if moved then
+    local signature, kind, maxK, meanK = M.describe(route, progress)
+    if signature then
+      local previous = p.scenarioKey
+      if previous and previous ~= signature and not p.offTrackRecovering and
+          not p.projectionLost and num(p.learningSpeed, 0) > 8.0 then
+        p.scenarioOutcomeKey = previous
+        M.success(p, p.learningSpeed)
+        p.scenarioOutcomeKey = nil
+      end
+      if signature ~= previous then
+        log("SCENARIO_PATTERN id=%s kind=%s key=%s max_k=%.5f mean_k=%.5f",
+          tostring(modelKey), tostring(kind), signature, maxK, meanK)
+      end
+      p.scenarioKey, p.scenarioKind = signature, kind
+      p.scenarioAnchorProgress = progress
+      p.scenarioMaxCurvature, p.scenarioMeanCurvature = maxK, meanK
+    end
+  end
+  if not p.scenarioKey then return end
   local accel = clamp(num(p.accelEstimate, model.accel), 0.5, 18)
   local brake = clamp(num(p.brakeAccelEstimate, model.brake), 2.5, 22)
   local lateral = clamp(num(p.lateralAccelLimit, model.lateral), 7.5, 26)
@@ -220,8 +238,9 @@ function M.failure(p, reason)
 end
 
 function M.success(p, speed)
-  if not p or not p.scenarioKey then return end
-  local s = scenarioFor(p.scenarioKey)
+  local signature = p and (p.scenarioOutcomeKey or p.scenarioKey)
+  if not signature then return end
+  local s = scenarioFor(signature)
   s.clean = (s.clean or 0) + 1
   s.bestSpeed = math.max(s.bestSpeed or 0, num(speed, 0))
   -- Promote only after repeated clean samples; one lucky pass cannot overwrite
@@ -230,12 +249,12 @@ function M.success(p, speed)
     s.pace = math.min(1.06, s.pace + 0.002)
     local v = vehicleFor(p.scenarioVehicleId)
     v.scenarios = v.scenarios or {}
-    local old = v.scenarios[p.scenarioKey] or 1.0
-    v.scenarios[p.scenarioKey] = math.min(1.06, old + 0.003)
+    local old = v.scenarios[signature] or 1.0
+    v.scenarios[signature] = math.min(1.06, old + 0.003)
     dirty = true
     log("SCENARIO_RECIPE_VALIDATED kind=%s key=%s clean=%d failures=%d pace=%.3f car_pace=%.3f",
-      tostring(p.scenarioKind), p.scenarioKey, s.clean, s.failures, s.pace,
-      v.scenarios[p.scenarioKey])
+      tostring(p.scenarioKind), signature, s.clean, s.failures, s.pace,
+      v.scenarios[signature])
   else
     dirty = true
   end
