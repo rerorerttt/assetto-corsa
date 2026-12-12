@@ -7,8 +7,8 @@
 --    instantly; this driver only does the driving.
 --  * STEERING DEADBAND: on a straight the angle error is tiny — steering 0
 --    instead of micro-correcting left/right every frame (zigzag source).
---  * DECISIVE OVERTAKES: side is picked ONCE from the free room and LOCKED
---    for the whole pass; no flapping between sides mid-manoeuvre.
+--  * UNIFIED TRAFFIC: every car uses the same road-bounded trajectory planner;
+--    surrounding cars are predicted obstacles, not lane assignments.
 --  * FULL EXIT THROTTLE: no artificial low-speed launch cap; tyre physics and TC manage traction.
 --  * Route planned tens of meters ahead (lookahead 14 + 0.8*speed, max 50).
 
@@ -51,7 +51,6 @@ local RESCUE_SPEED = 1.5
 local RESCUE_TIME  = 10.0
 local OFFTRACK_TIME = 10.0
 local STEER_DEAD   = 0.002  -- suppress only sub-resolution steering noise
-local EMERGENCY_TARGET_MAX_SPEED = 1.5 -- m/s: emergency sidestep is only for stopped/crawling leaders
 
 -- Race-only pace envelope; geometry and full-car boundary checks stay intact.
 -- Per-car grip is learned from stable cornering and reduced faster on tyre slip.
@@ -376,7 +375,7 @@ local function newPersonality(carIndex, car)
   end
   state.p[carIndex] = p
   if carIndex > 0 then applyRaceAIGrip(carIndex,p,0) end
-  H.log("CAR_INIT id=%d model=%s drive=%d mass=%.0f lane=LEFT cruise=PHYSICS_LIMITED brake_init=%.2f",
+  H.log("CAR_INIT id=%d model=%s drive=%d mass=%.0f planner=UNIFIED_TRAJECTORY brake_init=%.2f",
     carIndex,tostring(p.modelId or "UNKNOWN"),math.floor(safeNumber(p.tractionType,-1)),
     safeNumber(p.vehicleMass),safeNumber(p.brakeAccelEstimate))
 end
@@ -1911,9 +1910,8 @@ function Driver.update(carIndex, car, dt)
   end
   targetSpeed = updateTrafficControl(carIndex, car, p, speed, targetSpeed, dt)
   -- Ordinary optimiser failures use the route-spline fallback; only NO_FIT stops.
-  -- The traffic coordinator reserves lanes before this update. The path was
-  -- already rebuilt above; traffic control changes only the speed target, so
-  -- a second full plan update in the same frame is redundant.
+  -- The unified planner has already considered every active vehicle and rebuilt
+  -- a collision-constrained trajectory before controls are calculated.
   p.targetSpeed = targetSpeed
 
   p.boundaryEmergency=false
