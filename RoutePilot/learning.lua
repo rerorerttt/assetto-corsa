@@ -158,13 +158,13 @@ function Learning.observe(track,carId,progress,routeLength,curvature,p,dt)
   local roadK=math.abs(number(curvature,0))
   local straight=p.roadStraight==true
   local steer=number(p.rawSteer,0)
-  if straight then
-    if p.learningPreviousSteer~=nil and
-       steer*p.learningPreviousSteer<0 and
-       math.abs(steer)>0.035 and math.abs(p.learningPreviousSteer)>0.035 then
-      c.window.steerReversals=c.window.steerReversals+1
-      p.learningSteerReversalCount=(p.learningSteerReversalCount or 0)+1
-    end
+  local c=carModel(carId)
+  local reversal=false
+  if straight and p.learningPreviousSteer~=nil and
+     steer*p.learningPreviousSteer<0 and
+     math.abs(steer)>0.035 and math.abs(p.learningPreviousSteer)>0.035 then
+    reversal=true
+    p.learningSteerReversalCount=(p.learningSteerReversalCount or 0)+1
   end
   p.learningPreviousSteer=steer
 
@@ -172,13 +172,13 @@ function Learning.observe(track,carId,progress,routeLength,curvature,p,dt)
   local recovering=p.offTrackRecovering==true or p.projectionLost==true
   local risk=slip>0.42 or wheel>0.90 or yaw>4.5 or recovering
   local clean=speed>12 and slip<0.24 and wheel<0.55 and yaw<3.2 and not recovering
-  local c=carModel(carId)
   addSample(c.window,clean,risk,corner,lateral,slip,wheel,speed)
-  if straight then
-    c.window.straightSamples=c.window.straightSamples+1
-  end
+  if straight then c.window.straightSamples=c.window.straightSamples+1 end
+  if reversal then c.window.steerReversals=c.window.steerReversals+1 end
   if not global.window then global.window=freshWindow() end
   addSample(global.window,clean,risk,corner,lateral,slip,wheel,speed)
+  if straight then global.window.straightSamples=global.window.straightSamples+1 end
+  if reversal then global.window.steerReversals=global.window.steerReversals+1 end
   p.learningRisk=risk
   p.learningIsCorner=corner
   p.learningLateralLimit=clamp(global.lateralG*9.81,7.5,26.0)
