@@ -1735,10 +1735,10 @@ local function readWheelSlip(car, p)
     for i=0,3 do
       local wheel=wheels[i]
       if wheel then
-        local ratio=safeNumber(wheel.slipRatio)
-        local speedDiff=safeNumber(wheel.speedDifference)
-        local normalizedDiff=speedDiff/math.max(3.0,safeNumber(car.speedMs))
-        maxSlip=math.max(maxSlip,ratio,normalizedDiff)
+        -- StateWheel.slipRatio is the documented longitudinal slip signal.
+        -- Do not mix in speedDifference: it is not part of the CSP StateWheel
+        -- API contract and can create a false torque cut from an unknown unit.
+        maxSlip=math.max(maxSlip,math.max(0,safeNumber(wheel.slipRatio)))
       end
     end
   end
@@ -1770,7 +1770,13 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   -- The only torque reduction here is measured longitudinal wheel slip.
   gas=gas*p.tractionScale
 
-  if speed<5 then gas=math.min(gas,0.6) end
+  -- Progressive launch torque: a fixed 0.6 cap still overwhelms the rear
+  -- tyres from rest, then the old TC cuts torque so hard that the car never
+  -- recovers. Ramp the available pedal with road speed instead.
+  if speed<10.0 then
+    local launchCap=clamp(0.35+speed*0.065,0.35,1.0)
+    gas=math.min(gas,launchCap)
+  end
   if error>=0 then brake=0 end
   p.gas=clamp(gas,0,CFG.MAX_GAS)
   p.brake=clamp(brake,0,CFG.MAX_BRAKE)
