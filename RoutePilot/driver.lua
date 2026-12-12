@@ -2239,8 +2239,9 @@ function Driver.update(carIndex, car, dt)
   local steerTarget = calculateSteering(car, p, speed, fx, fz, dt)
   p.steerTarget = steerTarget
   if Knowledge and wasLearningCorner and p.roadStraight and
-      not p.offTrackRecovering and math.abs(safeNumber(p.slipAngle))<0.24 and
-      safeNumber(p.wheelSlip)<0.55 and math.abs(safeNumber(p.latOff))<1.0 then
+      p.learningKnowledgeReason~="PASS" and not p.offTrackRecovering and
+      math.abs(safeNumber(p.slipAngle))<0.24 and safeNumber(p.wheelSlip)<0.55 and
+      math.abs(safeNumber(p.crossTrackError))<0.80 then
     Knowledge.success(p,p.learningKnowledgeReason)
     p.learningKnowledgeReason=nil
   end
