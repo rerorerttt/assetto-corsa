@@ -161,8 +161,9 @@ function K.failure(p,requested)
   local speed=math.max(0,num(p.learningSpeed,0))
   local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
   local grip=num(p.lateralAccelLimit,12)
-  local i=index(curvature,speed,grip,p.brakeAccelEstimate)
+  local currentIndex=index(curvature,speed,grip,p.brakeAccelEstimate)
   local reason=classify(p,requested)
+  local i=(reason=="PASS" and p.learningPassKnowledgeCell) or currentIndex
   local c=cell(i)
   if reason=="PROJECTION" then
     log("KNOWLEDGE_EVENT type=PROJECTION action=NO_POLICY_CHANGE confidence=GEOMETRY")
@@ -172,6 +173,7 @@ function K.failure(p,requested)
     return
   end
   c.frozen=false
+  c.cleanStreak=0
   if reason=="SPEED" then
     c.speed=math.max(0.72,c.speed*0.94)
   elseif reason=="TURN_IN" or reason=="LINE" then
@@ -185,7 +187,6 @@ function K.failure(p,requested)
   totalEvents=totalEvents+1;totalFailure=totalFailure+1
   dirty=true
   if reason=="PASS" then
-    p.learningPassKnowledgeCell=i
     p.learningKnowledgeCell=nil;p.learningKnowledgeReason=nil
   else
     p.learningKnowledgeCell=i;p.learningKnowledgeReason=reason
@@ -244,6 +245,8 @@ function K.success(p,requested)
     p.learningKnowledgeCell=nil;p.learningKnowledgeReason=nil
   end
   dirty=true
+  log("KNOWLEDGE_RECIPE_VALIDATED type=%s cell=%d pass_side=%d speed=%.4f turn=%.4f throttle=%.4f pass=%.1f successes=%d",
+    tostring(reason or "CLEAN_DRIVING"),i,c.passSide or 0,c.speed,c.turn,c.throttle,c.pass,c.success)
   log("KNOWLEDGE_VALIDATION result=CLEAN cell=%d reason=%s speed=%.3f turn=%.3f throttle=%.3f pass=%.1f successes=%d",
     i,tostring(reason),c.speed,c.turn,c.throttle,c.pass,c.success)
 end
