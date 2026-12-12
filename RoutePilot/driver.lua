@@ -930,16 +930,15 @@ local function coordinatorTravelSign(record)
   local look=record.car and record.car.look
   if look then
     local along=safeNumber(look.x)*sample.tx+safeNumber(look.z)*sample.tz
-    if math.abs(along)>0.25 then return along>0 and 1 or -1 end
+    -- Hysteresis around a sideways heading prevents a drifting car from
+    -- repeatedly changing traffic direction as its velocity vector swings.
+    if along>0.45 then return 1 end
+    if along< -0.45 then return -1 end
   end
   local stored=record.p.routeTravelSign
   if stored==1 or stored==-1 then return stored end
-  local velocity=record.car and record.car.velocity
-  if velocity then
-    local along=safeNumber(velocity.x)*sample.tx+
-      safeNumber(velocity.z)*sample.tz
-    if math.abs(along)>1.0 then return along>0 and 1 or -1 end
-  end
+  -- Never infer route direction from velocity here: lateral slip is not
+  -- reverse travel and must not create a false head-on traffic conflict.
   return 1
 end
 
@@ -1229,17 +1228,19 @@ function Driver.prepareTraffic(sim,driveOrder,dt)
         not p.routeLocked,p.routeProgress,speed,dt)
       if progress~=nil then
         local routeSample=Geometry.sample(state.routeGeometry,progress)
-        local velocity=car.velocity
-        if routeSample and velocity then
-          local along=safeNumber(velocity.x)*routeSample.tx+
-            safeNumber(velocity.z)*routeSample.tz
-          if math.abs(along)>1.0 then
-            p.routeTravelSign=along>0 and 1 or -1
-          elseif previousProgress~=nil then
-            local delta=routeGap(previousProgress,progress)
-            if math.abs(delta)>0.08 then
-              p.routeTravelSign=delta>0 and 1 or -1
-            end
+        -- Travel direction is determined by the car's heading, not its
+        -- velocity projected onto the route. During a drift, lateral velocity
+        -- can reverse that projection even while the car is still facing and
+        -- travelling along the same route direction. Keep the last stable
+        -- heading sign while the car is nearly sideways.
+        local heading=car.look
+        if routeSample and heading then
+          local headingAlong=safeNumber(heading.x)*routeSample.tx+
+            safeNumber(heading.z)*routeSample.tz
+          if headingAlong>0.45 then
+            p.routeTravelSign=1
+          elseif headingAlong< -0.45 then
+            p.routeTravelSign=-1
           end
         end
         p.routeTravelSign=p.routeTravelSign or 1
