@@ -2054,6 +2054,16 @@ function Driver.update(carIndex, car, dt)
           p.learningCarId, progress)
         p.learningThrottleSensitivity = policy.throttleSensitivity
         p.learningYawGain = policy.yawGain
+        if not p.learningPolicyLogged or
+            math.abs(policy.throttleSensitivity-p.learningLoggedThrottle)>0.005 or
+            math.abs(policy.yawGain-p.learningLoggedYaw)>0.005 then
+          H.log("LEARNING_POLICY id=%d track=%s car=%s throttle_sensitivity=%.3f yaw_gain=%.3f",
+            carIndex,tostring(state.activeTrackTag or "track"),
+            tostring(p.learningCarId),policy.throttleSensitivity,policy.yawGain)
+          p.learningPolicyLogged = true
+          p.learningLoggedThrottle = policy.throttleSensitivity
+          p.learningLoggedYaw = policy.yawGain
+        end
       end
     end
   end
