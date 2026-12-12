@@ -69,10 +69,13 @@ local RACE_PACE = {
   SLIP_GRIP_CONFIRM_TIME = 0.25,
   -- Do not choke corner exits on normal tyre slip. Cut torque only when
   -- longitudinal slip is clearly beyond the useful traction window.
-  TC_SLIP_START = 0.35,
-  TC_SLIP_FULL = 1.00,
-  TC_MAX_CUT = 0.28,
-  TC_RECOVERY_RATE = 6.00,
+  -- Control longitudinal wheelspin directly. The old controller gated
+  -- traction intervention on lateral/yaw instability and allowed straight
+  -- wheelspin to train its own threshold upward.
+  TC_SLIP_START = 0.16,
+  TC_SLIP_FULL = 0.70,
+  TC_MAX_CUT = 0.82,
+  TC_RECOVERY_RATE = 2.50,
   TC_CORNER_CUT = 0.0,
 }
 
@@ -1248,41 +1251,15 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   p.oversteerRisk=clamp(
     rearDominance*0.45+bodySlipRisk*0.35+yawRisk*0.20,0,1)
   local wheelSlipNow=math.max(0,safeNumber(p.wheelSlip))
-  local wheelspinStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
-  -- Learn how much driven-wheel slip this particular vehicle can sustain.
-  -- Clean, stable acceleration raises the tolerated window; slip combined
-  -- with rear-axle/body/yaw instability lowers it before TC intervenes harder.
-  if wheelSlipNow>wheelspinStart+0.10 and rearDominance<0.10 and
-      bodySlipRisk<0.12 and yawRisk<0.25 then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.92,wheelspinStart,0.55),0.006)
-  elseif wheelSlipNow>wheelspinStart and
-      (rearDominance>0.20 or bodySlipRisk>0.25 or yawRisk>0.35) then
-    wheelspinStart=lerp(wheelspinStart,
-      clamp(wheelSlipNow*0.78,0.15,wheelspinStart),0.025)
-  end
-  p.wheelspinSlipStart=wheelspinStart
-  if VehicleLearning and p.learningStore and
-      math.abs(wheelspinStart-safeNumber(p.wheelspinSlipPersisted,
-        RACE_PACE.TC_SLIP_START))>=0.015 then
-    local saved=VehicleLearning.save(p,"wheelspin_start",wheelspinStart)
-    if saved then
-      p.wheelspinSlipPersisted=wheelspinStart
-      p.wheelspinLearningSamples=safeNumber(p.wheelspinLearningSamples)+1
-      VehicleLearning.save(p,"wheelspin_n",p.wheelspinLearningSamples)
-      if H and H.log then
-        H.log("WHEELSPIN_LIMIT_LEARNED id=%d model=%s safe_slip=%.3f risk=%.3f oversteer=%.3f",
-          math.floor(safeNumber(p.carIndex,-1)),tostring(p.modelId or "UNKNOWN"),
-          wheelspinStart,safeNumber(p.wheelspinRisk),safeNumber(p.oversteerRisk))
-      end
-    end
-  end
+  -- Longitudinal slip is a traction-loss signal on its own. Lateral tyre slip
+  -- and yaw are useful for oversteer control, but must never veto wheelspin
+  -- correction on a straight.
+  local wheelspinStart=RACE_PACE.TC_SLIP_START
   local wheelSlipAmount=clamp(
     (wheelSlipNow-wheelspinStart)/
       math.max(0.01,RACE_PACE.TC_SLIP_FULL-wheelspinStart),0,1)
-  p.wheelspinRisk=clamp(wheelSlipAmount*
-    math.max(rearDominance,bodySlipRisk,yawRisk),0,1)
+  p.wheelspinSlipStart=wheelspinStart
+  p.wheelspinRisk=wheelSlipAmount
   local wheelspinState=wheelSlipAmount<0.05 and "NONE" or
     (p.wheelspinRisk<0.25 and "MANAGEABLE" or "UNSTABLE")
   if wheelspinState~=p.wheelspinState then
@@ -2879,19 +2856,17 @@ local function calculateThrottle(p, speed, targetSpeed, dt)
   local brake=clamp(
     brakeError*CFG.BRAKE_GAIN*brakeResponse*1.05,0,CFG.MAX_BRAKE)
 
-  -- Let the tyres use a wider traction window before intervening. The old
-  -- 0.18–0.48 threshold removed up to 55% torque at ordinary corner-exit slip.
+  -- Close the traction loop on driven-wheel slip itself. Intervention ramps
+  -- down immediately when the tyres overspeed and recovers progressively as
+  -- the driven tyres regain the useful slip window.
   local slip=math.max(0,safeNumber(p.wheelSlip))
-  local slipStart=clamp(
-    safeNumber(p.wheelspinSlipStart,RACE_PACE.TC_SLIP_START),0.15,0.55)
+  local slipStart=RACE_PACE.TC_SLIP_START
   local slipAmount=clamp((slip-slipStart)/
     math.max(0.01,RACE_PACE.TC_SLIP_FULL-slipStart),0,1)
-  -- Wheelspin by itself is not a reason to choke acceleration. Keep torque
-  -- when the car is tracking cleanly; apply the full traction cut only when
-  -- wheelspin is accompanied by rear-axle slip, body slip or yaw instability.
-  local instabilityAuthority=0.25+
-    0.75*clamp(safeNumber(p.wheelspinRisk),0,1)
-  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT*instabilityAuthority
+  local desiredScale=1.0-slipAmount*RACE_PACE.TC_MAX_CUT
+  p.tractionSlip=slip
+  p.tractionSlipAmount=slipAmount
+  p.tractionScaleTarget=desiredScale
   p.tractionScale=p.tractionScale or 1.0
   if desiredScale<p.tractionScale then
     p.tractionScale=desiredScale
@@ -3263,6 +3238,18 @@ function Driver.update(carIndex, car, dt)
     controls.handbrake = 0
   end
   p.controlWriteOk=ok and controls~=nil
+  local activeOk, active = false, false
+  if ok and controls then
+    activeOk, active = pcall(function() return controls:active() end)
+  end
+  p.controlActive=activeOk and active==true
+  if p.lastControlActive~=p.controlActive then
+    if H and H.log then
+      H.log("CONTROL_OVERRIDE_STATE id=%d write=%d active=%d",
+        carIndex,p.controlWriteOk and 1 or 0,p.controlActive and 1 or 0)
+    end
+    p.lastControlActive=p.controlActive
+  end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
   logDynamicsTrace(carIndex,car,p,dt,p.controlWriteOk)
 
