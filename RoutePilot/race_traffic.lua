@@ -194,8 +194,12 @@ function Traffic.prepare(sim, driveOrder, dt, context)
       own.p.trafficSideBias = nearest and
         (own.index < nearest.index and 1 or -1) or
         (own.index % 2 == 0 and 1 or -1)
-      own.p.trafficAction = nearest and "OBSTACLE_AHEAD" or "OPEN"
-      own.p.trafficReason = nearest and "continuous_trajectory_avoidance" or "road_clear"
+      if not nearest then
+        own.p.trafficAction, own.p.trafficReason = "OPEN", "road_clear"
+      elseif not own.p.trafficPathClear then
+        own.p.trafficAction, own.p.trafficReason =
+          "OBSTACLE_AHEAD", "continuous_trajectory_avoidance"
+      end
     end
   end
 end
