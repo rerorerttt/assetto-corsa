@@ -578,43 +578,28 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   local yawTarget=desiredCurvature*math.max(0,speed)
   local yawError=yawTarget-p.yawRateFiltered
   local yawSpeedFade=clamp((speed-8.0)/12.0,0,1)
+  -- Keep steering feed-forward and geometric path tracking only.
+  -- Yaw-rate feedback is telemetry-only until its sign and gain are verified
+  -- against live CSP data; a wrong sign creates positive feedback in bends.
   local yawFeedbackCurvature=0
-  if yawSpeedFade>0 then
-    yawFeedbackCurvature=clamp(
-      yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
-  end
   local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
   local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
-  local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  local rawSteer=pursuitSteer+boundaryCurvatureSteer+
-    yawStabilitySteer+boundarySteer
+  local yawStabilitySteer=0
+  local rawSteer=pursuitSteer+boundaryCurvatureSteer+boundarySteer
 
-  -- A large body/velocity slip is a spin, not a cornering target. Countersteer
-  -- from the measured velocity slip sign and temporarily stop adding drive
-  -- torque; never apply handbrake or a braking pulse to "fix" the spin.
+  -- Detect loss of control for throttle protection only. Do not infer a
+  -- steering direction from body slip: its sign is not a safe countersteer
+  -- command across all vehicle orientations and cornering states.
   local absoluteSlip=math.abs(safeNumber(p.slipAngle))
   local absoluteYaw=math.abs(yawActual)
-  -- A normal cornering slip is not a spin. Only arm torque cut for a
-  -- genuinely large, sustained body slip; never replace path steering.
   local spinDetected=speed>12.0 and
-    (absoluteSlip>0.52 or (absoluteSlip>0.38 and absoluteYaw>2.8))
+    (absoluteSlip>0.58 or (absoluteSlip>0.44 and absoluteYaw>3.2))
   if spinDetected then
     p.spinRecoveryT=0.30
   else
     p.spinRecoveryT=math.max(0,safeNumber(p.spinRecoveryT)-math.max(0,dt))
   end
-  -- Countersteer is a small proportional correction layered onto the path
-  -- controller. The previous hard override imposed at least 0.22 steering
-  -- instantly and could steer away from the bend even while still on-path.
-  local counter=0
-  if spinDetected then
-    local slipSign=p.slipAngle>=0 and 1 or -1
-    counter=clamp((absoluteSlip-0.38)*0.55,0.0,0.18)
-    rawSteer=clamp(rawSteer-slipSign*counter,
-      -CFG.STEER_LIMIT,CFG.STEER_LIMIT)
-  end
-  p.spinCountersteer=counter>0 and
-    -(p.slipAngle>=0 and 1 or -1)*counter or 0
+  p.spinCountersteer=0
   local deadbandActive=false
   if math.abs(rawSteer)<STEER_DEAD and
      math.abs(p.crossTrackError or 0)<0.03 and
@@ -644,12 +629,14 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
       p.racingPlan=nil
       p.racingPlanTimer=0
     else
-      -- Continuous lateral position/velocity controller. The previous
-      -- 1.0 m/s hard switch alternated between full lock and normal steering
-      -- whenever lateral speed crossed the threshold, causing steering kicks.
-      -- Proportional position demand plus velocity damping gives one smooth,
-      -- progressively reducing steering command throughout the escape.
-      rawSteer=clamp(escapeError*0.55-lateralVelocity*0.18,-0.85,0.85)
+      -- Emergency lane changes must not take ownership of steering or
+      -- override a cornering command. Apply only a small bounded correction
+      -- on top of geometric path tracking; the coordinator still selects
+      -- the destination lane and the planner follows its smooth transition.
+      local escapeCorrection=clamp(
+        escapeError*0.10-lateralVelocity*0.035,-0.12,0.12)
+      rawSteer=clamp(rawSteer+escapeCorrection,
+        -CFG.STEER_LIMIT,CFG.STEER_LIMIT)
       p.emergencySteerFullLock=false
     end
   else
