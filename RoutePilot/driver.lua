@@ -470,32 +470,11 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
   -- The common safe lateral interval forces the target to remain inside both
   -- saved boundaries before the car reaches a narrowing or a bend.
   local current=Geometry.sample(route,projection.s)
-  if not current then return 0 end
-  -- Keep the pursuit target close enough to describe the actual bend.
-  -- A long speed-only lookahead cuts across the inside of curves and delays
-  -- turn-in, after which boundary feedback makes the car dart away from walls.
-  local currentCurvature=math.abs(safeNumber(current.k))
-  local ahead=clamp(8.0+speed*0.32,10.0,32.0)
-  if currentCurvature>0.020 then
-    ahead=ahead*0.62
-  elseif currentCurvature>0.008 then
-    ahead=ahead*0.78
-  end
-  local learnedTurn=Knowledge and Knowledge.turnInFactor(currentCurvature,speed,
-    safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),
-    safeNumber(p.brakeAccelEstimate,CFG.BRAKE_ACCEL)) or 1.0
-  local scenarioTurn=1.0
-  if Scenario and p.scenarioKey and Scenario.actionFactors then
-    local _,turnFactor=Scenario.actionFactors(p.scenarioKey,p.learningCarId)
-    scenarioTurn=turnFactor or 1.0
-  end
-  learnedTurn=learnedTurn*scenarioTurn
-  ahead=clamp(ahead*clamp(learnedTurn,0.72,1.18),6.0,32.0)
-  p.learningTurnInFactor=learnedTurn
-  p.learningScenarioTurnFactor=scenarioTurn
+  local ahead=clamp(CFG.LOOKAHEAD_BASE+speed*CFG.LOOKAHEAD_SPEED,
+    CFG.LOOKAHEAD_MIN,CFG.LOOKAHEAD_MAX)
   local future=Geometry.sample(route,projection.s+ahead)
   local curvePreview=Geometry.sample(route,projection.s+ahead*0.55)
-  if not future or not curvePreview then return 0 end
+  if not current or not future or not curvePreview then return 0 end
 
   local halfWidth=math.max(0.75,safeNumber(car.aabbSize and car.aabbSize.x,2.0)*0.5)
   local bl,br=routeBoundsAtSample(current)
@@ -648,15 +627,12 @@ local function calculateSteering(car, p, speed, fx, fz, dt)
     yawFeedbackCurvature=clamp(
       yawError*1.6/math.max(12.0,speed)*yawSpeedFade,-0.055,0.055)
   end
-  -- The learner changes only a bounded per-car steering authority scale.
-  -- It is updated in 15-second batches, never in the per-frame hot path.
-  local learnedSteerScale=Learning and
-    Learning.steeringScale(p.learningCarId) or 1.0
-  local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
-  local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN*learnedSteerScale
-  -- Keep measured yaw damping independent from the learned path authority.
+  -- Steering authority remains deterministic and per-car independent.
+  -- Group telemetry is pooled by vehicle model in the learner, so learned
+  -- steering gains must not feed back into every instance of that model.
+  local pursuitSteer=pursuitCurvature*CFG.CURVATURE_STEER_GAIN
+  local boundaryCurvatureSteer=boundaryCurvature*CFG.CURVATURE_STEER_GAIN
   local yawStabilitySteer=yawFeedbackCurvature*CFG.CURVATURE_STEER_GAIN
-  p.learningSteerScale=learnedSteerScale
   local rawSteer=pursuitSteer+boundaryCurvatureSteer+
     yawStabilitySteer+boundarySteer
 
