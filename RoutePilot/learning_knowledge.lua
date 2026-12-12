@@ -2,7 +2,7 @@
 -- Event-driven policy memory. Hot-path access is numeric O(1); learning and disk I/O
 -- happen only on discrete failures/successes and the low-frequency save clock.
 local K={}
-local MAGIC="RP_UNIVERSAL_KNOWLEDGE_V1"
+local MAGIC="RP_UNIVERSAL_KNOWLEDGE_V2"
 local CURV_BINS=6
 local SPEED_BINS=6
 local GRIP_BINS=3
@@ -16,7 +16,7 @@ local totalEvents,totalSuccess,totalFailure=0,0,0
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function num(v,d) return type(v)=="number" and v==v and v~=math.huge and v~=-math.huge and v or d end
 local function fresh()
-  return {speed=1.0,turn=1.0,throttle=1.0,pass=20.0,success=0,failure=0}
+  return {speed=1.0,turn=1.0,throttle=1.0,pass=20.0,success=0,failure=0,frozen=false}
 end
 local function index(curvature,speed,grip,brake)
   local k=math.abs(num(curvature,0))
@@ -54,7 +54,7 @@ local function serialize()
     out[#out+1]=string.format("P|%d|%.4f|%.4f|%.4f|%.2f|%d|%d",
       i,clamp(c.speed,0.72,1.08),clamp(c.turn,0.72,1.18),
       clamp(c.throttle,0.65,1.0),clamp(c.pass,18,42),
-      c.success or 0,c.failure or 0)
+      c.success or 0,c.failure or 0,c.frozen and 1 or 0)
   end
   return table.concat(out,"\n")
 end
@@ -64,7 +64,7 @@ local function load()
   if not ok or type(raw)~="string" or raw:match("^([^\r\n]+)")~=MAGIC then return end
   local a,b,c=raw:match("T|(%d+)|(%d+)|(%d+)")
   totalEvents,totalSuccess,totalFailure=tonumber(a) or 0,tonumber(b) or 0,tonumber(c) or 0
-  for i,s,t,h,p,sc,fc in raw:gmatch("P|(%d+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|(%d+)|(%d+)") do
+  for i,s,t,h,p,sc,fc,fr in raw:gmatch("P|(%d+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|([%d%.]+)|(%d+)|(%d+)|(%d+)") do
     i=tonumber(i)
     if i and i>=1 and i<=CELLS then
       local x=cell(i)
@@ -74,6 +74,7 @@ local function load()
       x.pass=clamp(tonumber(p) or 20,18,42)
       x.success=tonumber(sc) or 0
       x.failure=tonumber(fc) or 0
+      x.frozen=tonumber(fr)==1
     end
   end
   log("KNOWLEDGE_LOADED cells=%d events=%d success=%d failure=%d",
@@ -131,6 +132,7 @@ function K.failure(p,requested)
   local i=index(curvature,speed,grip,p.brakeAccelEstimate)
   local reason=classify(p,requested)
   local c=cell(i)
+  c.frozen=false
   if reason=="PROJECTION" then
     log("KNOWLEDGE_EVENT type=PROJECTION action=NO_POLICY_CHANGE confidence=GEOMETRY")
     return
@@ -171,12 +173,16 @@ function K.success(p,requested)
     else reason=nil end
   end
   local c=cell(i)
-  if reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
-  elseif reason=="TURN_IN" or reason=="LINE" then c.turn=math.min(1.18,c.turn+0.003)
-  elseif reason=="TRACTION" then c.throttle=math.min(1.0,c.throttle+0.003)
-  elseif reason=="PASS" then c.pass=math.max(18,c.pass-0.5)
+  if not c.frozen and reason=="SPEED" then c.speed=math.min(1.08,c.speed+0.004)
+  elseif not c.frozen and (reason=="TURN_IN" or reason=="LINE") then c.turn=math.min(1.18,c.turn+0.003)
+  elseif not c.frozen and reason=="TRACTION" then c.throttle=math.min(1.0,c.throttle+0.003)
+  elseif not c.frozen and reason=="PASS" then c.pass=math.max(18,c.pass-0.5)
   end
   c.success=(c.success or 0)+1
+  if not c.frozen and c.success>=12 and c.failure<=math.max(1,c.success*0.10) then
+    c.frozen=true
+    log("KNOWLEDGE_CELL_FROZEN cell=%d successes=%d failures=%d",i,c.success,c.failure or 0)
+  end
   totalEvents=totalEvents+1;totalSuccess=totalSuccess+1
   if reason=="PASS" then
     p.learningPassKnowledgeCell=nil;p.learningKnowledgeCell=nil;p.learningKnowledgeReason=nil
