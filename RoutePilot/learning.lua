@@ -57,14 +57,14 @@ local function serialize()
       key,clamp(c.lateralG,1.2,3.8),clamp(c.lineAggression,0,1),
       clamp(c.steerScale,0.65,1.10),math.floor(c.steerConfidence or 0))
   end
-  return table.concat(lines,"\\n")
+  return table.concat(lines,"\n")
 end
 
 local function load()
   if not filePath or not io or type(io.load)~="function" then return end
   local ok,raw=pcall(io.load,filePath)
   if not ok or type(raw)~="string" then return end
-  local magic=raw:match("^([^\\r\\n]+)")
+  local magic=raw:match("^([^\r\n]+)")
   if magic~=MAGIC and magic~=LEGACY_MAGIC then
     log("LEARNING_PROFILE_NEW_STORE old_data_preserved=true")
     return
