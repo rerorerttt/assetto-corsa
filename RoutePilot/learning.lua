@@ -17,7 +17,7 @@ end
 local function number(v,fb) return finite(v) and v or fb end
 local function freshWindow()
   return {samples=0,clean=0,risks=0,corners=0,cleanCorners=0,
-    lateralSum=0,slipSum=0,wheelSum=0,speedSum=0}
+    cleanCornerLateralSum=0,lateralSum=0,slipSum=0,wheelSum=0,speedSum=0}
 end
 local function carModel(id)
   local key=tostring(id or "shared"):gsub("[^%w_%-]","_")
@@ -34,7 +34,10 @@ local function addSample(w,clean,risk,corner,lateral,slip,wheel,speed)
   if risk then w.risks=w.risks+1 end
   if corner then
     w.corners=w.corners+1
-    if clean then w.cleanCorners=w.cleanCorners+1 end
+    if clean then
+      w.cleanCorners=w.cleanCorners+1
+      w.cleanCornerLateralSum=w.cleanCornerLateralSum+lateral
+    end
   end
   w.lateralSum=w.lateralSum+lateral
   w.slipSum=w.slipSum+slip
@@ -143,7 +146,7 @@ local function rebuildWindow(w,scope,carKey)
   local cleanRatio=w.clean/math.max(1,w.samples)
   local riskRatio=w.risks/math.max(1,w.samples)
   local cornerRatio=w.cleanCorners/math.max(1,w.corners)
-  local meanLateral=w.lateralSum/math.max(1,w.samples)
+  local meanLateral=w.cleanCornerLateralSum/math.max(1,w.cleanCorners)
   local old=scope=="GLOBAL" and global.lateralG or cars[carKey].lateralG
   local nextValue=old
   local oldAggression=scope=="GLOBAL" and global.lineAggression or cars[carKey].lineAggression
@@ -165,6 +168,7 @@ local function rebuildWindow(w,scope,carKey)
     global.clean=global.clean+w.clean
     global.risks=global.risks+w.risks
     global.samples=global.samples+w.samples
+    dirty=true
     if promoted then global.lateralG=nextValue end
     if aggressionChanged then global.lineAggression=nextAggression end
     if promoted or aggressionChanged then global.revision=global.revision+1; dirty=true end
@@ -175,7 +179,9 @@ local function rebuildWindow(w,scope,carKey)
     local c=cars[carKey]
     c.clean=c.clean+w.clean
     c.risks=c.risks+w.risks
-    c.confidence=c.confidence+w.cleanCorners
+    if cleanRatio>=0.82 and riskRatio<=0.08 then
+      c.confidence=c.confidence+w.cleanCorners
+    end
     if promoted then c.lateralG=nextValue end
     if aggressionChanged then c.lineAggression=nextAggression end
     if promoted or aggressionChanged then global.revision=global.revision+1; dirty=true end
