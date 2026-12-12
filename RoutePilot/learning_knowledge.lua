@@ -6,7 +6,8 @@ local MAGIC="RP_UNIVERSAL_KNOWLEDGE_V1"
 local CURV_BINS=6
 local SPEED_BINS=6
 local GRIP_BINS=3
-local CELLS=CURV_BINS*SPEED_BINS*GRIP_BINS
+local BRAKE_BINS=3
+local CELLS=CURV_BINS*SPEED_BINS*GRIP_BINS*BRAKE_BINS
 local cells={}
 local filePath,log=nil,function() end
 local dirty,saveBusy,saveTimer=false,false,0
@@ -17,14 +18,17 @@ local function num(v,d) return type(v)=="number" and v==v and v~=math.huge and v
 local function fresh()
   return {speed=1.0,turn=1.0,throttle=1.0,pass=20.0,success=0,failure=0}
 end
-local function index(curvature,speed,grip)
+local function index(curvature,speed,grip,brake)
   local k=math.abs(num(curvature,0))
   local v=math.max(0,num(speed,0))
   local g=clamp(num(grip,12),4,26)
+  local decel=clamp(num(brake,8.5),2.5,22)
   local kb=clamp(math.floor(k/0.018)+1,1,CURV_BINS)
   local vb=clamp(math.floor(v/12)+1,1,SPEED_BINS)
   local gb=clamp(math.floor((g-4)/8)+1,1,GRIP_BINS)
-  return (gb-1)*CURV_BINS*SPEED_BINS+(vb-1)*CURV_BINS+kb
+  local bb=clamp(math.floor((decel-2.5)/6.5)+1,1,BRAKE_BINS)
+  return (bb-1)*CURV_BINS*SPEED_BINS*GRIP_BINS+
+    (gb-1)*CURV_BINS*SPEED_BINS+(vb-1)*CURV_BINS+kb
 end
 local function cell(i)
   local c=cells[i]
@@ -33,13 +37,16 @@ local function cell(i)
 end
 local function comparable(a,b)
   if not a or not b then return false end
+  local stride=CURV_BINS*SPEED_BINS*GRIP_BINS
   local ka=(a-1)%CURV_BINS
   local kb=(b-1)%CURV_BINS
   local va=math.floor((a-1)/CURV_BINS)%SPEED_BINS
   local vb=math.floor((b-1)/CURV_BINS)%SPEED_BINS
-  local ga=math.floor((a-1)/(CURV_BINS*SPEED_BINS))
-  local gb=math.floor((b-1)/(CURV_BINS*SPEED_BINS))
-  return ka==kb and ga==gb and math.abs(va-vb)<=1
+  local ga=math.floor((a-1)/(CURV_BINS*SPEED_BINS))%GRIP_BINS
+  local gb=math.floor((b-1)/(CURV_BINS*SPEED_BINS))%GRIP_BINS
+  local ba=math.floor((a-1)/stride)
+  local bb=math.floor((b-1)/stride)
+  return ka==kb and ga==gb and ba==bb and math.abs(va-vb)<=1
 end
 local function serialize()
   local out={MAGIC,string.format("T|%d|%d|%d",totalEvents,totalSuccess,totalFailure)}
@@ -87,17 +94,17 @@ function K.setup(path,logger)
   load()
   log("KNOWLEDGE_READY scope=UNIVERSAL scenario_cells=%d live_policy=true",CELLS)
 end
-function K.speedFactor(curvature,speed,grip)
-  return cell(index(curvature,speed,grip)).speed
+function K.speedFactor(curvature,speed,grip,brake)
+  return cell(index(curvature,speed,grip,brake)).speed
 end
-function K.turnInFactor(curvature,speed,grip)
-  return cell(index(curvature,speed,grip)).turn
+function K.turnInFactor(curvature,speed,grip,brake)
+  return cell(index(curvature,speed,grip,brake)).turn
 end
-function K.throttleFactor(curvature,speed,grip)
-  return cell(index(curvature,speed,grip)).throttle
+function K.throttleFactor(curvature,speed,grip,brake)
+  return cell(index(curvature,speed,grip,brake)).throttle
 end
-function K.passAnticipation(curvature,speed,grip)
-  return cell(index(curvature,speed,grip)).pass
+function K.passAnticipation(curvature,speed,grip,brake)
+  return cell(index(curvature,speed,grip,brake)).pass
 end
 local function classify(p,requested)
   if requested=="PASS" then return "PASS" end
@@ -121,7 +128,7 @@ function K.failure(p,requested)
   local speed=math.max(0,num(p.learningSpeed,0))
   local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
   local grip=num(p.lateralAccelLimit,12)
-  local i=index(curvature,speed,grip)
+  local i=index(curvature,speed,grip,p.brakeAccelEstimate)
   local reason=classify(p,requested)
   local c=cell(i)
   if reason=="PROJECTION" then
@@ -152,7 +159,7 @@ function K.success(p,requested)
   if not p then return end
   local speed=math.max(0,num(p.learningSpeed,0))
   local curvature=math.abs(num(p.pathCurvature,num(p.roadCurvature0,0)))
-  local currentIndex=index(curvature,speed,num(p.lateralAccelLimit,12))
+  local currentIndex=index(curvature,speed,num(p.lateralAccelLimit,12),p.brakeAccelEstimate)
   local reason=requested or p.learningKnowledgeReason
   local i=currentIndex
   local validatedPrior=false
