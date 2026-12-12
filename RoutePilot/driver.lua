@@ -2200,10 +2200,10 @@ function Driver.update(carIndex, car, dt)
   local learningFailureType=p.projectionLost and "PROJECTION" or
     (outsideBounds and "OFFTRACK" or nil)
   if learningFailureType then
-    if p.learningFailureType~=learningFailureType and Knowledge then
+    if p.learningFailureType~=learningFailureType then
       p.learningSpeed=speed
       p.learningOutsideBounds=outsideBounds
-      Knowledge.failure(p,learningFailureType)
+      if Knowledge then Knowledge.failure(p,learningFailureType) end
       if Scenario and Scenario.failure then Scenario.failure(p,learningFailureType) end
     end
     p.learningFailureType=learningFailureType
@@ -2373,11 +2373,16 @@ function Driver.update(carIndex, car, dt)
   if p.accelTraceTimer>=1.0 then
     p.accelTraceTimer=p.accelTraceTimer-1.0
     local previousAccelSpeed=safeNumber(p.accelTracePreviousSpeed,speed)
-    H.log("ACCEL_COMMAND id=%d zone=%d speed=%.2f delta=%.2f target=%.2f gas=%.3f brake=%.3f traction=%.3f lateral=%.2f conflict=%s traffic=%s control_ok=%d",
-      carIndex,p.accelerationZone and 1 or 0,speed,speed-previousAccelSpeed,
-      targetSpeed,p.gas,p.brake,safeNumber(p.tractionScale,1),
-      safeNumber(p.lateralAccel),tostring(p.coordinatorConflictSpeed),
-      tostring(p.trafficReason),p.controlWriteOk and 1 or 0)
+    local scenarioFactor=Scenario and p.scenarioKey and
+      Scenario.speedFactor(p.scenarioKey,p.learningCarId) or 1.0
+    H.log("ACCEL_COMMAND id=%d model=%s scenario=%s zone=%d kmax=%.5f kmean=%.5f scenario_factor=%.3f speed=%.2f delta=%.2f target=%.2f gas=%.3f brake=%.3f traction=%.3f lateral=%.2f conflict=%s traffic=%s control_ok=%d",
+      carIndex,tostring(p.learningCarId),tostring(p.scenarioKind),
+      p.accelerationZone and 1 or 0,safeNumber(p.accelerationZoneMaxCurvature),
+      safeNumber(p.accelerationZoneMeanCurvature),scenarioFactor,
+      speed,speed-previousAccelSpeed,targetSpeed,p.gas,p.brake,
+      safeNumber(p.tractionScale,1),safeNumber(p.lateralAccel),
+      tostring(p.coordinatorConflictSpeed),tostring(p.trafficReason),
+      p.controlWriteOk and 1 or 0)
     p.accelTracePreviousSpeed=speed
   end
   logSteeringDiagnostics(carIndex,car,p,dt,p.controlWriteOk)
