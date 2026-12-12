@@ -229,8 +229,12 @@ function Traffic.prepare(sim, driveOrder, dt, context)
           local required=own.halfWidth+nearest.halfWidth+0.9
           local base=context.baseOffsetAt(own.index,own.car,p,
             own.progress+nearestGap*own.sign)
-          local leftTarget=nearestLateral-required
-          local rightTarget=nearestLateral+required
+          local closing=math.max(2.0,own.alongSpeed-nearestSpeed)
+          local contactTime=math.min(3.0,math.max(0,nearestGap/closing))
+          local obstacleLateral=nearestLateral+
+            safe(nearest.lateralSpeed)*contactTime
+          local leftTarget=obstacleLateral-required
+          local rightTarget=obstacleLateral+required
           local leftOK,leftRoom=sideIsFree(own,records,nearest,leftTarget,nearestGap,context)
           local rightOK,rightRoom=sideIsFree(own,records,nearest,rightTarget,nearestGap,context)
           local target,room
