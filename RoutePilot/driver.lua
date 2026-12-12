@@ -297,7 +297,7 @@ local function planTargetSpeed(p,speed)
       local rawLimit=clamp(safeNumber(p.lateralAccelLimit,CFG.MAX_LATERAL_ACCEL),7.5,26.0)
       local lateralLimit=Learning and Learning.limit(state.activeTrackTag or "track",
         p.learningCarId,p.routeProgress+distance,rawLimit,p) or rawLimit
-      lateralLimit=clamp(lateralLimit,rawLimit,26.0)*0.98
+      lateralLimit=clamp(lateralLimit,rawLimit*0.88,26.0)*0.98
       local curveSpeed=math.sqrt(lateralLimit/curvature)
       local brakingDistanceAvailable=math.max(0,distance-currentSpeed*0.25)
       local safeSpeed=math.sqrt(curveSpeed*curveSpeed+
