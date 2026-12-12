@@ -1,7 +1,7 @@
 -- RoutePilot spatial scenario memory V1.
 -- Track-independent road-pattern fingerprints with per-vehicle adaptation.
 -- Hot-path reads are constant-time; geometry sampling and persistence are throttled.
-local M = {}
+local M = {}\nlocal Geometry = require("route_geometry")
 local MAGIC = "RP_SPATIAL_SCENARIO_V1"
 local scenarios, vehicles = {}, {}
 local path, log = nil, function() end
@@ -43,7 +43,7 @@ function M.describe(route, progress)
   local tokens, maxK, sumK, signChanges, active = {}, 0, 0, 0, 0
   local previousSign = 0
   for i = 0, 9 do
-    local sample = route.sample and route.sample(route, progress + i * 10.0) or nil
+    local sample = Geometry.sample(route, progress + i * 10.0)
     if not sample then return nil end
     local k = num(sample.k, 0)
     local magnitude = math.abs(k)
@@ -75,7 +75,7 @@ function M.isAccelerationZone(route, progress)
   if not route or not finite(progress) then return false, math.huge, math.huge end
   local maxK, sumK = 0, 0
   for i = 0, 5 do
-    local sample = route.sample and route.sample(route, progress + i * 10.0) or nil
+    local sample = Geometry.sample(route, progress + i * 10.0)
     if not sample then return false, math.huge, math.huge end
     local k = math.abs(num(sample.k, 0))
     maxK = math.max(maxK, k)
@@ -111,6 +111,11 @@ local function load()
     s.pace = clamp(tonumber(pace) or 1, 0.78, 1.06)
     s.clean, s.failures = tonumber(clean) or 0, tonumber(failures) or 0
     s.bestSpeed = tonumber(best) or 0
+  end
+  for carKey, signature, factor in raw:gmatch("C|([%w_%-]+)|([%w_%-]+)|([%d%.%-]+)") do
+    local v = vehicleFor(carKey)
+    v.scenarios = v.scenarios or {}
+    v.scenarios[signature] = clamp(tonumber(factor) or 1, 0.78, 1.06)
   end
   for k, accel, brake, lateral, steer, samples, clean, failures, confidence in raw:gmatch(
       "V|([%w_%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|([%d%.%-]+)|(%d+)|(%d+)|(%d+)|(%d+)") do
@@ -176,7 +181,7 @@ function M.update(route, progress, p, carId, dt)
   model.confidence = math.min(10000, (model.confidence or 0) + 1)
   if p.offTrackRecovering or p.projectionLost then
     model.failures = (model.failures or 0) + 1
-  elseif num(p.slipAngle, 0) < 0.24 and num(p.wheelSlip, 0) < 0.55 then
+  elseif math.abs(num(p.slipAngle, 0)) < 0.24 and num(p.wheelSlip, 0) < 0.55 then
     model.clean = (model.clean or 0) + 1
   end
   p.scenarioModelKey = modelKey
