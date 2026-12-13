@@ -493,7 +493,7 @@ local function getVertexCurvature(index)
   if angle<0.02 then return 0 end
   return angle/math.max(0.1,(l1+l2)*0.5)
 end
-local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware)
+local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware,searchBack,searchAhead)
   local nodes=state.nodes; local segs=segmentCount()
   if segs<1 then return 1,0,0 end
   local px,pz=pos.x,pos.z
@@ -525,9 +525,11 @@ local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware)
       bestScore=score; bestDist=dSq; bestSeg=index; bestT=t
     end
   end
-  local back=directionAware and math.min(12,segs-1) or math.min(5,segs-1)
-  local ahead=directionAware and math.min(48,segs-1)
-    or math.min(segs-1,math.max(20,math.floor(segs*0.25)))
+  local defaultBack=directionAware and 12 or 5
+  local defaultAhead=directionAware and 48
+    or math.max(20,math.floor(segs*0.25))
+  local back=math.min(math.max(0,math.floor(searchBack or defaultBack)),segs-1)
+  local ahead=math.min(math.max(0,math.floor(searchAhead or defaultAhead)),segs-1)
   for offset=-back,ahead do
     local idx
     if state.loopRoute then
@@ -2062,8 +2064,12 @@ render.on('main.track.transparent', function()
         arrowHeading=velocity
       end
       -- Use the same nearest-segment acquisition as the working 0.46 renderer.
+      -- Arrow progress must not leap dozens of route nodes forward at a
+      -- crossing: that made the next compact cluster enter view too late.
+      -- Keep the arrow-only search local while leaving all other callers'
+      -- established nearest-segment search windows unchanged.
       local arrowFocusSegment,arrowFocusT=findNearestSeg(
-        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
+        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true,12,12)
       state.arrowFocusSegment=arrowFocusSegment
 
       local arrowMetrics=getArrowRouteMetrics()
