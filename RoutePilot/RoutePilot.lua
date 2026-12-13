@@ -409,7 +409,8 @@ local function closeLoopGap()
   state.boundsL[count],state.boundsR[count]=leftSeam,rightSeam
 
   if gap<0.08 then
-    nodes[count]=vec3(first.x,first.y,first.z)
+    -- route_geometry treats this near-duplicate endpoint as an alias; keep
+    -- the recorded source point intact so disabling loop mode can restore it.
     state.routeGeometry=nil
     state.routeMetricCount=nil
     state.routeMetricSeam=state.routeSeam
