@@ -2231,15 +2231,9 @@ local function computeMapBounds()
       b={x=nd.x+(nd.x-prev.x),z=nd.z+(nd.z-prev.z)}
     end
     local lx,lz=normalize2(b.x-nd.x,b.z-nd.z)
-    local leftX,leftZ=nd.x-lz*l,nd.z+lx*l
-    local rightX,rightZ=nd.x-lz*r,nd.z+lx*r
-    local leftCorrection=state.boundarySeamOffsets and state.boundarySeamOffsets[i]
-    local rightCorrection=state.boundarySeamRightOffsets and state.boundarySeamRightOffsets[i]
-    if leftCorrection then leftX=leftX+leftCorrection.x; leftZ=leftZ+leftCorrection.z end
-    if rightCorrection then rightX=rightX+rightCorrection.x; rightZ=rightZ+rightCorrection.z end
     local pts={
-      {x=leftX,z=leftZ},
-      {x=rightX,z=rightZ},
+      {x=nd.x-lz*l,z=nd.z+lx*l},
+      {x=nd.x-lz*r,z=nd.z+lx*r},
     }
     for _,q in ipairs(pts) do
       if q.x<minX then minX=q.x end
