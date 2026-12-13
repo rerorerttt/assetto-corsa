@@ -1171,7 +1171,8 @@ local function addPoint(pos)
     distance=flatDist(state.nodes[#state.nodes],pos)
     local first=state.nodes[1]
     local gap=flatDist(first,pos)
-    if #state.nodes>=math.floor(CFG.LOOP_CLOSE_MIN_LENGTH/CFG.RECORD_DISTANCE)
+    if not state.resumeConnectorPending
+        and #state.nodes>=math.floor(CFG.LOOP_CLOSE_MIN_LENGTH/CFG.RECORD_DISTANCE)
         and state.recordDistance>=CFG.LOOP_CLOSE_MIN_LENGTH
         and gap<=CFG.LOOP_CLOSE_RADIUS then
       if distance>=0.25 then
@@ -2706,7 +2707,10 @@ function windowMain(dt)
               local oldRight2,oldRight3=getBoundaryPoint(seg+1,"right"),getBoundaryPoint(seg+2,"right")
               seamLeft=catmullRomPoint(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
               seamRight=catmullRomPoint(oldRight0,oldRight1,oldRight2,oldRight3,t)
-              local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
+              local projected=vec3(
+                (seamLeft.x+seamRight.x)*0.5,
+                lerp(a.y,b.y,t),
+                (seamLeft.z+seamRight.z)*0.5)
               local oldTX,oldTZ=normalize2(b.x-a.x,b.z-a.z)
               local normalX,normalZ=-oldTZ,oldTX
               -- Preserve the actual old edge offsets at the seam, measured
