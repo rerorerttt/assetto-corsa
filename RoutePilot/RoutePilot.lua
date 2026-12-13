@@ -2187,17 +2187,22 @@ render.on('main.track.transparent', function()
             if markerDistance>=group.renderStartDistance
                 and markerDistance<=group.renderEndDistance then
               if not marker.quads then marker.quads=makeChevronQuads(marker,0.36) end
-              local markerAhead=markerDistance-group.renderProgressDistance
               local markerFade=1.0
-              local fadeStart=(OUTER_ARROW_VISIBLE_MARKERS-1)*OUTER_ARROW_SPACING
-                -10.0-OUTER_ARROW_MARKER_FADE_DISTANCE
-              if markerAhead>fadeStart then
-                markerFade=clamp(
-                  (fadeStart+OUTER_ARROW_MARKER_FADE_DISTANCE-markerAhead)
-                    /OUTER_ARROW_MARKER_FADE_DISTANCE,0.0,1.0)
-              elseif markerAhead< -10.0+OUTER_ARROW_MARKER_FADE_DISTANCE then
-                markerFade=clamp(
-                  (markerAhead+10.0)/OUTER_ARROW_MARKER_FADE_DISTANCE,0.0,1.0)
+              -- A distant guide fades as one cluster at the horizon. Once the
+              -- guide reaches the car, its moving front/rear edges fade markers
+              -- individually so none pops into or out of view near the camera.
+              if group.renderStartDistance<=group.renderProgressDistance-10.0+0.001 then
+                local markerAhead=markerDistance-group.renderProgressDistance
+                local fadeStart=(OUTER_ARROW_VISIBLE_MARKERS-1)*OUTER_ARROW_SPACING
+                  -10.0-OUTER_ARROW_MARKER_FADE_DISTANCE
+                if markerAhead>fadeStart then
+                  markerFade=clamp(
+                    (fadeStart+OUTER_ARROW_MARKER_FADE_DISTANCE-markerAhead)
+                      /OUTER_ARROW_MARKER_FADE_DISTANCE,0.0,1.0)
+                elseif markerAhead< -10.0+OUTER_ARROW_MARKER_FADE_DISTANCE then
+                  markerFade=clamp(
+                    (markerAhead+10.0)/OUTER_ARROW_MARKER_FADE_DISTANCE,0.0,1.0)
+                end
               end
               local markerColor=rgbm(state.boundsColor.r,state.boundsColor.g,
                 state.boundsColor.b,
