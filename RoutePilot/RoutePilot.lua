@@ -1711,51 +1711,9 @@ local function routeBoundarySamples(route,indices)
   local count=#state.nodes
   if not samples or count<2 then return {} end
 
-  -- Derive the offset normal from neighboring positions on the actual AI
-  -- spline. Stored analytic tangents can become undefined at a near-zero
-  -- Catmull derivative; their old (0,1) fallback created sudden 90-degree
-  -- normal jumps and boundary spikes. A centered geometric tangent avoids it.
-  local sampleCount=#samples
-  local duplicateLoopEnd=route.loop and sampleCount>2
-    and (samples[1].x-samples[sampleCount].x)^2+
-        (samples[1].z-samples[sampleCount].z)^2<1e-8
-  local function routeTangent(index)
-    if route.loop and duplicateLoopEnd and index==sampleCount then
-      index=1
-    end
-    local previousIndex,nextIndex
-    if route.loop then
-      previousIndex=index-1
-      nextIndex=index+1
-      if previousIndex<1 then
-        previousIndex=duplicateLoopEnd and sampleCount-1 or sampleCount
-      end
-      if nextIndex>sampleCount then
-        nextIndex=duplicateLoopEnd and 2 or 1
-      elseif duplicateLoopEnd and nextIndex==sampleCount then
-        nextIndex=1
-      end
-    else
-      previousIndex=math.max(1,index-1)
-      nextIndex=math.min(sampleCount,index+1)
-    end
-    local current=samples[index]
-    local previous=samples[previousIndex]
-    local following=samples[nextIndex]
-    local tx,tz=following.x-previous.x,following.z-previous.z
-    if tx*tx+tz*tz<1e-8 then
-      local inX,inZ=current.x-previous.x,current.z-previous.z
-      local outX,outZ=following.x-current.x,following.z-current.z
-      if outX*outX+outZ*outZ>=inX*inX+inZ*inZ then
-        tx,tz=outX,outZ
-      else
-        tx,tz=inX,inZ
-      end
-    end
-    if tx*tx+tz*tz<1e-8 then tx,tz=current.tx,current.tz end
-    return normalize2(tx,tz)
-  end
-
+  -- The edge normal must use the exact tangent stored on the AI spline
+  -- sample. Geometry.build() uses this tangent for the resumed Catmull-Rom
+  -- and Hermite transition, so the two edges inherit the identical join.
   local result={}
   local segments=segmentCount()
   for _,sampleIndex in ipairs(indices) do
@@ -1768,7 +1726,7 @@ local function routeBoundarySamples(route,indices)
     local leftOffset=lerp(left0,left1,t)
     local rightOffset=lerp(right0,right1,t)
 
-    local tx,tz=routeTangent(sampleIndex)
+    local tx,tz=normalize2(sample.tx or 0,sample.tz or 1)
     local leftX=sample.x-tz*leftOffset
     local leftZ=sample.z+tx*leftOffset
     local rightX=sample.x-tz*rightOffset
@@ -1792,11 +1750,11 @@ local function routeBoundarySamples(route,indices)
     rightZ=rightZ+lerp(rightCorrection0 and rightCorrection0.z or 0,
       rightCorrection1 and rightCorrection1.z or 0,t)
 
-    local edgeY=sample.y+0.05
-    result[sampleIndex]={
-      left=vec3(leftX,edgeY,leftZ),
-      right=vec3(rightX,edgeY,rightZ)
-    }
+    local leftPoint=trackSurfacePoint(
+      "route-left",sampleIndex,leftX,sample.y+0.05,leftZ)
+    local rightPoint=trackSurfacePoint(
+      "route-right",sampleIndex,rightX,sample.y+0.05,rightZ)
+    result[sampleIndex]={left=leftPoint,right=rightPoint}
   end
   return result
 end
@@ -2379,15 +2337,23 @@ render.on('main.track.transparent', function()
       collectBoundaryDirection(boundarySegment,1)
       collectBoundaryDirection(boundarySegment,-1)
       local function drawBoundaryPass(color)
-        for boundaryIndex in pairs(visibleBoundaryIndices) do
-          local boundaryNext=boundaryIndex<n and boundaryIndex+1
-            or (state.loopRoute and 1 or nil)
-          if boundaryNext then
-            local cameraDistance=flatDist(cameraPosition,state.nodes[boundaryIndex])
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
-              "left",color,0.36,cameraDistance)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
-              "right",color,0.36,cameraDistance)
+        -- Use exactly the same ordered AI samples as the yellow centerline.
+        -- No separate edge spline is fitted across the resumed seam.
+        for sampleIndex=1,#centerSampleIndices-1 do
+          local currentIndex=centerSampleIndices[sampleIndex]
+          local nextIndex=centerSampleIndices[sampleIndex+1]
+          local currentSample=samples[currentIndex]
+          local nextSample=samples[nextIndex]
+          local currentSegment=clamp(math.floor(currentSample.seg or 1),1,n)
+          local nextSegment=clamp(math.floor(nextSample.seg or currentSegment),1,n)
+          if visibleBoundaryIndices[currentSegment]
+              or visibleBoundaryIndices[nextSegment] then
+            local a=boundarySamples[currentIndex]
+            local b=boundarySamples[nextIndex]
+            if a and b then
+              drawThickBoundaryLine(a.left,b.left,color,0.36)
+              drawThickBoundaryLine(a.right,b.right,color,0.36)
+            end
           end
         end
         -- The arrows are built on the outer edge and remain visible as a
@@ -2430,15 +2396,12 @@ local function computeMapBounds(route,indices,boundarySamples)
   end
   for _,index in ipairs(indices) do
     local sample=samples[index]
+    local edges=boundarySamples and boundarySamples[index]
     include(sample.x,sample.z)
-  end
-  -- Include the same node-derived, surface-projected edge vertices used by
-  -- the 3D Stable renderer so the map cannot clip a curved boundary.
-  for index=1,#state.nodes do
-    local left=getBoundaryPoint(index,"left")
-    local right=getBoundaryPoint(index,"right")
-    include(left.x,left.z)
-    include(right.x,right.z)
+    if edges then
+      include(edges.left.x,edges.left.z)
+      include(edges.right.x,edges.right.z)
+    end
   end
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
@@ -2448,7 +2411,8 @@ local function drawMapInRect(q0,q1)
   local samples=route and route.samples
   if not samples or #samples<2 then return end
   local indices=routeSampleIndices(route,4000)
-  local b=computeMapBounds(route,indices)
+  local boundarySamples=routeBoundarySamples(route,indices)
+  local b=computeMapBounds(route,indices,boundarySamples)
   if not b then return end
   ui.drawRectFilled(q0,q1,rgbm(0.08,0.08,0.10,1),4)
   ui.drawRect(q0,q1,rgbm(0.3,0.3,0.35,1),4)
@@ -2463,36 +2427,20 @@ local function drawMapInRect(q0,q1)
     return not (x1<q0.x and x2<q0.x) and not (x1>q1.x and x2>q1.x)
       and not (y1<q0.y and y2<q0.y) and not (y1>q1.y and y2>q1.y)
   end
-  -- Draw map boundaries with the same Catmull-Rom edge geometry as 3D.
-  local nodeCount=#state.nodes
-  local segmentTotal=segmentCount()
-  for index=1,segmentTotal do
-    local nextIndex=index<nodeCount and index+1 or
-      (state.loopRoute and 1 or nil)
-    if nextIndex then
-      for _,side in ipairs({"left","right"}) do
-        local p0=getBoundaryPoint(index-1,side)
-        local p1=getBoundaryPoint(index,side)
-        local p2=getBoundaryPoint(nextIndex,side)
-        local p3=getBoundaryPoint(nextIndex+1,side)
-        local angle=math.max(boundaryTurnAngle(p0,p1,p2),
-          boundaryTurnAngle(p1,p2,p3))
-        local steps=clamp(math.ceil(angle/(4.0*math.pi/180)),1,8)
-        local previous=p1
-        for step=1,steps do
-          local t=step/steps
-          local point=catmullRomPoint(p0,p1,p2,p3,t)
-          point.y=lerp(p1.y,p2.y,t)
-          if step==steps then point=p2 end
-          local a=vec2(mx+(previous.x-cx)*scale,
-            my+(previous.z-cz)*scale)
-          local b=vec2(mx+(point.x-cx)*scale,
-            my+(point.z-cz)*scale)
-          if segVisible(a.x,a.y,b.x,b.y) then
-            ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
-          end
-          previous=point
-        end
+  -- Draw both edges between the exact same AI spline samples as yellow.
+  for sampleIndex=1,#indices-1 do
+    local a=boundarySamples[indices[sampleIndex]]
+    local b=boundarySamples[indices[sampleIndex+1]]
+    if a and b then
+      local leftA=vec2(mx+(a.left.x-cx)*scale,my+(a.left.z-cz)*scale)
+      local leftB=vec2(mx+(b.left.x-cx)*scale,my+(b.left.z-cz)*scale)
+      local rightA=vec2(mx+(a.right.x-cx)*scale,my+(a.right.z-cz)*scale)
+      local rightB=vec2(mx+(b.right.x-cx)*scale,my+(b.right.z-cz)*scale)
+      if segVisible(leftA.x,leftA.y,leftB.x,leftB.y) then
+        ui.drawLine(leftA,leftB,rgbm(0.55,0.05,0.05,1),3)
+      end
+      if segVisible(rightA.x,rightA.y,rightB.x,rightB.y) then
+        ui.drawLine(rightA,rightB,rgbm(0.55,0.05,0.05,1),3)
       end
     end
   end
