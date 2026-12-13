@@ -676,7 +676,7 @@ local function findResumeSegment(pos,hintSeg,heading)
   for index=1,segs do check(index) end
   return bestSeg,bestT,bestDistance
 end
-local function fitResumeApproach(nodes,heading)
+local function fitResumeApproach(nodes,heading,boundsL,boundsR)
   local count=#nodes
   if count<2 or not heading then return false,"insufficient_nodes" end
   local rawHX,rawHZ=tonumber(heading.x) or 0,tonumber(heading.z) or 0
@@ -717,6 +717,7 @@ local function fitResumeApproach(nodes,heading)
         local valid=true
         local previousX,previousZ=first.x,first.z
         local previousDX,previousDZ=nil,nil
+        local previousLength=nil
         local maxDeviation=0.0
         for i=anchorIndex+1,count do
           local u=clamp(cumulative[i]/math.max(arc,1e-6),0,1)
@@ -737,11 +738,21 @@ local function fitResumeApproach(nodes,heading)
             local dot=previousDX*dx+previousDZ*dz
             local lengths=math.sqrt((previousDX*previousDX+previousDZ*previousDZ)*
               (dx*dx+dz*dz))
-            if lengths>1e-6 and dot/lengths< -0.15 then valid=false break end
+            if lengths>1e-6 then
+              if dot/lengths< -0.15 then valid=false break end
+              local turn=math.abs(math.atan2(previousDX*dz-previousDZ*dx,dot))
+              local averageLength=(previousLength+segmentLength)*0.5
+              local curvature=turn/math.max(averageLength,1e-4)
+              local edgeOffset=math.max(
+                math.abs(safeNumber(boundsL and boundsL[i],-3.5)),
+                math.abs(safeNumber(boundsR and boundsR[i],3.5)))
+              if curvature*edgeOffset>=0.85 then valid=false break end
+            end
           end
           candidate[i]=vec3(x,original.y,z)
           previousX,previousZ=x,z
           previousDX,previousDZ=dx,dz
+          previousLength=segmentLength
           maxDeviation=math.max(maxDeviation,deviation)
         end
         if valid then
@@ -2911,7 +2922,7 @@ function windowMain(dt)
                 trimmedL[#trimmedL]=projectedL
                 trimmedR[#trimmedR]=projectedR
               end
-              local fitOK,fitInfo=fitResumeApproach(trimmed,recordingCar.look)
+              local fitOK,fitInfo=fitResumeApproach(trimmed,recordingCar.look,trimmedL,trimmedR)
               writeLog("RESUME_APPROACH_FIT ok=%s info=%s",
                 tostring(fitOK),tostring(fitInfo))
               if not fitOK then
