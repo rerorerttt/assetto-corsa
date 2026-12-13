@@ -418,6 +418,7 @@ local function saveLine()
     state.loaded=#state.nodes>=3
     saveLoopPreference()
   end
+  if finalizeBoundarySeam then finalizeBoundarySeam(true) end
   if state.loopRoute then closeLoopGap() else restoreLoopSource() end
   local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
   local wroteFile=false
@@ -426,7 +427,6 @@ local function saveLine()
     if ok and f then wroteFile=pcall(function() f:write(data) f:close() end) end
   end
   if ac.storage then pcall(ac.storage,"RP_LINE_DATA_"..getTrackTag(),data) end
-  if finalizeBoundarySeam then finalizeBoundarySeam(true) end
   saveBounds()
   if wroteFile then
     state.status=string.format("Сохранено: %d точек",#state.nodes)
@@ -1206,6 +1206,7 @@ local function addPoint(pos)
         local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
         local bias=safeNumber(state.resumeBoundaryBias,0.0)
         state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+        if finalizeBoundarySeam then finalizeBoundarySeam(true) end
       end
       state.loopRoute=true
       state.recLine=false
