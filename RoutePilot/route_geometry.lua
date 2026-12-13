@@ -56,7 +56,8 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
       local tx,tz=normalize(tonumber(seam.tx) or 0,tonumber(seam.tz) or 1)
       local before=nodes[math.max(1,transitionEnd-1)]
       local finish=nodes[transitionEnd]
-      local after=nodes[math.min(count,transitionEnd+1)]
+      local after=loopRoute and nodes[(transitionEnd%count)+1]
+        or nodes[math.min(count,transitionEnd+1)]
       local ex,ez=normalize(after.x-before.x,after.z-before.z)
       local endHorizontal=math.sqrt((after.x-before.x)^2+(after.z-before.z)^2)
       local endSlope=(after.y-before.y)/math.max(1e-5,endHorizontal)
