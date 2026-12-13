@@ -1632,6 +1632,14 @@ local function buildOuterCornerArrowGroups(metrics)
     if candidate<1 or candidate>metrics.count then return nil end
     return candidate
   end
+  local function smoothTangent(index)
+    local beforeIndex=sampleIndex(index,-2)
+    local afterIndex=sampleIndex(index,2)
+    if not beforeIndex or not afterIndex then return nil,nil end
+    local before=state.nodes[beforeIndex]
+    local after=state.nodes[afterIndex]
+    return normalize2(after.x-before.x,after.z-before.z)
+  end
 
   -- Build world-space arrow geometry from the complete route exactly once
   -- per route revision. Sampling a moving visibility window made arrows slide.
@@ -1647,27 +1655,19 @@ local function buildOuterCornerArrowGroups(metrics)
     end
 
     if previousIndex and nextIndex then
-      local current=state.nodes[index]
-      local following=state.nodes[nextIndex]
-      local smoothPreviousIndex=sampleIndex(index,-2)
-      local smoothFollowingIndex=sampleIndex(index,2)
-      local smoothPrevious=smoothPreviousIndex and state.nodes[smoothPreviousIndex]
-      local smoothFollowing=smoothFollowingIndex and state.nodes[smoothFollowingIndex]
       local segmentLength=metrics.lengths[index] or 0.0
+      local ax,az=smoothTangent(index)
+      local bx,bz=smoothTangent(nextIndex)
       local turn,curvature,cross=0.0,0.0,0.0
-      if smoothPrevious and smoothFollowing then
-        local ax,az=normalize2(current.x-smoothPrevious.x,current.z-smoothPrevious.z)
-        local bx,bz=normalize2(smoothFollowing.x-current.x,smoothFollowing.z-current.z)
+      if ax and bx then
         cross=ax*bz-az*bx
         turn=math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
-        local sampleLength=math.max(0.1,
-          (flatDist(smoothPrevious,current)+flatDist(current,smoothFollowing))*0.5)
-        curvature=turn/sampleLength
+        curvature=turn/math.max(0.1,segmentLength)
       end
       local sign=cross>=0 and 1 or -1
-      -- Use a 2-node smoothed heading window and meaningful curvature thresholds.
-      -- Tiny waypoint jitter and ordinary sweepers no longer become arrow groups.
-      local isCorner=turn>=0.075 and curvature>=0.0065
+      -- Compare two smoothed route tangents. This detects a real bend from its
+      -- entry while rejecting waypoint jitter and broad, almost-straight arcs.
+      local isCorner=turn>=0.006 and curvature>=0.009
         and segmentLength>0.05
 
       if isCorner then
