@@ -1680,54 +1680,14 @@ local function routeBoundarySamples(route,indices)
   local count=#state.nodes
   if not samples or count<2 then return {} end
 
-  -- Keep only the established surface-height correction from boundary nodes.
-  -- In XZ both edges are true parallel offsets of the exact AI spline, not
-  -- independent splines through already-offset nodes (which can loop).
+  -- Boundaries are point-for-point offsets of the exact AI route samples.
+  -- No independent boundary spline, curvature clamp, or local shape correction:
+  -- changing the AI route changes both edges at the same sample immediately.
+  -- Width alone is interpolated between the two recorded boundary values.
   local leftNodes,rightNodes={},{}
   for i=1,count do
     leftNodes[i]=getBoundaryPoint(i,"left")
     rightNodes[i]=getBoundaryPoint(i,"right")
-  end
-
-  local function signedCurvature(index)
-    if state.loopRoute then
-      local hasDuplicate=flatDist(samples[#samples],samples[1])<1e-5
-      local lastUnique=hasDuplicate and (#samples-1) or #samples
-      local prevIndex,nextIndex,wraps
-      if index<=1 or (hasDuplicate and index>lastUnique) then
-        prevIndex=lastUnique
-        nextIndex=2
-        wraps=true
-      elseif not hasDuplicate and index>=lastUnique then
-        prevIndex=lastUnique-1
-        nextIndex=1
-        wraps=true
-      else
-        prevIndex=index-1
-        nextIndex=index+1
-      end
-      local a,b=samples[prevIndex],samples[nextIndex]
-      local ds=wraps and ((route.total-a.s)+b.s) or (b.s-a.s)
-      if ds<1e-4 then return 0 end
-      local ax,az=normalize2(a.tx,a.tz)
-      local bx,bz=normalize2(b.tx,b.tz)
-      local cross=ax*bz-az*bx
-      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
-      local angle=math.acos(dot)
-      if cross<0 then angle=-angle end
-      return angle/ds
-    end
-    if index<=1 or index>=#samples then return 0 end
-    local a,b=samples[index-1],samples[index+1]
-    local ds=b.s-a.s
-    if ds<1e-4 then return 0 end
-    local ax,az=normalize2(a.tx,a.tz)
-    local bx,bz=normalize2(b.tx,b.tz)
-    local cross=ax*bz-az*bx
-    local dot=clamp(ax*bx+az*bz,-1.0,1.0)
-    local angle=math.acos(dot)
-    if cross<0 then angle=-angle end
-    return angle/ds
   end
 
   local result={}
@@ -1741,12 +1701,6 @@ local function routeBoundarySamples(route,indices)
     local left1,right1=boundsAt(nextIndex)
     local leftOffset=lerp(left0,left1,t)
     local rightOffset=lerp(right0,right1,t)
-
-    -- An offset curve develops a cusp when its signed offset reaches the
-    -- local radius of curvature. Clamp only the inner edge before that point.
-    local curvature=signedCurvature(sampleIndex)
-    if curvature*leftOffset>0.88 then leftOffset=0.88/curvature end
-    if curvature*rightOffset>0.88 then rightOffset=0.88/curvature end
 
     local tx,tz=normalize2(sample.tx,sample.tz)
     local leftX=sample.x-tz*leftOffset
