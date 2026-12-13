@@ -2108,10 +2108,22 @@ render.on('main.track.transparent', function()
         end
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
-          for arrowIndex=1,#group.markers do
-            local marker=group.markers[arrowIndex]
-            if cameraOnInnerTurnSide(marker,cameraPosition) then
-              drawVerticalChevron(marker,color)
+          -- Decide visibility once for the complete run. Per-arrow culling can
+          -- leave a few isolated chevrons when the camera is near the turn edge.
+          local representative=nil
+          local nearestDistance=math.huge
+          for _,marker in ipairs(group.markers) do
+            local dx=cameraPosition.x-marker.point.x
+            local dz=cameraPosition.z-marker.point.z
+            local distance=dx*dx+dz*dz
+            if distance<nearestDistance then
+              nearestDistance=distance
+              representative=marker
+            end
+          end
+          if representative and cameraOnInnerTurnSide(representative,cameraPosition) then
+            for arrowIndex=1,#group.markers do
+              drawVerticalChevron(group.markers[arrowIndex],color)
             end
           end
         end
@@ -2204,15 +2216,11 @@ local function drawMapInRect(q0,q1)
     end
     for i=2,n do
       local a,b=points[i-1],points[i]
-      if segVisible(a.x,a.y,b.x,b.y) then
-        ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
-      end
+      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
     end
     if state.loopRoute and n>=3 then
       local a,b=points[n],points[1]
-      if segVisible(a.x,a.y,b.x,b.y) then
-        ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
-      end
+      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
     end
   end
   -- AI line: yellow, thick
@@ -2221,16 +2229,12 @@ local function drawMapInRect(q0,q1)
     for i=2,n do
       local sx=mx+(state.nodes[i].x-cx)*scale
       local sy=my+(state.nodes[i].z-cz)*scale
-      if segVisible(prev.x,prev.y,sx,sy) then
-        ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
-      end
+      ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
       prev=vec2(sx,sy)
     end
     if state.loopRoute then
       local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-      if segVisible(prev.x,prev.y,first.x,first.y) then
-        ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
-      end
+      ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
     end
   end
   -- Drift path preview: decimated for a bounded UI cost, never drawn in
