@@ -724,7 +724,7 @@ local function routeSampleIndices(route,maxSegments)
       index=index+1
     end
   end
-  local count=#state.nodes
+  local count=route.nodeCount or #state.nodes
   local seamIndex=route.seamIndex or 0
   if seamIndex>=2 then
     for segment=math.max(1,seamIndex-1),math.min(count,seamIndex+4) do
@@ -1664,14 +1664,14 @@ end
 
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
-  local count=#state.nodes
+  local count=route and route.nodeCount or #state.nodes
   if not samples or count<2 then return {} end
 
   -- Boundary positions and directions come from the exact AI spline samples.
   -- Closed routes do not inherit resume-seam corrections: those corrections
   -- belong to an open recording transition, not to the loop closure.
   local result={}
-  local segments=segmentCount()
+  local segments=state.loopRoute and count or count-1
   for _,sampleIndex in ipairs(indices) do
     local sample=samples[sampleIndex]
     local seg=clamp(math.floor(sample.seg or 1),1,segments)
