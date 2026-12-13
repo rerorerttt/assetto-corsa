@@ -1564,6 +1564,8 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
+-- Camera-local visibility radius for boundary geometry (metres).
+local OUTER_ARROW_RENDER_RANGE=220.0
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
