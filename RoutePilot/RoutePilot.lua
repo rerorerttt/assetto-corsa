@@ -1203,6 +1203,7 @@ local function addPoint(pos)
         local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
         local bias=safeNumber(state.resumeBoundaryBias,0.0)
         state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+        if updateBoundarySeamCorrection then updateBoundarySeamCorrection(false) end
       end
       state.loopRoute=true
       state.recLine=false
@@ -1221,6 +1222,7 @@ local function addPoint(pos)
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+  if updateBoundarySeamCorrection then updateBoundarySeamCorrection(false) end
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
@@ -1522,7 +1524,7 @@ local function getCenterLinePoint(index)
   return trackSurfacePoint("center",index,node.x,node.y+0.05,node.z)
 end
 
-local function getBoundaryPoint(index,side)
+local function getBoundaryPlanarPoint(index,side)
   local count=#state.nodes
   local i=boundaryNodeIndex(index,count)
   local previous=state.nodes[boundaryNodeIndex(i-1,count)]
@@ -1534,17 +1536,20 @@ local function getBoundaryPoint(index,side)
   end
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
-  local x,z=current.x-tz*offset,current.z+tx*offset
-  local point=trackSurfacePoint(side,i,x,current.y+0.05,z)
-  -- A resumed route can change the tangent at its first new node. Apply a
-  -- precomputed, four-node edge correction so seam rendering stays O(1).
+  local point=vec3(current.x-tz*offset,current.y,current.z+tx*offset)
+  -- Shared corrected world-space geometry for both the map and 3D renderer.
   local corrections=side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets
   local correction=corrections and corrections[i]
   if correction then
     point.x=point.x+correction.x
     point.z=point.z+correction.z
   end
-  return point
+  return point,i
+end
+
+local function getBoundaryPoint(index,side)
+  local point,i=getBoundaryPlanarPoint(index,side)
+  return trackSurfacePoint(side,i,point.x,point.y+0.05,point.z)
 end
 
 local function catmullRomPoint(p0,p1,p2,p3,t)
@@ -1556,6 +1561,39 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.x,p1.x,p2.x,p3.x),
     axis(p0.y,p1.y,p2.y,p3.y),
     axis(p0.z,p1.z,p2.z,p3.z))
+end
+
+-- Apply the seam correction only after the first resumed sample establishes
+-- the new forward tangent. A symmetric smoothstep envelope blends both sides
+-- of the join, avoiding the one-sided kink from the previous four-node fade.
+updateBoundarySeamCorrection=function(force)
+  local pending=state.boundarySeamPending
+  if not pending or not state.nodes[pending.index] then return false end
+  if not force and #state.nodes<=pending.index then return false end
+  local index=pending.index
+  local baseLeft=getBoundaryPoint(index,"left")
+  local baseRight=getBoundaryPoint(index,"right")
+  local leftCorrection=vec3(pending.left.x-baseLeft.x,0.0,pending.left.z-baseLeft.z)
+  local rightCorrection=vec3(pending.right.x-baseRight.x,0.0,pending.right.z-baseRight.z)
+  for offset=-4,4 do
+    local nodeIndex=index+offset
+    if nodeIndex>=1 then
+      local t=math.abs(offset)/4.0
+      local fade=1.0-smoothWidthBlend(t,0.5,0.5)
+      if fade>0.0 then
+        local left=state.boundarySeamOffsets[nodeIndex] or {x=0.0,z=0.0}
+        left.x=left.x+leftCorrection.x*fade
+        left.z=left.z+leftCorrection.z*fade
+        state.boundarySeamOffsets[nodeIndex]=left
+        local right=state.boundarySeamRightOffsets[nodeIndex] or {x=0.0,z=0.0}
+        right.x=right.x+rightCorrection.x*fade
+        right.z=right.z+rightCorrection.z*fade
+        state.boundarySeamRightOffsets[nodeIndex]=right
+      end
+    end
+  end
+  state.boundarySeamPending=nil
+  return true
 end
 
 local function boundaryTurnAngle(a,b,c)
