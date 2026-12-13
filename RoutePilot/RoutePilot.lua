@@ -1623,7 +1623,9 @@ local function buildOuterCornerArrowGroups(metrics)
 
   local function finishGroup()
     -- A valid corner needs a visible run, never an isolated stray arrow.
-    if active and #active.markers>=3 then groups[#groups+1]=active end
+    if active and #active.markers>=3 and (active.totalTurn or 0.0)>=0.12 then
+      groups[#groups+1]=active
+    end
     active=nil
   end
   local function sampleIndex(index,offset)
@@ -1686,12 +1688,14 @@ local function buildOuterCornerArrowGroups(metrics)
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
             peakCurvature=curvature,
+            totalTurn=turn,
             peakIndex=index,
             key=string.format("%d:%d",index,sign),
           }
         end
         active.lastIndex=nextIndex
         active.gapDistance=0.0
+        active.totalTurn=(active.totalTurn or 0.0)+turn
         active.endDistance=segmentStartDistance+segmentLength
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
