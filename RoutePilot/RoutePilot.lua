@@ -2257,13 +2257,16 @@ render.on('main.track.transparent', function()
         local centerA=trackSurfacePoint("center",i,a.x,a.y+0.05,a.z)
         local centerB=trackSurfacePoint("center",nextSample,b.x,b.y+0.05,b.z)
         render.debugLine(centerA,centerB,YELLOW)
-        if not state.showBounds and
-            (flatDist(cameraPosition,a)<OUTER_ARROW_RENDER_RANGE or
-             flatDist(cameraPosition,b)<OUTER_ARROW_RENDER_RANGE) then
-          local leftA=routeBoundaryPoint(a,"left",i,true)
-          local leftB=routeBoundaryPoint(b,"left",nextSample,true)
-          local rightA=routeBoundaryPoint(a,"right",i,true)
-          local rightB=routeBoundaryPoint(b,"right",nextSample,true)
+      end
+    end
+    if not state.showBounds and (isRec or state.showWorldLines) then
+      for _,sampleIndex in ipairs(visibleSampleIndices) do
+        local a,b=samples[sampleIndex],samples[sampleIndex+1]
+        if a and b then
+          local leftA=routeBoundaryPoint(a,"left",sampleIndex,true)
+          local leftB=routeBoundaryPoint(b,"left",sampleIndex+1,true)
+          local rightA=routeBoundaryPoint(a,"right",sampleIndex,true)
+          local rightB=routeBoundaryPoint(b,"right",sampleIndex+1,true)
           render.debugLine(leftA,leftB,RED)
           render.debugLine(rightA,rightB,RED)
         end
