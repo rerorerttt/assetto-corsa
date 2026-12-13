@@ -1564,14 +1564,14 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
-local OUTER_ARROW_WARNING_LEAD=32.0
+local OUTER_ARROW_WARNING_LEAD=40.0
 local OUTER_ARROW_EXIT_TAIL=12.0
 local OUTER_ARROW_FADE_DISTANCE=24.0
-local OUTER_ARROW_VISIBLE_MARKERS=24
+local OUTER_ARROW_VISIBLE_MARKERS=18
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=2
-local OUTER_ARROW_LOOKAHEAD_BASE=105.0
-local OUTER_ARROW_LOOKAHEAD_SPEED=1.0
-local OUTER_ARROW_LOOKAHEAD_MAX=170.0
+local OUTER_ARROW_LOOKAHEAD_BASE=70.0
+local OUTER_ARROW_LOOKAHEAD_SPEED=0.75
+local OUTER_ARROW_LOOKAHEAD_MAX=120.0
 -- Camera-local visibility radius for boundary geometry (metres).
 local OUTER_ARROW_RENDER_RANGE=65.0
 
@@ -2107,7 +2107,7 @@ render.on('main.track.transparent', function()
         end
       end
     end
-    if state.showBounds and not isRec then
+    if state.showBounds then
       local arrowHeading=player.look
       local velocity=player.velocity
       if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
@@ -2124,7 +2124,7 @@ render.on('main.track.transparent', function()
 
       local arrowMetrics=getArrowRouteMetrics()
       local outerCornerGroups={}
-      if arrowMetrics.segmentTotal>0 then
+      if not isRec and arrowMetrics.segmentTotal>0 then
         -- Static corner geometry is built once for a finished route. During
         -- active recording it is deliberately not rebuilt every graphics frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
@@ -2147,16 +2147,26 @@ render.on('main.track.transparent', function()
           arrowMetrics,arrowLookahead)
       end
       local function drawBoundaryPass(color,baseAlpha)
-        for visibleIndex=1,#visibleBoundaryIndices do
+        table.sort(visibleBoundaryIndices)
+        local visibleIndex=1
+        while visibleIndex<=#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
           local boundaryNext=boundaryIndex<n and boundaryIndex+1
             or (state.loopRoute and 1 or nil)
+          local boundaryNode=state.nodes[boundaryIndex]
+          local cameraDistance=flatDist(cameraPosition,boundaryNode)
+          local nextVisible=visibleBoundaryIndices[visibleIndex+1]
+          -- Far geometry uses a single longer strip over two recorded spans.
+          -- Near geometry retains every node for smooth corner fidelity.
+          if cameraDistance>=28.0 and nextVisible==boundaryIndex+2 then
+            boundaryNext=nextVisible
+            visibleIndex=visibleIndex+1
+          end
           if boundaryNext then
-            local boundaryNode=state.nodes[boundaryIndex]
-            local cameraDistance=flatDist(cameraPosition,boundaryNode)
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36,cameraDistance)
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
+          visibleIndex=visibleIndex+1
         end
         -- The arrows are built on the outer edge and remain visible as a
         -- complete group; camera position must not hide them mid-corner.
@@ -2181,7 +2191,7 @@ render.on('main.track.transparent', function()
       local boundaryColor=rgbm(state.boundsColor.r,state.boundsColor.g,
         state.boundsColor.b,math.max(0.18,effectiveGlow))
       render.setBlendMode(render.BlendMode.BlendAdd)
-      drawBoundaryPass(boundaryColor,effectiveGlow)
+      drawBoundaryPass(boundaryColor,math.max(0.18,effectiveGlow))
       render.setBlendMode(render.BlendMode.AlphaBlend)
     end
     render.setDepthMode(render.DepthMode.Normal)
