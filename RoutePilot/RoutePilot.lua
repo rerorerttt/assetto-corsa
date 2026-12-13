@@ -2706,6 +2706,15 @@ function windowMain(dt)
               local baseLeft=getBoundaryPoint(seamIndex,"left")
               local baseRight=getBoundaryPoint(seamIndex,"right")
               state.boundarySeamOffsets=state.boundarySeamOffsets or {}
+              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
+              -- The old route suffix was discarded; remove its cached seam
+              -- corrections while retaining every correction on the kept prefix.
+              for index in pairs(state.boundarySeamOffsets) do
+                if index>seamIndex then state.boundarySeamOffsets[index]=nil end
+              end
+              for index in pairs(state.boundarySeamRightOffsets) do
+                if index>seamIndex then state.boundarySeamRightOffsets[index]=nil end
+              end
               local leftCorrection=vec3(seamLeft.x-baseLeft.x,0.0,seamLeft.z-baseLeft.z)
               local rightCorrection=vec3(seamRight.x-baseRight.x,0.0,seamRight.z-baseRight.z)
               for offsetIndex=0,3 do
