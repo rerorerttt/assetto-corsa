@@ -708,7 +708,7 @@ local function routeBoundaryPoint(sample,side,index,projectToSurface)
   local x=sample.x-sample.tz*offset
   local z=sample.z+sample.tx*offset
   if projectToSurface then
-    return trackSurfacePoint(side,index,x,sample.y+0.05,z)
+    return trackSurfacePoint("spline_"..side,index,x,sample.y+0.05,z)
   end
   return {x=x,y=sample.y,z=z}
 end
@@ -2169,8 +2169,11 @@ render.on('main.track.transparent', function()
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     local sampleStride=math.max(1,math.ceil((#samples-1)/12000))
     local visibleSampleIndices={}
+    local visibleSampleSet={}
     local focusSeg,focusT=findNearestSeg(player.position,state.arrowFocusSegment or 1)
-    local focusS=Geometry.distanceAt(route,focusSeg,focusT) or 0.0
+    local focusMetrics=getArrowRouteMetrics()
+    local focusS=(focusMetrics.cumulative[focusSeg] or 0.0)+
+      (focusMetrics.lengths[focusSeg] or 0.0)*clamp(focusT or 0.0,0.0,1.0)
     local function lowerSampleBound(value)
       local lo,hi=1,#samples
       while lo<hi do
@@ -2184,7 +2187,10 @@ render.on('main.track.transparent', function()
       local first=lowerSampleBound(math.max(0,low))
       local last=lowerSampleBound(math.min(route.total,high))
       for sampleIndex=math.max(1,first-1),math.min(#samples-1,last+1) do
-        visibleSampleIndices[#visibleSampleIndices+1]=sampleIndex
+        if not visibleSampleSet[sampleIndex] then
+          visibleSampleSet[sampleIndex]=true
+          visibleSampleIndices[#visibleSampleIndices+1]=sampleIndex
+        end
       end
     end
     local range=OUTER_ARROW_RENDER_RANGE
@@ -2203,12 +2209,6 @@ render.on('main.track.transparent', function()
       addVisibleRange(math.max(0,focusS-range),math.min(route.total,focusS+range))
     end
     table.sort(visibleSampleIndices)
-    local previousVisible=nil
-    for _,sampleIndex in ipairs(visibleSampleIndices) do
-      if sampleIndex~=previousVisible then
-        previousVisible=sampleIndex
-      end
-    end
     if isRec or state.showWorldLines then
       for i=1,#samples-1,sampleStride do
         local nextSample=math.min(i+sampleStride,#samples)
