@@ -679,8 +679,9 @@ end
 local function fitResumeApproach(nodes,heading)
   local count=#nodes
   if count<2 or not heading then return false,"insufficient_nodes" end
-  local hx,hz=normalize2(heading.x or 0,heading.z or 0)
-  if math.abs(hx)+math.abs(hz)<0.1 then return false,"invalid_heading" end
+  local rawHX,rawHZ=tonumber(heading.x) or 0,tonumber(heading.z) or 0
+  if rawHX*rawHX+rawHZ*rawHZ<1e-6 then return false,"invalid_heading" end
+  local hx,hz=normalize2(rawHX,rawHZ)
   if count<5 then
     local dx,dz=normalize2(nodes[count].x-nodes[count-1].x,
       nodes[count].z-nodes[count-1].z)
