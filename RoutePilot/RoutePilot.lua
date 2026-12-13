@@ -263,6 +263,18 @@ local function saveBounds()
     parts[#parts+1]=string.format("%.2f %.2f",
       safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5))
   end
+  -- Sparse seam records extend the existing bounds file without invalidating
+  -- legacy files that contain only numeric left/right offsets.
+  local function appendSeamRecords(tag,offsets)
+    for index,correction in pairs(offsets or {}) do
+      if type(index)=="number" and index>=1 and index<=n+4 and type(correction)=="table" then
+        local x,z=tonumber(correction.x),tonumber(correction.z)
+        if x and z then parts[#parts+1]=string.format("@%s %d %.4f %.4f",tag,index,x,z) end
+      end
+    end
+  end
+  appendSeamRecords("L",state.boundarySeamOffsets)
+  appendSeamRecords("R",state.boundarySeamRightOffsets)
   if io and io.open then
     local ok,f=pcall(io.open,getBoundsFilePath(),"w")
     if ok and f then
@@ -281,14 +293,23 @@ local function loadBounds()
         local c=f:read("*all"); f:close(); return c
       end)
       if success and type(raw)=="string" and raw~="" then
-        local L,R={},{}
+        local L,R,seamL,seamR={},{},{},{}
         for line in string.gmatch(raw,"[^\r\n]+") do
-          local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-          L[#L+1]=tonumber(ls) or -1.5
-          R[#R+1]=tonumber(rs) or 1.5
+          local side,index,x,z=string.match(line,"^%s*@([LR])%s+(%d+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+          if side then
+            local target=side=="L" and seamL or seamR
+            target[tonumber(index)]={x=tonumber(x) or 0.0,z=tonumber(z) or 0.0}
+          else
+            local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+            if ls and rs then
+              L[#L+1]=tonumber(ls) or -1.5
+              R[#R+1]=tonumber(rs) or 1.5
+            end
+          end
         end
         if #L==n then
           state.boundsL,state.boundsR=L,R
+          state.boundarySeamOffsets,state.boundarySeamRightOffsets=seamL,seamR
           invalidateArrowCornerCache()
           writeLog("BOUNDS_LOADED points=%d",n)
           return true
@@ -297,6 +318,7 @@ local function loadBounds()
     end
   end
   state.boundsL,state.boundsR={},{}
+  state.boundarySeamOffsets,state.boundarySeamRightOffsets={},{}
   invalidateArrowCornerCache()
   local half=WIDTH_PRESETS[state.widthPreset]/2
   for i=1,n do state.boundsL[i]=-half state.boundsR[i]=half end
@@ -382,6 +404,7 @@ local function restoreLoopSource()
   return true
 end
 local finishBoundsRecording
+local updateBoundarySeamCorrection
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
@@ -400,6 +423,7 @@ local function saveLine()
     if ok and f then wroteFile=pcall(function() f:write(data) f:close() end) end
   end
   if ac.storage then pcall(ac.storage,"RP_LINE_DATA_"..getTrackTag(),data) end
+  if updateBoundarySeamCorrection then updateBoundarySeamCorrection(true) end
   saveBounds()
   if wroteFile then
     state.status=string.format("Сохранено: %d точек",#state.nodes)
