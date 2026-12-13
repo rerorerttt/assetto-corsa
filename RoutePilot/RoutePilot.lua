@@ -391,9 +391,19 @@ local function closeLoopGap()
   local prev,nextNode=nodes[count-1],nodes[2]
   local dx,dz=first.x-last.x,first.z-last.z
   local gap=math.sqrt(dx*dx+dz*dz)
-  state.loopClosureOriginalCount=count
   if gap<0.08 then
-    nodes[count]=vec3(first.x,first.y,first.z)
+    -- A duplicated endpoint creates a zero-length Catmull-Rom loop segment:
+    -- its endpoints coincide while its periodic tangents do not vanish.
+    -- Drop the duplicate node so the final real node connects directly to node 1.
+    if count>3 then
+      nodes[count]=nil
+      state.boundsL[count]=nil
+      state.boundsR[count]=nil
+      state.loopClosureOriginalCount=count-1
+    else
+      state.loopClosureOriginalCount=count
+      nodes[count]=vec3(first.x,first.y,first.z)
+    end
     state.routeGeometry=nil
     state.routeMetricCount=nil
     state.routeMetricSeam=state.routeSeam
@@ -401,6 +411,7 @@ local function closeLoopGap()
     state.arrowRouteMetrics=nil; state.arrowProgress=nil
     return true
   end
+  state.loopClosureOriginalCount=count
   local cx,cz=dx/gap,dz/gap
   local function direction(ax,az)
     local length=math.sqrt(ax*ax+az*az)
@@ -1676,14 +1687,24 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
+local function preventBoundaryOffsetFold(offset,curvature)
+  -- A parallel offset curve folds when curvature * lateralOffset reaches 1.
+  -- Keep a margin before that singularity; only the inside edge of a tight
+  -- corner is narrowed, while the centerline and the outside edge stay intact.
+  if math.abs(curvature)<1e-5 then return offset end
+  local fold=curvature*offset
+  if fold>0.82 then return 0.82/curvature end
+  return offset
+end
+
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
   local count=#state.nodes
   if not samples or count<2 then return {} end
 
-  -- The edge normal must use the exact tangent stored on the AI spline
-  -- sample. Geometry.build() uses this tangent for the resumed Catmull-Rom
-  -- and Hermite transition, so the two edges inherit the identical join.
+  -- Boundary positions and directions come from the exact AI spline samples.
+  -- Closed routes do not inherit resume-seam corrections: those corrections
+  -- belong to an open recording transition, not to the loop closure.
   local result={}
   local segments=segmentCount()
   for _,sampleIndex in ipairs(indices) do
@@ -1697,28 +1718,35 @@ local function routeBoundarySamples(route,indices,projectSurface)
     local rightOffset=lerp(right0,right1,t)
 
     local tx,tz=normalize2(sample.tx or 0,sample.tz or 1)
-    local leftX=sample.x-tz*leftOffset
-    local leftZ=sample.z+tx*leftOffset
-    local rightX=sample.x-tz*rightOffset
-    local rightZ=sample.z+tx*rightOffset
-
-    -- Resume-seam corrections are part of the recorded boundary geometry.
-    -- Interpolate them over the same AI segment instead of dropping them
-    -- when rendering the sampled route.
-    local leftCorrections=state.boundarySeamOffsets
-    local rightCorrections=state.boundarySeamRightOffsets
+    local curvature=safeNumber(sample.k,0)
+    local leftCorrections=not state.loopRoute and state.boundarySeamOffsets or nil
+    local rightCorrections=not state.loopRoute and state.boundarySeamRightOffsets or nil
     local leftCorrection0=leftCorrections and leftCorrections[seg]
     local leftCorrection1=leftCorrections and leftCorrections[nextIndex]
     local rightCorrection0=rightCorrections and rightCorrections[seg]
     local rightCorrection1=rightCorrections and rightCorrections[nextIndex]
-    leftX=leftX+lerp(leftCorrection0 and leftCorrection0.x or 0,
+    local leftCorrectionX=lerp(leftCorrection0 and leftCorrection0.x or 0,
       leftCorrection1 and leftCorrection1.x or 0,t)
-    leftZ=leftZ+lerp(leftCorrection0 and leftCorrection0.z or 0,
+    local leftCorrectionZ=lerp(leftCorrection0 and leftCorrection0.z or 0,
       leftCorrection1 and leftCorrection1.z or 0,t)
-    rightX=rightX+lerp(rightCorrection0 and rightCorrection0.x or 0,
+    local rightCorrectionX=lerp(rightCorrection0 and rightCorrection0.x or 0,
       rightCorrection1 and rightCorrection1.x or 0,t)
-    rightZ=rightZ+lerp(rightCorrection0 and rightCorrection0.z or 0,
+    local rightCorrectionZ=lerp(rightCorrection0 and rightCorrection0.z or 0,
       rightCorrection1 and rightCorrection1.z or 0,t)
+
+    -- Preserve tangential seam correction, but constrain the normal component
+    -- so the inner parallel edge cannot curl back through itself.
+    local leftTangentCorrection=tx*leftCorrectionX+tz*leftCorrectionZ
+    local leftNormalCorrection=-tz*leftCorrectionX+tx*leftCorrectionZ
+    local rightTangentCorrection=tx*rightCorrectionX+tz*rightCorrectionZ
+    local rightNormalCorrection=-tz*rightCorrectionX+tx*rightCorrectionZ
+    leftOffset=preventBoundaryOffsetFold(leftOffset+leftNormalCorrection,curvature)
+    rightOffset=preventBoundaryOffsetFold(rightOffset+rightNormalCorrection,curvature)
+
+    local leftX=sample.x-tz*leftOffset+tx*leftTangentCorrection
+    local leftZ=sample.z+tx*leftOffset+tz*leftTangentCorrection
+    local rightX=sample.x-tz*rightOffset+tx*rightTangentCorrection
+    local rightZ=sample.z+tx*rightOffset+tz*rightTangentCorrection
 
     local edgeY=sample.y+0.05
     if projectSurface then
@@ -2285,8 +2313,8 @@ render.on('main.track.transparent', function()
           arrowMetrics)
       end
       local visibleBoundaryIndices={}
-      local boundarySegment=select(1,findNearestSeg(
-        player.position,state.arrowFocusSegment or 1))
+      local boundarySegment,boundaryT=findNearestSeg(
+        player.position,state.arrowFocusSegment or 1)
       local function addVisibleBoundary(index)
         if index>=1 and index<=n then
           visibleBoundaryIndices[index]=true
@@ -2332,6 +2360,29 @@ render.on('main.track.transparent', function()
             end
           end
         end
+
+        -- Visual-only live continuation: both edges follow the car body
+        -- direction for 10 m, refreshed by this render callback every frame.
+        -- It does not modify route samples, progress, recording or AI control.
+        local previewLeft,previewRight=boundsAt(boundarySegment)
+        local previewNext=boundarySegment<n and boundarySegment+1
+          or (state.loopRoute and 1 or n)
+        local nextLeft,nextRight=boundsAt(previewNext)
+        previewLeft=lerp(previewLeft,nextLeft,boundaryT or 0)
+        previewRight=lerp(previewRight,nextRight,boundaryT or 0)
+        local bodyX,bodyZ=normalize2(player.look.x,player.look.z)
+        local previewY=player.position.y+0.15
+        local function previewPoint(offset,distance)
+          return vec3(
+            player.position.x-bodyZ*offset+bodyX*distance,
+            previewY,
+            player.position.z+bodyX*offset+bodyZ*distance)
+        end
+        drawThickBoundaryLine(previewPoint(previewLeft,1.5),
+          previewPoint(previewLeft,10.0),color,0.36)
+        drawThickBoundaryLine(previewPoint(previewRight,1.5),
+          previewPoint(previewRight,10.0),color,0.36)
+
         -- The arrows are built on the outer edge and remain visible as a
         -- complete group; camera position must not hide them mid-corner.
         for groupIndex=1,#outerCornerGroups do
