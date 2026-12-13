@@ -1706,7 +1706,7 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,camera
   end
 end
 
-local function routeBoundarySamples(route,indices)
+local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
   local count=#state.nodes
   if not samples or count<2 then return {} end
@@ -1750,11 +1750,17 @@ local function routeBoundarySamples(route,indices)
     rightZ=rightZ+lerp(rightCorrection0 and rightCorrection0.z or 0,
       rightCorrection1 and rightCorrection1.z or 0,t)
 
-    local leftPoint=trackSurfacePoint(
-      "route-left",sampleIndex,leftX,sample.y+0.05,leftZ)
-    local rightPoint=trackSurfacePoint(
-      "route-right",sampleIndex,rightX,sample.y+0.05,rightZ)
-    result[sampleIndex]={left=leftPoint,right=rightPoint}
+    local edgeY=sample.y+0.05
+    if projectSurface then
+      -- Reuse the exact centerline surface projection and cache entry; do not
+      -- raycast each edge independently or add extra render-time workload.
+      edgeY=trackSurfacePoint(
+        "center",sampleIndex,sample.x,sample.y+0.05,sample.z).y
+    end
+    result[sampleIndex]={
+      left=vec3(leftX,edgeY,leftZ),
+      right=vec3(rightX,edgeY,rightZ)
+    }
   end
   return result
 end
@@ -2252,7 +2258,7 @@ render.on('main.track.transparent', function()
     -- The complete centerline is connected; only its draw density is bounded.
     local centerSampleIndices=routeSampleIndices(route,12000)
     -- Boundary edges share the AI spline's exact sampled segment/t values.
-    local boundarySamples=routeBoundarySamples(route,centerSampleIndices)
+    local boundarySamples=routeBoundarySamples(route,centerSampleIndices,true)
     if isRec or state.showWorldLines then
       for sampleIndex=1,#centerSampleIndices-1 do
         local i=centerSampleIndices[sampleIndex]
