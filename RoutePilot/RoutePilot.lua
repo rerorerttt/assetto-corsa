@@ -1621,6 +1621,7 @@ local function buildOuterCornerArrowGroups(metrics)
   local previousNext=nil
 
   local MIN_ARROW_COUNT=10
+  local MAX_ARROW_COUNT=30
   local MIN_CORNER_ANGLE=24.0*math.pi/180.0
   local MIN_CORNER_CURVATURE=0.0040
   local MIN_CORNER_LENGTH=MIN_ARROW_COUNT*OUTER_ARROW_SPACING+0.05
@@ -1649,6 +1650,15 @@ local function buildOuterCornerArrowGroups(metrics)
         and averageCurvature>=MIN_CORNER_CURVATURE
         and #active.markers>=MIN_ARROW_COUNT
       if qualified then
+        -- Preserve the established limit: at most 30 markers per corner,
+        -- always retaining the markers from the detected entrance.
+        if #active.markers>MAX_ARROW_COUNT then
+          local compact={}
+          for markerIndex=1,MAX_ARROW_COUNT do
+            compact[#compact+1]=active.markers[markerIndex]
+          end
+          active.markers=compact
+        end
         groups[#groups+1]=active
       end
     end
@@ -1974,9 +1984,11 @@ end
 local function drawVerticalChevron(marker,color)
   local quads=marker.quads
   if not quads then return end
-  -- Render only the inner/front stroke of the chevron.
+  -- Keep both strokes of the V-shaped chevron; disable back-face drawing.
   render.quad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],
-    color,nil,true)
+    color,nil,false)
+  render.quad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],
+    color,nil,false)
 end
 
 -- 3D WORLD LINES.
