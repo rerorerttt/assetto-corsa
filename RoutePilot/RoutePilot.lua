@@ -2351,17 +2351,43 @@ local function computeMapBounds()
   local route=getRouteGeometry()
   local samples=route and route.samples
   if not samples then return nil end
-  local indices=routeSampleIndices(route,4000)
-  local function include(sample,index)
-    for _,side in ipairs({"left","right"}) do
-      local point=routeBoundaryPoint(sample,side,index,false)
-      if point.x<minX then minX=point.x end
-      if point.x>maxX then maxX=point.x end
-      if point.z<minZ then minZ=point.z end
-      if point.z>maxZ then maxZ=point.z end
+  local function include(x,z)
+    if x<minX then minX=x end
+    if x>maxX then maxX=x end
+    if z<minZ then minZ=z end
+    if z>maxZ then maxZ=z end
+  end
+  -- Keep the AI centerline framing, but derive the two edges from the
+  -- established boundary-node spline rather than offsetting the AI spline.
+  for _,index in ipairs(routeSampleIndices(route,4000)) do
+    local sample=samples[index]
+    include(sample.x,sample.z)
+  end
+  for seg=1,segmentCount() do
+    local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or nil)
+    if nextIndex then
+      local p0=getBoundaryPoint(seg-1,"left")
+      local p1=getBoundaryPoint(seg,"left")
+      local p2=getBoundaryPoint(nextIndex,"left")
+      local p3=getBoundaryPoint(nextIndex+1,"left")
+      local q0=getBoundaryPoint(seg-1,"right")
+      local q1=getBoundaryPoint(seg,"right")
+      local q2=getBoundaryPoint(nextIndex,"right")
+      local q3=getBoundaryPoint(nextIndex+1,"right")
+      local angle=math.max(boundaryTurnAngle(p0,p1,p2),boundaryTurnAngle(p1,p2,p3),
+        boundaryTurnAngle(q0,q1,q2),boundaryTurnAngle(q1,q2,q3))
+      local steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+      for step=0,steps do
+        local t=step/steps
+        local left=catmullRomPoint(p0,p1,p2,p3,t)
+        local right=catmullRomPoint(q0,q1,q2,q3,t)
+        if step==0 then left,right=p1,q1 end
+        if step==steps then left,right=p2,q2 end
+        include(left.x,left.z)
+        include(right.x,right.z)
+      end
     end
   end
-  for _,index in ipairs(indices) do include(samples[index],index) end
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
 end
@@ -2385,20 +2411,34 @@ local function drawMapInRect(q0,q1)
   local samples=route and route.samples
   if not samples or #samples<2 then return end
   local indices=routeSampleIndices(route,4000)
-  for _,side in ipairs({"left","right"}) do
-    local previous=nil
-    for _,sampleIndex in ipairs(indices) do
-      local sample=samples[sampleIndex]
-      local world=routeBoundaryPoint(sample,side,sampleIndex,false)
-      local point=vec2(mx+(world.x-cx)*scale,my+(world.z-cz)*scale)
-      if previous and segVisible(previous.x,previous.y,point.x,point.y) then
-        ui.drawLine(previous,point,rgbm(0.55,0.05,0.05,1),3)
+  -- Draw boundaries with the same Catmull-Rom edge geometry used by the
+  -- 3D boundary renderer. This preserves the established loop connector.
+  for seg=1,segmentCount() do
+    local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or nil)
+    if nextIndex then
+      for _,side in ipairs({"left","right"}) do
+        local p0=getBoundaryPoint(seg-1,side)
+        local p1=getBoundaryPoint(seg,side)
+        local p2=getBoundaryPoint(nextIndex,side)
+        local p3=getBoundaryPoint(nextIndex+1,side)
+        local angle=math.max(boundaryTurnAngle(p0,p1,p2),
+          boundaryTurnAngle(p1,p2,p3))
+        local steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+        local previous=vec2(mx+(p1.x-cx)*scale,my+(p1.z-cz)*scale)
+        for step=1,steps do
+          local t=step/steps
+          local world=catmullRomPoint(p0,p1,p2,p3,t)
+          if step==steps then world=p2 end
+          local point=vec2(mx+(world.x-cx)*scale,my+(world.z-cz)*scale)
+          if segVisible(previous.x,previous.y,point.x,point.y) then
+            ui.drawLine(previous,point,rgbm(0.55,0.05,0.05,1),3)
+          end
+          previous=point
+        end
       end
-      previous=point
     end
   end
-  -- The yellow AI line and both boundaries use the exact same spline samples
-  -- as Driver.project(), including resumed and closing transitions.
+  -- The yellow AI line uses the exact sampled spline that Driver.project() follows.
   do
     local previous=nil
     for _,sampleIndex in ipairs(indices) do
