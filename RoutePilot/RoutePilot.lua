@@ -392,6 +392,7 @@ local function saveLine()
     state.recLine=false
     state.loopRoute=false
     state.loopClosureOriginalCount=nil
+    state.loaded=#state.nodes>=3
     saveLoopPreference()
   end
   if state.loopRoute then closeLoopGap() else restoreLoopSource() end
