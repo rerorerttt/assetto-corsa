@@ -1563,9 +1563,7 @@ local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
-local OUTER_ARROW_GROUP_GAP=8.0
-local OUTER_ARROW_RENDER_RANGE=300.0
-local OUTER_ARROW_MIN_VISIBLE_DISTANCE=220.0
+local OUTER_ARROW_GROUP_GAP=15.0
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -1621,25 +1619,8 @@ local function buildOuterCornerArrowGroups(metrics)
   local previousNext=nil
 
   local function finishGroup()
-    -- A valid corner needs a visible run, never an isolated stray arrow.
-    if active and #active.markers>=3 and (active.totalTurn or 0.0)>=0.12 then
-      groups[#groups+1]=active
-    end
+    if active and #active.markers>0 then groups[#groups+1]=active end
     active=nil
-  end
-  local function sampleIndex(index,offset)
-    local candidate=index+offset
-    if metrics.loop then return ((candidate-1)%metrics.count)+1 end
-    if candidate<1 or candidate>metrics.count then return nil end
-    return candidate
-  end
-  local function smoothTangent(index)
-    local beforeIndex=sampleIndex(index,-2)
-    local afterIndex=sampleIndex(index,2)
-    if not beforeIndex or not afterIndex then return nil,nil end
-    local before=state.nodes[beforeIndex]
-    local after=state.nodes[afterIndex]
-    return normalize2(after.x-before.x,after.z-before.z)
   end
 
   -- Build world-space arrow geometry from the complete route exactly once
@@ -1656,19 +1637,20 @@ local function buildOuterCornerArrowGroups(metrics)
     end
 
     if previousIndex and nextIndex then
+      local previous=state.nodes[previousIndex]
+      local current=state.nodes[index]
+      local following=state.nodes[nextIndex]
+      local ax,az=normalize2(current.x-previous.x,current.z-previous.z)
+      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
+      local cross=ax*bz-az*bx
+      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
+      local turn=math.acos(dot)
       local segmentLength=metrics.lengths[index] or 0.0
-      local ax,az=smoothTangent(index)
-      local bx,bz=smoothTangent(nextIndex)
-      local turn,curvature,cross=0.0,0.0,0.0
-      if ax and bx then
-        cross=ax*bz-az*bx
-        turn=math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
-        curvature=turn/math.max(0.1,segmentLength)
-      end
+      local averageLength=math.max(0.1,
+        (flatDist(previous,current)+segmentLength)*0.5)
+      local curvature=turn/averageLength
       local sign=cross>=0 and 1 or -1
-      -- Compare two smoothed route tangents. This detects a real bend from its
-      -- entry while rejecting waypoint jitter and broad, almost-straight arcs.
-      local isCorner=turn>=0.006 and curvature>=0.009
+      local isCorner=turn>=0.0025 and curvature>=0.0008
         and segmentLength>0.05
 
       if isCorner then
@@ -1687,14 +1669,12 @@ local function buildOuterCornerArrowGroups(metrics)
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
             peakCurvature=curvature,
-            totalTurn=turn,
             peakIndex=index,
             key=string.format("%d:%d",index,sign),
           }
         end
         active.lastIndex=nextIndex
         active.gapDistance=0.0
-        active.totalTurn=(active.totalTurn or 0.0)+turn
         active.endDistance=segmentStartDistance+segmentLength
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
@@ -1719,8 +1699,7 @@ local function buildOuterCornerArrowGroups(metrics)
             local z=lerp(edgeA.z,edgeB.z,t)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=active.sign,
-              routeDistance=segmentStartDistance+(markerDistance/edgeLength)*segmentLength}
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1732,12 +1711,9 @@ local function buildOuterCornerArrowGroups(metrics)
         if nextGapDistance>OUTER_ARROW_GROUP_GAP then
           finishGroup()
         else
-          -- Keep marker spacing continuous across the short straight bridge,
-          -- but do not place arrows on the straight itself.
-          local side=active.sign>0 and "left" or "right"
-          local gapA=getBoundaryPoint(index,side)
-          local gapB=getBoundaryPoint(nextIndex,side)
-          active.distanceUntilMarker=active.distanceUntilMarker-flatDist(gapA,gapB)
+          -- A small straight section belongs to the same corner group.
+          -- Extend its end distance as well, so the arrows are not released
+          -- while the car is still completing that connected turn.
           active.lastIndex=nextIndex
           active.gapDistance=nextGapDistance
           active.endDistance=segmentStartDistance+segmentLength
@@ -1784,58 +1760,6 @@ local function routeGapToCornerGroup(group,progressDistance,metrics)
   return gap,false,endGap
 end
 
-local function splitLongArrowGroups(groups)
-  local split={}
-  for _,group in ipairs(groups) do
-    local markers=group.markers or {}
-    local count=#markers
-    if count>=3 then
-      local ranges={}
-      if count<=10 then
-        ranges={{1,count}}
-      elseif count<=30 then
-        -- Keep each cluster as up to ten consecutive markers at the original
-        -- 1.85 m spacing. Long turns are divided into two or three clusters.
-        local chunkCount=math.ceil(count/10)
-        local baseSize=math.floor(count/chunkCount)
-        local extra=count%chunkCount
-        local first=1
-        for chunk=1,chunkCount do
-          local size=baseSize+(chunk<=extra and 1 or 0)
-          ranges[#ranges+1]={first,first+size-1}
-          first=first+size
-        end
-      else
-        -- A long corner has exactly three compact clusters: entry, middle,
-        -- and exit. Each cluster contains ten adjacent original markers.
-        local middleStart=clamp(math.floor((count-10)*0.5)+1,11,count-19)
-        ranges={{1,10},{middleStart,middleStart+9},{count-9,count}}
-      end
-      for chunk,range in ipairs(ranges) do
-        local subset={}
-        for index=range[1],range[2] do
-          subset[#subset+1]=markers[index]
-        end
-        if #subset>=3 then
-          split[#split+1]={
-            sign=group.sign,turnSign=group.sign,markers=subset,
-            firstIndex=group.firstIndex,lastIndex=group.lastIndex,
-            peakIndex=group.peakIndex,
-            -- All clusters belonging to one corner share the same fixed
-            -- visibility interval. They appear and disappear as one turn,
-            -- never one after another as the car advances along the route.
-            startDistance=group.startDistance,
-            endDistance=group.endDistance,
-            turnKey=tostring(group.key),
-            key=tostring(group.key)..":"..tostring(chunk),
-          }
-        end
-      end
-    end
-  end
-  return split
-end
-
 local function buildArrowGroupDirections(groups)
   -- A group can contain many markers along a curved section. Its mean tangent
   -- describes the direction in which that complete section is travelled.
@@ -1867,6 +1791,7 @@ end
 
 local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   local candidates={}
+  local previous=state.arrowVisibleGroupKeys or {}
   local nextVisible={}
   local focusStart=state.nodes[focusSegment]
   local focusEnd=segEnd(focusSegment)
@@ -1880,22 +1805,27 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   for _,group in ipairs(groups) do
     local gap,isCurrent,endGap=routeGapToCornerGroup(
       group,progressDistance,metrics)
+    local wasVisible=previous[group.key]==true
     local directionDot=(group.routeDirectionX or focusTX)*focusTX
       +(group.routeDirectionZ or focusTZ)*focusTZ
     local isOppositeDirection=
       directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
 
-    -- Show a corner from 200 m before its entry, keep it through the
-    -- complete turn, and retain its tail until the car passes the last
-    -- marker. The previous lower-bound test hid the group at 200 m.
-    local approaching=not isCurrent
-      and gap>=0.0 and gap<=OUTER_ARROW_MIN_VISIBLE_DISTANCE
-    local traversing=isCurrent
-    local justPassed=endGap<0.0 and endGap>=-OUTER_ARROW_PASSED_TAIL
-    if not isOppositeDirection
-        and (approaching or traversing or justPassed) then
+    -- The current/previously entered section is never dropped before its end.
+    -- New sections are admitted only when they travel in the same general
+    -- direction as the currently acquired route segment.
+    if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
       candidates[#candidates+1]={
-        group=group,gap=math.max(0.0,gap),locked=false,
+        group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
+        locked=true,
+      }
+    elseif isCurrent then
+      candidates[#candidates+1]={
+        group=group,gap=0.0,locked=true,
+      }
+    elseif not isOppositeDirection and gap<math.huge then
+      candidates[#candidates+1]={
+        group=group,gap=gap,locked=false,
       }
     end
   end
@@ -1904,25 +1834,12 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  -- A corner owns its fixed clusters. There is deliberately no global
-  -- three-groups-per-frame quota: the three-cluster limit is per corner.
-  -- Since every cluster shares the parent turn's route interval, all clusters
-  -- of that corner become visible together and retain fixed world positions.
+  -- No proximity or overlap test: the only rejected groups are those
+  -- facing against the currently travelled route direction.
   local selected={}
-  local visibleTurns={}
   for _,candidate in ipairs(candidates) do
-    if candidate.gap>OUTER_ARROW_RENDER_RANGE then break end
-    local turnKey=candidate.group.turnKey or candidate.group.key
-    if not visibleTurns[turnKey] then
-      visibleTurns[turnKey]=true
-    end
-  end
-  for _,group in ipairs(groups) do
-    local turnKey=group.turnKey or group.key
-    if visibleTurns[turnKey] then
-      selected[#selected+1]=group
-      nextVisible[group.key]=true
-    end
+    selected[#selected+1]=candidate.group
+    nextVisible[candidate.group.key]=true
   end
 
   state.arrowVisibleGroupKeys=nextVisible
@@ -2084,7 +2001,7 @@ render.on('main.track.transparent', function()
       -- Keep the arrow-only search local while leaving all other callers'
       -- established nearest-segment search windows unchanged.
       local arrowFocusSegment,arrowFocusT=findNearestSeg(
-        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true,12,4)
+        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
       state.arrowFocusSegment=arrowFocusSegment
 
       local arrowMetrics=getArrowRouteMetrics()
@@ -2093,8 +2010,7 @@ render.on('main.track.transparent', function()
         -- Static markers are built once and reused; only the nearest route
         -- segment and the small distance queue are evaluated each frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
-          local allGroups=splitLongArrowGroups(
-            buildOuterCornerArrowGroups(arrowMetrics))
+          local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
           buildArrowGroupDirections(allGroups)
           for _,group in ipairs(allGroups) do
             for _,marker in ipairs(group.markers) do
@@ -2120,40 +2036,12 @@ render.on('main.track.transparent', function()
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
         end
-        -- Evaluate camera-side visibility once per complete corner, not once
-        -- per cluster. All fixed clusters of a turn therefore appear/disappear
-        -- together and cannot pop in one after another as the camera moves.
-        local turnGroups={}
-        local turnOrder={}
+        -- Same rendering path as Race_0.01: draw the complete marker
+        -- set for each selected corner, without camera-side culling.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
-          local turnKey=group.turnKey or group.key
-          local bundle=turnGroups[turnKey]
-          if not bundle then
-            bundle={groups={},representative=nil,nearestDistance=math.huge}
-            turnGroups[turnKey]=bundle
-            turnOrder[#turnOrder+1]=turnKey
-          end
-          bundle.groups[#bundle.groups+1]=group
-          for _,marker in ipairs(group.markers) do
-            local dx=cameraPosition.x-marker.point.x
-            local dz=cameraPosition.z-marker.point.z
-            local distance=dx*dx+dz*dz
-            if distance<bundle.nearestDistance then
-              bundle.nearestDistance=distance
-              bundle.representative=marker
-            end
-          end
-        end
-        for _,turnKey in ipairs(turnOrder) do
-          local bundle=turnGroups[turnKey]
-          if bundle.representative
-              and cameraOnInnerTurnSide(bundle.representative,cameraPosition) then
-            for _,group in ipairs(bundle.groups) do
-              for arrowIndex=1,#group.markers do
-                drawVerticalChevron(group.markers[arrowIndex],color)
-              end
-            end
+          for arrowIndex=1,#group.markers do
+            drawVerticalChevron(group.markers[arrowIndex],color)
           end
         end
       end
