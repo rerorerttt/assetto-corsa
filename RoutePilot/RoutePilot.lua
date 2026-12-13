@@ -730,7 +730,7 @@ local function fitResumeApproach(nodes,heading,boundsL,boundsR)
           local segmentLength=math.sqrt(dx*dx+dz*dz)
           local original=nodes[i]
           local deviation=flatDist(original,{x=x,z=z})
-          if segmentLength<0.20 or segmentLength>6.5 or deviation>8.0 then
+          if segmentLength<0.20 or segmentLength>6.5 or deviation>3.0 then
             valid=false
             break
           end
