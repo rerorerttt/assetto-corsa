@@ -2151,6 +2151,9 @@ end
 render.on('main.track.transparent', function()
   local n=#state.nodes
   if n<2 then return end
+  local route=getRouteGeometry()
+  local samples=route and route.samples
+  if not samples or #samples<2 then return end
   local isRec=state.recLine or state.recBounds
   if not (state.showWorldLines or state.showBounds or isRec) then return end
   local ok=pcall(function()
@@ -2160,73 +2163,29 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    -- Always traverse the complete route. Recording changes the route data,
-    -- not the continuity or extent of the rendered line.
-    local count=0
+    -- Render the same sampled spline that the AI controller projects onto.
+    -- The complete centerline is connected; only its draw density is bounded.
     local maxSteps=segmentCount()
-    local visibleBoundaryIndices=state.showBounds and {} or nil
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
-    -- With only Большие границы enabled, collect a short route window around
-    -- the camera instead of scanning and measuring every point of the track.
-    local seg=1
-    if visibleBoundaryIndices and not isRec then
-      seg=select(1,findNearestSeg(player.position,1))
-      local seen={}
-      local function addBoundaryIndex(index)
-        if index and index>=1 and index<=n and not seen[index] then
-          seen[index]=true
-          visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
+    local sampleStride=math.max(1,math.ceil((#samples-1)/12000))
+    if isRec or state.showWorldLines then
+      for i=1,#samples-1,sampleStride do
+        local nextSample=math.min(i+sampleStride,#samples)
+        local a,b=samples[i],samples[nextSample]
+        local centerA=trackSurfacePoint("center",i,a.x,a.y+0.05,a.z)
+        local centerB=trackSurfacePoint("center",nextSample,b.x,b.y+0.05,b.z)
+        render.debugLine(centerA,centerB,YELLOW)
+        if not state.showBounds and
+            (flatDist(cameraPosition,a)<OUTER_ARROW_RENDER_RANGE or
+             flatDist(cameraPosition,b)<OUTER_ARROW_RENDER_RANGE) then
+          local leftA=routeBoundaryPoint(a,"left",i,true)
+          local leftB=routeBoundaryPoint(b,"left",nextSample,true)
+          local rightA=routeBoundaryPoint(a,"right",i,true)
+          local rightB=routeBoundaryPoint(b,"right",nextSample,true)
+          render.debugLine(leftA,leftB,RED)
+          render.debugLine(rightA,rightB,RED)
         end
       end
-      local forward=seg
-      local forwardDistance=0.0
-      local visited=0
-      while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
-        local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
-        if not nextIndex then break end
-        addBoundaryIndex(forward)
-        forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
-        forward=nextIndex
-        visited=visited+1
-      end
-      local backward=seg>1 and seg-1 or (state.loopRoute and n or nil)
-      local backwardDistance=0.0
-      visited=0
-      while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
-        local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
-        if not nextIndex then break end
-        addBoundaryIndex(backward)
-        backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
-        backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
-        visited=visited+1
-      end
-    end
-    local i2=1
-    while (isRec or state.showWorldLines) and count<maxSteps do
-      local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
-      if not nextIndex then break end
-      count=count+1
-      local node=state.nodes[i2]
-      local boundaryVisible=false
-      if (visibleBoundaryIndices and isRec)
-          or (not state.showBounds and (isRec or state.showWorldLines)) then
-        boundaryVisible=flatDist(cameraPosition,node)<OUTER_ARROW_RENDER_RANGE
-      end
-      if visibleBoundaryIndices and isRec and boundaryVisible then
-        visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
-      end
-      if isRec or state.showWorldLines then
-        render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
-      end
-      if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
-        local leftA=getBoundaryPoint(i2,"left")
-        local leftB=getBoundaryPoint(nextIndex,"left")
-        local rightA=getBoundaryPoint(i2,"right")
-        local rightB=getBoundaryPoint(nextIndex,"right")
-        render.debugLine(leftA,leftB,RED)
-        render.debugLine(rightA,rightB,RED)
-      end
-      i2=nextIndex
     end
     if state.showBounds then
       local arrowHeading=player.look
@@ -2264,15 +2223,16 @@ render.on('main.track.transparent', function()
           arrowMetrics)
       end
       local function drawBoundaryPass(color)
-        for visibleIndex=1,#visibleBoundaryIndices do
-          local boundaryIndex=visibleBoundaryIndices[visibleIndex]
-          local boundaryNext=boundaryIndex<n and boundaryIndex+1
-            or (state.loopRoute and 1 or nil)
-          if boundaryNext then
-            local boundaryNode=state.nodes[boundaryIndex]
-            local cameraDistance=flatDist(cameraPosition,boundaryNode)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36,cameraDistance)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
+        for sampleIndex=1,#samples-1 do
+          local a,b=samples[sampleIndex],samples[sampleIndex+1]
+          if flatDist(cameraPosition,a)<OUTER_ARROW_RENDER_RANGE or
+              flatDist(cameraPosition,b)<OUTER_ARROW_RENDER_RANGE then
+            local leftA=routeBoundaryPoint(a,"left",sampleIndex,true)
+            local leftB=routeBoundaryPoint(b,"left",sampleIndex+1,true)
+            local rightA=routeBoundaryPoint(a,"right",sampleIndex,true)
+            local rightB=routeBoundaryPoint(b,"right",sampleIndex+1,true)
+            drawThickBoundaryLine(leftA,leftB,color,0.36)
+            drawThickBoundaryLine(rightA,rightB,color,0.36)
           end
         end
         -- The arrows are built on the outer edge and remain visible as a
