@@ -1576,11 +1576,14 @@ finalizeBoundarySeam=function(force)
   local pending=state.boundarySeamPending
   if not pending or not state.nodes[pending.index] then return false end
   local first=pending.index
-  if #state.nodes<first+3 and not force then return false end
+  if #state.nodes<first+2 then return false end
   local last=math.min(first+4,#state.nodes-1)
-  if last<first+2 then return false end
+  if last<first+1 then return false end
 
   local function buildSide(side,oldPoint,oldTangent,offsets)
+    -- Rebuild from uncorrected geometry on every added sample until the
+    -- four-node Hermite transition is complete.
+    for i=first,first+4 do offsets[i]=nil end
     local base={}
     for i=first,last+1 do base[i]=getBoundaryPoint(i,side) end
 
@@ -1615,8 +1618,6 @@ finalizeBoundarySeam=function(force)
       local dx,dz=targetX-base[i].x,targetZ-base[i].z
       if math.abs(dx)>0.00001 or math.abs(dz)>0.00001 then
         offsets[i]={x=dx,z=dz}
-      else
-        offsets[i]=nil
       end
     end
     offsets[last]=nil
@@ -1626,7 +1627,7 @@ finalizeBoundarySeam=function(force)
   local leftOK=buildSide("left",pending.left,pending.leftTangent,state.boundarySeamOffsets)
   local rightOK=buildSide("right",pending.right,pending.rightTangent,state.boundarySeamRightOffsets)
   if not leftOK or not rightOK then return false end
-  state.boundarySeamPending=nil
+  if force or last>=first+4 then state.boundarySeamPending=nil end
   return true
 end
 
