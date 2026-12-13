@@ -407,15 +407,16 @@ local function closeLoopGap()
   local tx1,tz1=normalize2(nextNode.x-first.x,nextNode.z-first.z)
   if (last.x-prev.x)^2+(last.z-prev.z)^2<1e-8 then tx0,tz0=dx/gap,dz/gap end
   if (nextNode.x-first.x)^2+(nextNode.z-first.z)^2<1e-8 then tx1,tz1=dx/gap,dz/gap end
-  -- Keep each handle bounded by both the closure gap and its adjacent source
-  -- segment. A fixed 1 m minimum can exceed a tiny closure and cause loops.
-  local handle0=math.min(gap*0.45,flatDist(prev,last)*0.45)
-  local handle1=math.min(gap*0.45,flatDist(first,nextNode)*0.45)
+  local turnAngle=math.acos(clamp(tx0*tx1+tz0*tz1,-1.0,1.0))
+  -- Reduce handle length as the turn tightens to prevent the connector from
+  -- overshooting its endpoints while retaining the exact endpoint directions.
+  local handleScale=0.45*(1.0-0.75*turnAngle/math.pi)
+  local handle0=math.min(gap*handleScale,flatDist(prev,last)*handleScale)
+  local handle1=math.min(gap*handleScale,flatDist(first,nextNode)*handleScale)
   handle0=math.max(1e-4,handle0)
   handle1=math.max(1e-4,handle1)
   local m0x,m0z=tx0*handle0,tz0*handle0
   local m1x,m1z=tx1*handle1,tz1*handle1
-  local turnAngle=math.acos(clamp(tx0*tx1+tz0*tz1,-1.0,1.0))
   local steps=math.min(128,math.max(8,math.ceil(gap/0.75),
     math.ceil(turnAngle/(10.0*math.pi/180.0))))
   local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
