@@ -2209,45 +2209,43 @@ render.on('main.track.transparent', function()
     -- The complete centerline is connected; only its draw density is bounded.
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     local centerSampleIndices=routeSampleIndices(route,12000)
-    local visibleSampleIndices={}
-    local visibleSampleSet={}
-    local focusSeg,focusT=findNearestSeg(player.position,state.arrowFocusSegment or 1)
-    local focusS=Geometry.distanceAt(route,focusSeg,focusT) or 0.0
-    local function lowerSampleBound(value)
-      local lo,hi=1,#samples
-      while lo<hi do
-        local mid=math.floor((lo+hi)*0.5)
-        if samples[mid].s<value then lo=mid+1 else hi=mid end
-      end
-      return lo
-    end
-    local function addVisibleRange(low,high)
-      if high<low then return end
-      local first=lowerSampleBound(math.max(0,low))
-      local last=lowerSampleBound(math.min(route.total,high))
-      for sampleIndex=math.max(1,first-1),math.min(#samples-1,last+1) do
-        if not visibleSampleSet[sampleIndex] then
-          visibleSampleSet[sampleIndex]=true
-          visibleSampleIndices[#visibleSampleIndices+1]=sampleIndex
-        end
+    -- Keep boundary construction on the established boundary-node spline.
+    -- The AI centerline has its own spline, but offsetting it by its tangent
+    -- can fold the left/right edges at a tight loop connector.
+    local visibleBoundaryIndices={}
+    local visibleBoundarySet={}
+    local nearestBoundarySeg=findNearestSeg(
+      player.position,state.arrowFocusSegment or 1)
+    local function addBoundaryIndex(index)
+      if index and index>=1 and index<=n and not visibleBoundarySet[index] then
+        visibleBoundarySet[index]=true
+        visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
       end
     end
-    local range=OUTER_ARROW_RENDER_RANGE
-    if route.loop and route.total>0 then
-      local low,high=focusS-range,focusS+range
-      if low<0 then
-        addVisibleRange(0,high)
-        addVisibleRange(route.total+low,route.total)
-      elseif high>route.total then
-        addVisibleRange(low,route.total)
-        addVisibleRange(0,high-route.total)
-      else
-        addVisibleRange(low,high)
-      end
-    else
-      addVisibleRange(math.max(0,focusS-range),math.min(route.total,focusS+range))
+    local forward=nearestBoundarySeg
+    local forwardDistance=0.0
+    local visited=0
+    while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<segmentCount() do
+      local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
+      if not nextIndex then break end
+      addBoundaryIndex(forward)
+      forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
+      forward=nextIndex
+      visited=visited+1
     end
-    table.sort(visibleSampleIndices)
+    local backward=nearestBoundarySeg>1 and nearestBoundarySeg-1
+      or (state.loopRoute and n or nil)
+    local backwardDistance=0.0
+    visited=0
+    while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<segmentCount() do
+      local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
+      if not nextIndex then break end
+      addBoundaryIndex(backward)
+      backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
+      backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
+      visited=visited+1
+    end
+    table.sort(visibleBoundaryIndices)
     if isRec or state.showWorldLines then
       for sampleIndex=1,#centerSampleIndices-1 do
         local i=centerSampleIndices[sampleIndex]
@@ -2259,13 +2257,14 @@ render.on('main.track.transparent', function()
       end
     end
     if not state.showBounds and (isRec or state.showWorldLines) then
-      for _,sampleIndex in ipairs(visibleSampleIndices) do
-        local a,b=samples[sampleIndex],samples[sampleIndex+1]
-        if a and b then
-          local leftA=routeBoundaryPoint(a,"left",sampleIndex,true)
-          local leftB=routeBoundaryPoint(b,"left",sampleIndex+1,true)
-          local rightA=routeBoundaryPoint(a,"right",sampleIndex,true)
-          local rightB=routeBoundaryPoint(b,"right",sampleIndex+1,true)
+      for _,boundaryIndex in ipairs(visibleBoundaryIndices) do
+        local boundaryNext=boundaryIndex<n and boundaryIndex+1
+          or (state.loopRoute and 1 or nil)
+        if boundaryNext then
+          local leftA=getBoundaryPoint(boundaryIndex,"left")
+          local leftB=getBoundaryPoint(boundaryNext,"left")
+          local rightA=getBoundaryPoint(boundaryIndex,"right")
+          local rightB=getBoundaryPoint(boundaryNext,"right")
           render.debugLine(leftA,leftB,RED)
           render.debugLine(rightA,rightB,RED)
         end
@@ -2307,15 +2306,16 @@ render.on('main.track.transparent', function()
           arrowMetrics)
       end
       local function drawBoundaryPass(color)
-        for _,sampleIndex in ipairs(visibleSampleIndices) do
-          local a,b=samples[sampleIndex],samples[sampleIndex+1]
-          if a and b then
-            local leftA=routeBoundaryPoint(a,"left",sampleIndex,true)
-            local leftB=routeBoundaryPoint(b,"left",sampleIndex+1,true)
-            local rightA=routeBoundaryPoint(a,"right",sampleIndex,true)
-            local rightB=routeBoundaryPoint(b,"right",sampleIndex+1,true)
-            drawThickBoundaryLine(leftA,leftB,color,0.36)
-            drawThickBoundaryLine(rightA,rightB,color,0.36)
+        for _,boundaryIndex in ipairs(visibleBoundaryIndices) do
+          local boundaryNext=boundaryIndex<n and boundaryIndex+1
+            or (state.loopRoute and 1 or nil)
+          if boundaryNext then
+            local boundaryNode=state.nodes[boundaryIndex]
+            local cameraDistance=flatDist(cameraPosition,boundaryNode)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
+              "left",color,0.36,cameraDistance)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
+              "right",color,0.36,cameraDistance)
           end
         end
         -- The arrows are built on the outer edge and remain visible as a
