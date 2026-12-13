@@ -1684,39 +1684,67 @@ local function buildOuterCornerArrowGroups(metrics)
     end
     local markers={}
     local distance=firstDistance
+    local distanceUntilMarker=OUTER_ARROW_SPACING
     local guard=0
-    while distance<=lastDistance+0.001 and guard<2000 do
-      local index,t=segmentAtDistance(distance)
+    while distance<lastDistance-0.001 and guard<metrics.segmentTotal+4 do
+      local index,tStart=segmentAtDistance(distance)
       if not index then break end
       local nextIndex=index<metrics.count and index+1
         or (metrics.loop and 1 or nil)
       if not nextIndex then break end
-      local current=state.nodes[index]
-      local following=state.nodes[nextIndex]
-      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
-      local leftA=getBoundaryPoint(index,"left")
-      local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
-      -- boundsL is negative: this geometric test selects the outside edge
-      -- regardless of whether a track's left/right offsets were inverted.
-      local side=group.sign*leftSide<0.0 and "left" or "right"
-      local edgeA=getBoundaryPoint(index,side)
-      local edgeB=getBoundaryPoint(nextIndex,side)
-      local tx,tz=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
-      if tx*bx+tz*bz<0.0 then tx,tz=-tx,-tz end
-      markers[#markers+1]={
-        point=vec3(
-          lerp(edgeA.x,edgeB.x,t),
-          lerp(edgeA.y,edgeB.y,t),
-          lerp(edgeA.z,edgeB.z,t)),
-        tx=tx,tz=tz,turnSign=group.sign,
-        routeDistance=distance,
-        centerPoint=vec3(
-          lerp(current.x,following.x,t),
-          lerp(current.y,following.y,t),
-          lerp(current.z,following.z,t)),
-        routeTX=bx,routeTZ=bz,
-      }
-      distance=distance+OUTER_ARROW_SPACING
+      local segmentLength=metrics.lengths[index] or 0.0
+      if segmentLength<0.001 then
+        distance=distance+0.001
+      else
+        local segmentBase=metrics.cumulative[index] or 0.0
+        if metrics.loop then
+          segmentBase=segmentBase+math.floor(distance/metrics.total)*metrics.total
+        end
+        local tEnd=clamp((lastDistance-segmentBase)/segmentLength,tStart,1.0)
+        local current=state.nodes[index]
+        local following=state.nodes[nextIndex]
+        local bx,bz=normalize2(following.x-current.x,following.z-current.z)
+        local leftA=getBoundaryPoint(index,"left")
+        local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
+        local side=group.sign*leftSide<0.0 and "left" or "right"
+        local edgeNodeA=getBoundaryPoint(index,side)
+        local edgeNodeB=getBoundaryPoint(nextIndex,side)
+        local edgeA=vec3(
+          lerp(edgeNodeA.x,edgeNodeB.x,tStart),
+          lerp(edgeNodeA.y,edgeNodeB.y,tStart),
+          lerp(edgeNodeA.z,edgeNodeB.z,tStart))
+        local edgeB=vec3(
+          lerp(edgeNodeA.x,edgeNodeB.x,tEnd),
+          lerp(edgeNodeA.y,edgeNodeB.y,tEnd),
+          lerp(edgeNodeA.z,edgeNodeB.z,tEnd))
+        local edgeLength=flatDist(edgeA,edgeB)
+        if edgeLength>0.001 then
+          local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
+          while distanceUntilMarker<edgeLength do
+            local edgeT=distanceUntilMarker/edgeLength
+            local routeT=lerp(tStart,tEnd,edgeT)
+            markers[#markers+1]={
+              point=vec3(
+                lerp(edgeA.x,edgeB.x,edgeT),
+                lerp(edgeA.y,edgeB.y,edgeT),
+                lerp(edgeA.z,edgeB.z,edgeT)),
+              tx=edgeTX,tz=edgeTZ,turnSign=group.sign,
+              routeDistance=segmentBase+routeT*segmentLength,
+              centerPoint=vec3(
+                lerp(current.x,following.x,routeT),
+                lerp(current.y,following.y,routeT),
+                lerp(current.z,following.z,routeT)),
+              routeTX=bx,routeTZ=bz,
+            }
+            distanceUntilMarker=distanceUntilMarker+OUTER_ARROW_SPACING
+          end
+          distanceUntilMarker=distanceUntilMarker-edgeLength
+        end
+        distance=segmentBase+tEnd*segmentLength
+        if tEnd>=0.999999 then
+          distance=segmentBase+segmentLength
+        end
+      end
       guard=guard+1
     end
     return markers,firstDistance,lastDistance
@@ -1908,8 +1936,9 @@ local function selectPathCornerGroups(
       local absoluteStart=group.startDistance+lapOffset
       local absoluteEnd=group.endDistance+lapOffset
       local windowLength=(OUTER_ARROW_VISIBLE_MARKERS-1)*OUTER_ARROW_SPACING
-      local windowStart=math.max(absoluteStart,
-        math.min(progressDistance-10.0,absoluteEnd-windowLength))
+      local latestWindowStart=math.max(absoluteStart,absoluteEnd-windowLength)
+      local windowStart=clamp(
+        progressDistance-10.0,absoluteStart,latestWindowStart)
       local windowEnd=math.min(absoluteEnd,windowStart+windowLength)
       local alpha=1.0
       if endGap<0.0 then
