@@ -85,7 +85,7 @@ local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
-  surfacePointCache={},
+  surfacePointCache={}, boundarySeams={},
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -1511,7 +1511,23 @@ local function getBoundaryPoint(index,side)
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
   local x,z=current.x-tz*offset,current.z+tx*offset
-  return trackSurfacePoint(side,i,x,current.y+0.05,z)
+  local point=trackSurfacePoint(side,i,x,current.y+0.05,z)
+  -- A resumed route can change the tangent at its new first node. Preserve
+  -- the exact old edge position at each seam, then fade the correction over
+  -- four recorded nodes so both boundary edges join without a notch.
+  for _,seam in ipairs(state.boundarySeams or {}) do
+    local offsetIndex=i-seam.index
+    if offsetIndex>=0 and offsetIndex<4 then
+      local t=offsetIndex/4
+      local fade=1.0-t*t*(3.0-2.0*t)
+      local correction=side=="left" and seam.left or seam.right
+      if correction then
+        point.x=point.x+correction.x*fade
+        point.z=point.z+correction.z*fade
+      end
+    end
+  end
+  return point
 end
 
 local function catmullRomPoint(p0,p1,p2,p3,t)
@@ -2650,6 +2666,15 @@ function windowMain(dt)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
               local a,b=source[seg],source[seg+1] or source[1]
+              -- Capture the actual old boundary positions before trimming the
+              -- route. The resumed tangent may differ, so scalar widths alone
+              -- cannot guarantee that the two world-space edges meet.
+              local oldLeftA,oldLeftB=getBoundaryPoint(seg,"left"),getBoundaryPoint(seg+1,"left")
+              local oldRightA,oldRightB=getBoundaryPoint(seg,"right"),getBoundaryPoint(seg+1,"right")
+              local seamLeft=vec3(lerp(oldLeftA.x,oldLeftB.x,t),
+                lerp(oldLeftA.y,oldLeftB.y,t),lerp(oldLeftA.z,oldLeftB.z,t))
+              local seamRight=vec3(lerp(oldRightA.x,oldRightB.x,t),
+                lerp(oldRightA.y,oldRightB.y,t),lerp(oldRightA.z,oldRightB.z,t))
               local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
               local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
                 safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
@@ -2682,6 +2707,19 @@ function windowMain(dt)
               if recordingCar then addPoint(recordingCar.position) end
             end
             state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
+            if oldCount>=2 and recordingCar then
+              local seamIndex=#state.nodes
+              local baseLeft=getBoundaryPoint(seamIndex,"left")
+              local baseRight=getBoundaryPoint(seamIndex,"right")
+              state.boundarySeams=state.boundarySeams or {}
+              state.boundarySeams[#state.boundarySeams+1]={
+                index=seamIndex,
+                left=vec3(seamLeft.x-baseLeft.x,0.0,seamLeft.z-baseLeft.z),
+                right=vec3(seamRight.x-baseRight.x,0.0,seamRight.z-baseRight.z),
+              }
+            else
+              state.boundarySeams={}
+            end
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
             state.arrowRouteMetrics=nil; state.arrowProgress=nil
@@ -2697,6 +2735,7 @@ function windowMain(dt)
             else
               state.recordingStartNode=1
               state.resumeBoundaryBias=0.0
+              state.boundarySeams={}
               state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
             end
             state.status="Запись линии продолжается от текущего положения..."
