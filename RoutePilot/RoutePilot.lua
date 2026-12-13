@@ -102,7 +102,7 @@ local state = {
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
   logsEnabled=uiPreferences.logsEnabled==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
-  arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
+  arrowFocusSegment=1, previewFocusSegment=nil, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
   armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
@@ -391,19 +391,11 @@ local function closeLoopGap()
   local prev,nextNode=nodes[count-1],nodes[2]
   local dx,dz=first.x-last.x,first.z-last.z
   local gap=math.sqrt(dx*dx+dz*dz)
+  state.loopClosureOriginalCount=count
   if gap<0.08 then
-    -- A duplicated endpoint creates a zero-length Catmull-Rom loop segment:
-    -- its endpoints coincide while its periodic tangents do not vanish.
-    -- Drop the duplicate node so the final real node connects directly to node 1.
-    if count>3 then
-      nodes[count]=nil
-      state.boundsL[count]=nil
-      state.boundsR[count]=nil
-      state.loopClosureOriginalCount=count-1
-    else
-      state.loopClosureOriginalCount=count
-      nodes[count]=vec3(first.x,first.y,first.z)
-    end
+    -- Keep the exact Stable closure behavior: retain the final source point
+    -- and snap it to the first point. Do not remove its recorded boundary data.
+    nodes[count]=vec3(first.x,first.y,first.z)
     state.routeGeometry=nil
     state.routeMetricCount=nil
     state.routeMetricSeam=state.routeSeam
@@ -411,7 +403,6 @@ local function closeLoopGap()
     state.arrowRouteMetrics=nil; state.arrowProgress=nil
     return true
   end
-  state.loopClosureOriginalCount=count
   local cx,cz=dx/gap,dz/gap
   local function direction(ax,az)
     local length=math.sqrt(ax*ax+az*az)
@@ -523,7 +514,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1687,16 +1678,6 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
-local function preventBoundaryOffsetFold(offset,curvature)
-  -- A parallel offset curve folds when curvature * lateralOffset reaches 1.
-  -- Keep a margin before that singularity; only the inside edge of a tight
-  -- corner is narrowed, while the centerline and the outside edge stay intact.
-  if math.abs(curvature)<1e-5 then return offset end
-  local fold=curvature*offset
-  if fold>0.82 then return 0.82/curvature end
-  return offset
-end
-
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
   local count=#state.nodes
@@ -1717,8 +1698,41 @@ local function routeBoundarySamples(route,indices,projectSurface)
     local leftOffset=lerp(left0,left1,t)
     local rightOffset=lerp(right0,right1,t)
 
-    local tx,tz=normalize2(sample.tx or 0,sample.tz or 1)
-    local curvature=safeNumber(sample.k,0)
+    -- Derive the edge normal from neighboring positions on the sampled
+    -- centerline. The analytic derivative can collapse at a seam and its
+    -- fallback direction is unrelated to the local path.
+    local previousSampleIndex=sampleIndex-1
+    local nextSampleIndex=sampleIndex+1
+    if state.loopRoute then
+      if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
+      if nextSampleIndex>#samples then nextSampleIndex=2 end
+    else
+      previousSampleIndex=clamp(previousSampleIndex,1,#samples)
+      nextSampleIndex=clamp(nextSampleIndex,1,#samples)
+    end
+    local beforeSample=samples[previousSampleIndex]
+    local afterSample=samples[nextSampleIndex]
+    local tangentX=afterSample.x-beforeSample.x
+    local tangentZ=afterSample.z-beforeSample.z
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      local incomingX,incomingZ=sample.x-beforeSample.x,sample.z-beforeSample.z
+      local outgoingX,outgoingZ=afterSample.x-sample.x,afterSample.z-sample.z
+      if incomingX*incomingX+incomingZ*incomingZ
+          >=outgoingX*outgoingX+outgoingZ*outgoingZ then
+        tangentX,tangentZ=incomingX,incomingZ
+      else
+        tangentX,tangentZ=outgoingX,outgoingZ
+      end
+    end
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      local nodeA=state.nodes[seg]
+      local nodeB=state.nodes[nextIndex]
+      tangentX,tangentZ=nodeB.x-nodeA.x,nodeB.z-nodeA.z
+    end
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      tangentX,tangentZ=sample.tx or 0,sample.tz or 1
+    end
+    local tx,tz=normalize2(tangentX,tangentZ)
     local leftCorrections=not state.loopRoute and state.boundarySeamOffsets or nil
     local rightCorrections=not state.loopRoute and state.boundarySeamRightOffsets or nil
     local leftCorrection0=leftCorrections and leftCorrections[seg]
@@ -1734,14 +1748,14 @@ local function routeBoundarySamples(route,indices,projectSurface)
     local rightCorrectionZ=lerp(rightCorrection0 and rightCorrection0.z or 0,
       rightCorrection1 and rightCorrection1.z or 0,t)
 
-    -- Preserve tangential seam correction, but constrain the normal component
-    -- so the inner parallel edge cannot curl back through itself.
+    -- Apply saved resume-seam corrections in the sampled route's local frame.
+    -- Per-sample curvature clamping introduced abrupt width changes and folds.
     local leftTangentCorrection=tx*leftCorrectionX+tz*leftCorrectionZ
     local leftNormalCorrection=-tz*leftCorrectionX+tx*leftCorrectionZ
     local rightTangentCorrection=tx*rightCorrectionX+tz*rightCorrectionZ
     local rightNormalCorrection=-tz*rightCorrectionX+tx*rightCorrectionZ
-    leftOffset=preventBoundaryOffsetFold(leftOffset+leftNormalCorrection,curvature)
-    rightOffset=preventBoundaryOffsetFold(rightOffset+rightNormalCorrection,curvature)
+    leftOffset=leftOffset+leftNormalCorrection
+    rightOffset=rightOffset+rightNormalCorrection
 
     local leftX=sample.x-tz*leftOffset+tx*leftTangentCorrection
     local leftZ=sample.z+tx*leftOffset+tz*leftTangentCorrection
@@ -2276,6 +2290,48 @@ render.on('main.track.transparent', function()
           render.debugLine(a.right,b.right,RED)
         end
       end
+
+      -- The 10 m preview belongs exclusively to “Показать линии”.
+      -- It is intentionally absent when “Большие границы” are enabled.
+      if state.showWorldLines then
+        local previewHint=state.previewFocusSegment or 1
+        local previewSegment,previewT
+        if state.previewFocusSegment then
+          previewSegment,previewT=findNearestSeg(
+            player.position,previewHint,false,player.look,true,48,96)
+        else
+          previewSegment,previewT=findNearestSeg(
+            player.position,previewHint,true,player.look,true)
+        end
+        state.previewFocusSegment=previewSegment
+
+        local previewNext=previewSegment<n and previewSegment+1
+          or (state.loopRoute and 1 or n)
+        local previewLeft0,previewRight0=boundsAt(previewSegment)
+        local previewLeft1,previewRight1=boundsAt(previewNext)
+        local previewLeft=lerp(previewLeft0,previewLeft1,previewT or 0)
+        local previewRight=lerp(previewRight0,previewRight1,previewT or 0)
+        local bodyX,bodyZ=normalize2(player.look.x,player.look.z)
+        local function previewPoint(offset,distance)
+          local x=player.position.x-bodyZ*offset+bodyX*distance
+          local z=player.position.z+bodyX*offset+bodyZ*distance
+          local y=player.position.y+0.15
+          if physics and physics.raycastTrack then
+            local hitPoint=vec3()
+            local okRay,rayDistance=pcall(physics.raycastTrack,
+              vec3(x,player.position.y+3.0,z),vec3(0,-1,0),12.0,
+              hitPoint,nil,false,false)
+            if okRay and type(rayDistance)=="number" and rayDistance>=0 then
+              y=hitPoint.y+0.15
+            end
+          end
+          return vec3(x,y,z)
+        end
+        render.debugLine(previewPoint(previewLeft,1.5),
+          previewPoint(previewLeft,10.0),RED)
+        render.debugLine(previewPoint(previewRight,1.5),
+          previewPoint(previewRight,10.0),RED)
+      end
     end
     if state.showBounds then
       local arrowHeading=player.look
@@ -2360,30 +2416,6 @@ render.on('main.track.transparent', function()
             end
           end
         end
-
-        -- Visual-only live continuation: both edges follow the car body
-        -- direction for 10 m, refreshed by this render callback every frame.
-        -- It does not modify route samples, progress, recording or AI control.
-        local previewLeft,previewRight=boundsAt(boundarySegment)
-        local previewNext=boundarySegment<n and boundarySegment+1
-          or (state.loopRoute and 1 or n)
-        local nextLeft,nextRight=boundsAt(previewNext)
-        previewLeft=lerp(previewLeft,nextLeft,boundaryT or 0)
-        previewRight=lerp(previewRight,nextRight,boundaryT or 0)
-        local bodyX,bodyZ=normalize2(player.look.x,player.look.z)
-        local previewDistance=Geometry.distanceAt(route,boundarySegment,boundaryT or 0)
-        local previewCenter=previewDistance and Geometry.sample(route,previewDistance)
-        local previewY=(previewCenter and previewCenter.y or player.position.y)+0.15
-        local function previewPoint(offset,distance)
-          return vec3(
-            player.position.x-bodyZ*offset+bodyX*distance,
-            previewY,
-            player.position.z+bodyX*offset+bodyZ*distance)
-        end
-        drawThickBoundaryLine(previewPoint(previewLeft,1.5),
-          previewPoint(previewLeft,10.0),color,0.36)
-        drawThickBoundaryLine(previewPoint(previewRight,1.5),
-          previewPoint(previewRight,10.0),color,0.36)
 
         -- The arrows are built on the outer edge and remain visible as a
         -- complete group; camera position must not hide them mid-corner.
