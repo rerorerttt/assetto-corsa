@@ -2309,26 +2309,21 @@ end)
 -- MAP: centerline and boundaries share the AI route spline; scale formula is unchanged.
 local function computeMapBounds()
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
-  for i=1,#state.nodes do
-    local nd=state.nodes[i]
-    local l,r=boundsAt(i)
-    local b=segEnd(i)
-    if not b then
-      local prev=state.nodes[i-1]
-      b={x=nd.x+(nd.x-prev.x),z=nd.z+(nd.z-prev.z)}
-    end
-    local lx,lz=normalize2(b.x-nd.x,b.z-nd.z)
-    local pts={
-      {x=nd.x-lz*l,z=nd.z+lx*l},
-      {x=nd.x-lz*r,z=nd.z+lx*r},
-    }
-    for _,q in ipairs(pts) do
-      if q.x<minX then minX=q.x end
-      if q.x>maxX then maxX=q.x end
-      if q.z<minZ then minZ=q.z end
-      if q.z>maxZ then maxZ=q.z end
+  local route=getRouteGeometry()
+  local samples=route and route.samples
+  if not samples then return nil end
+  local stride=math.max(1,math.ceil((#samples-1)/4000))
+  local function include(sample,index)
+    for _,side in ipairs({"left","right"}) do
+      local point=routeBoundaryPoint(sample,side,index,false)
+      if point.x<minX then minX=point.x end
+      if point.x>maxX then maxX=point.x end
+      if point.z<minZ then minZ=point.z end
+      if point.z>maxZ then maxZ=point.z end
     end
   end
+  for i=1,#samples,stride do include(samples[i],i) end
+  if (#samples-1)%stride~=0 then include(samples[#samples],#samples) end
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
 end
