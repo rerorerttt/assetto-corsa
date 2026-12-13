@@ -1204,8 +1204,20 @@ local function addPoint(pos)
     local chord=math.sqrt(dx*dx+dz*dz)
     if chord>0.08 then
       local tx1,tz1=dx/chord,dz/chord
+      local oldTX,oldTZ=pending.tx,pending.tz
+      local alignment=oldTX*tx1+oldTZ*tz1
+      if alignment<0.15 then
+        oldTX,oldTZ=tx1,tz1
+      else
+        local blendedX,blendedZ=oldTX*0.72+tx1*0.28,
+          oldTZ*0.72+tz1*0.28
+        local blendedLength=math.sqrt(blendedX*blendedX+blendedZ*blendedZ)
+        if blendedLength>0.0001 then
+          oldTX,oldTZ=blendedX/blendedLength,blendedZ/blendedLength
+        end
+      end
       local handle=math.min(18.0,math.max(1.0,chord*0.45))
-      local m0x,m0z=pending.tx*handle,pending.tz*handle
+      local m0x,m0z=oldTX*handle,oldTZ*handle
       local m1x,m1z=tx1*handle,tz1*handle
       local steps=math.min(128,math.max(4,math.ceil(chord/0.75)))
       local endWidth=widthFromKeys(state.recordDistance,state.lineWidthKeys)
