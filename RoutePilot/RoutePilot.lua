@@ -1861,7 +1861,6 @@ end
 
 local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
   local candidates={}
-  local previous=state.arrowVisibleGroupKeys or {}
   local nextVisible={}
   local focusStart=state.nodes[focusSegment]
   local focusEnd=segEnd(focusSegment)
