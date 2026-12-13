@@ -1621,7 +1621,6 @@ local function buildOuterCornerArrowGroups(metrics)
   local previousNext=nil
 
   local MIN_ARROW_COUNT=10
-  local MAX_ARROW_COUNT=30
   local MIN_CORNER_ANGLE=24.0*math.pi/180.0
   local MIN_CORNER_CURVATURE=0.0040
   local MIN_CORNER_LENGTH=MIN_ARROW_COUNT*OUTER_ARROW_SPACING+0.05
