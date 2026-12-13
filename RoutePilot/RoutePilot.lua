@@ -719,6 +719,42 @@ local function routeBoundaryPoint(sample,side,index,projectToSurface)
   end
   return {x=x,y=sample.y,z=z}
 end
+local function routeSampleIndices(route,maxSegments)
+  local samples=route and route.samples
+  if not samples or #samples<2 then return {} end
+  local selected={}
+  local stride=math.max(1,math.ceil((#samples-1)/math.max(1,maxSegments or 4000)))
+  for i=1,#samples,stride do selected[i]=true end
+  selected[#samples]=true
+  local function includeSegment(segment)
+    local lo,hi=1,#samples+1
+    while lo<hi do
+      local mid=math.floor((lo+hi)*0.5)
+      if mid<=#samples and samples[mid].seg<segment then lo=mid+1
+      else hi=mid end
+    end
+    local index=lo
+    while index<=#samples and samples[index].seg==segment do
+      selected[index]=true
+      index=index+1
+    end
+  end
+  local count=#state.nodes
+  local seamIndex=route.seamIndex or 0
+  if seamIndex>=2 then
+    for segment=math.max(1,seamIndex-1),math.min(count,seamIndex+4) do
+      includeSegment(segment)
+    end
+  end
+  if state.loopRoute then
+    for segment=1,math.min(4,count) do includeSegment(segment) end
+    for segment=math.max(1,count-4),count do includeSegment(segment) end
+  end
+  local indices={}
+  for index in pairs(selected) do indices[#indices+1]=index end
+  table.sort(indices)
+  return indices
+end
 local function carAheadFull(carIndex,car,lateralWidth)
   local fx,fz=normalize2(car.look.x,car.look.z)
   local sim=ac.getSim()
@@ -2173,7 +2209,7 @@ render.on('main.track.transparent', function()
     -- Render the same sampled spline that the AI controller projects onto.
     -- The complete centerline is connected; only its draw density is bounded.
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
-    local sampleStride=math.max(1,math.ceil((#samples-1)/12000))
+    local centerSampleIndices=routeSampleIndices(route,12000)
     local visibleSampleIndices={}
     local visibleSampleSet={}
     local focusSeg,focusT=findNearestSeg(player.position,state.arrowFocusSegment or 1)
@@ -2214,8 +2250,9 @@ render.on('main.track.transparent', function()
     end
     table.sort(visibleSampleIndices)
     if isRec or state.showWorldLines then
-      for i=1,#samples-1,sampleStride do
-        local nextSample=math.min(i+sampleStride,#samples)
+      for sampleIndex=1,#centerSampleIndices-1 do
+        local i=centerSampleIndices[sampleIndex]
+        local nextSample=centerSampleIndices[sampleIndex+1]
         local a,b=samples[i],samples[nextSample]
         local centerA=trackSurfacePoint("center",i,a.x,a.y+0.05,a.z)
         local centerB=trackSurfacePoint("center",nextSample,b.x,b.y+0.05,b.z)
@@ -2312,7 +2349,7 @@ local function computeMapBounds()
   local route=getRouteGeometry()
   local samples=route and route.samples
   if not samples then return nil end
-  local stride=math.max(1,math.ceil((#samples-1)/4000))
+  local indices=routeSampleIndices(route,4000)
   local function include(sample,index)
     for _,side in ipairs({"left","right"}) do
       local point=routeBoundaryPoint(sample,side,index,false)
@@ -2322,8 +2359,7 @@ local function computeMapBounds()
       if point.z>maxZ then maxZ=point.z end
     end
   end
-  for i=1,#samples,stride do include(samples[i],i) end
-  if (#samples-1)%stride~=0 then include(samples[#samples],#samples) end
+  for _,index in ipairs(indices) do include(samples[index],index) end
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
 end
@@ -2346,10 +2382,7 @@ local function drawMapInRect(q0,q1)
   local route=getRouteGeometry()
   local samples=route and route.samples
   if not samples or #samples<2 then return end
-  local stride=math.max(1,math.ceil((#samples-1)/4000))
-  local indices={}
-  for i=1,#samples,stride do indices[#indices+1]=i end
-  if indices[#indices]~=#samples then indices[#indices+1]=#samples end
+  local indices=routeSampleIndices(route,4000)
   for _,side in ipairs({"left","right"}) do
     local previous=nil
     for _,sampleIndex in ipairs(indices) do
