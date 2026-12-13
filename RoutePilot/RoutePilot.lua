@@ -1879,13 +1879,18 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     local isOppositeDirection=
       directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
 
-    -- Keep chevrons well ahead of the car: never show the current turn or
-    -- an upcoming group once its entry is closer than 200 metres.
-    if not isCurrent and not isOppositeDirection
-        and gap>=OUTER_ARROW_MIN_VISIBLE_DISTANCE
-        and gap<=OUTER_ARROW_RENDER_RANGE then
+    -- Show a corner from 200 m before its entry, keep it through the
+    -- complete turn, and retain its tail until the car passes the last
+    -- marker. The previous lower-bound test hid the group at 200 m.
+    local approaching=not isCurrent
+      and gap>=0.0 and gap<=OUTER_ARROW_MIN_VISIBLE_DISTANCE
+    local traversing=isCurrent
+    local justPassed=not metrics.loop
+      and endGap<0.0 and endGap>=-OUTER_ARROW_PASSED_TAIL
+    if not isOppositeDirection
+        and (approaching or traversing or justPassed) then
       candidates[#candidates+1]={
-        group=group,gap=gap,locked=false,
+        group=group,gap=math.max(0.0,gap),locked=false,
       }
     end
   end
