@@ -2371,7 +2371,9 @@ render.on('main.track.transparent', function()
         previewLeft=lerp(previewLeft,nextLeft,boundaryT or 0)
         previewRight=lerp(previewRight,nextRight,boundaryT or 0)
         local bodyX,bodyZ=normalize2(player.look.x,player.look.z)
-        local previewY=player.position.y+0.15
+        local previewDistance=Geometry.distanceAt(route,boundarySegment,boundaryT or 0)
+        local previewCenter=previewDistance and Geometry.sample(route,previewDistance)
+        local previewY=(previewCenter and previewCenter.y or player.position.y)+0.15
         local function previewPoint(offset,distance)
           return vec3(
             player.position.x-bodyZ*offset+bodyX*distance,
