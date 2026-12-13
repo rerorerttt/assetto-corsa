@@ -45,7 +45,6 @@ local CFG = {
   TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.22,
   SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
-  DRAW_RANGE=600.0,
   LOOP_CLOSE_RADIUS=9.0, LOOP_CLOSE_MIN_LENGTH=100.0,
   BOUNDS_MIN_PASS=3.0, SAFE_RESPAWN_CLEAR=8.0,
   MAP_TOP=205.0, MAP_PAD=6.0, MAP_MIN_OFFSET=10.0,
@@ -2032,7 +2031,7 @@ render.on('main.track.transparent', function()
         visited=visited+1
       end
     end
-    local i2=fromI
+    local i2=1
     while (isRec or state.showWorldLines) and count<maxSteps do
       local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
       if not nextIndex then break end
