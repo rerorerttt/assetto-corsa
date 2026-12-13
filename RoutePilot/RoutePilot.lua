@@ -1847,51 +1847,32 @@ local function routeGapToCornerGroup(group,progressDistance,metrics)
     (metrics.cumulative[group.firstIndex] or 0.0)
   local endDistance=group.endDistance or
     (metrics.cumulative[group.lastIndex] or startDistance)
+
+  if metrics.loop and metrics.total>0.001 then
+    local lap=math.floor((progressDistance-startDistance)/metrics.total)
+    local alignedStart=startDistance+lap*metrics.total
+    local alignedEnd=endDistance+lap*metrics.total
+    local offset=lap*metrics.total
+    if progressDistance<alignedStart then
+      return alignedStart-progressDistance,false,
+        alignedEnd-progressDistance,offset
+    end
+    if progressDistance<=alignedEnd then
+      return 0.0,true,alignedEnd-progressDistance,offset
+    end
+    alignedStart=alignedStart+metrics.total
+    alignedEnd=alignedEnd+metrics.total
+    return alignedStart-progressDistance,false,
+      alignedEnd-progressDistance,offset+metrics.total
+  end
+
   local endGap=endDistance-progressDistance
-  local isCurrent=progressDistance>=startDistance
-    and progressDistance<=endDistance
-
-  if isCurrent then return 0.0,true,endGap end
-
+  if progressDistance>=startDistance and progressDistance<=endDistance then
+    return 0.0,true,endGap,0.0
+  end
   local gap=startDistance-progressDistance
-  if gap<0.0 then
-    if metrics.loop and metrics.total>0.001 then
-      -- The group is behind on this lap; its next occurrence is one lap ahead.
-      gap=gap+metrics.total
-    else
-      return math.huge,false,endGap
-    end
-  end
-  return gap,false,endGap
-end
-
-local function buildArrowGroupDirections(groups)
-  -- A group can contain many markers along a curved section. Its mean tangent
-  -- describes the direction in which that complete section is travelled.
-  -- This is cached with the static arrow geometry, not recalculated per frame.
-  for _,group in ipairs(groups) do
-    local directionX,directionZ=0.0,0.0
-    for _,marker in ipairs(group.markers or {}) do
-      directionX=directionX+marker.tx
-      directionZ=directionZ+marker.tz
-    end
-    local magnitude=math.sqrt(directionX*directionX+directionZ*directionZ)
-    if magnitude<0.001 then
-      local index=group.peakIndex or group.firstIndex
-      local a=index and state.nodes[index] or nil
-      local b=index and segEnd(index) or nil
-      if a and b then
-        directionX,directionZ=normalize2(b.x-a.x,b.z-a.z)
-      else
-        directionX,directionZ=0.0,0.0
-      end
-    else
-      directionX=directionX/magnitude
-      directionZ=directionZ/magnitude
-    end
-    group.routeDirectionX=directionX
-    group.routeDirectionZ=directionZ
-  end
+  if gap<0.0 then return math.huge,false,endGap,0.0 end
+  return gap,false,endGap,0.0
 end
 
 local function selectPathCornerGroups(
@@ -1902,27 +1883,31 @@ local function selectPathCornerGroups(
   local focusStart=state.nodes[focusSegment]
   local focusEnd=segEnd(focusSegment)
   if not focusStart or not focusEnd then return {} end
-  local focusTX,focusTZ=normalize2(
-    focusEnd.x-focusStart.x,focusEnd.z-focusStart.z)
   local segmentLength=metrics.lengths[focusSegment]
     or flatDist(focusStart,focusEnd)
   local progressDistance=(metrics.cumulative[focusSegment] or 0.0)
     +segmentLength*clamp(focusT or 0.0,0.0,1.0)
 
   for _,group in ipairs(groups) do
-    local gap,isCurrent,endGap=routeGapToCornerGroup(
+    local gap,isCurrent,endGap,occurrenceOffset=routeGapToCornerGroup(
       group,progressDistance,metrics)
     local wasVisible=previous[group.key]==true
+    local lapOffset=occurrenceOffset or 0.0
     local stillClearing=wasVisible and endGap>=-OUTER_ARROW_FADE_DISTANCE
-    local withinWarningRange=gap<=lookahead
-    if isCurrent or stillClearing or withinWarningRange then
+    if metrics.loop and wasVisible and not isCurrent then
+      local previousEndGap=group.endDistance+lapOffset-metrics.total
+        -progressDistance
+      if previousEndGap<0.0
+          and previousEndGap>=-OUTER_ARROW_FADE_DISTANCE then
+        stillClearing=true
+        endGap=previousEndGap
+        lapOffset=lapOffset-metrics.total
+      end
+    end
+
+    if isCurrent or stillClearing or gap<=lookahead then
       local effectiveGap=(isCurrent or stillClearing) and 0.0
         or math.max(0.0,gap)
-      local lapOffset=0.0
-      if metrics.loop and not isCurrent and not stillClearing
-          and gap<math.huge then
-        lapOffset=progressDistance+gap-group.startDistance
-      end
       local absoluteStart=group.startDistance+lapOffset
       local absoluteEnd=group.endDistance+lapOffset
       local windowLength=(OUTER_ARROW_VISIBLE_MARKERS-1)*OUTER_ARROW_SPACING
