@@ -1178,6 +1178,8 @@ local function buildResumeHermiteConnector(forward)
   local gap=math.sqrt(dx*dx+dz*dz)
   if gap<0.08 then
     state.resumeConnectorPending=false
+    state.resumeTangentX=nil
+    state.resumeTangentZ=nil
     return true
   end
   local cx,cz=dx/gap,dz/gap
