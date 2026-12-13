@@ -1484,7 +1484,7 @@ local function boundaryTurnAngle(a,b,c)
   return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
 end
 
-local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
   local p0=getBoundaryPoint(index-1,side)
   local p1=getBoundaryPoint(index,side)
   local p2=getBoundaryPoint(nextIndex,side)
@@ -1493,7 +1493,10 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
     boundaryTurnAngle(p1,p2,p3))
   -- A straight section needs only one quad; subdivisions increase only where
   -- the local heading changes, keeping tight corners smoothly rounded.
-  local steps=clamp(math.ceil(angle/(5.0*math.pi/180)),1,6)
+  local steps=1
+  if cameraDistance<100.0 then
+    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+  end
   local previous=p1
   for step=1,steps do
     local t=step/steps
@@ -1514,6 +1517,8 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
+local OUTER_ARROW_RENDER_RANGE=300.0
+local OUTER_ARROW_MAX_VISIBLE_GROUPS=3
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -1649,7 +1654,8 @@ local function buildOuterCornerArrowGroups(metrics)
             local z=lerp(edgeA.z,edgeB.z,t)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,
+              routeDistance=segmentStartDistance+(markerDistance/edgeLength)*segmentLength}
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1784,10 +1790,12 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  -- No proximity or overlap test: the only rejected groups are those
-  -- facing against the currently travelled route direction.
+  -- Render only the nearest corner groups around the car. Drawing every
+  -- upcoming corner on a long route caused thousands of quads per frame.
   local selected={}
   for _,candidate in ipairs(candidates) do
+    if candidate.gap>OUTER_ARROW_RENDER_RANGE then break end
+    if #selected>=OUTER_ARROW_MAX_VISIBLE_GROUPS then break end
     selected[#selected+1]=candidate.group
     nextVisible[candidate.group.key]=true
   end
@@ -1900,7 +1908,8 @@ render.on('main.track.transparent', function()
       -- A finished route is rendered in full: culling against the player made
     -- distant sections disappear even though the route and map remained intact.
     local segmentVisible=true
-    local boundaryVisible=flatDist(cameraPosition,node)<1200.0
+    local boundaryDistance=flatDist(cameraPosition,node)
+    local boundaryVisible=boundaryDistance<300.0
       if segmentVisible then
         if visibleBoundaryIndices and boundaryVisible then
           visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
@@ -1942,10 +1951,21 @@ render.on('main.track.transparent', function()
           for _,group in ipairs(allGroups) do
             local markers=group.markers
             if #markers>10 then
+              -- Keep ten consecutive arrows around the corner apex. Never
+              -- spread them across the whole bend: their original 1.85 m
+              -- spacing must remain unchanged.
+              local peakDistance=(arrowMetrics.cumulative[group.peakIndex] or group.startDistance)
+                +(arrowMetrics.lengths[group.peakIndex] or 0.0)*0.5
+              local nearest=1
+              local nearestGap=math.huge
+              for markerIndex,marker in ipairs(markers) do
+                local gap=math.abs((marker.routeDistance or peakDistance)-peakDistance)
+                if gap<nearestGap then nearest,nearestGap=markerIndex,gap end
+              end
+              local first=clamp(nearest-4,1,#markers-9)
               local reduced={}
-              for markerIndex=1,10 do
-                local sourceIndex=math.floor((markerIndex-1)*(#markers-1)/9)+1
-                reduced[#reduced+1]=markers[sourceIndex]
+              for markerIndex=first,first+9 do
+                reduced[#reduced+1]=markers[markerIndex]
               end
               group.markers=reduced
             end
@@ -1966,8 +1986,10 @@ render.on('main.track.transparent', function()
           local boundaryNext=boundaryIndex<n and boundaryIndex+1
             or (state.loopRoute and 1 or nil)
           if boundaryNext then
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36)
+            local boundaryNode=state.nodes[boundaryIndex]
+            local cameraDistance=flatDist(cameraPosition,boundaryNode)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36,cameraDistance)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
         end
         for groupIndex=1,#outerCornerGroups do
@@ -2486,28 +2508,7 @@ function windowMain(dt)
           end
         end
 
-        -- Route controls. Mode selection now lives in the first tab.
-        local pairGap=4
-        if stateButton("Закольцовка",vec2(ui.availableSpaceX(),26),state.loopRoute) then
-          if state.recBounds then finishBoundsRecording() end
-          stopArmageddonMode("Armageddon остановлен: изменена замкнутость маршрута")
-          stopDriftMode("Drift Mode остановлен: изменена замкнутость маршрута")
-          invalidateDriftPath()
-          if state.loopRoute then
-            restoreLoopSource()
-            state.loopRoute=false
-          else
-            state.loopRoute=true
-            closeLoopGap()
-          end
-          state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil
-          state.arrowRouteMetrics=nil; state.arrowProgress=nil
-          state.endRouteMetrics=nil; state.endRouteMetricCount=nil
-          state.endTeleportCooldown={}
-          saveLoopPreference()
-        end
-
-        -- Recording controls.
+        -- Recording controls; route closure is automatic on return to start.
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
         if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
