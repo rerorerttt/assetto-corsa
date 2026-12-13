@@ -1557,14 +1557,14 @@ end
 
 -- Turn groups retain the original RoutePilot corner classifier and marker geometry.
 -- Progress metadata below is used only to select which groups are allowed to render.
-local OUTER_ARROW_SPACING=4.5
+local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=8.0
 local OUTER_ARROW_RENDER_RANGE=300.0
 local OUTER_ARROW_MIN_VISIBLE_DISTANCE=200.0
-local OUTER_ARROW_MAX_VISIBLE_GROUPS=1
+local OUTER_ARROW_MAX_VISIBLE_GROUPS=3
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -1883,8 +1883,7 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  -- Render only the single nearest corner group. Allowing several independent
-  -- groups made later corners pop in beside arrows already visible ahead.
+  -- Keep the three nearest corner groups visible around the car.
   local selected={}
   for _,candidate in ipairs(candidates) do
     if candidate.gap>OUTER_ARROW_RENDER_RANGE then break end
