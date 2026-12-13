@@ -388,31 +388,85 @@ end
 -- connector or boundary correction is added at the seam.
 local function closeLoopGap()
   if not state.loopRoute or #state.nodes<3 or state.loopClosureOriginalCount then return false end
-  state.loopClosureOriginalCount=#state.nodes
-  state.loopClosureOriginalBounds=nil
+  local nodes=state.nodes
+  local count=#nodes
+  local first,last=nodes[1],nodes[count]
+  local prev,nextNode=nodes[count-1],nodes[2]
+  local dx,dz=first.x-last.x,first.z-last.z
+  local gap=math.sqrt(dx*dx+dz*dz)
+  state.loopClosureOriginalCount=count
+  if gap<0.08 then
+    nodes[count]=vec3(first.x,first.y,first.z)
+    state.routeGeometry=nil
+    state.routeMetricCount=nil
+  state.routeMetricSeam=nil
+    state.endRouteMetrics=nil
+    state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    return true
+  end
+  local cx,cz=dx/gap,dz/gap
+  local function direction(ax,az)
+    local length=math.sqrt(ax*ax+az*az)
+    if length<1e-5 then return cx,cz end
+    ax,az=ax/length,az/length
+    if ax*cx+az*cz<0.15 then return cx,cz end
+    local bx,bz=ax*0.72+cx*0.28,az*0.72+cz*0.28
+    local bl=math.sqrt(bx*bx+bz*bz)
+    if bl<1e-5 then return cx,cz end
+    return bx/bl,bz/bl
+  end
+  local tx0,tz0=direction(last.x-prev.x,last.z-prev.z)
+  local tx1,tz1=direction(nextNode.x-first.x,nextNode.z-first.z)
+  local handle=math.min(18.0,math.max(1.0,gap*0.45))
+  local m0x,m0z=tx0*handle,tz0*handle
+  local m1x,m1z=tx1*handle,tz1*handle
+  local steps=math.min(128,math.max(2,math.ceil(gap/1.75)))
+  local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
+  local left1,right1=safeNumber(state.boundsL[1],-3.5),safeNumber(state.boundsR[1],3.5)
+  for step=1,steps-1 do
+    local t=step/steps
+    local t2,t3=t*t,t*t*t
+    local h00=2*t3-3*t2+1
+    local h10=t3-2*t2+t
+    local h01=-2*t3+3*t2
+    local h11=t3-t2
+    local x=h00*last.x+h10*m0x+h01*first.x+h11*m1x
+    local z=h00*last.z+h10*m0z+h01*first.z+h11*m1z
+    local y=last.y+(first.y-last.y)*t
+    if flatDist(nodes[#nodes],{x=x,z=z})>0.08 then
+      nodes[#nodes+1]=vec3(x,y,z)
+      state.boundsL[#nodes]=lerp(left0,left1,t)
+      state.boundsR[#nodes]=lerp(right0,right1,t)
+    end
+  end
+  writeLog("LOOP_CONNECTOR_BUILT source_points=%d added=%d gap=%.2f steps=%d",
+    count,#nodes-count,gap,steps)
   state.routeGeometry=nil
   state.routeMetricCount=nil
   state.routeMetricSeam=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil
-  state.arrowProgress=nil
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
 local function restoreLoopSource()
-  if not state.loopClosureOriginalCount then return false end
+  local originalCount=state.loopClosureOriginalCount
+  if not originalCount then return false end
+  for i=#state.nodes,originalCount+1,-1 do
+    state.nodes[i]=nil
+    state.boundsL[i]=nil
+    state.boundsR[i]=nil
+  end
   state.loopClosureOriginalCount=nil
-  state.loopClosureOriginalBounds=nil
   state.routeGeometry=nil
   state.routeMetricCount=nil
   state.routeMetricSeam=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil
-  state.arrowProgress=nil
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
-
+local finishBoundsRecording
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
@@ -2272,7 +2326,7 @@ render.on('main.track.transparent', function()
   if not ok then
     render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
-    writeLog("DRAW3D_ERROR"); flushLog()
+    writeLog("DRAW3D_ERROR err=%s",tostring(err)); flushLog()
   end
 end)
 
@@ -2746,57 +2800,48 @@ function windowMain(dt)
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
               restoreLoopSource()
-              local source=state.nodes
-              local sourceL,sourceR=state.boundsL,state.boundsR
-              local sourceGeometry=Geometry and
-                Geometry.build(source,state.loopRoute,8,state.routeSeam) or nil
-              local projection=sourceGeometry and Geometry.project(
-                sourceGeometry,recordingCar.position,nil,recordingCar.look,0,0,false) or nil
-              local seamSample=projection and Geometry.sample(sourceGeometry,projection.s) or nil
-              local seg=projection and projection.seg or 1
-              local t=projection and projection.t or 0
-              local resumeDistance=projection and projection.distance or math.huge
-              if not seamSample or resumeDistance>2.5 then
+              local seg,t,resumeDistance=findResumeSegment(
+                recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
+              if resumeDistance>2.5 then
                 state.recLine=false
                 state.status=string.format(
                   "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
                 return
               end
-              local sourceCount=#source
-              local geometryCount=sourceGeometry.nodeCount or sourceCount
-              local nextWidthIndex=seg<geometryCount and seg+1 or 1
-              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
-                safeNumber(sourceL[nextWidthIndex],-3.5),t)
-              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
-                safeNumber(sourceR[nextWidthIndex],3.5),t)
-              local seamPosition=vec3(seamSample.x,seamSample.y,seamSample.z)
+              local source=state.nodes
+              local sourceL,sourceR=state.boundsL,state.boundsR
               local trimmed,trimmedL,trimmedR={},{},{}
               for i=1,seg do
                 trimmed[#trimmed+1]=source[i]
                 trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
-              if flatDist(trimmed[#trimmed],seamPosition)>0.001 then
-                trimmed[#trimmed+1]=seamPosition
-                trimmedL[#trimmedL+1]=projectedL
-                trimmedR[#trimmedR+1]=projectedR
+              local a,b=source[seg],source[seg+1] or source[1]
+              local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
+              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
+                safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
+              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
+                safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
+              if flatDist(trimmed[#trimmed],projected)>0.05 then
+                trimmed[#trimmed+1]=projected
+                trimmedL[#trimmed+1]=projectedL
+                trimmedR[#trimmed+1]=projectedR
               else
-                trimmed[#trimmed]=seamPosition
-                trimmedL[#trimmedL]=projectedL
-                trimmedR[#trimmedR]=projectedR
+                trimmed[#trimmed]=projected
+                trimmedL[#trimmed]=projectedL
+                trimmedR[#trimmed]=projectedR
               end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
               state.routeSeam=nil
-              -- Discard all saved edge overlays. The recorded prefix and
-              -- subsequent points are rendered and driven as one spline.
-              state.boundarySeamOffsets={}
-              state.boundarySeamRightOffsets={}
-              state.boundarySeamPending=nil
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
               for i=2,#trimmed do
                 state.recordDistance=state.recordDistance+
                   flatDist(trimmed[i-1],trimmed[i])
               end
+              -- Continue from the exact route projection, not from an extra
+              -- off-centre car-position node. Preserve both edge offsets at
+              -- the seam and use their actual width as the first recording key.
               state.recordingStartNode=#trimmed
               state.resumeBoundaryBias=(projectedL+projectedR)*0.5
               state.loaded=false
