@@ -141,7 +141,7 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
     local closing=math.sqrt((b.x-a.x)^2+(b.z-a.z)^2)
     if closing>1e-5 then
       total=total+closing
-      samples[#samples+1]={x=b.x,y=b.y,z=b.z,tx=b.tx,tz=b.tz,seg=1,t=0,s=total,k=0}
+      samples[#samples+1]={x=b.x,y=b.y,z=b.z,tx=b.tx,tz=b.tz,seg=segCount,t=1,s=total,k=0}
     end
   end
   if total<1 then return nil end
