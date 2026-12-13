@@ -401,22 +401,20 @@ local function closeLoopGap()
     state.arrowRouteMetrics=nil; state.arrowProgress=nil
     return true
   end
-  local cx,cz=dx/gap,dz/gap
-  local function direction(ax,az)
-    local length=math.sqrt(ax*ax+az*az)
-    if length<1e-5 then return cx,cz end
-    ax,az=ax/length,az/length
-    if ax*cx+az*cz<0.15 then return cx,cz end
-    local bx,bz=ax*0.72+cx*0.28,az*0.72+cz*0.28
-    local bl=math.sqrt(bx*bx+bz*bz)
-    if bl<1e-5 then return cx,cz end
-    return bx/bl,bz/bl
-  end
-  local tx0,tz0=direction(last.x-prev.x,last.z-prev.z)
-  local tx1,tz1=direction(nextNode.x-first.x,nextNode.z-first.z)
-  local handle=math.min(18.0,math.max(1.0,gap*0.45))
-  local m0x,m0z=tx0*handle,tz0*handle
-  local m1x,m1z=tx1*handle,tz1*handle
+  -- Preserve the actual incoming/outgoing route tangents. Blending either
+  -- tangent towards the closure chord creates a heading kink at the seam.
+  local tx0,tz0=normalize2(last.x-prev.x,last.z-prev.z)
+  local tx1,tz1=normalize2(nextNode.x-first.x,nextNode.z-first.z)
+  if (last.x-prev.x)^2+(last.z-prev.z)^2<1e-8 then tx0,tz0=dx/gap,dz/gap end
+  if (nextNode.x-first.x)^2+(nextNode.z-first.z)^2<1e-8 then tx1,tz1=dx/gap,dz/gap end
+  -- Keep each handle bounded by both the closure gap and its adjacent source
+  -- segment. A fixed 1 m minimum can exceed a tiny closure and cause loops.
+  local handle0=math.min(gap*0.45,flatDist(prev,last)*0.45)
+  local handle1=math.min(gap*0.45,flatDist(first,nextNode)*0.45)
+  handle0=math.max(1e-4,handle0)
+  handle1=math.max(1e-4,handle1)
+  local m0x,m0z=tx0*handle0,tz0*handle0
+  local m1x,m1z=tx1*handle1,tz1*handle1
   local steps=math.min(128,math.max(2,math.ceil(gap/1.75)))
   local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
   local left1,right1=safeNumber(state.boundsL[1],-3.5),safeNumber(state.boundsR[1],3.5)
@@ -1666,6 +1664,42 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
+local function routeBoundarySamples(route,indices)
+  local samples=route and route.samples
+  local count=#state.nodes
+  if not samples or count<2 then return {} end
+
+  -- Project each boundary node once, then evaluate both edge splines at the
+  -- exact same segment/t parameter as the AI route samples.
+  local leftNodes,rightNodes={},{}
+  for i=1,count do
+    leftNodes[i]=getBoundaryPoint(i,"left")
+    rightNodes[i]=getBoundaryPoint(i,"right")
+  end
+  local result={}
+  local segments=segmentCount()
+  for _,sampleIndex in ipairs(indices) do
+    local sample=samples[sampleIndex]
+    local seg=clamp(math.floor(sample.seg or 1),1,segments)
+    local nextIndex=seg<count and seg+1 or (state.loopRoute and 1 or count)
+    local p0i=boundaryNodeIndex(seg-1,count)
+    local p1i=boundaryNodeIndex(seg,count)
+    local p2i=boundaryNodeIndex(nextIndex,count)
+    local p3i=boundaryNodeIndex(nextIndex+1,count)
+    local t=clamp(sample.t or 0,0,1)
+    local left=catmullRomPoint(leftNodes[p0i],leftNodes[p1i],
+      leftNodes[p2i],leftNodes[p3i],t)
+    local right=catmullRomPoint(rightNodes[p0i],rightNodes[p1i],
+      rightNodes[p2i],rightNodes[p3i],t)
+    left.y=lerp(leftNodes[p1i].y,leftNodes[p2i].y,t)
+    right.y=lerp(rightNodes[p1i].y,rightNodes[p2i].y,t)
+    if t<=1e-8 then left,right=leftNodes[p1i],rightNodes[p1i]
+    elseif t>=1.0-1e-8 then left,right=leftNodes[p2i],rightNodes[p2i] end
+    result[sampleIndex]={left=left,right=right}
+  end
+  return result
+end
+
 local function catmullRomTangent(p0,p1,p2,p3,t)
   local epsilon=0.001
   local before=catmullRomPoint(p0,p1,p2,p3,math.max(0.0,t-epsilon))
@@ -2192,43 +2226,8 @@ render.on('main.track.transparent', function()
     -- The complete centerline is connected; only its draw density is bounded.
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     local centerSampleIndices=routeSampleIndices(route,12000)
-    -- Keep boundary construction on the established boundary-node spline.
-    -- The AI centerline has its own spline, but offsetting it by its tangent
-    -- can fold the left/right edges at a tight loop connector.
-    local visibleBoundaryIndices={}
-    local visibleBoundarySet={}
-    local nearestBoundarySeg=findNearestSeg(
-      player.position,state.arrowFocusSegment or 1)
-    local function addBoundaryIndex(index)
-      if index and index>=1 and index<=n and not visibleBoundarySet[index] then
-        visibleBoundarySet[index]=true
-        visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
-      end
-    end
-    local forward=nearestBoundarySeg
-    local forwardDistance=0.0
-    local visited=0
-    while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<segmentCount() do
-      local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
-      if not nextIndex then break end
-      addBoundaryIndex(forward)
-      forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
-      forward=nextIndex
-      visited=visited+1
-    end
-    local backward=nearestBoundarySeg>1 and nearestBoundarySeg-1
-      or (state.loopRoute and n or nil)
-    local backwardDistance=0.0
-    visited=0
-    while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<segmentCount() do
-      local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
-      if not nextIndex then break end
-      addBoundaryIndex(backward)
-      backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
-      backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
-      visited=visited+1
-    end
-    table.sort(visibleBoundaryIndices)
+    -- Boundary edges share the AI spline's exact sampled segment/t values.
+    local boundarySamples=routeBoundarySamples(route,centerSampleIndices)
     if isRec or state.showWorldLines then
       for sampleIndex=1,#centerSampleIndices-1 do
         local i=centerSampleIndices[sampleIndex]
@@ -2240,16 +2239,12 @@ render.on('main.track.transparent', function()
       end
     end
     if not state.showBounds and (isRec or state.showWorldLines) then
-      for _,boundaryIndex in ipairs(visibleBoundaryIndices) do
-        local boundaryNext=boundaryIndex<n and boundaryIndex+1
-          or (state.loopRoute and 1 or nil)
-        if boundaryNext then
-          local leftA=getBoundaryPoint(boundaryIndex,"left")
-          local leftB=getBoundaryPoint(boundaryNext,"left")
-          local rightA=getBoundaryPoint(boundaryIndex,"right")
-          local rightB=getBoundaryPoint(boundaryNext,"right")
-          render.debugLine(leftA,leftB,RED)
-          render.debugLine(rightA,rightB,RED)
+      for sampleIndex=1,#centerSampleIndices-1 do
+        local a=boundarySamples[centerSampleIndices[sampleIndex]]
+        local b=boundarySamples[centerSampleIndices[sampleIndex+1]]
+        if a and b then
+          render.debugLine(a.left,b.left,RED)
+          render.debugLine(a.right,b.right,RED)
         end
       end
     end
@@ -2289,16 +2284,12 @@ render.on('main.track.transparent', function()
           arrowMetrics)
       end
       local function drawBoundaryPass(color)
-        for _,boundaryIndex in ipairs(visibleBoundaryIndices) do
-          local boundaryNext=boundaryIndex<n and boundaryIndex+1
-            or (state.loopRoute and 1 or nil)
-          if boundaryNext then
-            local boundaryNode=state.nodes[boundaryIndex]
-            local cameraDistance=flatDist(cameraPosition,boundaryNode)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
-              "left",color,0.36,cameraDistance)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
-              "right",color,0.36,cameraDistance)
+        for sampleIndex=1,#centerSampleIndices-1 do
+          local a=boundarySamples[centerSampleIndices[sampleIndex]]
+          local b=boundarySamples[centerSampleIndices[sampleIndex+1]]
+          if a and b then
+            drawThickBoundaryLine(a.left,b.left,color,0.36)
+            drawThickBoundaryLine(a.right,b.right,color,0.36)
           end
         end
         -- The arrows are built on the outer edge and remain visible as a
