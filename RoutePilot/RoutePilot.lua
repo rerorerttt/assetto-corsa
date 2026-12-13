@@ -2120,24 +2120,39 @@ render.on('main.track.transparent', function()
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
         end
+        -- Evaluate camera-side visibility once per complete corner, not once
+        -- per cluster. All fixed clusters of a turn therefore appear/disappear
+        -- together and cannot pop in one after another as the camera moves.
+        local turnGroups={}
+        local turnOrder={}
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
-          -- Decide visibility once for the complete run. Per-arrow culling can
-          -- leave a few isolated chevrons when the camera is near the turn edge.
-          local representative=nil
-          local nearestDistance=math.huge
+          local turnKey=group.turnKey or group.key
+          local bundle=turnGroups[turnKey]
+          if not bundle then
+            bundle={groups={},representative=nil,nearestDistance=math.huge}
+            turnGroups[turnKey]=bundle
+            turnOrder[#turnOrder+1]=turnKey
+          end
+          bundle.groups[#bundle.groups+1]=group
           for _,marker in ipairs(group.markers) do
             local dx=cameraPosition.x-marker.point.x
             local dz=cameraPosition.z-marker.point.z
             local distance=dx*dx+dz*dz
-            if distance<nearestDistance then
-              nearestDistance=distance
-              representative=marker
+            if distance<bundle.nearestDistance then
+              bundle.nearestDistance=distance
+              bundle.representative=marker
             end
           end
-          if representative and cameraOnInnerTurnSide(representative,cameraPosition) then
-            for arrowIndex=1,#group.markers do
-              drawVerticalChevron(group.markers[arrowIndex],color)
+        end
+        for _,turnKey in ipairs(turnOrder) do
+          local bundle=turnGroups[turnKey]
+          if bundle.representative
+              and cameraOnInnerTurnSide(bundle.representative,cameraPosition) then
+            for _,group in ipairs(bundle.groups) do
+              for arrowIndex=1,#group.markers do
+                drawVerticalChevron(group.markers[arrowIndex],color)
+              end
             end
           end
         end
