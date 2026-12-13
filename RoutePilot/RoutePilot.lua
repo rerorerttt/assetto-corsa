@@ -1680,33 +1680,75 @@ local function routeBoundarySamples(route,indices)
   local count=#state.nodes
   if not samples or count<2 then return {} end
 
-  -- Project each boundary node once, then evaluate both edge splines at the
-  -- exact same segment/t parameter as the AI route samples.
+  -- Keep only the established surface-height correction from boundary nodes.
+  -- In XZ both edges are true parallel offsets of the exact AI spline, not
+  -- independent splines through already-offset nodes (which can loop).
   local leftNodes,rightNodes={},{}
   for i=1,count do
     leftNodes[i]=getBoundaryPoint(i,"left")
     rightNodes[i]=getBoundaryPoint(i,"right")
   end
+
+  local function signedCurvature(index)
+    if state.loopRoute then
+      local first=index==1 and (#samples-1) or index
+      local prevIndex=first-1
+      local nextIndex=first+1
+      if prevIndex<1 then prevIndex=#samples-1 end
+      if nextIndex>#samples then nextIndex=2 end
+      local a,b=samples[prevIndex],samples[nextIndex]
+      local ds=(route.total-a.s)+b.s
+      if ds<1e-4 then return 0 end
+      local ax,az=normalize2(a.tx,a.tz)
+      local bx,bz=normalize2(b.tx,b.tz)
+      local cross=ax*bz-az*bx
+      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
+      local angle=math.acos(dot)
+      if cross<0 then angle=-angle end
+      return angle/ds
+    end
+    if index<=1 or index>=#samples then return 0 end
+    local a,b=samples[index-1],samples[index+1]
+    local ds=b.s-a.s
+    if ds<1e-4 then return 0 end
+    local ax,az=normalize2(a.tx,a.tz)
+    local bx,bz=normalize2(b.tx,b.tz)
+    local cross=ax*bz-az*bx
+    local dot=clamp(ax*bx+az*bz,-1.0,1.0)
+    local angle=math.acos(dot)
+    if cross<0 then angle=-angle end
+    return angle/ds
+  end
+
   local result={}
   local segments=segmentCount()
   for _,sampleIndex in ipairs(indices) do
     local sample=samples[sampleIndex]
     local seg=clamp(math.floor(sample.seg or 1),1,segments)
     local nextIndex=seg<count and seg+1 or (state.loopRoute and 1 or count)
-    local p0i=boundaryNodeIndex(seg-1,count)
-    local p1i=boundaryNodeIndex(seg,count)
-    local p2i=boundaryNodeIndex(nextIndex,count)
-    local p3i=boundaryNodeIndex(nextIndex+1,count)
     local t=clamp(sample.t or 0,0,1)
-    local left=catmullRomPoint(leftNodes[p0i],leftNodes[p1i],
-      leftNodes[p2i],leftNodes[p3i],t)
-    local right=catmullRomPoint(rightNodes[p0i],rightNodes[p1i],
-      rightNodes[p2i],rightNodes[p3i],t)
-    left.y=lerp(leftNodes[p1i].y,leftNodes[p2i].y,t)
-    right.y=lerp(rightNodes[p1i].y,rightNodes[p2i].y,t)
-    if t<=1e-8 then left,right=leftNodes[p1i],rightNodes[p1i]
-    elseif t>=1.0-1e-8 then left,right=leftNodes[p2i],rightNodes[p2i] end
-    result[sampleIndex]={left=left,right=right}
+    local left0,right0=boundsAt(seg)
+    local left1,right1=boundsAt(nextIndex)
+    local leftOffset=lerp(left0,left1,t)
+    local rightOffset=lerp(right0,right1,t)
+
+    -- An offset curve develops a cusp when its signed offset reaches the
+    -- local radius of curvature. Clamp only the inner edge before that point.
+    local curvature=signedCurvature(sampleIndex)
+    if curvature*leftOffset>0.88 then leftOffset=0.88/curvature end
+    if curvature*rightOffset>0.88 then rightOffset=0.88/curvature end
+
+    local tx,tz=normalize2(sample.tx,sample.tz)
+    local leftX=sample.x-tz*leftOffset
+    local leftZ=sample.z+tx*leftOffset
+    local rightX=sample.x-tz*rightOffset
+    local rightZ=sample.z+tx*rightOffset
+    local leftY=lerp(leftNodes[seg].y,leftNodes[nextIndex].y,t)
+    local rightY=lerp(rightNodes[seg].y,rightNodes[nextIndex].y,t)
+    result[sampleIndex]={
+      left=vec3(leftX,leftY,leftZ),
+      right=vec3(rightX,rightY,rightZ)
+    }
   end
   return result
 end
