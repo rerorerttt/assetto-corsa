@@ -2170,9 +2170,7 @@ render.on('main.track.transparent', function()
     local visibleSampleIndices={}
     local visibleSampleSet={}
     local focusSeg,focusT=findNearestSeg(player.position,state.arrowFocusSegment or 1)
-    local focusMetrics=getArrowRouteMetrics()
-    local focusS=(focusMetrics.cumulative[focusSeg] or 0.0)+
-      (focusMetrics.lengths[focusSeg] or 0.0)*clamp(focusT or 0.0,0.0,1.0)
+    local focusS=Geometry.distanceAt(route,focusSeg,focusT) or 0.0
     local function lowerSampleBound(value)
       local lo,hi=1,#samples
       while lo<hi do
