@@ -384,111 +384,35 @@ local function loadBounds()
   return false
 end
 -- Shared forward-facing closure connector: every mode, map and renderer use these nodes.
+-- Loop closure is part of the same periodic route spline. No synthetic
+-- connector or boundary correction is added at the seam.
 local function closeLoopGap()
   if not state.loopRoute or #state.nodes<3 or state.loopClosureOriginalCount then return false end
-  local nodes=state.nodes
-  local count=#nodes
-  local first,last=nodes[1],nodes[count]
-  local prev,nextNode=nodes[count-1],nodes[2]
-  local dx,dz=first.x-last.x,first.z-last.z
-  local gap=math.sqrt(dx*dx+dz*dz)
-  local leftFirst=safeNumber(state.boundsL[1],-3.5)
-  local rightFirst=safeNumber(state.boundsR[1],3.5)
-  local leftLast=safeNumber(state.boundsL[count],-3.5)
-  local rightLast=safeNumber(state.boundsR[count],3.5)
-  -- Both ends use one averaged cross-section. The closure must not carry two
-  -- competing widths or a second set of boundary curves over the AI spline.
-  local leftSeam=(leftFirst+leftLast)*0.5
-  local rightSeam=(rightFirst+rightLast)*0.5
-  state.loopClosureOriginalCount=count
-  state.loopClosureOriginalBounds={
-    leftFirst=leftFirst,rightFirst=rightFirst,
-    leftLast=leftLast,rightLast=rightLast
-  }
-  state.boundsL[1],state.boundsR[1]=leftSeam,rightSeam
-  state.boundsL[count],state.boundsR[count]=leftSeam,rightSeam
-
-  if gap<0.08 then
-    -- route_geometry treats this near-duplicate endpoint as an alias; keep
-    -- the recorded source point intact so disabling loop mode can restore it.
-    state.routeGeometry=nil
-    state.routeMetricCount=nil
-    state.routeMetricSeam=state.routeSeam
-    state.endRouteMetrics=nil
-    state.arrowRouteMetrics=nil; state.arrowProgress=nil
-    return true
-  end
-
-  local cx,cz=dx/gap,dz/gap
-  local function direction(ax,az)
-    local length=math.sqrt(ax*ax+az*az)
-    if length<1e-5 then return cx,cz end
-    ax,az=ax/length,az/length
-    if ax*cx+az*cz<0.15 then return cx,cz end
-    local bx,bz=ax*0.72+cx*0.28,az*0.72+cz*0.28
-    local bl=math.sqrt(bx*bx+bz*bz)
-    if bl<1e-5 then return cx,cz end
-    return bx/bl,bz/bl
-  end
-  local tx0,tz0=direction(last.x-prev.x,last.z-prev.z)
-  local tx1,tz1=direction(nextNode.x-first.x,nextNode.z-first.z)
-  local handle=math.min(18.0,math.max(1.0,gap*0.45))
-  local m0x,m0z=tx0*handle,tz0*handle
-  local m1x,m1z=tx1*handle,tz1*handle
-  local steps=math.min(128,math.max(2,math.ceil(gap/1.75)))
-  for step=1,steps-1 do
-    local t=step/steps
-    local t2,t3=t*t,t*t*t
-    local h00=2*t3-3*t2+1
-    local h10=t3-2*t2+t
-    local h01=-2*t3+3*t2
-    local h11=t3-t2
-    local x=h00*last.x+h10*m0x+h01*first.x+h11*m1x
-    local z=h00*last.z+h10*m0z+h01*first.z+h11*m1z
-    local y=last.y+(first.y-last.y)*t
-    if flatDist(nodes[#nodes],{x=x,z=z})>0.08 then
-      nodes[#nodes+1]=vec3(x,y,z)
-      state.boundsL[#nodes]=leftSeam
-      state.boundsR[#nodes]=rightSeam
-    end
-  end
-
-  writeLog("LOOP_CONNECTOR_BUILT source_points=%d added=%d gap=%.2f steps=%d",
-    count,#nodes-count,gap,steps)
+  state.loopClosureOriginalCount=#state.nodes
+  state.loopClosureOriginalBounds=nil
   state.routeGeometry=nil
   state.routeMetricCount=nil
-  state.routeMetricSeam=state.routeSeam
+  state.routeMetricSeam=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  state.arrowRouteMetrics=nil
+  state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
-
 local function restoreLoopSource()
-  local originalCount=state.loopClosureOriginalCount
-  if not originalCount then return false end
-  for i=#state.nodes,originalCount+1,-1 do
-    state.nodes[i]=nil
-    state.boundsL[i]=nil
-    state.boundsR[i]=nil
-  end
-  local originalBounds=state.loopClosureOriginalBounds
-  if originalBounds then
-    state.boundsL[1],state.boundsR[1]=originalBounds.leftFirst,originalBounds.rightFirst
-    state.boundsL[originalCount],state.boundsR[originalCount]=originalBounds.leftLast,originalBounds.rightLast
-  end
+  if not state.loopClosureOriginalCount then return false end
   state.loopClosureOriginalCount=nil
   state.loopClosureOriginalBounds=nil
   state.routeGeometry=nil
   state.routeMetricCount=nil
-  state.routeMetricSeam=state.routeSeam
+  state.routeMetricSeam=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  state.arrowRouteMetrics=nil
+  state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
-local finishBoundsRecording
-local finalizeBoundarySeam
+
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
@@ -499,7 +423,6 @@ local function saveLine()
     state.loaded=#state.nodes>=3
     saveLoopPreference()
   end
-  if finalizeBoundarySeam then finalizeBoundarySeam(true) end
   if state.loopRoute then closeLoopGap() else restoreLoopSource() end
   local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
   local wroteFile=false
@@ -1338,7 +1261,6 @@ local function addPoint(pos)
         local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
         local bias=safeNumber(state.resumeBoundaryBias,0.0)
         state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
-        if finalizeBoundarySeam then finalizeBoundarySeam(true) end
       end
       state.loopRoute=true
       state.recLine=false
@@ -1360,7 +1282,6 @@ local function addPoint(pos)
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
-  if finalizeBoundarySeam then finalizeBoundarySeam(false) end
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
@@ -1682,23 +1603,10 @@ local function getBoundaryPoint(index,side)
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
   local x,z=current.x-tz*offset,current.z+tx*offset
-  local corrections=not state.loopRoute and
-    (side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets) or nil
-  local correction=corrections and corrections[i]
-  if correction then x=x+correction.x; z=z+correction.z end
   return trackSurfacePoint(side,i,x,current.y+0.05,z)
 end
 
-local function catmullRomPoint(p0,p1,p2,p3,t)
-  local t2,t3=t*t,t*t*t
-  local function axis(a,b,c,d)
-    return 0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t2+(-a+3*b-3*c+d)*t3)
-  end
-  return vec3(
-    axis(p0.x,p1.x,p2.x,p3.x),
-    axis(p0.y,p1.y,p2.y,p3.y),
-    axis(p0.z,p1.z,p2.z,p3.z))
-end
+
 
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
@@ -1755,30 +1663,6 @@ local function routeBoundarySamples(route,indices,projectSurface)
       tangentX,tangentZ=sample.tx or 0,sample.tz or 1
     end
     local tx,tz=normalize2(tangentX,tangentZ)
-    local leftCorrections=not state.loopRoute and state.boundarySeamOffsets or nil
-    local rightCorrections=not state.loopRoute and state.boundarySeamRightOffsets or nil
-    local leftCorrection0=leftCorrections and leftCorrections[seg]
-    local leftCorrection1=leftCorrections and leftCorrections[nextIndex]
-    local rightCorrection0=rightCorrections and rightCorrections[seg]
-    local rightCorrection1=rightCorrections and rightCorrections[nextIndex]
-    local leftCorrectionX=lerp(leftCorrection0 and leftCorrection0.x or 0,
-      leftCorrection1 and leftCorrection1.x or 0,t)
-    local leftCorrectionZ=lerp(leftCorrection0 and leftCorrection0.z or 0,
-      leftCorrection1 and leftCorrection1.z or 0,t)
-    local rightCorrectionX=lerp(rightCorrection0 and rightCorrection0.x or 0,
-      rightCorrection1 and rightCorrection1.x or 0,t)
-    local rightCorrectionZ=lerp(rightCorrection0 and rightCorrection0.z or 0,
-      rightCorrection1 and rightCorrection1.z or 0,t)
-
-    -- Apply saved resume-seam corrections in the sampled route's local frame.
-    -- Per-sample curvature clamping introduced abrupt width changes and folds.
-    local leftTangentCorrection=tx*leftCorrectionX+tz*leftCorrectionZ
-    local leftNormalCorrection=-tz*leftCorrectionX+tx*leftCorrectionZ
-    local rightTangentCorrection=tx*rightCorrectionX+tz*rightCorrectionZ
-    local rightNormalCorrection=-tz*rightCorrectionX+tx*rightCorrectionZ
-    leftOffset=leftOffset+leftNormalCorrection
-    rightOffset=rightOffset+rightNormalCorrection
-
     local leftX=sample.x-tz*leftOffset+tx*leftTangentCorrection
     local leftZ=sample.z+tx*leftOffset+tz*leftTangentCorrection
     local rightX=sample.x-tz*rightOffset+tx*rightTangentCorrection
@@ -1799,79 +1683,6 @@ local function routeBoundarySamples(route,indices,projectSurface)
   return result
 end
 
-local function catmullRomTangent(p0,p1,p2,p3,t)
-  local epsilon=0.001
-  local before=catmullRomPoint(p0,p1,p2,p3,math.max(0.0,t-epsilon))
-  local after=catmullRomPoint(p0,p1,p2,p3,math.min(1.0,t+epsilon))
-  local dx,dz=after.x-before.x,after.z-before.z
-  local tx,tz=normalize2(dx,dz)
-  if dx*dx+dz*dz<0.00000001 then
-    tx,tz=normalize2(p2.x-p1.x,p2.z-p1.z)
-  end
-  return {x=tx,z=tz}
-end
-
--- Reconstruct the two resumed boundary edges with the same cubic Hermite
--- connector used by closeLoopGap(). The old edge position/tangent is retained
--- at the seam; the new natural edge position/tangent is retained at the end.
-finalizeBoundarySeam=function(force)
-  local pending=state.boundarySeamPending
-  if not pending or not state.nodes[pending.index] then return false end
-  local first=pending.index
-  if #state.nodes<first+2 then return false end
-  local last=math.min(first+4,#state.nodes-1)
-  if last<first+1 then return false end
-
-  local function buildSide(side,oldPoint,oldTangent,offsets)
-    -- Rebuild from uncorrected geometry on every added sample until the
-    -- four-node Hermite transition is complete.
-    for i=first,first+4 do offsets[i]=nil end
-    local base={}
-    for i=first,last+1 do base[i]=getBoundaryPoint(i,side) end
-
-    local total=0.0
-    local distances={[first]=0.0}
-    for i=first+1,last do
-      total=total+flatDist(state.nodes[i-1],state.nodes[i])
-      distances[i]=total
-    end
-    if total<0.5 then return false end
-
-    local endDX,endDZ=base[last+1].x-base[last-1].x,
-      base[last+1].z-base[last-1].z
-    local endTangentX,endTangentZ=normalize2(endDX,endDZ)
-    if endDX*endDX+endDZ*endDZ<0.00000001 then
-      endTangentX,endTangentZ=normalize2(
-        base[last].x-base[last-1].x,base[last].z-base[last-1].z)
-    end
-    local handle=math.min(18.0,math.max(1.0,total*0.45))
-    local m0x,m0z=oldTangent.x*handle,oldTangent.z*handle
-    local m1x,m1z=endTangentX*handle,endTangentZ*handle
-
-    for i=first,last do
-      local t=distances[i]/total
-      local t2,t3=t*t,t*t*t
-      local h00=2*t3-3*t2+1
-      local h10=t3-2*t2+t
-      local h01=-2*t3+3*t2
-      local h11=t3-t2
-      local targetX=h00*oldPoint.x+h10*m0x+h01*base[last].x+h11*m1x
-      local targetZ=h00*oldPoint.z+h10*m0z+h01*base[last].z+h11*m1z
-      local dx,dz=targetX-base[i].x,targetZ-base[i].z
-      if math.abs(dx)>0.00001 or math.abs(dz)>0.00001 then
-        offsets[i]={x=dx,z=dz}
-      end
-    end
-    offsets[last]=nil
-    return true
-  end
-
-  local leftOK=buildSide("left",pending.left,pending.leftTangent,state.boundarySeamOffsets)
-  local rightOK=buildSide("right",pending.right,pending.rightTangent,state.boundarySeamRightOffsets)
-  if not leftOK or not rightOK then return false end
-  if force or last>=first+4 then state.boundarySeamPending=nil end
-  return true
-end
 
 
 -- Turn groups retain the original RoutePilot corner classifier and marker geometry.
@@ -2951,25 +2762,14 @@ function windowMain(dt)
                   "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
                 return
               end
-              local oldCount=#source
-              local function sourceNode(index)
-                if state.loopRoute then
-                  return source[((index-1)%oldCount)+1]
-                end
-                return source[clamp(index,1,oldCount)]
-              end
-              local seamSegment=seg
-              local seamParameter=t
-              local p0,p1,p2,p3=sourceNode(seg-1),sourceNode(seg),
-                sourceNode(seg+1),sourceNode(seg+2)
-              local seamPosition=catmullRomPoint(p0,p1,p2,p3,t)
-              local seamTangentX,seamTangentZ=0.0,1.0
-              local seamTangentY=0.0
-              local nextWidthIndex=seg<oldCount and seg+1 or 1
+              local sourceCount=#source
+              local geometryCount=sourceGeometry.nodeCount or sourceCount
+              local nextWidthIndex=seg<geometryCount and seg+1 or 1
               local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
                 safeNumber(sourceL[nextWidthIndex],-3.5),t)
               local projectedR=lerp(safeNumber(sourceR[seg],3.5),
                 safeNumber(sourceR[nextWidthIndex],3.5),t)
+              local seamPosition=vec3(seamSample.x,seamSample.y,seamSample.z)
               local trimmed,trimmedL,trimmedR={},{},{}
               for i=1,seg do
                 trimmed[#trimmed+1]=source[i]
@@ -2984,61 +2784,19 @@ function windowMain(dt)
                 trimmed[#trimmed]=seamPosition
                 trimmedL[#trimmedL]=projectedL
                 trimmedR[#trimmedR]=projectedR
-                if seg>1 then
-                  seamSegment=seg-1
-                  seamParameter=1.0
-                  p0,p1,p2,p3=sourceNode(seg-2),sourceNode(seg-1),
-                    sourceNode(seg),sourceNode(seg+1)
-                else
-                  seamSegment=nil
-                end
-              end
-              if seamSegment then
-                seamPosition=catmullRomPoint(p0,p1,p2,p3,seamParameter)
-                trimmed[#trimmed]=seamPosition
-                local seamTangent=catmullRomTangent(p0,p1,p2,p3,seamParameter)
-                seamTangentX,seamTangentZ=seamTangent.x,seamTangent.z
-                local epsilon=0.001
-                local beforePoint=catmullRomPoint(p0,p1,p2,p3,
-                  math.max(0.0,seamParameter-epsilon))
-                local afterPoint=catmullRomPoint(p0,p1,p2,p3,
-                  math.min(1.0,seamParameter+epsilon))
-                seamTangentY=(afterPoint.y-beforePoint.y)/
-                  math.max(1e-5,flatDist(beforePoint,afterPoint))
               end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
               state.routeSeam=nil
-              if seamSegment and #trimmed>=2 then
-                local seamIndex=#trimmed
-                state.routeSeam={
-                  index=seamIndex,t=seamParameter,
-                  controls={
-                    p0={x=p0.x,y=p0.y,z=p0.z},
-                    p1={x=p1.x,y=p1.y,z=p1.z},
-                    p2={x=p2.x,y=p2.y,z=p2.z},
-                    p3={x=p3.x,y=p3.y,z=p3.z},
-                  },
-                  tx=seamTangentX,tz=seamTangentZ,ty=seamTangentY
-                }
-              end
-              state.boundarySeamOffsets=state.boundarySeamOffsets or {}
-              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
-              local seamIndex=#trimmed
-              for index in pairs(state.boundarySeamOffsets) do
-                if index>=seamIndex then state.boundarySeamOffsets[index]=nil end
-              end
-              for index in pairs(state.boundarySeamRightOffsets) do
-                if index>=seamIndex then state.boundarySeamRightOffsets[index]=nil end
-              end
+              -- Discard all saved edge overlays. The recorded prefix and
+              -- subsequent points are rendered and driven as one spline.
+              state.boundarySeamOffsets={}
+              state.boundarySeamRightOffsets={}
               state.boundarySeamPending=nil
               state.recordDistance=0.0
               for i=2,#trimmed do
                 state.recordDistance=state.recordDistance+
                   flatDist(trimmed[i-1],trimmed[i])
               end
-              -- Continue from the exact route projection, not from an extra
-              -- off-centre car-position node. Preserve both edge offsets at
-              -- the seam and use their actual width as the first recording key.
               state.recordingStartNode=#trimmed
               state.resumeBoundaryBias=(projectedL+projectedR)*0.5
               state.loaded=false
