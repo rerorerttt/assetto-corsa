@@ -2000,7 +2000,9 @@ render.on('main.track.transparent', function()
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     -- With only Большие границы enabled, collect a short route window around
     -- the camera instead of scanning and measuring every point of the track.
+    local seg=1
     if visibleBoundaryIndices and not isRec then
+      seg=select(1,findNearestSeg(player.position,1))
       local seen={}
       local function addBoundaryIndex(index)
         if index and index>=1 and index<=n and not seen[index] then
