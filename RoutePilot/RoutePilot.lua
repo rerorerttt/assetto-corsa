@@ -88,6 +88,7 @@ local state = {
   surfacePointCache={},
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
+  boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
@@ -263,6 +264,20 @@ local function saveBounds()
     parts[#parts+1]=string.format("%.2f %.2f",
       safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5))
   end
+  -- Sparse edge corrections are stored alongside the existing width rows.
+  -- Numeric-only legacy bounds files remain fully compatible.
+  local function appendSeamRows(tag,offsets)
+    for index,offset in pairs(offsets or {}) do
+      if type(index)=="number" and index>=1 and index<=n and type(offset)=="table" then
+        local x,z=tonumber(offset.x),tonumber(offset.z)
+        if x and z then
+          parts[#parts+1]=string.format("@%s %d %.5f %.5f",tag,index,x,z)
+        end
+      end
+    end
+  end
+  appendSeamRows("L",state.boundarySeamOffsets)
+  appendSeamRows("R",state.boundarySeamRightOffsets)
   if io and io.open then
     local ok,f=pcall(io.open,getBoundsFilePath(),"w")
     if ok and f then
@@ -281,14 +296,23 @@ local function loadBounds()
         local c=f:read("*all"); f:close(); return c
       end)
       if success and type(raw)=="string" and raw~="" then
-        local L,R={},{}
+        local L,R,seamL,seamR={},{},{},{}
         for line in string.gmatch(raw,"[^\r\n]+") do
-          local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-          L[#L+1]=tonumber(ls) or -1.5
-          R[#R+1]=tonumber(rs) or 1.5
+          local side,index,x,z=string.match(line,"^%s*@([LR])%s+(%d+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+          if side then
+            local target=side=="L" and seamL or seamR
+            target[tonumber(index)]={x=tonumber(x) or 0.0,z=tonumber(z) or 0.0}
+          else
+            local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+            if ls and rs then
+              L[#L+1]=tonumber(ls) or -1.5
+              R[#R+1]=tonumber(rs) or 1.5
+            end
+          end
         end
         if #L==n then
           state.boundsL,state.boundsR=L,R
+          state.boundarySeamOffsets,state.boundarySeamRightOffsets=seamL,seamR
           invalidateArrowCornerCache()
           writeLog("BOUNDS_LOADED points=%d",n)
           return true
@@ -297,6 +321,7 @@ local function loadBounds()
     end
   end
   state.boundsL,state.boundsR={},{}
+  state.boundarySeamOffsets,state.boundarySeamRightOffsets={},{}
   invalidateArrowCornerCache()
   local half=WIDTH_PRESETS[state.widthPreset]/2
   for i=1,n do state.boundsL[i]=-half state.boundsR[i]=half end
@@ -382,6 +407,7 @@ local function restoreLoopSource()
   return true
 end
 local finishBoundsRecording
+local finalizeBoundarySeam
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
@@ -392,6 +418,7 @@ local function saveLine()
     state.loaded=#state.nodes>=3
     saveLoopPreference()
   end
+  if finalizeBoundarySeam then finalizeBoundarySeam(true) end
   if state.loopRoute then closeLoopGap() else restoreLoopSource() end
   local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
   local wroteFile=false
@@ -427,7 +454,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1179,6 +1206,7 @@ local function addPoint(pos)
         local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
         local bias=safeNumber(state.resumeBoundaryBias,0.0)
         state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+        if finalizeBoundarySeam then finalizeBoundarySeam(true) end
       end
       state.loopRoute=true
       state.recLine=false
@@ -1197,6 +1225,7 @@ local function addPoint(pos)
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+  if finalizeBoundarySeam then finalizeBoundarySeam(false) end
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
@@ -1511,6 +1540,9 @@ local function getBoundaryPoint(index,side)
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
   local x,z=current.x-tz*offset,current.z+tx*offset
+  local corrections=side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets
+  local correction=corrections and corrections[i]
+  if correction then x=x+correction.x; z=z+correction.z end
   return trackSurfacePoint(side,i,x,current.y+0.05,z)
 end
 
@@ -1524,6 +1556,81 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.y,p1.y,p2.y,p3.y),
     axis(p0.z,p1.z,p2.z,p3.z))
 end
+
+local function catmullRomTangent(p0,p1,p2,p3,t)
+  local epsilon=0.001
+  local before=catmullRomPoint(p0,p1,p2,p3,math.max(0.0,t-epsilon))
+  local after=catmullRomPoint(p0,p1,p2,p3,math.min(1.0,t+epsilon))
+  local dx,dz=after.x-before.x,after.z-before.z
+  local tx,tz=normalize2(dx,dz)
+  if dx*dx+dz*dz<0.00000001 then
+    tx,tz=normalize2(p2.x-p1.x,p2.z-p1.z)
+  end
+  return {x=tx,z=tz}
+end
+
+-- Reconstruct the two resumed boundary edges with the same cubic Hermite
+-- connector used by closeLoopGap(). The old edge position/tangent is retained
+-- at the seam; the new natural edge position/tangent is retained at the end.
+finalizeBoundarySeam=function(force)
+  local pending=state.boundarySeamPending
+  if not pending or not state.nodes[pending.index] then return false end
+  local first=pending.index
+  if #state.nodes<first+2 then return false end
+  local last=math.min(first+4,#state.nodes-1)
+  if last<first+1 then return false end
+
+  local function buildSide(side,oldPoint,oldTangent,offsets)
+    -- Rebuild from uncorrected geometry on every added sample until the
+    -- four-node Hermite transition is complete.
+    for i=first,first+4 do offsets[i]=nil end
+    local base={}
+    for i=first,last+1 do base[i]=getBoundaryPoint(i,side) end
+
+    local total=0.0
+    local distances={[first]=0.0}
+    for i=first+1,last do
+      total=total+flatDist(state.nodes[i-1],state.nodes[i])
+      distances[i]=total
+    end
+    if total<0.5 then return false end
+
+    local endDX,endDZ=base[last+1].x-base[last-1].x,
+      base[last+1].z-base[last-1].z
+    local endTangentX,endTangentZ=normalize2(endDX,endDZ)
+    if endDX*endDX+endDZ*endDZ<0.00000001 then
+      endTangentX,endTangentZ=normalize2(
+        base[last].x-base[last-1].x,base[last].z-base[last-1].z)
+    end
+    local handle=math.min(18.0,math.max(1.0,total*0.45))
+    local m0x,m0z=oldTangent.x*handle,oldTangent.z*handle
+    local m1x,m1z=endTangentX*handle,endTangentZ*handle
+
+    for i=first,last do
+      local t=distances[i]/total
+      local t2,t3=t*t,t*t*t
+      local h00=2*t3-3*t2+1
+      local h10=t3-2*t2+t
+      local h01=-2*t3+3*t2
+      local h11=t3-t2
+      local targetX=h00*oldPoint.x+h10*m0x+h01*base[last].x+h11*m1x
+      local targetZ=h00*oldPoint.z+h10*m0z+h01*base[last].z+h11*m1z
+      local dx,dz=targetX-base[i].x,targetZ-base[i].z
+      if math.abs(dx)>0.00001 or math.abs(dz)>0.00001 then
+        offsets[i]={x=dx,z=dz}
+      end
+    end
+    offsets[last]=nil
+    return true
+  end
+
+  local leftOK=buildSide("left",pending.left,pending.leftTangent,state.boundarySeamOffsets)
+  local rightOK=buildSide("right",pending.right,pending.rightTangent,state.boundarySeamRightOffsets)
+  if not leftOK or not rightOK then return false end
+  if force or last>=first+4 then state.boundarySeamPending=nil end
+  return true
+end
+
 
 local function boundaryTurnAngle(a,b,c)
   local ax,az=normalize2(b.x-a.x,b.z-a.z)
@@ -2177,6 +2284,9 @@ local function drawMapInRect(q0,q1)
       end
       local worldX=node.x-tz*offset
       local worldZ=node.z+tx*offset
+      local corrections=pass==1 and state.boundarySeamOffsets or state.boundarySeamRightOffsets
+      local correction=corrections and corrections[i]
+      if correction then worldX=worldX+correction.x; worldZ=worldZ+correction.z end
       points[i]=vec2(mx+(worldX-cx)*scale,my+(worldZ-cz)*scale)
     end
     for i=2,n do
@@ -2609,6 +2719,16 @@ function windowMain(dt)
               end
               local source=state.nodes
               local sourceL,sourceR=state.boundsL,state.boundsR
+              -- Capture the original Catmull–Rom boundary position and tangent
+              -- before trimming changes the tangent at the resumed endpoint.
+              local oldLeft0,oldLeft1=getBoundaryPoint(seg-1,"left"),getBoundaryPoint(seg,"left")
+              local oldLeft2,oldLeft3=getBoundaryPoint(seg+1,"left"),getBoundaryPoint(seg+2,"left")
+              local oldRight0,oldRight1=getBoundaryPoint(seg-1,"right"),getBoundaryPoint(seg,"right")
+              local oldRight2,oldRight3=getBoundaryPoint(seg+1,"right"),getBoundaryPoint(seg+2,"right")
+              local seamLeft=catmullRomPoint(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
+              local seamRight=catmullRomPoint(oldRight0,oldRight1,oldRight2,oldRight3,t)
+              local seamLeftTangent=catmullRomTangent(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
+              local seamRightTangent=catmullRomTangent(oldRight0,oldRight1,oldRight2,oldRight3,t)
               local trimmed,trimmedL,trimmedR={},{},{}
               for i=1,seg do
                 trimmed[#trimmed+1]=source[i]
@@ -2631,6 +2751,19 @@ function windowMain(dt)
                 trimmedR[#trimmed]=projectedR
               end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
+              state.boundarySeamOffsets=state.boundarySeamOffsets or {}
+              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
+              local seamIndex=#trimmed
+              for index in pairs(state.boundarySeamOffsets) do
+                if index>=seamIndex then state.boundarySeamOffsets[index]=nil end
+              end
+              for index in pairs(state.boundarySeamRightOffsets) do
+                if index>=seamIndex then state.boundarySeamRightOffsets[index]=nil end
+              end
+              state.boundarySeamPending={
+                index=seamIndex,left=seamLeft,right=seamRight,
+                leftTangent=seamLeftTangent,rightTangent=seamRightTangent,
+              }
               state.recordDistance=0.0
               for i=2,#trimmed do
                 state.recordDistance=state.recordDistance+
@@ -2644,6 +2777,7 @@ function windowMain(dt)
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
               if recordingCar then addPoint(recordingCar.position) end
             end
@@ -2738,7 +2872,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
