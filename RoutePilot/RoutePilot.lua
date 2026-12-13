@@ -2430,12 +2430,15 @@ local function computeMapBounds(route,indices,boundarySamples)
   end
   for _,index in ipairs(indices) do
     local sample=samples[index]
-    local edges=boundarySamples[index]
     include(sample.x,sample.z)
-    if edges then
-      include(edges.left.x,edges.left.z)
-      include(edges.right.x,edges.right.z)
-    end
+  end
+  -- Include the same node-derived, surface-projected edge vertices used by
+  -- the 3D Stable renderer so the map cannot clip a curved boundary.
+  for index=1,#state.nodes do
+    local left=getBoundaryPoint(index,"left")
+    local right=getBoundaryPoint(index,"right")
+    include(left.x,left.z)
+    include(right.x,right.z)
   end
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
@@ -2445,8 +2448,7 @@ local function drawMapInRect(q0,q1)
   local samples=route and route.samples
   if not samples or #samples<2 then return end
   local indices=routeSampleIndices(route,4000)
-  local boundarySamples=routeBoundarySamples(route,indices)
-  local b=computeMapBounds(route,indices,boundarySamples)
+  local b=computeMapBounds(route,indices)
   if not b then return end
   ui.drawRectFilled(q0,q1,rgbm(0.08,0.08,0.10,1),4)
   ui.drawRect(q0,q1,rgbm(0.3,0.3,0.35,1),4)
@@ -2461,20 +2463,36 @@ local function drawMapInRect(q0,q1)
     return not (x1<q0.x and x2<q0.x) and not (x1>q1.x and x2>q1.x)
       and not (y1<q0.y and y2<q0.y) and not (y1>q1.y and y2>q1.y)
   end
-  -- Map edges and AI centerline use one shared ordered sample sequence.
-  for sampleIndex=1,#indices-1 do
-    local a=boundarySamples[indices[sampleIndex]]
-    local b=boundarySamples[indices[sampleIndex+1]]
-    if a and b then
-      local leftA=vec2(mx+(a.left.x-cx)*scale,my+(a.left.z-cz)*scale)
-      local leftB=vec2(mx+(b.left.x-cx)*scale,my+(b.left.z-cz)*scale)
-      local rightA=vec2(mx+(a.right.x-cx)*scale,my+(a.right.z-cz)*scale)
-      local rightB=vec2(mx+(b.right.x-cx)*scale,my+(b.right.z-cz)*scale)
-      if segVisible(leftA.x,leftA.y,leftB.x,leftB.y) then
-        ui.drawLine(leftA,leftB,rgbm(0.55,0.05,0.05,1),3)
-      end
-      if segVisible(rightA.x,rightA.y,rightB.x,rightB.y) then
-        ui.drawLine(rightA,rightB,rgbm(0.55,0.05,0.05,1),3)
+  -- Draw map boundaries with the same Catmull-Rom edge geometry as 3D.
+  local nodeCount=#state.nodes
+  local segmentTotal=segmentCount()
+  for index=1,segmentTotal do
+    local nextIndex=index<nodeCount and index+1 or
+      (state.loopRoute and 1 or nil)
+    if nextIndex then
+      for _,side in ipairs({"left","right"}) do
+        local p0=getBoundaryPoint(index-1,side)
+        local p1=getBoundaryPoint(index,side)
+        local p2=getBoundaryPoint(nextIndex,side)
+        local p3=getBoundaryPoint(nextIndex+1,side)
+        local angle=math.max(boundaryTurnAngle(p0,p1,p2),
+          boundaryTurnAngle(p1,p2,p3))
+        local steps=clamp(math.ceil(angle/(4.0*math.pi/180)),1,8)
+        local previous=p1
+        for step=1,steps do
+          local t=step/steps
+          local point=catmullRomPoint(p0,p1,p2,p3,t)
+          point.y=lerp(p1.y,p2.y,t)
+          if step==steps then point=p2 end
+          local a=vec2(mx+(previous.x-cx)*scale,
+            my+(previous.z-cz)*scale)
+          local b=vec2(mx+(point.x-cx)*scale,
+            my+(point.z-cz)*scale)
+          if segVisible(a.x,a.y,b.x,b.y) then
+            ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
+          end
+          previous=point
+        end
       end
     end
   end
