@@ -316,7 +316,14 @@ local function closeLoopGap()
   local dx,dz=first.x-last.x,first.z-last.z
   local gap=math.sqrt(dx*dx+dz*dz)
   state.loopClosureOriginalCount=count
-  if gap<=2.0 then return false end
+  if gap<0.08 then
+    nodes[count]=vec3(first.x,first.y,first.z)
+    state.routeGeometry=nil
+    state.routeMetricCount=nil
+    state.endRouteMetrics=nil
+    state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    return true
+  end
   local cx,cz=dx/gap,dz/gap
   local function direction(ax,az)
     local length=math.sqrt(ax*ax+az*az)
@@ -1250,9 +1257,8 @@ function script.update(dt)
     if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode then
       trySpawnTeleport(sim,dt)
     end
-    if state.enabled and state.loaded and #state.nodes>=2 then
-      tryEndTeleport(sim,dt)
-    end
+    -- Open routes are intentionally open: reaching their endpoint must not
+    -- silently teleport AI back to the start. Only an explicitly closed route loops.
     -- Precompute the dedicated drift path once after the track route and
     -- saved boundaries are available. It is ready before the user presses
     -- the Drift Mode button; it is never rebuilt in the control hot loop.
@@ -2509,17 +2515,47 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
+            local recordingCar=ac.getCar(0)
+            local oldCount=#state.nodes
+            if oldCount>=2 and recordingCar then
+              -- Resume from the nearest saved segment. Keep the route prefix up
+              -- to the player and discard everything ahead of that point.
+              restoreLoopSource()
+              local seg,t=findNearestSeg(recordingCar.position,state.arrowFocusSegment or 1,
+                true,recordingCar.look,true)
+              local source=state.nodes
+              local sourceL,sourceR=state.boundsL,state.boundsR
+              local trimmed,trimmedL,trimmedR={},{},{}
+              for i=1,seg do
+                trimmed[#trimmed+1]=source[i]
+                trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
+                trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
+              end
+              local a,b=source[seg],seg<oldCount and source[seg+1] or source[1]
+              local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
+              if flatDist(trimmed[#trimmed],projected)>0.25 then
+                trimmed[#trimmed+1]=projected
+                trimmedL[#trimmed+1]=lerp(trimmedL[#trimmed],safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
+                trimmedR[#trimmed+1]=lerp(trimmedR[#trimmed],safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
+              end
+              state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
+              state.recordDistance=0.0
+              for i=2,#trimmed do state.recordDistance=state.recordDistance+flatDist(trimmed[i-1],trimmed[i]) end
+              state.loaded=false
+            else
+              state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.recordDistance=0.0
+              if recordingCar then addPoint(recordingCar.position) end
+            end
+            state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             state.playerTelemetry=nil; state.routeGeometry=nil
-            state.boundsL={}; state.boundsR={}
+            state.endRouteMetrics=nil; state.endRouteMetricCount=nil
+            state.arrowRouteMetrics=nil; state.arrowProgress=nil
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
-            state.recordDistance=0.0
             state.loopRoute=false
             saveLoopPreference()
-            state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
-            local recordingCar=ac.getCar(0)
-            if recordingCar then addPoint(recordingCar.position) end
-            state.status="Запись линии и границ..."
+            state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
+            state.status="Запись линии продолжается от текущего положения..."
           else
             closeLoopGap()
             state.loaded=#state.nodes>=3
