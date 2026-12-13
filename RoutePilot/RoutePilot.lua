@@ -1676,6 +1676,36 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
+local function boundaryTurnAngle(a,b,c)
+  local ax,az=normalize2(b.x-a.x,b.z-a.z)
+  local bx,bz=normalize2(c.x-b.x,c.z-b.z)
+  return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
+end
+
+-- Keep the proven Race_0.03-Stable boundary curve: calculate edge vertices
+-- at recorded nodes, project them onto the track, then join with Catmull-Rom.
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
+  local p0=getBoundaryPoint(index-1,side)
+  local p1=getBoundaryPoint(index,side)
+  local p2=getBoundaryPoint(nextIndex,side)
+  local p3=getBoundaryPoint(nextIndex+1,side)
+  local angle=math.max(boundaryTurnAngle(p0,p1,p2),
+    boundaryTurnAngle(p1,p2,p3))
+  local steps=1
+  if cameraDistance<100.0 then
+    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+  end
+  local previous=p1
+  for step=1,steps do
+    local t=step/steps
+    local point=catmullRomPoint(p0,p1,p2,p3,t)
+    point.y=lerp(p1.y,p2.y,t)
+    if step==steps then point=p2 end
+    drawThickBoundaryLine(previous,point,color,width)
+    previous=point
+  end
+end
+
 local function routeBoundarySamples(route,indices)
   local samples=route and route.samples
   local count=#state.nodes
@@ -2320,13 +2350,44 @@ render.on('main.track.transparent', function()
           state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
           arrowMetrics)
       end
+      local visibleBoundaryIndices={}
+      local boundarySegment=select(1,findNearestSeg(
+        player.position,state.arrowFocusSegment or 1))
+      local function addVisibleBoundary(index)
+        if index>=1 and index<=n then
+          visibleBoundaryIndices[index]=true
+        end
+      end
+      local function collectBoundaryDirection(startIndex,step)
+        local index=startIndex
+        local travelled=0.0
+        local visited=0
+        while travelled<OUTER_ARROW_RENDER_RANGE and visited<segmentCount() do
+          local nextIndex=index+step
+          if state.loopRoute then
+            nextIndex=((nextIndex-1)%n)+1
+          elseif nextIndex<1 or nextIndex>n then
+            break
+          end
+          if index==nextIndex then break end
+          addVisibleBoundary(index)
+          travelled=travelled+flatDist(state.nodes[index],state.nodes[nextIndex])
+          index=nextIndex
+          visited=visited+1
+        end
+      end
+      collectBoundaryDirection(boundarySegment,1)
+      collectBoundaryDirection(boundarySegment,-1)
       local function drawBoundaryPass(color)
-        for sampleIndex=1,#centerSampleIndices-1 do
-          local a=boundarySamples[centerSampleIndices[sampleIndex]]
-          local b=boundarySamples[centerSampleIndices[sampleIndex+1]]
-          if a and b then
-            drawThickBoundaryLine(a.left,b.left,color,0.36)
-            drawThickBoundaryLine(a.right,b.right,color,0.36)
+        for boundaryIndex in pairs(visibleBoundaryIndices) do
+          local boundaryNext=boundaryIndex<n and boundaryIndex+1
+            or (state.loopRoute and 1 or nil)
+          if boundaryNext then
+            local cameraDistance=flatDist(cameraPosition,state.nodes[boundaryIndex])
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
+              "left",color,0.36,cameraDistance)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,
+              "right",color,0.36,cameraDistance)
           end
         end
         -- The arrows are built on the outer edge and remain visible as a
