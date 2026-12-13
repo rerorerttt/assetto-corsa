@@ -1380,7 +1380,14 @@ function script.update(dt)
       loadBounds()
       writeLog("TRACK_CHANGED tag=%s loop=%s",currentTrackTag,tostring(state.loopRoute))
     end
-    if state.recLine and player then addPoint(player.position,player.look) end
+    if state.recLine and player then
+      local recordingDirection=player.velocity
+      if not recordingDirection or recordingDirection.x*recordingDirection.x+
+          recordingDirection.z*recordingDirection.z<4.0 then
+        recordingDirection=player.look
+      end
+      addPoint(player.position,recordingDirection)
+    end
     if state.recBounds and player then updateBoundsRecording(player) end
     if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode then
       trySpawnTeleport(sim,dt)
@@ -2765,7 +2772,14 @@ function windowMain(dt)
               state.recordingStartNode=1
               state.resumeConnectorPending=false
               state.resumeTangentX=nil; state.resumeTangentZ=nil
-              if recordingCar then addPoint(recordingCar.position,recordingCar.look) end
+              if recordingCar then
+                local startDirection=recordingCar.velocity
+                if not startDirection or startDirection.x*startDirection.x+
+                    startDirection.z*startDirection.z<4.0 then
+                  startDirection=recordingCar.look
+                end
+                addPoint(recordingCar.position,startDirection)
+              end
             end
             state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             state.playerTelemetry=nil; state.routeGeometry=nil
