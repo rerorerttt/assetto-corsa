@@ -1885,8 +1885,7 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     local approaching=not isCurrent
       and gap>=0.0 and gap<=OUTER_ARROW_MIN_VISIBLE_DISTANCE
     local traversing=isCurrent
-    local justPassed=not metrics.loop
-      and endGap<0.0 and endGap>=-OUTER_ARROW_PASSED_TAIL
+    local justPassed=endGap<0.0 and endGap>=-OUTER_ARROW_PASSED_TAIL
     if not isOppositeDirection
         and (approaching or traversing or justPassed) then
       candidates[#candidates+1]={
