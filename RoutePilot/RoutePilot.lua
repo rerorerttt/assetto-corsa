@@ -1566,7 +1566,6 @@ local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=8.0
 local OUTER_ARROW_RENDER_RANGE=300.0
 local OUTER_ARROW_MIN_VISIBLE_DISTANCE=220.0
-local OUTER_ARROW_MAX_VISIBLE_GROUPS=3
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -1822,8 +1821,12 @@ local function splitLongArrowGroups(groups)
             sign=group.sign,turnSign=group.sign,markers=subset,
             firstIndex=group.firstIndex,lastIndex=group.lastIndex,
             peakIndex=group.peakIndex,
-            startDistance=subset[1].routeDistance or group.startDistance,
-            endDistance=subset[#subset].routeDistance or group.endDistance,
+            -- All clusters belonging to one corner share the same fixed
+            -- visibility interval. They appear and disappear as one turn,
+            -- never one after another as the car advances along the route.
+            startDistance=group.startDistance,
+            endDistance=group.endDistance,
+            turnKey=tostring(group.key),
             key=tostring(group.key)..":"..tostring(chunk),
           }
         end
@@ -1901,13 +1904,25 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  -- Keep the three nearest corner groups visible around the car.
+  -- A corner owns its fixed clusters. There is deliberately no global
+  -- three-groups-per-frame quota: the three-cluster limit is per corner.
+  -- Since every cluster shares the parent turn's route interval, all clusters
+  -- of that corner become visible together and retain fixed world positions.
   local selected={}
+  local visibleTurns={}
   for _,candidate in ipairs(candidates) do
     if candidate.gap>OUTER_ARROW_RENDER_RANGE then break end
-    if #selected>=OUTER_ARROW_MAX_VISIBLE_GROUPS then break end
-    selected[#selected+1]=candidate.group
-    nextVisible[candidate.group.key]=true
+    local turnKey=candidate.group.turnKey or candidate.group.key
+    if not visibleTurns[turnKey] then
+      visibleTurns[turnKey]=true
+    end
+  end
+  for _,group in ipairs(groups) do
+    local turnKey=group.turnKey or group.key
+    if visibleTurns[turnKey] then
+      selected[#selected+1]=group
+      nextVisible[group.key]=true
+    end
   end
 
   state.arrowVisibleGroupKeys=nextVisible
