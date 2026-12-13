@@ -1888,6 +1888,7 @@ render.on('main.track.transparent', function()
     local count=0
     local maxSteps=segmentCount()
     local visibleBoundaryIndices=state.showBounds and {} or nil
+    local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     local i2=fromI
     while count<maxSteps do
       local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
@@ -1898,14 +1899,15 @@ render.on('main.track.transparent', function()
       -- A finished route is rendered in full: culling against the player made
     -- distant sections disappear even though the route and map remained intact.
     local segmentVisible=true
+    local boundaryVisible=flatDist(cameraPosition,node)<1200.0
       if segmentVisible then
-        if visibleBoundaryIndices then
+        if visibleBoundaryIndices and boundaryVisible then
           visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
         end
         if isRec or state.showWorldLines then
           render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
         end
-        if not state.showBounds and (isRec or state.showWorldLines) then
+        if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
           local leftA=getBoundaryPoint(i2,"left")
           local leftB=getBoundaryPoint(nextIndex,"left")
           local rightA=getBoundaryPoint(i2,"right")
@@ -2557,9 +2559,10 @@ function windowMain(dt)
             state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
             state.status="Запись линии продолжается от текущего положения..."
           else
-            closeLoopGap()
+            -- Stopping the recorder does not imply a loop: only returning
+            -- near the start closes it. Use the explicit Save action for open routes.
             state.loaded=#state.nodes>=3
-            state.status="Записано точек: "..#state.nodes
+            state.status="Запись остановлена. Нажмите «Сохранить» для открытой трассы"
             invalidateDriftPath()
           end
         end
