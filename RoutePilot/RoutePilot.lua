@@ -1570,6 +1570,7 @@ local OUTER_ARROW_GROUP_GAP=15.0
 local OUTER_ARROW_WARNING_LEAD=40.0
 local OUTER_ARROW_EXIT_TAIL=12.0
 local OUTER_ARROW_FADE_DISTANCE=24.0
+local OUTER_ARROW_MARKER_FADE_DISTANCE=8.0
 local OUTER_ARROW_VISIBLE_MARKERS=18
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=2
 local OUTER_ARROW_LOOKAHEAD_BASE=70.0
@@ -1941,6 +1942,7 @@ local function selectPathCornerGroups(
         renderOffset=lapOffset,
         renderStartDistance=windowStart,
         renderEndDistance=windowEnd,
+        renderProgressDistance=progressDistance,
         alpha=alpha,
       }
     end
@@ -1954,6 +1956,7 @@ local function selectPathCornerGroups(
     group.renderOffset=candidate.renderOffset
     group.renderStartDistance=candidate.renderStartDistance
     group.renderEndDistance=candidate.renderEndDistance
+    group.renderProgressDistance=candidate.renderProgressDistance
     group.renderAlpha=candidate.alpha
     selected[#selected+1]=group
     nextVisible[group.key]=true
@@ -2178,15 +2181,28 @@ render.on('main.track.transparent', function()
         -- complete group; camera position must not hide them mid-corner.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
-          local groupColor=rgbm(state.boundsColor.r,state.boundsColor.g,
-            state.boundsColor.b,math.max(0.0,baseAlpha*group.renderAlpha))
           for arrowIndex=1,#group.markers do
             local marker=group.markers[arrowIndex]
             local markerDistance=marker.routeDistance+(group.renderOffset or 0.0)
             if markerDistance>=group.renderStartDistance
                 and markerDistance<=group.renderEndDistance then
               if not marker.quads then marker.quads=makeChevronQuads(marker,0.36) end
-              drawVerticalChevron(marker,groupColor)
+              local markerAhead=markerDistance-group.renderProgressDistance
+              local markerFade=1.0
+              local fadeStart=(OUTER_ARROW_VISIBLE_MARKERS-1)*OUTER_ARROW_SPACING
+                -OUTER_ARROW_MARKER_FADE_DISTANCE
+              if markerAhead>fadeStart then
+                markerFade=clamp(
+                  (fadeStart+OUTER_ARROW_MARKER_FADE_DISTANCE-markerAhead)
+                    /OUTER_ARROW_MARKER_FADE_DISTANCE,0.0,1.0)
+              elseif markerAhead< -10.0+OUTER_ARROW_MARKER_FADE_DISTANCE then
+                markerFade=clamp(
+                  (markerAhead+10.0)/OUTER_ARROW_MARKER_FADE_DISTANCE,0.0,1.0)
+              end
+              local markerColor=rgbm(state.boundsColor.r,state.boundsColor.g,
+                state.boundsColor.b,
+                math.max(0.0,baseAlpha*group.renderAlpha*markerFade))
+              drawVerticalChevron(marker,markerColor)
             end
           end
         end
