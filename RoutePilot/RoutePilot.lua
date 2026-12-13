@@ -1650,9 +1650,8 @@ local function buildOuterCornerArrowGroups(metrics)
         and averageCurvature>=MIN_CORNER_CURVATURE
         and #active.markers>=MIN_ARROW_COUNT
       if qualified then
-        -- Keep the first markers from the detected turn entrance.
-        -- Centering this cap on peak curvature discarded the entrance and
-        -- left arrows clustered around the middle or exit of long corners.
+        -- Preserve the established limit: at most 30 markers per corner,
+        -- always retaining the markers from the detected entrance.
         if #active.markers>MAX_ARROW_COUNT then
           local compact={}
           for markerIndex=1,MAX_ARROW_COUNT do
@@ -1789,7 +1788,45 @@ local function buildOuterCornerArrowGroups(metrics)
   end
 
   finishGroup()
-  return groups
+
+  -- A short noisy sign reversal can split one physical corner into two
+  -- qualified groups when the tiny opposite fragment fails qualification.
+  -- Rejoin only adjacent groups with the same turn sign, a short route gap,
+  -- and aligned route headings; a genuine opposite-direction corner remains
+  -- a separate group and prevents this merge.
+  local merged={}
+  for _,group in ipairs(groups) do
+    local previous=merged[#merged]
+    local firstMarker=group.markers and group.markers[1]
+    local previousLast=previous and previous.markers
+      and previous.markers[#previous.markers]
+    local routeGap=previous and (group.startDistance-previous.endDistance)
+      or math.huge
+    local headingDot=previousLast and firstMarker
+      and (previousLast.routeTX*firstMarker.routeTX
+        +previousLast.routeTZ*firstMarker.routeTZ) or -1.0
+    local canMerge=previous and previous.sign==group.sign
+      and routeGap>=-0.05 and routeGap<=OUTER_ARROW_GROUP_GAP
+      and headingDot>=0.75
+    if canMerge then
+      for _,marker in ipairs(group.markers) do
+        previous.markers[#previous.markers+1]=marker
+      end
+      previous.lastIndex=group.lastIndex
+      previous.endDistance=group.endDistance
+      previous.totalTurn=previous.totalTurn+group.totalTurn
+      previous.curveLength=previous.curveLength+group.curveLength
+      if group.peakCurvature>previous.peakCurvature then
+        previous.peakCurvature=group.peakCurvature
+        previous.peakIndex=group.peakIndex
+        previous.peakDistance=group.peakDistance
+      end
+    else
+      merged[#merged+1]=group
+    end
+  end
+
+  return merged
 end
 
 local function routeGapToCornerGroup(group,progressDistance,metrics)
@@ -1947,10 +1984,11 @@ end
 local function drawVerticalChevron(marker,color)
   local quads=marker.quads
   if not quads then return end
+  -- Keep both strokes of the V-shaped chevron; disable back-face drawing.
   render.quad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],
-    color,nil,true)
+    color,nil,false)
   render.quad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],
-    color,nil,true)
+    color,nil,false)
 end
 
 -- 3D WORLD LINES.
