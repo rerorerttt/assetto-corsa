@@ -2538,7 +2538,6 @@ function windowMain(dt)
           end
         end
 
-        -- Keep the original Race_0.01 spacing variable; the loop toggle above it was removed.
         local pairGap=4
         -- Recording controls; route closure is automatic on return to start.
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
