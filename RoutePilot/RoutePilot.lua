@@ -2790,7 +2790,7 @@ function windowMain(dt)
             else
               state.recordingStartNode=1
               state.resumeBoundaryBias=0.0
-              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
             end
             state.status="Запись линии продолжается от текущего положения..."
