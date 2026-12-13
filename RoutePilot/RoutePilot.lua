@@ -2053,7 +2053,18 @@ render.on('main.track.transparent', function()
     -- never scan the complete route merely to test boundary distance.
     local seg=1
     if visibleBoundaryIndices then
-      seg=select(1,findNearestSeg(player.position,1))
+      local boundaryHint=state.boundaryFocusSegment
+        or state.arrowFocusSegment or 1
+      local nearestDistance
+      seg,_,nearestDistance=findNearestSeg(
+        player.position,boundaryHint,false,player.look,true,12,48)
+      -- One global reacquisition is allowed only on first use or after a
+      -- teleport/off-route excursion, never as a per-frame full-route scan.
+      if not state.boundaryFocusSegment or nearestDistance>45.0 then
+        seg=select(1,findNearestSeg(
+          player.position,boundaryHint,true,player.look,true))
+      end
+      state.boundaryFocusSegment=seg
       local seen={}
       local function addBoundaryIndex(index)
         if index and index>=1 and index<=n and not seen[index] then
