@@ -1684,12 +1684,6 @@ local function routeBoundarySamples(route,indices)
   -- No independent boundary spline, curvature clamp, or local shape correction:
   -- changing the AI route changes both edges at the same sample immediately.
   -- Width alone is interpolated between the two recorded boundary values.
-  local leftNodes,rightNodes={},{}
-  for i=1,count do
-    leftNodes[i]=getBoundaryPoint(i,"left")
-    rightNodes[i]=getBoundaryPoint(i,"right")
-  end
-
   local result={}
   local segments=segmentCount()
   for _,sampleIndex in ipairs(indices) do
@@ -1707,11 +1701,10 @@ local function routeBoundarySamples(route,indices)
     local leftZ=sample.z+tx*leftOffset
     local rightX=sample.x-tz*rightOffset
     local rightZ=sample.z+tx*rightOffset
-    local leftY=lerp(leftNodes[seg].y,leftNodes[nextIndex].y,t)
-    local rightY=lerp(rightNodes[seg].y,rightNodes[nextIndex].y,t)
+    local edgeY=sample.y+0.05
     result[sampleIndex]={
-      left=vec3(leftX,leftY,leftZ),
-      right=vec3(rightX,rightY,rightZ)
+      left=vec3(leftX,edgeY,leftZ),
+      right=vec3(rightX,edgeY,rightZ)
     }
   end
   return result
