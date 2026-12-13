@@ -8,13 +8,11 @@
 --    blocks driving. Telemetry (CAR= lines) returns to the trace.
 --  * UI errors are LOGGED now (were silently swallowed) — any windowMain
 --    failure lands in routepilot_trace.txt as UI_ERROR.
---  * Recording render: line/bounds shown 30 m AHEAD of the player only
---    (data still written only under the car); loop closing segment is
---    never drawn far away. Finished track ("Показать линии"): the whole
---    route renders at long distance (600 m from camera).
---  * Map: bigger scale (padding 16 -> 6), thicker lines (3 px), bounds
---    drawn with a minimum 10 px offset from the AI line so they are
---    clearly separate. Every AI car is also drawn as a labeled dot.
+--  * Recording and finished-route render: the complete centerline is drawn
+--    continuously, including the closing segment of a loop.
+--  * Map: continuous boundary polylines share exact vertices at every node
+--    and at the loop seam; every route segment is drawn without gaps.
+--  * Every AI car is also drawn as a labeled dot.
 --  * Bounds re-record button "Запись границ" works from anywhere (denied
 --    only if the player starts outside the current bounds), smooth joints.
 
@@ -47,7 +45,7 @@ local CFG = {
   TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.22,
   SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
-  PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
+  DRAW_RANGE=600.0,
   LOOP_CLOSE_RADIUS=9.0, LOOP_CLOSE_MIN_LENGTH=100.0,
   BOUNDS_MIN_PASS=3.0, SAFE_RESPAWN_CLEAR=8.0,
   MAP_TOP=205.0, MAP_PAD=6.0, MAP_MIN_OFFSET=10.0,
@@ -1980,9 +1978,9 @@ local function drawVerticalChevron(marker,color)
 end
 
 -- 3D WORLD LINES.
--- Recording: only existing nodes within 8 m back .. 30 m ahead of the player
--- (data is written only under the car; the loop segment is never shown far).
--- Finished track ("Показать линии"): the whole route at long distance.
+-- The complete centerline is rendered as one continuous route in both
+-- recording and finished states; camera-local culling applies only to
+-- expensive boundary geometry and arrow groups.
 render.on('main.track.transparent', function()
   local n=#state.nodes
   if n<2 then return end
@@ -1995,7 +1993,6 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    local seg=select(1,findNearestSeg(player.position,1))
     -- Always traverse the complete route. Recording changes the route data,
     -- not the continuity or extent of the rendered line.
     local count=0
