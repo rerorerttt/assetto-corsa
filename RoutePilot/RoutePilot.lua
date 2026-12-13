@@ -1727,13 +1727,8 @@ local function buildOuterCornerArrowGroups(metrics)
                 lerp(edgeA.x,edgeB.x,edgeT),
                 lerp(edgeA.y,edgeB.y,edgeT),
                 lerp(edgeA.z,edgeB.z,edgeT)),
-              tx=edgeTX,tz=edgeTZ,turnSign=group.sign,
+              tx=edgeTX,tz=edgeTZ,
               routeDistance=segmentBase+routeT*segmentLength,
-              centerPoint=vec3(
-                lerp(current.x,following.x,routeT),
-                lerp(current.y,following.y,routeT),
-                lerp(current.z,following.z,routeT)),
-              routeTX=bx,routeTZ=bz,
             }
             distanceUntilMarker=distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1815,7 +1810,6 @@ local function buildOuterCornerArrowGroups(metrics)
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
             totalTurn=0.0,curveLength=0.0,
-            peakCurvature=curvature,peakIndex=index,
             key=string.format("%d:%d",index,sign),
           }
         end
@@ -1825,11 +1819,6 @@ local function buildOuterCornerArrowGroups(metrics)
         active.turnEndDistance=segmentStartDistance+segmentLength
         active.totalTurn=active.totalTurn+turnMagnitude
         active.curveLength=active.curveLength+segmentLength
-        if curvature>active.peakCurvature then
-          active.peakCurvature=curvature
-          active.peakIndex=index
-          active.key=string.format("%d:%d",index,active.sign)
-        end
       elseif active then
         local nextGapDistance=active.gapDistance+segmentLength
         if nextGapDistance>OUTER_ARROW_GROUP_GAP then
