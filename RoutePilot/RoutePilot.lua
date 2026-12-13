@@ -1809,7 +1809,7 @@ local function buildOuterCornerArrowGroups(metrics)
         if active and active.sign~=sign then finishGroup() end
         if not active then
           active={
-            sign=sign,markers={},gapDistance=0.0,
+            sign=sign,gapDistance=0.0,
             firstIndex=index,lastIndex=nextIndex,
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
@@ -1920,7 +1920,7 @@ local function selectPathCornerGroups(
       end
     end
 
-    if isCurrent or stillClearing or gap<=lookahead then
+    if not group.rejected and (isCurrent or stillClearing or gap<=lookahead) then
       local effectiveGap=(isCurrent or stillClearing) and 0.0
         or math.max(0.0,gap)
       local absoluteStart=group.startDistance+lapOffset
