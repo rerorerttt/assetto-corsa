@@ -135,6 +135,14 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
     end
   end
   if #samples<2 then return nil end
+  if loopRoute then
+    -- Both ends of the periodic Catmull-Rom route are the same geometric
+    -- point and tangent. Assign them explicitly to avoid a microscopic seam
+    -- caused by floating-point evaluation of the final spline endpoint.
+    local first,last=samples[1],samples[#samples]
+    last.x,last.y,last.z=first.x,first.y,first.z
+    last.tx,last.tz=first.tx,first.tz
+  end
   local total=0
   for i=1,#samples do
     if i>1 then
