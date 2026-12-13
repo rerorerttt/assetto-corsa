@@ -25,6 +25,15 @@ end
 function Geometry.build(nodes, loopRoute, subdivisions, seam)
   local count=#nodes
   if count < 2 then return nil end
+  -- closeLoopGap() preserves the Stable duplicate endpoint in the source
+  -- arrays. Treat that final point as an alias of node 1 while constructing
+  -- periodic geometry, so Catmull–Rom does not invent a zero-chord loop
+  -- segment between two copies of the same location.
+  if loopRoute and count>3 then
+    local first,last=nodes[1],nodes[count]
+    local dx,dz=first.x-last.x,first.z-last.z
+    if dx*dx+dz*dz<0.0064 then count=count-1 end
+  end
   local steps=math.max(8, math.floor(subdivisions or 16))
   local function nodeAt(i)
     if loopRoute then return nodes[((i-1)%count)+1] end
