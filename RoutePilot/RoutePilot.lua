@@ -1663,10 +1663,10 @@ local function routeBoundarySamples(route,indices,projectSurface)
       tangentX,tangentZ=sample.tx or 0,sample.tz or 1
     end
     local tx,tz=normalize2(tangentX,tangentZ)
-    local leftX=sample.x-tz*leftOffset+tx*leftTangentCorrection
-    local leftZ=sample.z+tx*leftOffset+tz*leftTangentCorrection
-    local rightX=sample.x-tz*rightOffset+tx*rightTangentCorrection
-    local rightZ=sample.z+tx*rightOffset+tz*rightTangentCorrection
+    local leftX=sample.x-tz*leftOffset
+    local leftZ=sample.z+tx*leftOffset
+    local rightX=sample.x-tz*rightOffset
+    local rightZ=sample.z+tx*rightOffset
 
     local edgeY=sample.y+0.05
     if projectSurface then
