@@ -1573,9 +1573,9 @@ local OUTER_ARROW_FADE_DISTANCE=24.0
 local OUTER_ARROW_MARKER_FADE_DISTANCE=8.0
 local OUTER_ARROW_VISIBLE_MARKERS=18
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=2
-local OUTER_ARROW_LOOKAHEAD_BASE=70.0
-local OUTER_ARROW_LOOKAHEAD_SPEED=0.75
-local OUTER_ARROW_LOOKAHEAD_MAX=120.0
+local OUTER_ARROW_LOOKAHEAD_BASE=60.0
+local OUTER_ARROW_LOOKAHEAD_SPEED=0.65
+local OUTER_ARROW_LOOKAHEAD_MAX=100.0
 -- Camera-local visibility radius for boundary geometry (metres).
 local OUTER_ARROW_RENDER_RANGE=65.0
 
@@ -2177,8 +2177,8 @@ render.on('main.track.transparent', function()
           end
           visibleIndex=visibleIndex+1
         end
-        -- The arrows are built on the outer edge and remain visible as a
-        -- complete group; camera position must not hide them mid-corner.
+        -- The selected guide slides through the whole turn in a bounded
+        -- window; it remains route-locked and is faded only after the exit.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           for arrowIndex=1,#group.markers do
