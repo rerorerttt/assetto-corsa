@@ -678,9 +678,15 @@ local function findResumeSegment(pos,hintSeg,heading)
 end
 local function fitResumeApproach(nodes,heading)
   local count=#nodes
-  if count<5 or not heading then return false,"insufficient_nodes" end
+  if count<2 or not heading then return false,"insufficient_nodes" end
   local hx,hz=normalize2(heading.x or 0,heading.z or 0)
   if math.abs(hx)+math.abs(hz)<0.1 then return false,"invalid_heading" end
+  if count<5 then
+    local dx,dz=normalize2(nodes[count].x-nodes[count-1].x,
+      nodes[count].z-nodes[count-1].z)
+    if dx*hx+dz*hz>=0.95 then return true,"short_route_already_aligned" end
+    return false,"short_route_cannot_be_fitted_safely"
+  end
   -- Refit only the final approach of the retained route. The endpoint stays
   -- on the projected spline; its tangent is aligned with the recording heading.
   for _,window in ipairs({24.0,36.0,48.0}) do
@@ -2907,6 +2913,12 @@ function windowMain(dt)
               local fitOK,fitInfo=fitResumeApproach(trimmed,recordingCar.look)
               writeLog("RESUME_APPROACH_FIT ok=%s info=%s",
                 tostring(fitOK),tostring(fitInfo))
+              if not fitOK then
+                state.recLine=false
+                state.status="Продолжение отменено: безопасный плавный стык не построен"
+                writeLog("RESUME_REJECT reason=%s",tostring(fitInfo))
+                return
+              end
               writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s spacing_min=%.2f",
                 seg,t,resumeDistance,tostring(hintS),minSeamSpacing)
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
