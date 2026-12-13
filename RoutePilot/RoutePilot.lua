@@ -724,7 +724,7 @@ local function routeSampleIndices(route,maxSegments)
       index=index+1
     end
   end
-  local count=#state.nodes
+  local count=route.nodeCount or #state.nodes
   local seamIndex=route.seamIndex or 0
   if seamIndex>=2 then
     for segment=math.max(1,seamIndex-1),math.min(count,seamIndex+4) do
@@ -1664,14 +1664,14 @@ end
 
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
-  local count=#state.nodes
+  local count=route and route.nodeCount or #state.nodes
   if not samples or count<2 then return {} end
 
   -- Boundary positions and directions come from the exact AI spline samples.
   -- Closed routes do not inherit resume-seam corrections: those corrections
   -- belong to an open recording transition, not to the loop closure.
   local result={}
-  local segments=segmentCount()
+  local segments=state.loopRoute and count or count-1
   for _,sampleIndex in ipairs(indices) do
     local sample=samples[sampleIndex]
     local seg=clamp(math.floor(sample.seg or 1),1,segments)
@@ -2800,37 +2800,61 @@ function windowMain(dt)
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
               restoreLoopSource()
-              local seg,t,resumeDistance=findResumeSegment(
+              -- First identify the correct route branch from the source nodes,
+              -- then refine the resume point against the exact spline used by AI,
+              -- map and boundary rendering.
+              local hintSeg,hintT=findResumeSegment(
                 recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
-              if resumeDistance>2.5 then
+              local source=state.nodes
+              local sourceL,sourceR=state.boundsL,state.boundsR
+              local sourceGeometry=getRouteGeometry()
+              local hintS=sourceGeometry and
+                Geometry.distanceAt(sourceGeometry,hintSeg,hintT) or nil
+              local projection=hintS and Geometry.project(
+                sourceGeometry,recordingCar.position,hintS,
+                recordingCar.look,0,0,true) or nil
+              local seamSample=projection and
+                Geometry.sample(sourceGeometry,projection.s) or nil
+              local seg=seamSample and seamSample.seg or nil
+              local t=seamSample and seamSample.t or nil
+              local resumeDistance=projection and projection.distance or math.huge
+              if not seamSample or not seg or not t or resumeDistance>2.5 then
                 state.recLine=false
                 state.status=string.format(
                   "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
+                writeLog("RESUME_SPLINE_REJECT raw_hint=%s spline_distance=%.3f",
+                  tostring(hintS),resumeDistance)
                 return
               end
-              local source=state.nodes
-              local sourceL,sourceR=state.boundsL,state.boundsR
+              local geometryCount=sourceGeometry.nodeCount or #source
+              local nextIndex=seg<geometryCount and seg+1 or
+                (state.loopRoute and 1 or math.min(seg+1,#source))
+              local projected=vec3(seamSample.x,seamSample.y,seamSample.z)
+              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
+                safeNumber(sourceL[nextIndex],-3.5),t)
+              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
+                safeNumber(sourceR[nextIndex],3.5),t)
               local trimmed,trimmedL,trimmedR={},{},{}
               for i=1,seg do
                 trimmed[#trimmed+1]=source[i]
                 trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
-              local a,b=source[seg],source[seg+1] or source[1]
-              local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
-              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
-                safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
-              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
-                safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
-              if flatDist(trimmed[#trimmed],projected)>0.05 then
+              -- Do not leave a tiny final chord at the splice: the recorder's
+              -- next sample is at RECORD_DISTANCE, so the incoming chord must
+              -- not collapse to a fraction of that length.
+              local minSeamSpacing=math.max(0.75,CFG.RECORD_DISTANCE*0.5)
+              if flatDist(trimmed[#trimmed],projected)>minSeamSpacing then
                 trimmed[#trimmed+1]=projected
-                trimmedL[#trimmed+1]=projectedL
-                trimmedR[#trimmed+1]=projectedR
+                trimmedL[#trimmedL+1]=projectedL
+                trimmedR[#trimmedR+1]=projectedR
               else
                 trimmed[#trimmed]=projected
-                trimmedL[#trimmed]=projectedL
-                trimmedR[#trimmed]=projectedR
+                trimmedL[#trimmedL]=projectedL
+                trimmedR[#trimmedR]=projectedR
               end
+              writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s spacing_min=%.2f",
+                seg,t,resumeDistance,tostring(hintS),minSeamSpacing)
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
               state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil

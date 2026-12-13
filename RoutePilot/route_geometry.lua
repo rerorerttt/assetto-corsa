@@ -131,8 +131,12 @@ function Geometry.sample(route, distance)
   local seg,segT
   if a.seg==b.seg then
     seg,segT=a.seg,a.t+(b.t-a.t)*t
-  elseif t<0.5 then
-    seg,segT=a.seg,a.t
+  elseif b.seg==a.seg+1 then
+    -- The edge crosses a node boundary: a is the previous segment's t=1
+    -- sample, while b is the next segment's first interior sample.
+    seg,segT=b.seg,b.t*t
+  elseif route.loop and a.seg==route.nodeCount and b.seg==1 then
+    seg,segT=1,b.t*t
   else
     seg,segT=b.seg,b.t
   end
@@ -212,8 +216,11 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
       local seg,segT
       if a.seg==b.seg then
         seg,segT=a.seg,a.t+(b.t-a.t)*t
-      elseif t<0.5 then
-        seg,segT=a.seg,a.t
+      elseif b.seg==a.seg+1 then
+        -- Keep a boundary-crossing projection on the next segment.
+        seg,segT=b.seg,b.t*t
+      elseif route.loop and a.seg==route.nodeCount and b.seg==1 then
+        seg,segT=1,b.t*t
       else
         seg,segT=b.seg,b.t
       end
