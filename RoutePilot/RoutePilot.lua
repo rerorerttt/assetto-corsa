@@ -1667,9 +1667,9 @@ local function buildOuterCornerArrowGroups(metrics)
     return metrics.segmentTotal,1.0
   end
 
-  -- Rebuild a complete, evenly spaced guide from the approach through the
-  -- corner exit. Sampling by route distance avoids short fragments and keeps
-  -- the same world-space interval on every section of the outside boundary.
+  -- Rebuild a complete guide from the approach through the corner exit.
+  -- Spacing is accumulated along the outside boundary itself, not node count
+  -- or screen pixels, so each adjacent pair keeps the same world-space gap.
   local function buildCompleteGuide(group)
     local firstDistance=group.turnStartDistance-OUTER_ARROW_WARNING_LEAD
     local lastDistance=group.turnEndDistance+OUTER_ARROW_EXIT_TAIL
@@ -1681,7 +1681,7 @@ local function buildOuterCornerArrowGroups(metrics)
     local distance=firstDistance
     local distanceUntilMarker=OUTER_ARROW_SPACING
     local guard=0
-    while distance<lastDistance-0.001 and guard<metrics.segmentTotal+4 do
+    while distance<lastDistance-0.001 and guard<metrics.segmentTotal*3+10 do
       local index,tStart=segmentAtDistance(distance)
       if not index then break end
       local nextIndex=index<metrics.count and index+1
@@ -2118,7 +2118,6 @@ render.on('main.track.transparent', function()
         if arrowMetrics.segmentTotal>0 then
           if state.arrowCornerGroupsMetrics~=arrowMetrics then
             local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
-            buildArrowGroupDirections(allGroups)
             for _,group in ipairs(allGroups) do
               for _,marker in ipairs(group.markers) do
                 marker.quads=makeChevronQuads(marker,0.36)
