@@ -319,6 +319,7 @@ local function closeLoopGap()
     state.routeMetricCount=nil
     state.endRouteMetrics=nil
     state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
     return true
   end
   local cx,cz=dx/gap,dz/gap
@@ -362,6 +363,7 @@ local function closeLoopGap()
   state.routeMetricCount=nil
   state.endRouteMetrics=nil
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
   state.driftPathAttempted=false
   return true
 end
@@ -378,6 +380,7 @@ local function restoreLoopSource()
   state.routeMetricCount=nil
   state.endRouteMetrics=nil
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
   state.driftPathAttempted=false
   return true
 end
@@ -427,7 +430,8 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1194,6 +1198,7 @@ local function addPoint(pos)
   end
   state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
@@ -2725,6 +2730,7 @@ function windowMain(dt)
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
               state.recordDistance=0.0
               if recordingCar then addPoint(recordingCar.position) end
             end
@@ -2732,6 +2738,7 @@ function windowMain(dt)
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
             state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
             state.loopRoute=false
             saveLoopPreference()
@@ -2819,7 +2826,8 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.boundaryFocusSegment=nil; state.boundaryLastGlobalX=nil; state.boundaryLastGlobalZ=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
