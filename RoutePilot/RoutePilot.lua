@@ -1779,7 +1779,7 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
       candidates[#candidates+1]={
         group=group,gap=0.0,locked=true,
       }
-    elseif not isOppositeDirection and gap<math.huge then
+    elseif not isOppositeDirection and gap<=OUTER_ARROW_RENDER_RANGE then
       candidates[#candidates+1]={
         group=group,gap=gap,locked=false,
       }
