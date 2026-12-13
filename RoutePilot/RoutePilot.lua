@@ -1541,8 +1541,8 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,camera
   -- A straight section needs only one quad; subdivisions increase only where
   -- the local heading changes, keeping tight corners smoothly rounded.
   local steps=1
-  if cameraDistance<35.0 then
-    steps=clamp(math.ceil(angle/(14.0*math.pi/180)),1,2)
+  if cameraDistance<28.0 then
+    steps=clamp(math.ceil(angle/(18.0*math.pi/180)),1,2)
   end
   local previous=p1
   for step=1,steps do
@@ -1567,13 +1567,13 @@ local OUTER_ARROW_GROUP_GAP=15.0
 local OUTER_ARROW_WARNING_LEAD=32.0
 local OUTER_ARROW_EXIT_TAIL=12.0
 local OUTER_ARROW_FADE_DISTANCE=24.0
-local OUTER_ARROW_VISIBLE_MARKERS=30
+local OUTER_ARROW_VISIBLE_MARKERS=24
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=2
 local OUTER_ARROW_LOOKAHEAD_BASE=105.0
 local OUTER_ARROW_LOOKAHEAD_SPEED=1.0
 local OUTER_ARROW_LOOKAHEAD_MAX=170.0
 -- Camera-local visibility radius for boundary geometry (metres).
-local OUTER_ARROW_RENDER_RANGE=90.0
+local OUTER_ARROW_RENDER_RANGE=65.0
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -2117,7 +2117,7 @@ render.on('main.track.transparent', function()
           state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
           arrowMetrics,arrowLookahead)
       end
-      local function drawBoundaryPass(color)
+      local function drawBoundaryPass(color,baseAlpha)
         for visibleIndex=1,#visibleBoundaryIndices do
           local boundaryIndex=visibleBoundaryIndices[visibleIndex]
           local boundaryNext=boundaryIndex<n and boundaryIndex+1
@@ -2134,7 +2134,7 @@ render.on('main.track.transparent', function()
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           local groupColor=rgbm(state.boundsColor.r,state.boundsColor.g,
-            state.boundsColor.b,math.max(0.0,color.mult*group.renderAlpha))
+            state.boundsColor.b,math.max(0.0,baseAlpha*group.renderAlpha))
           for arrowIndex=1,#group.markers do
             local marker=group.markers[arrowIndex]
             local markerDistance=marker.routeDistance+(group.renderOffset or 0.0)
@@ -2152,7 +2152,7 @@ render.on('main.track.transparent', function()
       local boundaryColor=rgbm(state.boundsColor.r,state.boundsColor.g,
         state.boundsColor.b,math.max(0.18,effectiveGlow))
       render.setBlendMode(render.BlendMode.BlendAdd)
-      drawBoundaryPass(boundaryColor)
+      drawBoundaryPass(boundaryColor,effectiveGlow)
       render.setBlendMode(render.BlendMode.AlphaBlend)
     end
     render.setDepthMode(render.DepthMode.Normal)
