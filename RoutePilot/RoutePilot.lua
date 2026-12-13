@@ -1694,10 +1694,13 @@ local function routeBoundarySamples(route,indices)
       local hasDuplicate=flatDist(samples[#samples],samples[1])<1e-5
       local lastUnique=hasDuplicate and (#samples-1) or #samples
       local prevIndex,nextIndex,wraps
-      if index<=1 or (hasDuplicate and index>lastUnique)
-          or (not hasDuplicate and index>=lastUnique) then
+      if index<=1 or (hasDuplicate and index>lastUnique) then
         prevIndex=lastUnique
         nextIndex=2
+        wraps=true
+      elseif not hasDuplicate and index>=lastUnique then
+        prevIndex=lastUnique-1
+        nextIndex=1
         wraps=true
       else
         prevIndex=index-1
