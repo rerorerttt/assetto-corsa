@@ -1752,7 +1752,11 @@ local function buildOuterCornerArrowGroups(metrics)
             local z=lerp(edgeA.z,edgeB.z,t)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=sign}
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=sign,
+              centerPoint=vec3(lerp(current.x,following.x,t),
+                lerp(current.y,following.y,t),
+                lerp(current.z,following.z,t)),
+              routeTX=bx,routeTZ=bz}
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1938,10 +1942,14 @@ local function makeChevronQuads(marker,width)
 end
 
 local function cameraOnInnerTurnSide(marker,cameraPosition)
-  local dx=cameraPosition.x-marker.point.x
-  local dz=cameraPosition.z-marker.point.z
-  local signedSide=marker.tx*dz-marker.tz*dx
-  return (marker.turnSign or 0)*signedSide>0.25
+  local center=marker.centerPoint
+  if not center then return false end
+  local dx=cameraPosition.x-center.x
+  local dz=cameraPosition.z-center.z
+  local signedSide=marker.routeTX*dz-marker.routeTZ*dx
+  -- Keep the arrows visible from the inner half of the road, including
+  -- the centreline, and hide them when viewed from the outer half.
+  return (marker.turnSign or 0)*signedSide>=-0.25
 end
 
 local function drawVerticalChevron(marker,color)
