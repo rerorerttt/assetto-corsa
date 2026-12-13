@@ -2165,7 +2165,6 @@ render.on('main.track.transparent', function()
     local RED=rgbm(0.6,0.05,0.05,1)
     -- Render the same sampled spline that the AI controller projects onto.
     -- The complete centerline is connected; only its draw density is bounded.
-    local maxSteps=segmentCount()
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     local sampleStride=math.max(1,math.ceil((#samples-1)/12000))
     local visibleSampleIndices={}
@@ -2302,32 +2301,27 @@ render.on('main.track.transparent', function()
   end
 end)
 
--- MAP: window-local coords (comfy_map pattern). Bigger scale, thick lines,
--- bounds with a minimum offset so they never merge with the AI line.
+-- MAP: centerline and boundaries share the AI route spline; scale formula is unchanged.
 local function computeMapBounds()
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
-  local route=getRouteGeometry()
-  local samples=route and route.samples
-  if not samples then return nil end
-  local stride=math.max(1,math.ceil(#samples/6000))
-  for i=1,#samples,stride do
-    local sample=samples[i]
-    for _,side in ipairs({"left","right"}) do
-      local point=routeBoundaryPoint(sample,side,i,false)
-      if point.x<minX then minX=point.x end
-      if point.x>maxX then maxX=point.x end
-      if point.z<minZ then minZ=point.z end
-      if point.z>maxZ then maxZ=point.z end
+  for i=1,#state.nodes do
+    local nd=state.nodes[i]
+    local l,r=boundsAt(i)
+    local b=segEnd(i)
+    if not b then
+      local prev=state.nodes[i-1]
+      b={x=nd.x+(nd.x-prev.x),z=nd.z+(nd.z-prev.z)}
     end
-  end
-  local last=samples[#samples]
-  if last then
-    for _,side in ipairs({"left","right"}) do
-      local point=routeBoundaryPoint(last,side,#samples,false)
-      if point.x<minX then minX=point.x end
-      if point.x>maxX then maxX=point.x end
-      if point.z<minZ then minZ=point.z end
-      if point.z>maxZ then maxZ=point.z end
+    local lx,lz=normalize2(b.x-nd.x,b.z-nd.z)
+    local pts={
+      {x=nd.x-lz*l,z=nd.z+lx*l},
+      {x=nd.x-lz*r,z=nd.z+lx*r},
+    }
+    for _,q in ipairs(pts) do
+      if q.x<minX then minX=q.x end
+      if q.x>maxX then maxX=q.x end
+      if q.z<minZ then minZ=q.z end
+      if q.z>maxZ then maxZ=q.z end
     end
   end
   if minX==math.huge then return nil end
