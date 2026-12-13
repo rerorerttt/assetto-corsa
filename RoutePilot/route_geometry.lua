@@ -221,7 +221,14 @@ function Geometry.distanceAt(route, segment, parameter)
   local previous=samples[math.max(1,lo-1)]
   local before=previous and previous.seg==segment and previous or nil
   if after and math.abs(after.t-u)<1e-8 then before=after end
-  if not before then return after and after.s or nil end
+  if not before then
+    if after and previous and previous.seg==segment-1 then
+      local span=math.max(1e-8,after.t)
+      local t=clamp(u/span,0,1)
+      return previous.s+(after.s-previous.s)*t
+    end
+    return after and after.s or nil
+  end
   if not after then return before.s end
   local span=after.t-before.t
   local t=span>1e-8 and clamp((u-before.t)/span,0,1) or 0
