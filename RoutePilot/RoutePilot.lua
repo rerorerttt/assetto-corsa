@@ -2795,10 +2795,11 @@ function windowMain(dt)
               end
               local seamSegment=seg
               local seamParameter=t
-              local seamPosition=vec3(seamSample.x,seamSample.y,seamSample.z)
-              local seamTangentX,seamTangentZ=seamSample.tx,seamSample.tz
               local p0,p1,p2,p3=sourceNode(seg-1),sourceNode(seg),
                 sourceNode(seg+1),sourceNode(seg+2)
+              local seamPosition=catmullRomPoint(p0,p1,p2,p3,t)
+              local seamTangent=catmullRomTangent(p0,p1,p2,p3,t)
+              local seamTangentX,seamTangentZ=seamTangent.x,seamTangent.z
               local nextWidthIndex=seg<oldCount and seg+1 or 1
               local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
                 safeNumber(sourceL[nextWidthIndex],-3.5),t)
