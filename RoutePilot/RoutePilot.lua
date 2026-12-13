@@ -2539,8 +2539,7 @@ function windowMain(dt)
         end
 
         -- Recording controls; route closure is automatic on return to start.
-        local pairGap=4
-        local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
+        local recordWidth=math.max(1,(ui.availableSpaceX()-4)*0.5)
         if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
             stopArmageddonMode("Armageddon остановлен: запись линии")
@@ -2599,7 +2598,7 @@ function windowMain(dt)
             invalidateDriftPath()
           end
         end
-        ui.sameLine(0,pairGap)
+        ui.sameLine(0,4)
         if stateButton("Запись границ",vec2(recordWidth,26),state.recBounds) then
           if state.recBounds then
             finishBoundsRecording()
