@@ -1700,8 +1700,10 @@ local function routeBoundarySamples(route,indices)
       if previousIndex<1 then
         previousIndex=duplicateLoopEnd and sampleCount-1 or sampleCount
       end
-      if nextIndex>sampleCount or (duplicateLoopEnd and nextIndex==sampleCount) then
+      if nextIndex>sampleCount then
         nextIndex=duplicateLoopEnd and 2 or 1
+      elseif duplicateLoopEnd and nextIndex==sampleCount then
+        nextIndex=1
       end
     else
       previousIndex=math.max(1,index-1)
