@@ -2370,8 +2370,8 @@ local function drawMapInRect(q0,q1)
     if a and b then
       local leftA=vec2(mx+(a.left.x-cx)*scale,my+(a.left.z-cz)*scale)
       local leftB=vec2(mx+(b.left.x-cx)*scale,my+(b.left.z-cz)*scale)
-      local rightA=vec2(mx+(a.right.x-cx)*scale,my+(a.right.z-cx)*scale)
-      local rightB=vec2(mx+(b.right.x-cx)*scale,my+(b.right.z-cx)*scale)
+      local rightA=vec2(mx+(a.right.x-cx)*scale,my+(a.right.z-cz)*scale)
+      local rightB=vec2(mx+(b.right.x-cx)*scale,my+(b.right.z-cz)*scale)
       if segVisible(leftA.x,leftA.y,leftB.x,leftB.y) then
         ui.drawLine(leftA,leftB,rgbm(0.55,0.05,0.05,1),3)
       end
