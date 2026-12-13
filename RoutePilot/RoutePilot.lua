@@ -2709,7 +2709,6 @@ function windowMain(dt)
             if state.recBounds then finishBoundsRecording() end
             local recordingCar=ac.getCar(0)
             local oldCount=#state.nodes
-            local seamLeft,seamRight=nil,nil
             if oldCount>=2 and recordingCar then
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
@@ -2751,9 +2750,8 @@ function windowMain(dt)
                 state.recordDistance=state.recordDistance+
                   flatDist(trimmed[i-1],trimmed[i])
               end
-              -- Continue from the exact route projection, not from an extra
-              -- off-centre car-position node. Preserve both edge offsets at
-              -- the seam and use their actual width as the first recording key.
+              -- Continue from the exact route projection. The old route tangent
+              -- and both boundary widths are retained for the shared Hermite join.
               state.recordingStartNode=#trimmed
               state.resumeBoundaryBias=(projectedL+projectedR)*0.5
               local seamIndex=#trimmed
@@ -2769,7 +2767,7 @@ function windowMain(dt)
               state.recordDistance=0.0
               if recordingCar then addPoint(recordingCar.position) end
             end
-            state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.resumeConnectorPending=nil; state.p={}; state.arrowFocusSegment=1
+            state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             if not (oldCount>=2 and recordingCar) then state.resumeConnectorPending=nil end
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
