@@ -415,7 +415,9 @@ local function closeLoopGap()
   handle1=math.max(1e-4,handle1)
   local m0x,m0z=tx0*handle0,tz0*handle0
   local m1x,m1z=tx1*handle1,tz1*handle1
-  local steps=math.min(128,math.max(8,math.ceil(gap/0.75)))
+  local turnAngle=math.acos(clamp(tx0*tx1+tz0*tz1,-1.0,1.0))
+  local steps=math.min(128,math.max(8,math.ceil(gap/0.75),
+    math.ceil(turnAngle/(10.0*math.pi/180.0))))
   local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
   local left1,right1=safeNumber(state.boundsL[1],-3.5),safeNumber(state.boundsR[1],3.5)
   for step=1,steps-1 do
@@ -428,7 +430,7 @@ local function closeLoopGap()
     local x=h00*last.x+h10*m0x+h01*first.x+h11*m1x
     local z=h00*last.z+h10*m0z+h01*first.z+h11*m1z
     local y=last.y+(first.y-last.y)*t
-    if flatDist(nodes[#nodes],{x=x,z=z})>0.08 then
+    if flatDist(nodes[#nodes],{x=x,z=z})>0.005 then
       nodes[#nodes+1]=vec3(x,y,z)
       state.boundsL[#nodes]=lerp(left0,left1,t)
       state.boundsR[#nodes]=lerp(right0,right1,t)
