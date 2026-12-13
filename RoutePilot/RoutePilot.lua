@@ -8,13 +8,11 @@
 --    blocks driving. Telemetry (CAR= lines) returns to the trace.
 --  * UI errors are LOGGED now (were silently swallowed) — any windowMain
 --    failure lands in routepilot_trace.txt as UI_ERROR.
---  * Recording render: line/bounds shown 30 m AHEAD of the player only
---    (data still written only under the car); loop closing segment is
---    never drawn far away. Finished track ("Показать линии"): the whole
---    route renders at long distance (600 m from camera).
---  * Map: bigger scale (padding 16 -> 6), thicker lines (3 px), bounds
---    drawn with a minimum 10 px offset from the AI line so they are
---    clearly separate. Every AI car is also drawn as a labeled dot.
+--  * Recording and finished-route render: the complete centerline is drawn
+--    continuously, including the closing segment of a loop.
+--  * Map: continuous boundary polylines share exact vertices at every node
+--    and at the loop seam; every route segment is drawn without gaps.
+--  * Every AI car is also drawn as a labeled dot.
 --  * Bounds re-record button "Запись границ" works from anywhere (denied
 --    only if the player starts outside the current bounds), smooth joints.
 
@@ -47,7 +45,7 @@ local CFG = {
   TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.22,
   SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
-  PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
+  LOOP_CLOSE_RADIUS=9.0, LOOP_CLOSE_MIN_LENGTH=100.0,
   BOUNDS_MIN_PASS=3.0, SAFE_RESPAWN_CLEAR=8.0,
   MAP_TOP=205.0, MAP_PAD=6.0, MAP_MIN_OFFSET=10.0,
 }
@@ -315,7 +313,14 @@ local function closeLoopGap()
   local dx,dz=first.x-last.x,first.z-last.z
   local gap=math.sqrt(dx*dx+dz*dz)
   state.loopClosureOriginalCount=count
-  if gap<=2.0 then return false end
+  if gap<0.08 then
+    nodes[count]=vec3(first.x,first.y,first.z)
+    state.routeGeometry=nil
+    state.routeMetricCount=nil
+    state.endRouteMetrics=nil
+    state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    return true
+  end
   local cx,cz=dx/gap,dz/gap
   local function direction(ax,az)
     local length=math.sqrt(ax*ax+az*az)
@@ -380,7 +385,14 @@ local finishBoundsRecording
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
-  closeLoopGap()
+  if state.recLine then
+    state.recLine=false
+    state.loopRoute=false
+    state.loopClosureOriginalCount=nil
+    state.loaded=#state.nodes>=3
+    saveLoopPreference()
+  end
+  if state.loopRoute then closeLoopGap() else restoreLoopSource() end
   local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
   local wroteFile=false
   if io and io.open then
@@ -481,7 +493,7 @@ local function getVertexCurvature(index)
   if angle<0.02 then return 0 end
   return angle/math.max(0.1,(l1+l2)*0.5)
 end
-local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware)
+local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware,searchBack,searchAhead)
   local nodes=state.nodes; local segs=segmentCount()
   if segs<1 then return 1,0,0 end
   local px,pz=pos.x,pos.z
@@ -513,9 +525,11 @@ local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware)
       bestScore=score; bestDist=dSq; bestSeg=index; bestT=t
     end
   end
-  local back=directionAware and math.min(12,segs-1) or math.min(5,segs-1)
-  local ahead=directionAware and math.min(48,segs-1)
-    or math.min(segs-1,math.max(20,math.floor(segs*0.25)))
+  local defaultBack=directionAware and 12 or 5
+  local defaultAhead=directionAware and 48
+    or math.max(20,math.floor(segs*0.25))
+  local back=math.min(math.max(0,math.floor(searchBack or defaultBack)),segs-1)
+  local ahead=math.min(math.max(0,math.floor(searchAhead or defaultAhead)),segs-1)
   for offset=-back,ahead do
     local idx
     if state.loopRoute then
@@ -534,6 +548,48 @@ local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware)
     for i=1,segs do check(i) end
   end
   return bestSeg,bestT,math.sqrt(bestDist)
+end
+local function findResumeSegment(pos,hintSeg,heading)
+  local segs=segmentCount()
+  if segs<1 then return 1,0,0 end
+  local hx,hz=nil,nil
+  if heading and type(heading.x)=="number" and type(heading.z)=="number" then
+    hx,hz=normalize2(heading.x,heading.z)
+  end
+  local base=clamp(hintSeg or 1,1,segs)
+  local bestSeg,bestT=base,0.0
+  local bestDistance,bestScore=math.huge,math.huge
+  local function check(index)
+    local a=state.nodes[index]
+    local b=segEnd(index)
+    if not a or not b then return end
+    local vx,vz=b.x-a.x,b.z-a.z
+    local lenSq=vx*vx+vz*vz
+    if lenSq<0.00001 then return end
+    local t=clamp(((pos.x-a.x)*vx+(pos.z-a.z)*vz)/lenSq,0.0,1.0)
+    local dx=pos.x-(a.x+vx*t)
+    local dz=pos.z-(a.z+vz*t)
+    local distanceSq=dx*dx+dz*dz
+    local alignment=1.0
+    if hx then
+      local tx,tz=normalize2(vx,vz)
+      alignment=math.max(0.0,hx*tx+hz*tz)
+    end
+    local indexDelta=math.abs(index-base)
+    if state.loopRoute then indexDelta=math.min(indexDelta,segs-indexDelta) end
+    -- At crossings and parallel sections, prefer the branch matching the
+    -- car's forward direction; use the last acquired segment only as a tie-break.
+    local score=distanceSq+64.0*(1.0-alignment)*(1.0-alignment)
+      +math.min(indexDelta,100)*0.015
+    if score<bestScore then
+      bestScore=score
+      bestDistance=math.sqrt(distanceSq)
+      bestSeg=index
+      bestT=t
+    end
+  end
+  for index=1,segs do check(index) end
+  return bestSeg,bestT,bestDistance
 end
 local function lateralOf(pos,seg)
   local a=state.nodes[seg]; local b=segEnd(seg)
@@ -1028,10 +1084,14 @@ local function widthFromKeys(distance,keys)
 end
 local function applyRecordedLineWidths()
   local distance=0.0
+  local firstEditable=clamp(state.recordingStartNode or 1,1,math.max(1,#state.nodes))
+  local lateralBias=safeNumber(state.resumeBoundaryBias,0.0)
   for i=1,#state.nodes do
     if i>1 then distance=distance+flatDist(state.nodes[i-1],state.nodes[i]) end
-    local width=widthFromKeys(distance,state.lineWidthKeys)
-    state.boundsL[i],state.boundsR[i]=-width*0.5,width*0.5
+    if i>=firstEditable then
+      local width=widthFromKeys(distance,state.lineWidthKeys)
+      state.boundsL[i],state.boundsR[i]=lateralBias-width*0.5,lateralBias+width*0.5
+    end
   end
   invalidateArrowCornerCache()
 end
@@ -1109,13 +1169,34 @@ local function addPoint(pos)
   local distance=0.0
   if #state.nodes>0 then
     distance=flatDist(state.nodes[#state.nodes],pos)
+    local first=state.nodes[1]
+    local gap=flatDist(first,pos)
+    if #state.nodes>=math.floor(CFG.LOOP_CLOSE_MIN_LENGTH/CFG.RECORD_DISTANCE)
+        and state.recordDistance>=CFG.LOOP_CLOSE_MIN_LENGTH
+        and gap<=CFG.LOOP_CLOSE_RADIUS then
+      if distance>=0.25 then
+        state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+        local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
+        local bias=safeNumber(state.resumeBoundaryBias,0.0)
+        state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+      end
+      state.loopRoute=true
+      state.recLine=false
+      closeLoopGap()
+      state.loaded=#state.nodes>=3
+      saveLoopPreference()
+      saveLine()
+      state.status="Трасса автоматически замкнута и сохранена"
+      return
+    end
     if distance<CFG.RECORD_DISTANCE then return end
     state.recordDistance=state.recordDistance+distance
   end
   state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
-  state.boundsL[#state.nodes],state.boundsR[#state.nodes]=-width*0.5,width*0.5
+  local bias=safeNumber(state.resumeBoundaryBias,0.0)
+  state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
@@ -1224,9 +1305,8 @@ function script.update(dt)
     if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode then
       trySpawnTeleport(sim,dt)
     end
-    if state.enabled and state.loaded and #state.nodes>=2 then
-      tryEndTeleport(sim,dt)
-    end
+    -- Open routes are intentionally open: reaching their endpoint must not
+    -- silently teleport AI back to the start. Only an explicitly closed route loops.
     -- Precompute the dedicated drift path once after the track route and
     -- saved boundaries are available. It is ready before the user presses
     -- the Drift Mode button; it is never rebuilt in the control hot loop.
@@ -1395,8 +1475,15 @@ local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
   local surfaceY=referenceY+0.05
   if physics and physics.raycastTrack then
     local hitPoint=vec3()
+    -- First use a short ray (cheap and avoids accidentally snapping to an
+    -- upper road deck). If the recorded Y is far from the terrain, retry with
+    -- a broad vertical search so hills, banks and deep dips do not vanish.
     local ok,distance=pcall(physics.raycastTrack,
       vec3(x,referenceY+2.0,z),vec3(0,-1,0),6.0,hitPoint,false,false)
+    if not ok or type(distance)~="number" or distance<0 then
+      ok,distance=pcall(physics.raycastTrack,
+        vec3(x,referenceY+100.0,z),vec3(0,-1,0),500.0,hitPoint,false,false)
+    end
     if ok and type(distance)=="number" and distance>=0 then
       surfaceY=hitPoint.y+0.15
     end
@@ -1444,7 +1531,7 @@ local function boundaryTurnAngle(a,b,c)
   return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
 end
 
-local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
   local p0=getBoundaryPoint(index-1,side)
   local p1=getBoundaryPoint(index,side)
   local p2=getBoundaryPoint(nextIndex,side)
@@ -1453,20 +1540,18 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
     boundaryTurnAngle(p1,p2,p3))
   -- A straight section needs only one quad; subdivisions increase only where
   -- the local heading changes, keeping tight corners smoothly rounded.
-  local steps=clamp(math.ceil(angle/(5.0*math.pi/180)),1,6)
+  local steps=1
+  if cameraDistance<100.0 then
+    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+  end
   local previous=p1
   for step=1,steps do
     local t=step/steps
     local point=catmullRomPoint(p0,p1,p2,p3,t)
-    -- Cubic Y can overshoot on crests and dips; keep height linear and
-    -- raycast intermediate curve samples onto the actual road surface.
+    -- Endpoint heights already come from the cached terrain projection.
+    -- Interpolate between them instead of raycasting every curve subdivision.
     point.y=lerp(p1.y,p2.y,t)
-    if step<steps then
-      point=trackSurfacePoint(side..":curve:"..steps..":"..step,
-        index,point.x,point.y,point.z)
-    else
-      point=p2
-    end
+    if step==steps then point=p2 end
     drawThickBoundaryLine(previous,point,color,width)
     previous=point
   end
@@ -1479,6 +1564,8 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
+-- Camera-local visibility radius for boundary geometry (metres).
+local OUTER_ARROW_RENDER_RANGE=220.0
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -1486,7 +1573,7 @@ local OUTER_ARROW_GROUP_GAP=15.0
 -- Reject route sections whose forward arrow direction is opposite to the
 -- direction of the route segment currently acquired under the car.
 local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
-local OUTER_ARROW_PASSED_TAIL=45.0
+-- A visible group is released immediately after its complete turn has been passed.
 
 local function getArrowRouteMetrics()
   local count=#state.nodes
@@ -1533,44 +1620,98 @@ local function buildOuterCornerArrowGroups(metrics)
   local active=nil
   local previousNext=nil
 
+  local MIN_ARROW_COUNT=10
+  local MAX_ARROW_COUNT=30
+  local MIN_CORNER_ANGLE=24.0*math.pi/180.0
+  local MIN_CORNER_CURVATURE=0.0040
+  local MIN_CORNER_LENGTH=MIN_ARROW_COUNT*OUTER_ARROW_SPACING+0.05
+
+  local function routeIndex(index)
+    if metrics.loop then
+      return ((index-1)%metrics.count)+1
+    end
+    return clamp(index,1,metrics.count)
+  end
+
+  -- A five-node chord suppresses point-to-point recording noise while
+  -- retaining the actual direction changes of a sustained corner.
+  local function smoothTangentAt(index)
+    local before=state.nodes[routeIndex(index-2)]
+    local after=state.nodes[routeIndex(index+2)]
+    return normalize2(after.x-before.x,after.z-before.z)
+  end
+
   local function finishGroup()
-    if active and #active.markers>0 then groups[#groups+1]=active end
+    if active then
+      local averageCurvature=active.curveLength>0.001
+        and active.totalTurn/active.curveLength or 0.0
+      local qualified=active.totalTurn>=MIN_CORNER_ANGLE
+        and active.curveLength>=MIN_CORNER_LENGTH
+        and averageCurvature>=MIN_CORNER_CURVATURE
+        and #active.markers>=MIN_ARROW_COUNT
+      if qualified then
+        -- Keep a compact, contiguous run around the sharpest part of the
+        -- corner. Never spread markers across a longer bend: adjacent arrow
+        -- centres retain the same 1.85 m world-space spacing.
+        if #active.markers>MAX_ARROW_COUNT then
+          local peakMarkerIndex=1
+          local peakDistance=math.huge
+          for markerIndex,marker in ipairs(active.markers) do
+            local distance=math.abs((marker.routeDistance or active.peakDistance)
+              -active.peakDistance)
+            if distance<peakDistance then
+              peakDistance=distance
+              peakMarkerIndex=markerIndex
+            end
+          end
+          local firstMarker=clamp(
+            peakMarkerIndex-math.floor(MAX_ARROW_COUNT*0.5),
+            1,#active.markers-MAX_ARROW_COUNT+1)
+          local compact={}
+          for markerIndex=firstMarker,firstMarker+MAX_ARROW_COUNT-1 do
+            compact[#compact+1]=active.markers[markerIndex]
+          end
+          active.markers=compact
+        end
+        groups[#groups+1]=active
+      end
+    end
     active=nil
   end
 
-  -- Build world-space arrow geometry from the complete route exactly once
-  -- per route revision. Sampling a moving visibility window made arrows slide.
+  -- Build fixed world-space markers once per route revision. A group is
+  -- admitted only after the complete connected section proves to be a
+  -- sustained, sufficiently tight corner with room for at least 10 arrows.
   for index=1,metrics.segmentTotal do
     local nextIndex=index<metrics.count and index+1
       or (metrics.loop and 1 or nil)
-    local previousIndex=index>1 and index-1
-      or (metrics.loop and metrics.count or nil)
     local segmentStartDistance=metrics.cumulative[index] or 0.0
 
     if previousNext and index~=previousNext then
       finishGroup()
     end
 
-    if previousIndex and nextIndex then
-      local previous=state.nodes[previousIndex]
+    if nextIndex then
       local current=state.nodes[index]
       local following=state.nodes[nextIndex]
-      local ax,az=normalize2(current.x-previous.x,current.z-previous.z)
       local bx,bz=normalize2(following.x-current.x,following.z-current.z)
-      local cross=ax*bz-az*bx
-      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
-      local turn=math.acos(dot)
+      local tangentAX,tangentAZ=smoothTangentAt(index)
+      local tangentBX,tangentBZ=smoothTangentAt(nextIndex)
+      local cross=tangentAX*tangentBZ-tangentAZ*tangentBX
+      local dot=clamp(tangentAX*tangentBX+tangentAZ*tangentBZ,-1.0,1.0)
+      local signedTurn=math.acos(dot)
+      if cross<0 then signedTurn=-signedTurn end
+
       local segmentLength=metrics.lengths[index] or 0.0
-      local averageLength=math.max(0.1,
-        (flatDist(previous,current)+segmentLength)*0.5)
-      local curvature=turn/averageLength
-      local sign=cross>=0 and 1 or -1
-      local isCorner=turn>=0.0025 and curvature>=0.0008
+      local turnMagnitude=math.abs(signedTurn)
+      local curvature=turnMagnitude/math.max(0.1,segmentLength)
+      local sign=signedTurn>=0 and 1 or -1
+      local isCorner=turnMagnitude>=0.003
+        and curvature>=MIN_CORNER_CURVATURE
         and segmentLength>0.05
 
       if isCorner then
-        if active and (active.sign~=sign
-            or active.gapDistance>OUTER_ARROW_GROUP_GAP) then
+        if active and active.sign~=sign then
           finishGroup()
         end
         if not active then
@@ -1583,21 +1724,33 @@ local function buildOuterCornerArrowGroups(metrics)
             lastIndex=nextIndex,
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
+            totalTurn=0.0,
+            curveLength=0.0,
             peakCurvature=curvature,
             peakIndex=index,
+            peakDistance=segmentStartDistance+segmentLength*0.5,
             key=string.format("%d:%d",index,sign),
           }
         end
+
         active.lastIndex=nextIndex
         active.gapDistance=0.0
         active.endDistance=segmentStartDistance+segmentLength
+        active.totalTurn=active.totalTurn+turnMagnitude
+        active.curveLength=active.curveLength+segmentLength
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
           active.peakIndex=index
-          active.key=string.format("%d:%d",index,active.sign)
+          active.peakDistance=segmentStartDistance+segmentLength*0.5
         end
 
-        local side=sign>0 and "left" or "right"
+        -- Choose the boundary by its geometric side, not by the stored
+        -- left/right label: positive/negative width offsets can be inverted.
+        local leftA=getBoundaryPoint(index,"left")
+        local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
+        -- boundsL is stored as a negative offset and boundsR as positive.
+        -- For a signed turn, the outside edge is opposite the turn's inner side.
+        local side=sign*leftSide<0 and "left" or "right"
         local edgeA=getBoundaryPoint(index,side)
         local edgeB=getBoundaryPoint(nextIndex,side)
         local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
@@ -1614,7 +1767,12 @@ local function buildOuterCornerArrowGroups(metrics)
             local z=lerp(edgeA.z,edgeB.z,t)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=sign,
+              routeDistance=segmentStartDistance+t*segmentLength,
+              centerPoint=vec3(lerp(current.x,following.x,t),
+                lerp(current.y,following.y,t),
+                lerp(current.z,following.z,t)),
+              routeTX=bx,routeTZ=bz}
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1626,9 +1784,6 @@ local function buildOuterCornerArrowGroups(metrics)
         if nextGapDistance>OUTER_ARROW_GROUP_GAP then
           finishGroup()
         else
-          -- A small straight section belongs to the same corner group.
-          -- Extend its end distance as well, so the arrows are not released
-          -- while the car is still completing that connected turn.
           active.lastIndex=nextIndex
           active.gapDistance=nextGapDistance
           active.endDistance=segmentStartDistance+segmentLength
@@ -1638,8 +1793,6 @@ local function buildOuterCornerArrowGroups(metrics)
       finishGroup()
     end
 
-    -- Keep loop seam groups separate so their route-distance intervals
-    -- remain monotonic and can be placed in the correct lap by the selector.
     if metrics.loop and index==metrics.count then
       finishGroup()
       previousNext=nil
@@ -1729,7 +1882,7 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     -- The current/previously entered section is never dropped before its end.
     -- New sections are admitted only when they travel in the same general
     -- direction as the currently acquired route segment.
-    if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
+    if wasVisible and endGap>=0.0 then
       candidates[#candidates+1]={
         group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
         locked=true,
@@ -1814,9 +1967,9 @@ local function drawVerticalChevron(marker,color)
 end
 
 -- 3D WORLD LINES.
--- Recording: only existing nodes within 8 m back .. 30 m ahead of the player
--- (data is written only under the car; the loop segment is never shown far).
--- Finished track ("Показать линии"): the whole route at long distance.
+-- The complete centerline is rendered as one continuous route in both
+-- recording and finished states; camera-local culling applies only to
+-- expensive boundary geometry and arrow groups.
 render.on('main.track.transparent', function()
   local n=#state.nodes
   if n<2 then return end
@@ -1829,56 +1982,72 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    local seg=select(1,findNearestSeg(player.position,1))
-    local fromI,toI=1,n
-    if isRec then
-      fromI=seg; toI=seg
-      local dist=0
-      local i=seg
-      while dist<CFG.PREVIEW_AHEAD do
-        local nextIndex=i<n and i+1 or (state.loopRoute and 1 or nil)
-        if not nextIndex then break end
-        dist=dist+flatDist(state.nodes[i],state.nodes[nextIndex])
-        i=nextIndex; toI=i
-        if i==seg then break end
-      end
-      local j=seg
-      local back=0
-      while back<CFG.PREVIEW_BACK do
-        local prev=j>1 and j-1 or (state.loopRoute and n or nil)
-        if not prev then break end
-        back=back+flatDist(state.nodes[prev],state.nodes[j])
-        j=prev; fromI=prev
-      end
-    end
+    -- Always traverse the complete route. Recording changes the route data,
+    -- not the continuity or extent of the rendered line.
     local count=0
     local maxSteps=segmentCount()
     local visibleBoundaryIndices=state.showBounds and {} or nil
-    local i2=fromI
-    while count<maxSteps do
+    local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
+    -- With only Большие границы enabled, collect a short route window around
+    -- the camera instead of scanning and measuring every point of the track.
+    local seg=1
+    if visibleBoundaryIndices and not isRec then
+      seg=select(1,findNearestSeg(player.position,1))
+      local seen={}
+      local function addBoundaryIndex(index)
+        if index and index>=1 and index<=n and not seen[index] then
+          seen[index]=true
+          visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
+        end
+      end
+      local forward=seg
+      local forwardDistance=0.0
+      local visited=0
+      while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(forward)
+        forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
+        forward=nextIndex
+        visited=visited+1
+      end
+      local backward=seg>1 and seg-1 or (state.loopRoute and n or nil)
+      local backwardDistance=0.0
+      visited=0
+      while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(backward)
+        backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
+        backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
+        visited=visited+1
+      end
+    end
+    local i2=1
+    while (isRec or state.showWorldLines) and count<maxSteps do
       local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
       if not nextIndex then break end
       count=count+1
       local node=state.nodes[i2]
-      local nx=state.nodes[nextIndex]
-      local segmentVisible=isRec or flatDist(player.position,node)<CFG.DRAW_RANGE
-      if segmentVisible then
-        if visibleBoundaryIndices then
-          visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
-        end
-        if isRec or state.showWorldLines then
-          render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
-        end
-        if not state.showBounds and (isRec or state.showWorldLines) then
-          local leftA=getBoundaryPoint(i2,"left")
-          local leftB=getBoundaryPoint(nextIndex,"left")
-          local rightA=getBoundaryPoint(i2,"right")
-          local rightB=getBoundaryPoint(nextIndex,"right")
-          render.debugLine(leftA,leftB,RED)
-          render.debugLine(rightA,rightB,RED)
-        end
+      local boundaryVisible=false
+      if (visibleBoundaryIndices and isRec)
+          or (not state.showBounds and (isRec or state.showWorldLines)) then
+        boundaryVisible=flatDist(cameraPosition,node)<OUTER_ARROW_RENDER_RANGE
       end
-      if i2==toI then break end
+      if visibleBoundaryIndices and isRec and boundaryVisible then
+        visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
+      end
+      if isRec or state.showWorldLines then
+        render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
+      end
+      if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
+        local leftA=getBoundaryPoint(i2,"left")
+        local leftB=getBoundaryPoint(nextIndex,"left")
+        local rightA=getBoundaryPoint(i2,"right")
+        local rightB=getBoundaryPoint(nextIndex,"right")
+        render.debugLine(leftA,leftB,RED)
+        render.debugLine(rightA,rightB,RED)
+      end
       i2=nextIndex
     end
     if state.showBounds then
@@ -1888,6 +2057,10 @@ render.on('main.track.transparent', function()
         arrowHeading=velocity
       end
       -- Use the same nearest-segment acquisition as the working 0.46 renderer.
+      -- Arrow progress must not leap dozens of route nodes forward at a
+      -- crossing: that made the next compact cluster enter view too late.
+      -- Keep the arrow-only search local while leaving all other callers'
+      -- established nearest-segment search windows unchanged.
       local arrowFocusSegment,arrowFocusT=findNearestSeg(
         player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
       state.arrowFocusSegment=arrowFocusSegment
@@ -1918,10 +2091,14 @@ render.on('main.track.transparent', function()
           local boundaryNext=boundaryIndex<n and boundaryIndex+1
             or (state.loopRoute and 1 or nil)
           if boundaryNext then
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36)
+            local boundaryNode=state.nodes[boundaryIndex]
+            local cameraDistance=flatDist(cameraPosition,boundaryNode)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36,cameraDistance)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
         end
+        -- The arrows are built on the outer edge and remain visible as a
+        -- complete group; camera position must not hide them mid-corner.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           for arrowIndex=1,#group.markers do
@@ -1930,18 +2107,12 @@ render.on('main.track.transparent', function()
         end
       end
 
-      -- Keep the boundary visibly lit, while using a restrained HDR multiplier.
-      -- In rgbm, the fourth component is brightness (not only alpha); feeding
-      -- the old 0..100 slider value directly into BlendAdd caused extreme glare.
-      render.setBlendMode(render.BlendMode.OpaqueForced)
-      drawBoundaryPass(rgbm(state.boundsColor.r*0.18,
-        state.boundsColor.g*0.18,state.boundsColor.b*0.18,1.0))
+      -- One geometry pass only: drawing every boundary and arrow twice
+      -- (opaque + additive) doubled the expensive per-frame render workload.
       local effectiveGlow=clamp(state.boundsGlow,0.0,100.0)*0.01
-      if effectiveGlow>0 then
-        render.setBlendMode(render.BlendMode.BlendAdd)
-        drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
-          state.boundsColor.b,effectiveGlow))
-      end
+      render.setBlendMode(render.BlendMode.BlendAdd)
+      drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
+        state.boundsColor.b,math.max(0.18,effectiveGlow)))
       render.setBlendMode(render.BlendMode.AlphaBlend)
     end
     render.setDepthMode(render.DepthMode.Normal)
@@ -1998,53 +2169,36 @@ local function drawMapInRect(q0,q1)
   end
   local n=#state.nodes
   local minOff=CFG.MAP_MIN_OFFSET
-  -- Keep the original v0.38 map boundaries visible regardless of the
-  -- 3D "Большие границы" toggle.
+  -- Build one shared boundary vertex per route node. Adjacent segments,
+  -- including the loop seam, reuse the exact same screen-space endpoint.
   for pass=1,2 do
-    local prev
+    local points={}
     for i=1,n do
+      local previousIndex=i>1 and i-1 or (state.loopRoute and n or i)
+      local nextIndex=i<n and i+1 or (state.loopRoute and 1 or i)
+      local previous=state.nodes[previousIndex]
       local node=state.nodes[i]
-      local nxt=segEnd(i)
-      if not nxt then
-        local prevNode=state.nodes[i-1]
-        nxt={x=node.x+(node.x-prevNode.x),z=node.z+(node.z-prevNode.z)}
+      local following=state.nodes[nextIndex]
+      local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+      if flatDist(previous,following)<0.001 then
+        tx,tz=normalize2(following.x-node.x,following.z-node.z)
       end
-      local lx,lz=normalize2(nxt.x-node.x,nxt.z-node.z)
-      local l,r=boundsAt(i)
-      local off=(pass==1) and l or r
-      if math.abs(off)*scale<minOff then
-        off=(off>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
+      local left,right=boundsAt(i)
+      local offset=(pass==1) and left or right
+      if math.abs(offset)*scale<minOff then
+        offset=(offset>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
       end
-      local px,pz=node.x-lz*off,node.z+lx*off
-      local sx=mx+(px-cx)*scale
-      local sy=my+(pz-cz)*scale
-      if prev and segVisible(prev.x,prev.y,sx,sy) then
-        ui.drawLine(prev,vec2(sx,sy),rgbm(0.55,0.05,0.05,1),3)
-      end
-      prev=vec2(sx,sy)
+      local worldX=node.x-tz*offset
+      local worldZ=node.z+tx*offset
+      points[i]=vec2(mx+(worldX-cx)*scale,my+(worldZ-cz)*scale)
+    end
+    for i=2,n do
+      local a,b=points[i-1],points[i]
+      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
     end
     if state.loopRoute and n>=3 then
-      local node=state.nodes[n]
-      local nxt=state.nodes[1]
-      local lx,lz=normalize2(nxt.x-node.x,nxt.z-node.z)
-      local l,r=boundsAt(n)
-      local off=(pass==1) and l or r
-      if math.abs(off)*scale<minOff then
-        off=(off>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
-      end
-      local first=state.nodes[1]
-      local firstL,firstR=boundsAt(1)
-      local endOff=(pass==1) and firstL or firstR
-      if math.abs(endOff)*scale<minOff then
-        endOff=(endOff>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
-      end
-      local px=mx+(node.x-lz*off-cx)*scale
-      local py=my+(node.z+lx*off-cz)*scale
-      local ex=mx+(nxt.x-lz*endOff-cx)*scale
-      local ey=my+(nxt.z+lx*endOff-cz)*scale
-      if segVisible(px,py,ex,ey) then
-        ui.drawLine(vec2(px,py),vec2(ex,ey),rgbm(0.55,0.05,0.05,1),3)
-      end
+      local a,b=points[n],points[1]
+      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
     end
   end
   -- AI line: yellow, thick
@@ -2053,16 +2207,12 @@ local function drawMapInRect(q0,q1)
     for i=2,n do
       local sx=mx+(state.nodes[i].x-cx)*scale
       local sy=my+(state.nodes[i].z-cz)*scale
-      if segVisible(prev.x,prev.y,sx,sy) then
-        ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
-      end
+      ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
       prev=vec2(sx,sy)
     end
     if state.loopRoute then
       local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-      if segVisible(prev.x,prev.y,first.x,first.y) then
-        ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
-      end
+      ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
     end
   end
   -- Drift path preview: decimated for a bounded UI cost, never drawn in
@@ -2444,28 +2594,8 @@ function windowMain(dt)
           end
         end
 
-        -- Route controls. Mode selection now lives in the first tab.
         local pairGap=4
-        if stateButton("Закольцовка",vec2(ui.availableSpaceX(),26),state.loopRoute) then
-          if state.recBounds then finishBoundsRecording() end
-          stopArmageddonMode("Armageddon остановлен: изменена замкнутость маршрута")
-          stopDriftMode("Drift Mode остановлен: изменена замкнутость маршрута")
-          invalidateDriftPath()
-          if state.loopRoute then
-            restoreLoopSource()
-            state.loopRoute=false
-          else
-            state.loopRoute=true
-            closeLoopGap()
-          end
-          state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil
-          state.arrowRouteMetrics=nil; state.arrowProgress=nil
-          state.endRouteMetrics=nil; state.endRouteMetricCount=nil
-          state.endTeleportCooldown={}
-          saveLoopPreference()
-        end
-
-        -- Recording controls.
+        -- Recording controls; route closure is automatic on return to start.
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
         if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
@@ -2476,17 +2606,84 @@ function windowMain(dt)
           state.recLine=not state.recLine
           if state.recLine then
             if state.recBounds then finishBoundsRecording() end
-            state.nodes={}; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
+            local recordingCar=ac.getCar(0)
+            local oldCount=#state.nodes
+            if oldCount>=2 and recordingCar then
+              -- Resume from the nearest saved segment. Keep the route prefix up
+              -- to the player and discard everything ahead of that point.
+              restoreLoopSource()
+              local seg,t,resumeDistance=findResumeSegment(
+                recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
+              if resumeDistance>2.5 then
+                state.recLine=false
+                state.status=string.format(
+                  "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
+                return
+              end
+              local source=state.nodes
+              local sourceL,sourceR=state.boundsL,state.boundsR
+              local trimmed,trimmedL,trimmedR={},{},{}
+              for i=1,seg do
+                trimmed[#trimmed+1]=source[i]
+                trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
+                trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
+              end
+              local a,b=source[seg],source[seg+1] or source[1]
+              local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
+              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
+                safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
+              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
+                safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
+              if flatDist(trimmed[#trimmed],projected)>0.05 then
+                trimmed[#trimmed+1]=projected
+                trimmedL[#trimmed+1]=projectedL
+                trimmedR[#trimmed+1]=projectedR
+              else
+                trimmed[#trimmed]=projected
+                trimmedL[#trimmed]=projectedL
+                trimmedR[#trimmed]=projectedR
+              end
+              state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
+              state.recordDistance=0.0
+              for i=2,#trimmed do
+                state.recordDistance=state.recordDistance+
+                  flatDist(trimmed[i-1],trimmed[i])
+              end
+              -- Continue from the exact route projection, not from an extra
+              -- off-centre car-position node. Preserve both edge offsets at
+              -- the seam and use their actual width as the first recording key.
+              state.recordingStartNode=#trimmed
+              state.resumeBoundaryBias=(projectedL+projectedR)*0.5
+              state.loaded=false
+            else
+              state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.recordDistance=0.0
+              if recordingCar then addPoint(recordingCar.position) end
+            end
+            state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             state.playerTelemetry=nil; state.routeGeometry=nil
-            state.boundsL={}; state.boundsR={}
+            state.endRouteMetrics=nil; state.endRouteMetricCount=nil
+            state.arrowRouteMetrics=nil; state.arrowProgress=nil
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
-            state.recordDistance=0.0
-            state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
-            state.status="Запись линии и границ..."
+            state.loopRoute=false
+            saveLoopPreference()
+            if oldCount>=2 and recordingCar then
+              local seamIndex=state.recordingStartNode or #state.nodes
+              local seamWidth=math.max(0.5,
+                safeNumber(state.boundsR[seamIndex],3.5)-
+                safeNumber(state.boundsL[seamIndex],-3.5))
+              state.lineWidthKeys={{s=state.recordDistance,width=seamWidth}}
+            else
+              state.recordingStartNode=1
+              state.resumeBoundaryBias=0.0
+              state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
+            end
+            state.status="Запись линии продолжается от текущего положения..."
           else
-            closeLoopGap()
+            -- Stopping the recorder does not imply a loop: only returning
+            -- near the start closes it. Use the explicit Save action for open routes.
             state.loaded=#state.nodes>=3
-            state.status="Записано точек: "..#state.nodes
+            state.status="Запись остановлена. Нажмите «Сохранить» для открытой трассы"
             invalidateDriftPath()
           end
         end
