@@ -3023,6 +3023,7 @@ function windowMain(dt)
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.previewFocusSegment=nil
               state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
@@ -3120,7 +3121,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
