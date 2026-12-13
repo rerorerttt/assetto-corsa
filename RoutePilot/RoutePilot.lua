@@ -1444,17 +1444,32 @@ end
 -- interpolated so corners are rounded without changing the recorded route data.
 -- Draw one solid quad. Blend modes are selected once for each complete
 -- boundary pass, not once per quad (important on tracks with many nodes).
+-- CSP SDK exposes shaderedQuad(params), not render.quad(...).
+-- Reuse the parameter/value tables so boundary and arrow drawing do not
+-- allocate a fresh shader description for every world-space quad.
+local WORLD_QUAD_PARAMS = {
+  p1=vec3(0,0,0), p2=vec3(0,0,0), p3=vec3(0,0,0), p4=vec3(0,0,0),
+  values={gColor=rgbm(1,1,1,1)},
+  shader=[[float4 main(PS_IN pin) { return pin.ApplyFog(gColor); }]],
+}
+local function drawWorldQuad(p1,p2,p3,p4,color)
+  local params=WORLD_QUAD_PARAMS
+  params.p1,params.p2,params.p3,params.p4=p1,p2,p3,p4
+  params.values.gColor=color
+  render.shaderedQuad(params)
+end
+
 local function drawThickBoundaryLine(a,b,color,width)
   local dx,dz=b.x-a.x,b.z-a.z
   local length=math.sqrt(dx*dx+dz*dz)
   if length<0.015 then return end
   local px,pz=-dz/length*width*0.5,dx/length*width*0.5
-  render.quad(
+  drawWorldQuad(
     vec3(a.x+px,a.y,a.z+pz),
     vec3(b.x+px,b.y,b.z+pz),
     vec3(b.x-px,b.y,b.z-pz),
     vec3(a.x-px,a.y,a.z-pz),
-    color,nil,true)
+    color)
 end
 
 local function boundaryNodeIndex(index,count)
@@ -1650,25 +1665,12 @@ local function buildOuterCornerArrowGroups(metrics)
         and averageCurvature>=MIN_CORNER_CURVATURE
         and #active.markers>=MIN_ARROW_COUNT
       if qualified then
-        -- Keep a compact, contiguous run around the sharpest part of the
-        -- corner. Never spread markers across a longer bend: adjacent arrow
-        -- centres retain the same 1.85 m world-space spacing.
+        -- Keep the first part of the corner, not a window around its apex.
+        -- Centering this cap on peak curvature discarded the turn entrance and
+        -- left arrows clustered around the middle/exit of long corners.
         if #active.markers>MAX_ARROW_COUNT then
-          local peakMarkerIndex=1
-          local peakDistance=math.huge
-          for markerIndex,marker in ipairs(active.markers) do
-            local distance=math.abs((marker.routeDistance or active.peakDistance)
-              -active.peakDistance)
-            if distance<peakDistance then
-              peakDistance=distance
-              peakMarkerIndex=markerIndex
-            end
-          end
-          local firstMarker=clamp(
-            peakMarkerIndex-math.floor(MAX_ARROW_COUNT*0.5),
-            1,#active.markers-MAX_ARROW_COUNT+1)
           local compact={}
-          for markerIndex=firstMarker,firstMarker+MAX_ARROW_COUNT-1 do
+          for markerIndex=1,MAX_ARROW_COUNT do
             compact[#compact+1]=active.markers[markerIndex]
           end
           active.markers=compact
@@ -1718,7 +1720,7 @@ local function buildOuterCornerArrowGroups(metrics)
           active={
             sign=sign,
             markers={},
-            distanceUntilMarker=OUTER_ARROW_SPACING,
+            distanceUntilMarker=0.0,
             gapDistance=0.0,
             firstIndex=index,
             lastIndex=nextIndex,
@@ -1960,10 +1962,8 @@ end
 local function drawVerticalChevron(marker,color)
   local quads=marker.quads
   if not quads then return end
-  render.quad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],
-    color,nil,true)
-  render.quad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],
-    color,nil,true)
+  drawWorldQuad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],color)
+  drawWorldQuad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],color)
 end
 
 -- 3D WORLD LINES.
