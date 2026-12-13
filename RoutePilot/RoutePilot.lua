@@ -2636,6 +2636,12 @@ function windowMain(dt)
               restoreLoopSource()
               local seg,t,resumeDistance=findResumeSegment(
                 recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
+              if resumeDistance>12.0 then
+                state.recLine=false
+                state.status=string.format(
+                  "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
+                return
+              end
               local source=state.nodes
               local sourceL,sourceR=state.boundsL,state.boundsR
               local trimmed,trimmedL,trimmedR={},{},{}
