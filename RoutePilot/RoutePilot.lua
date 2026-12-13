@@ -1759,7 +1759,7 @@ local function buildOuterCornerArrowGroups(metrics)
         and averageCurvature>=MIN_CORNER_CURVATURE
       if qualified then
         active.turnStartDistance=active.startDistance
-        active.turnEndDistance=active.endDistance
+        active.turnEndDistance=active.turnEndDistance or active.endDistance
         local markers,warningStart,guideEnd=buildCompleteGuide(active)
         if #markers>=MIN_ARROW_COUNT then
           active.markers=markers
@@ -1813,6 +1813,7 @@ local function buildOuterCornerArrowGroups(metrics)
         active.lastIndex=nextIndex
         active.gapDistance=0.0
         active.endDistance=segmentStartDistance+segmentLength
+        active.turnEndDistance=segmentStartDistance+segmentLength
         active.totalTurn=active.totalTurn+turnMagnitude
         active.curveLength=active.curveLength+segmentLength
         if curvature>active.peakCurvature then
@@ -1924,8 +1925,8 @@ local function selectPathCornerGroups(
     local isOppositeDirection=
       directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
 
-    if not isOppositeDirection and
-        (isCurrent or stillClearing or withinWarningRange) then
+    if isCurrent or stillClearing
+        or (not isOppositeDirection and withinWarningRange) then
       local effectiveGap=(isCurrent or stillClearing) and 0.0
         or math.max(0.0,gap)
       local lapOffset=0.0
@@ -2108,43 +2109,39 @@ render.on('main.track.transparent', function()
       end
     end
     if state.showBounds then
-      local arrowHeading=player.look
-      local velocity=player.velocity
-      if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
-        arrowHeading=velocity
-      end
-      -- Use the same nearest-segment acquisition as the working 0.46 renderer.
-      -- Arrow progress must not leap dozens of route nodes forward at a
-      -- crossing: that made the next compact cluster enter view too late.
-      -- Keep the arrow-only search local while leaving all other callers'
-      -- established nearest-segment search windows unchanged.
-      local arrowFocusSegment,arrowFocusT=findNearestSeg(
-        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
-      state.arrowFocusSegment=arrowFocusSegment
-
-      local arrowMetrics=getArrowRouteMetrics()
       local outerCornerGroups={}
-      if not isRec and arrowMetrics.segmentTotal>0 then
-        -- Static corner geometry is built once for a finished route. During
-        -- active recording it is deliberately not rebuilt every graphics frame.
-        if state.arrowCornerGroupsMetrics~=arrowMetrics then
-          local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
-          buildArrowGroupDirections(allGroups)
-          for _,group in ipairs(allGroups) do
-            for _,marker in ipairs(group.markers) do
-              marker.quads=makeChevronQuads(marker,0.36)
-            end
-          end
-          state.arrowCornerGroups=allGroups
-          state.arrowCornerGroupsMetrics=arrowMetrics
+      if not isRec then
+        local arrowHeading=player.look
+        local velocity=player.velocity
+        if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
+          arrowHeading=velocity
         end
-        local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
-        local arrowLookahead=clamp(
-          OUTER_ARROW_LOOKAHEAD_BASE+arrowSpeed*OUTER_ARROW_LOOKAHEAD_SPEED,
-          OUTER_ARROW_LOOKAHEAD_BASE,OUTER_ARROW_LOOKAHEAD_MAX)
-        outerCornerGroups=selectPathCornerGroups(
-          state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
-          arrowMetrics,arrowLookahead)
+        -- Acquire the nearest route section only for a finished route.
+        local arrowFocusSegment,arrowFocusT=findNearestSeg(
+          player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
+        state.arrowFocusSegment=arrowFocusSegment
+
+        local arrowMetrics=getArrowRouteMetrics()
+        if arrowMetrics.segmentTotal>0 then
+          if state.arrowCornerGroupsMetrics~=arrowMetrics then
+            local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
+            buildArrowGroupDirections(allGroups)
+            for _,group in ipairs(allGroups) do
+              for _,marker in ipairs(group.markers) do
+                marker.quads=makeChevronQuads(marker,0.36)
+              end
+            end
+            state.arrowCornerGroups=allGroups
+            state.arrowCornerGroupsMetrics=arrowMetrics
+          end
+          local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
+          local arrowLookahead=clamp(
+            OUTER_ARROW_LOOKAHEAD_BASE+arrowSpeed*OUTER_ARROW_LOOKAHEAD_SPEED,
+            OUTER_ARROW_LOOKAHEAD_BASE,OUTER_ARROW_LOOKAHEAD_MAX)
+          outerCornerGroups=selectPathCornerGroups(
+            state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
+            arrowMetrics,arrowLookahead)
+        end
       end
       local function drawBoundaryPass(color,baseAlpha)
         table.sort(visibleBoundaryIndices)
