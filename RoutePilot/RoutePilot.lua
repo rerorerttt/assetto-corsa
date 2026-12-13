@@ -1443,21 +1443,43 @@ function script.update(dt)
   end
 end
 
+-- CSP exposes custom world quads as render.shaderedQuad(), not render.quad().
+-- Reuse one parameter table so boundary and chevron drawing does not allocate
+-- a fresh shader description for every segment on every frame.
+local WORLD_QUAD_SHADER=[[
+float4 main(PS_IN pin) {
+  return pin.ApplyFog(gColor);
+}
+]]
+local WORLD_QUAD_PARAMS={
+  p1=vec3(0,0,0),p2=vec3(0,0,0),p3=vec3(0,0,0),p4=vec3(0,0,0),
+  values={gColor=rgbm(1,1,1,1)},
+  shader=WORLD_QUAD_SHADER,
+}
+local function drawWorldQuad(p1,p2,p3,p4,color)
+  local params=WORLD_QUAD_PARAMS
+  params.p1=p1
+  params.p2=p2
+  params.p3=p3
+  params.p4=p4
+  params.values.gColor=color
+  render.shaderedQuad(params)
+end
+
 -- Draw one solid boundary stroke. The boundary center points are Catmull-Rom
 -- interpolated so corners are rounded without changing the recorded route data.
--- Draw one solid quad. Blend modes are selected once for each complete
--- boundary pass, not once per quad (important on tracks with many nodes).
+-- Blend modes are selected once for each complete boundary pass, not once per quad.
 local function drawThickBoundaryLine(a,b,color,width)
   local dx,dz=b.x-a.x,b.z-a.z
   local length=math.sqrt(dx*dx+dz*dz)
   if length<0.015 then return end
   local px,pz=-dz/length*width*0.5,dx/length*width*0.5
-  render.quad(
+  drawWorldQuad(
     vec3(a.x+px,a.y,a.z+pz),
     vec3(b.x+px,b.y,b.z+pz),
     vec3(b.x-px,b.y,b.z-pz),
     vec3(a.x-px,a.y,a.z-pz),
-    color,nil,true)
+    color)
 end
 
 local function boundaryNodeIndex(index,count)
@@ -1573,11 +1595,14 @@ local OUTER_ARROW_FADE_DISTANCE=24.0
 local OUTER_ARROW_MARKER_FADE_DISTANCE=8.0
 local OUTER_ARROW_VISIBLE_MARKERS=18
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=2
-local OUTER_ARROW_LOOKAHEAD_BASE=60.0
-local OUTER_ARROW_LOOKAHEAD_SPEED=0.65
-local OUTER_ARROW_LOOKAHEAD_MAX=100.0
--- Camera-local visibility radius for boundary geometry (metres).
-local OUTER_ARROW_RENDER_RANGE=65.0
+-- Arrow warning begins roughly 200 m before the detected corner entry:
+-- 160 m to the warning-zone start plus the 40 m lead-in.
+local OUTER_ARROW_LOOKAHEAD_BASE=160.0
+local OUTER_ARROW_LOOKAHEAD_SPEED=0.25
+local OUTER_ARROW_LOOKAHEAD_MAX=180.0
+-- Camera-local boundary visibility: long forward preview, short rear cleanup.
+local OUTER_BOUNDARY_FORWARD_RANGE=220.0
+local OUTER_BOUNDARY_BACKWARD_RANGE=30.0
 
 -- Route-order selection is authoritative: a valid corner on the recorded path
 -- must never be rejected because its tangent differs from the current heading.
@@ -2001,10 +2026,8 @@ end
 local function drawVerticalChevron(marker,color)
   local quads=marker.quads
   if not quads then return end
-  render.quad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],
-    color,nil,true)
-  render.quad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],
-    color,nil,true)
+  drawWorldQuad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],color)
+  drawWorldQuad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],color)
 end
 
 -- 3D WORLD LINES.
@@ -2062,7 +2085,7 @@ render.on('main.track.transparent', function()
       local forward=seg
       local forwardDistance=0.0
       local visited=0
-      while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+      while forwardDistance<OUTER_BOUNDARY_FORWARD_RANGE and visited<maxSteps do
         local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
         if not nextIndex then break end
         addBoundaryIndex(forward)
@@ -2073,7 +2096,7 @@ render.on('main.track.transparent', function()
       local backward=seg>1 and seg-1 or (state.loopRoute and n or nil)
       local backwardDistance=0.0
       visited=0
-      while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+      while backward and backwardDistance<OUTER_BOUNDARY_BACKWARD_RANGE and visited<maxSteps do
         local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
         if not nextIndex then break end
         addBoundaryIndex(backward)
