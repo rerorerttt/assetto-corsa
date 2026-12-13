@@ -1453,7 +1453,6 @@ function script.update(dt)
       state.endRouteMetrics=nil; state.endRouteMetricCount=nil
       state.loaded=false
       loadLine()
-      loadBounds()
       writeLog("TRACK_CHANGED tag=%s loop=%s",currentTrackTag,tostring(state.loopRoute))
     end
     if state.recLine and player then addPoint(player.position) end
