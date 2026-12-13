@@ -1784,35 +1784,51 @@ local function routeGapToCornerGroup(group,progressDistance,metrics)
 end
 
 local function splitLongArrowGroups(groups)
-  local reduced={}
+  local split={}
   for _,group in ipairs(groups) do
     local markers=group.markers or {}
     local count=#markers
     if count>=3 then
-      -- Keep one visibility interval per real corner. Splitting a long turn
-      -- into separate entry/middle/exit groups made each subsection appear
-      -- independently, including arrows only a few metres ahead.
-      local selected={}
-      local maxMarkers=10
-      if count<=maxMarkers then
-        for index=1,count do selected[#selected+1]=markers[index] end
+      local ranges={}
+      if count<=10 then
+        ranges={{1,count}}
+      elseif count<=30 then
+        -- Keep each cluster as up to ten consecutive markers at the original
+        -- 1.85 m spacing. Long turns are divided into two or three clusters.
+        local chunkCount=math.ceil(count/10)
+        local baseSize=math.floor(count/chunkCount)
+        local extra=count%chunkCount
+        local first=1
+        for chunk=1,chunkCount do
+          local size=baseSize+(chunk<=extra and 1 or 0)
+          ranges[#ranges+1]={first,first+size-1}
+          first=first+size
+        end
       else
-        for slot=1,maxMarkers do
-          local index=math.floor(1+(slot-1)*(count-1)/(maxMarkers-1)+0.5)
-          selected[#selected+1]=markers[index]
+        -- A long corner has exactly three compact clusters: entry, middle,
+        -- and exit. Each cluster contains ten adjacent original markers.
+        local middleStart=clamp(math.floor((count-10)*0.5)+1,11,count-19)
+        ranges={{1,10},{middleStart,middleStart+9},{count-9,count}}
+      end
+      for chunk,range in ipairs(ranges) do
+        local subset={}
+        for index=range[1],range[2] do
+          subset[#subset+1]=markers[index]
+        end
+        if #subset>=3 then
+          split[#split+1]={
+            sign=group.sign,turnSign=group.sign,markers=subset,
+            firstIndex=group.firstIndex,lastIndex=group.lastIndex,
+            peakIndex=group.peakIndex,
+            startDistance=subset[1].routeDistance or group.startDistance,
+            endDistance=subset[#subset].routeDistance or group.endDistance,
+            key=tostring(group.key)..":"..tostring(chunk),
+          }
         end
       end
-      reduced[#reduced+1]={
-        sign=group.sign,turnSign=group.sign,markers=selected,
-        firstIndex=group.firstIndex,lastIndex=group.lastIndex,
-        peakIndex=group.peakIndex,
-        startDistance=group.startDistance,
-        endDistance=group.endDistance,
-        key=tostring(group.key),
-      }
     end
   end
-  return reduced
+  return split
 end
 
 local function buildArrowGroupDirections(groups)
