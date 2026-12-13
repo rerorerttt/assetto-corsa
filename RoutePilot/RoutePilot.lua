@@ -1561,7 +1561,11 @@ local function catmullRomTangent(p0,p1,p2,p3,t)
   local epsilon=0.001
   local before=catmullRomPoint(p0,p1,p2,p3,math.max(0.0,t-epsilon))
   local after=catmullRomPoint(p0,p1,p2,p3,math.min(1.0,t+epsilon))
-  local tx,tz=normalize2(after.x-before.x,after.z-before.z)
+  local dx,dz=after.x-before.x,after.z-before.z
+  local tx,tz=normalize2(dx,dz)
+  if dx*dx+dz*dz<0.00000001 then
+    tx,tz=normalize2(p2.x-p1.x,p2.z-p1.z)
+  end
   return {x=tx,z=tz}
 end
 
@@ -1588,9 +1592,13 @@ finalizeBoundarySeam=function(force)
     end
     if total<0.5 then return false end
 
-    local endTangentX,endTangentZ=normalize2(
-      base[last+1].x-base[last-1].x,
-      base[last+1].z-base[last-1].z)
+    local endDX,endDZ=base[last+1].x-base[last-1].x,
+      base[last+1].z-base[last-1].z
+    local endTangentX,endTangentZ=normalize2(endDX,endDZ)
+    if endDX*endDX+endDZ*endDZ<0.00000001 then
+      endTangentX,endTangentZ=normalize2(
+        base[last].x-base[last-1].x,base[last].z-base[last-1].z)
+    end
     local handle=math.min(18.0,math.max(1.0,total*0.45))
     local m0x,m0z=oldTangent.x*handle,oldTangent.z*handle
     local m1x,m1z=endTangentX*handle,endTangentZ*handle
