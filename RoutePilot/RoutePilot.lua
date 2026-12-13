@@ -1662,77 +1662,57 @@ end
 
 
 
+local function buildBoundaryControlNodes(side,count)
+  local nodes={}
+  for i=1,count do
+    local previous=state.nodes[boundaryNodeIndex(i-1,count)]
+    local current=state.nodes[i]
+    local following=state.nodes[boundaryNodeIndex(i+1,count)]
+    if state.loopRoute and state.loopClosureOriginalCount==#state.nodes
+        and flatDist(state.nodes[1],state.nodes[#state.nodes])<0.08
+        and (i==1 or i==count) then
+      previous=state.nodes[#state.nodes-1]
+      following=state.nodes[2]
+    end
+    local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+    if flatDist(previous,following)<0.001 then
+      tx,tz=normalize2(following.x-current.x,following.z-current.z)
+    end
+    local left,right=boundsAt(i)
+    local offset=side=="left" and left or right
+    nodes[i]=vec3(current.x-tz*offset,current.y,current.z+tx*offset)
+  end
+  return nodes
+end
+
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
   local count=route and route.nodeCount or #state.nodes
   if not samples or count<2 then return {} end
 
-  -- Boundary positions and directions come from the exact AI spline samples.
-  -- Closed routes do not inherit resume-seam corrections: those corrections
-  -- belong to an open recording transition, not to the loop closure.
+  -- Build each edge as its own Catmull-Rom curve. This uses the same spline
+  -- interpolation and (segment,t) parameter as the AI centerline, instead of
+  -- normal-offsetting the curved centerline, which can fold on tight bends.
+  local leftNodes=buildBoundaryControlNodes("left",count)
+  local rightNodes=buildBoundaryControlNodes("right",count)
   local result={}
-  local segments=state.loopRoute and count or count-1
   for _,sampleIndex in ipairs(indices) do
     local sample=samples[sampleIndex]
-    local seg=clamp(math.floor(sample.seg or 1),1,segments)
-    local nextIndex=seg<count and seg+1 or (state.loopRoute and 1 or count)
-    local t=clamp(sample.t or 0,0,1)
-    local left0,right0=boundsAt(seg)
-    local left1,right1=boundsAt(nextIndex)
-    local leftOffset=lerp(left0,left1,t)
-    local rightOffset=lerp(right0,right1,t)
-
-    -- Derive the edge normal from neighboring positions on the sampled
-    -- centerline. The analytic derivative can collapse at a seam and its
-    -- fallback direction is unrelated to the local path.
-    local previousSampleIndex=sampleIndex-1
-    local nextSampleIndex=sampleIndex+1
-    if state.loopRoute then
-      if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
-      if nextSampleIndex>#samples then nextSampleIndex=2 end
-    else
-      previousSampleIndex=clamp(previousSampleIndex,1,#samples)
-      nextSampleIndex=clamp(nextSampleIndex,1,#samples)
-    end
-    local beforeSample=samples[previousSampleIndex]
-    local afterSample=samples[nextSampleIndex]
-    local tangentX=afterSample.x-beforeSample.x
-    local tangentZ=afterSample.z-beforeSample.z
-    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      local incomingX,incomingZ=sample.x-beforeSample.x,sample.z-beforeSample.z
-      local outgoingX,outgoingZ=afterSample.x-sample.x,afterSample.z-sample.z
-      if incomingX*incomingX+incomingZ*incomingZ
-          >=outgoingX*outgoingX+outgoingZ*outgoingZ then
-        tangentX,tangentZ=incomingX,incomingZ
-      else
-        tangentX,tangentZ=outgoingX,outgoingZ
+    local seg=sample.seg or 1
+    local t=sample.t or 0
+    local left=Geometry.evaluate(leftNodes,state.loopRoute,seg,t)
+    local right=Geometry.evaluate(rightNodes,state.loopRoute,seg,t)
+    if left and right then
+      local edgeY=sample.y+0.05
+      if projectSurface then
+        edgeY=trackSurfacePoint(
+          "center",sampleIndex,sample.x,sample.y+0.05,sample.z).y
       end
+      result[sampleIndex]={
+        left=vec3(left.x,edgeY,left.z),
+        right=vec3(right.x,edgeY,right.z)
+      }
     end
-    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      local nodeA=state.nodes[seg]
-      local nodeB=state.nodes[nextIndex]
-      tangentX,tangentZ=nodeB.x-nodeA.x,nodeB.z-nodeA.z
-    end
-    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      tangentX,tangentZ=sample.tx or 0,sample.tz or 1
-    end
-    local tx,tz=normalize2(tangentX,tangentZ)
-    local leftX=sample.x-tz*leftOffset
-    local leftZ=sample.z+tx*leftOffset
-    local rightX=sample.x-tz*rightOffset
-    local rightZ=sample.z+tx*rightOffset
-
-    local edgeY=sample.y+0.05
-    if projectSurface then
-      -- Reuse the exact centerline surface projection and cache entry; do not
-      -- raycast each edge independently or add extra render-time workload.
-      edgeY=trackSurfacePoint(
-        "center",sampleIndex,sample.x,sample.y+0.05,sample.z).y
-    end
-    result[sampleIndex]={
-      left=vec3(leftX,edgeY,leftZ),
-      right=vec3(rightX,edgeY,rightZ)
-    }
   end
   return result
 end
