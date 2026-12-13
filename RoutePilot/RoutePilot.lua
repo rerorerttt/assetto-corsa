@@ -20,6 +20,11 @@ local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
+local okGeometry, Geometry = pcall(require, "route_geometry")
+if not okGeometry or type(Geometry) ~= "table" or
+    type(Geometry.build) ~= "function" or type(Geometry.project) ~= "function" then
+  Geometry = nil
+end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
 local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
@@ -89,6 +94,7 @@ local state = {
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
+  routeSeam=nil, routeMetricSeam=nil,
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
@@ -278,6 +284,18 @@ local function saveBounds()
   end
   appendSeamRows("L",state.boundarySeamOffsets)
   appendSeamRows("R",state.boundarySeamRightOffsets)
+  local seam=state.routeSeam
+  if seam and seam.index and seam.controls then
+    local c=seam.controls
+    local p0,p1,p2,p3=c.p0,c.p1,c.p2,c.p3
+    if p0 and p1 and p2 and p3 then
+      parts[#parts+1]=string.format(
+        "@S %d %.7f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
+        seam.index,seam.t or 0,
+        p0.x,p0.y,p0.z,p1.x,p1.y,p1.z,p2.x,p2.y,p2.z,p3.x,p3.y,p3.z,
+        seam.tx or 0,seam.tz or 1)
+    end
+  end
   if io and io.open then
     local ok,f=pcall(io.open,getBoundsFilePath(),"w")
     if ok and f then
@@ -297,21 +315,46 @@ local function loadBounds()
       end)
       if success and type(raw)=="string" and raw~="" then
         local L,R,seamL,seamR={},{},{},{}
+        local routeSeam=nil
         for line in string.gmatch(raw,"[^\r\n]+") do
-          local side,index,x,z=string.match(line,"^%s*@([LR])%s+(%d+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-          if side then
-            local target=side=="L" and seamL or seamR
-            target[tonumber(index)]={x=tonumber(x) or 0.0,z=tonumber(z) or 0.0}
+          local fields={}
+          for token in string.gmatch(line,"%S+") do fields[#fields+1]=token end
+          if fields[1]=="@S" and #fields>=17 then
+            local v={}
+            for i=2,17 do v[#v+1]=tonumber(fields[i]) end
+            if #v==16 then
+              routeSeam={
+                index=v[1],t=v[2],
+                controls={
+                  p0={x=v[3],y=v[4],z=v[5]},
+                  p1={x=v[6],y=v[7],z=v[8]},
+                  p2={x=v[9],y=v[10],z=v[11]},
+                  p3={x=v[12],y=v[13],z=v[14]},
+                },
+                tx=v[15],tz=v[16]
+              }
+            end
           else
-            local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-            if ls and rs then
-              L[#L+1]=tonumber(ls) or -1.5
-              R[#R+1]=tonumber(rs) or 1.5
+            local side,index,x,z=string.match(line,"^%s*@([LR])%s+(%d+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+            if side then
+              local target=side=="L" and seamL or seamR
+              target[tonumber(index)]={x=tonumber(x) or 0.0,z=tonumber(z) or 0.0}
+            else
+              local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+              if ls and rs then
+                L[#L+1]=tonumber(ls) or -1.5
+                R[#R+1]=tonumber(rs) or 1.5
+              end
             end
           end
         end
         if #L==n then
           state.boundsL,state.boundsR=L,R
+          state.routeSeam=routeSeam and routeSeam.index>=2 and
+            routeSeam.index<=n and routeSeam or nil
+          state.routeGeometry=nil
+          state.routeMetricCount=nil
+          state.routeMetricSeam=state.routeSeam
           state.boundarySeamOffsets,state.boundarySeamRightOffsets=seamL,seamR
           invalidateArrowCornerCache()
           writeLog("BOUNDS_LOADED points=%d",n)
@@ -321,6 +364,10 @@ local function loadBounds()
     end
   end
   state.boundsL,state.boundsR={},{}
+  state.routeSeam=nil
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=nil
   state.boundarySeamOffsets,state.boundarySeamRightOffsets={},{}
   invalidateArrowCornerCache()
   local half=WIDTH_PRESETS[state.widthPreset]/2
@@ -342,6 +389,7 @@ local function closeLoopGap()
     nodes[count]=vec3(first.x,first.y,first.z)
     state.routeGeometry=nil
     state.routeMetricCount=nil
+    state.routeMetricSeam=state.routeSeam
     state.endRouteMetrics=nil
     state.arrowRouteMetrics=nil; state.arrowProgress=nil
     return true
@@ -401,6 +449,7 @@ local function restoreLoopSource()
   state.loopClosureOriginalCount=nil
   state.routeGeometry=nil
   state.routeMetricCount=nil
+  state.routeMetricSeam=state.routeSeam
   state.endRouteMetrics=nil
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   state.driftPathAttempted=false
@@ -454,7 +503,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -630,6 +679,37 @@ local function boundsAt(index)
   if state.loopRoute then i=((i-1)%n)+1
   elseif i<1 or i>n then i=clamp(i,1,n) end
   return safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5)
+end
+local function getRouteGeometry()
+  if not Geometry or #state.nodes<2 then return nil end
+  if state.routeGeometry and state.routeMetricCount==#state.nodes and
+      state.routeMetricLoop==state.loopRoute and
+      state.routeMetricSeam==state.routeSeam then
+    return state.routeGeometry
+  end
+  state.routeGeometry=Geometry.build(state.nodes,state.loopRoute,8,state.routeSeam)
+  state.routeLength=state.routeGeometry and state.routeGeometry.total or 0
+  state.routeMetricCount=#state.nodes
+  state.routeMetricLoop=state.loopRoute
+  state.routeMetricSeam=state.routeSeam
+  return state.routeGeometry
+end
+local function routeSampleOffset(sample,side)
+  local seg=clamp(sample.seg or 1,1,segmentCount())
+  local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or seg)
+  local left0,right0=boundsAt(seg)
+  local left1,right1=boundsAt(nextIndex)
+  local t=clamp(sample.t or 0,0,1)
+  return side=="left" and lerp(left0,left1,t) or lerp(right0,right1,t)
+end
+local function routeBoundaryPoint(sample,side,index,projectToSurface)
+  local offset=routeSampleOffset(sample,side)
+  local x=sample.x-sample.tz*offset
+  local z=sample.z+sample.tx*offset
+  if projectToSurface then
+    return trackSurfacePoint(side,index,x,sample.y+0.05,z)
+  end
+  return {x=x,y=sample.y,z=z}
 end
 local function carAheadFull(carIndex,car,lateralWidth)
   local fx,fz=normalize2(car.look.x,car.look.z)
@@ -1221,6 +1301,9 @@ local function addPoint(pos)
     state.recordDistance=state.recordDistance+distance
   end
   state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=state.routeSeam
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
@@ -1322,7 +1405,7 @@ function script.update(dt)
       invalidateDriftPath()
       state.activeTrackTag=currentTrackTag
       loadLoopPreference(currentTrackTag)
-      state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil
+      state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil
       state.endRouteMetrics=nil; state.endRouteMetricCount=nil
       state.loaded=false
       loadLine()
