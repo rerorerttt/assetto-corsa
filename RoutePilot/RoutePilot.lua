@@ -1277,6 +1277,10 @@ local function addPoint(pos)
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+  local pending=state.resumeConnectorPending
+  if pending and state.recordDistance-pending.startDistance>=18.0 then
+    finalizeResumeConnector()
+  end
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
