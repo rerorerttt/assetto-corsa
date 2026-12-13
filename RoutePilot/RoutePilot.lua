@@ -290,10 +290,10 @@ local function saveBounds()
     local p0,p1,p2,p3=c.p0,c.p1,c.p2,c.p3
     if p0 and p1 and p2 and p3 then
       parts[#parts+1]=string.format(
-        "@S %d %.7f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
+        "@S %d %.7f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
         seam.index,seam.t or 0,
         p0.x,p0.y,p0.z,p1.x,p1.y,p1.z,p2.x,p2.y,p2.z,p3.x,p3.y,p3.z,
-        seam.tx or 0,seam.tz or 1)
+        seam.tx or 0,seam.tz or 1,seam.ty or 0)
     end
   end
   if io and io.open then
@@ -319,10 +319,10 @@ local function loadBounds()
         for line in string.gmatch(raw,"[^\r\n]+") do
           local fields={}
           for token in string.gmatch(line,"%S+") do fields[#fields+1]=token end
-          if fields[1]=="@S" and #fields>=17 then
+          if fields[1]=="@S" and (#fields==17 or #fields>=18) then
             local v={}
-            for i=2,17 do v[#v+1]=tonumber(fields[i]) end
-            if #v==16 then
+            for i=2,#fields do v[#v+1]=tonumber(fields[i]) end
+            if #v==16 or #v==17 then
               routeSeam={
                 index=v[1],t=v[2],
                 controls={
@@ -331,7 +331,7 @@ local function loadBounds()
                   p2={x=v[9],y=v[10],z=v[11]},
                   p3={x=v[12],y=v[13],z=v[14]},
                 },
-                tx=v[15],tz=v[16]
+                tx=v[15],tz=v[16],ty=v[17] or 0
               }
             end
           else
@@ -2798,8 +2798,8 @@ function windowMain(dt)
               local p0,p1,p2,p3=sourceNode(seg-1),sourceNode(seg),
                 sourceNode(seg+1),sourceNode(seg+2)
               local seamPosition=catmullRomPoint(p0,p1,p2,p3,t)
-              local seamTangent=catmullRomTangent(p0,p1,p2,p3,t)
-              local seamTangentX,seamTangentZ=seamTangent.x,seamTangent.z
+              local seamTangentX,seamTangentZ=0.0,1.0
+              local seamTangentY=0.0
               local nextWidthIndex=seg<oldCount and seg+1 or 1
               local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
                 safeNumber(sourceL[nextWidthIndex],-3.5),t)
@@ -2828,6 +2828,17 @@ function windowMain(dt)
                   seamSegment=nil
                 end
               end
+              if seamSegment then
+                local seamTangent=catmullRomTangent(p0,p1,p2,p3,seamParameter)
+                seamTangentX,seamTangentZ=seamTangent.x,seamTangent.z
+                local epsilon=0.001
+                local beforePoint=catmullRomPoint(p0,p1,p2,p3,
+                  math.max(0.0,seamParameter-epsilon))
+                local afterPoint=catmullRomPoint(p0,p1,p2,p3,
+                  math.min(1.0,seamParameter+epsilon))
+                seamTangentY=(afterPoint.y-beforePoint.y)/
+                  math.max(1e-5,flatDist(beforePoint,afterPoint))
+              end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
               state.routeSeam=nil
               if seamSegment and #trimmed>=2 then
@@ -2840,7 +2851,7 @@ function windowMain(dt)
                     p2={x=p2.x,y=p2.y,z=p2.z},
                     p3={x=p3.x,y=p3.y,z=p3.z},
                   },
-                  tx=seamTangentX,tz=seamTangentZ
+                  tx=seamTangentX,tz=seamTangentZ,ty=seamTangentY
                 }
               end
               state.boundarySeamOffsets=state.boundarySeamOffsets or {}
