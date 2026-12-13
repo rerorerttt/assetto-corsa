@@ -680,6 +680,7 @@ local function boundsAt(index)
   elseif i<1 or i>n then i=clamp(i,1,n) end
   return safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5)
 end
+local trackSurfacePoint
 local function getRouteGeometry()
   if not Geometry or #state.nodes<2 then return nil end
   if state.routeGeometry and state.routeMetricCount==#state.nodes and
@@ -1576,7 +1577,7 @@ end
 
 -- Cache physical asphalt heights by route point and side. Raycasts run only
 -- when a point is new or its position changes, never on every render frame.
-local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
+trackSurfacePoint=function(cacheSide,index,x,referenceY,z)
   local key=cacheSide..":"..tostring(index)
   local cached=state.surfacePointCache[key]
   if cached and math.abs(cached.x-x)<0.02 and math.abs(cached.z-z)<0.02
@@ -2305,24 +2306,28 @@ end)
 -- bounds with a minimum offset so they never merge with the AI line.
 local function computeMapBounds()
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
-  for i=1,#state.nodes do
-    local nd=state.nodes[i]
-    local l,r=boundsAt(i)
-    local b=segEnd(i)
-    if not b then
-      local prev=state.nodes[i-1]
-      b={x=nd.x+(nd.x-prev.x),z=nd.z+(nd.z-prev.z)}
+  local route=getRouteGeometry()
+  local samples=route and route.samples
+  if not samples then return nil end
+  local stride=math.max(1,math.ceil(#samples/6000))
+  for i=1,#samples,stride do
+    local sample=samples[i]
+    for _,side in ipairs({"left","right"}) do
+      local point=routeBoundaryPoint(sample,side,i,false)
+      if point.x<minX then minX=point.x end
+      if point.x>maxX then maxX=point.x end
+      if point.z<minZ then minZ=point.z end
+      if point.z>maxZ then maxZ=point.z end
     end
-    local lx,lz=normalize2(b.x-nd.x,b.z-nd.z)
-    local pts={
-      {x=nd.x-lz*l,z=nd.z+lx*l},
-      {x=nd.x-lz*r,z=nd.z+lx*r},
-    }
-    for _,q in ipairs(pts) do
-      if q.x<minX then minX=q.x end
-      if q.x>maxX then maxX=q.x end
-      if q.z<minZ then minZ=q.z end
-      if q.z>maxZ then maxZ=q.z end
+  end
+  local last=samples[#samples]
+  if last then
+    for _,side in ipairs({"left","right"}) do
+      local point=routeBoundaryPoint(last,side,#samples,false)
+      if point.x<minX then minX=point.x end
+      if point.x>maxX then maxX=point.x end
+      if point.z<minZ then minZ=point.z end
+      if point.z>maxZ then maxZ=point.z end
     end
   end
   if minX==math.huge then return nil end
@@ -2344,55 +2349,36 @@ local function drawMapInRect(q0,q1)
     return not (x1<q0.x and x2<q0.x) and not (x1>q1.x and x2>q1.x)
       and not (y1<q0.y and y2<q0.y) and not (y1>q1.y and y2>q1.y)
   end
-  local n=#state.nodes
-  local minOff=CFG.MAP_MIN_OFFSET
-  -- Build one shared boundary vertex per route node. Adjacent segments,
-  -- including the loop seam, reuse the exact same screen-space endpoint.
-  for pass=1,2 do
-    local points={}
-    for i=1,n do
-      local previousIndex=i>1 and i-1 or (state.loopRoute and n or i)
-      local nextIndex=i<n and i+1 or (state.loopRoute and 1 or i)
-      local previous=state.nodes[previousIndex]
-      local node=state.nodes[i]
-      local following=state.nodes[nextIndex]
-      local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
-      if flatDist(previous,following)<0.001 then
-        tx,tz=normalize2(following.x-node.x,following.z-node.z)
+  local route=getRouteGeometry()
+  local samples=route and route.samples
+  if not samples or #samples<2 then return end
+  local stride=math.max(1,math.ceil((#samples-1)/4000))
+  local indices={}
+  for i=1,#samples,stride do indices[#indices+1]=i end
+  if indices[#indices]~=#samples then indices[#indices+1]=#samples end
+  for _,side in ipairs({"left","right"}) do
+    local previous=nil
+    for _,sampleIndex in ipairs(indices) do
+      local sample=samples[sampleIndex]
+      local world=routeBoundaryPoint(sample,side,sampleIndex,false)
+      local point=vec2(mx+(world.x-cx)*scale,my+(world.z-cz)*scale)
+      if previous and segVisible(previous.x,previous.y,point.x,point.y) then
+        ui.drawLine(previous,point,rgbm(0.55,0.05,0.05,1),3)
       end
-      local left,right=boundsAt(i)
-      local offset=(pass==1) and left or right
-      if math.abs(offset)*scale<minOff then
-        offset=(offset>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
-      end
-      local worldX=node.x-tz*offset
-      local worldZ=node.z+tx*offset
-      local corrections=pass==1 and state.boundarySeamOffsets or state.boundarySeamRightOffsets
-      local correction=corrections and corrections[i]
-      if correction then worldX=worldX+correction.x; worldZ=worldZ+correction.z end
-      points[i]=vec2(mx+(worldX-cx)*scale,my+(worldZ-cz)*scale)
-    end
-    for i=2,n do
-      local a,b=points[i-1],points[i]
-      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
-    end
-    if state.loopRoute and n>=3 then
-      local a,b=points[n],points[1]
-      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
+      previous=point
     end
   end
-  -- AI line: yellow, thick
+  -- The yellow AI line and both boundaries use the exact same spline samples
+  -- as Driver.project(), including resumed and closing transitions.
   do
-    local prev=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-    for i=2,n do
-      local sx=mx+(state.nodes[i].x-cx)*scale
-      local sy=my+(state.nodes[i].z-cz)*scale
-      ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
-      prev=vec2(sx,sy)
-    end
-    if state.loopRoute then
-      local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-      ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
+    local previous=nil
+    for _,sampleIndex in ipairs(indices) do
+      local sample=samples[sampleIndex]
+      local point=vec2(mx+(sample.x-cx)*scale,my+(sample.z-cz)*scale)
+      if previous and segVisible(previous.x,previous.y,point.x,point.y) then
+        ui.drawLine(previous,point,rgbm(1.0,0.85,0.0,0.95),3)
+      end
+      previous=point
     end
   end
   -- Drift path preview: decimated for a bounded UI cost, never drawn in
