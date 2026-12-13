@@ -1575,13 +1575,8 @@ local OUTER_ARROW_LOOKAHEAD_MAX=120.0
 -- Camera-local visibility radius for boundary geometry (metres).
 local OUTER_ARROW_RENDER_RANGE=65.0
 
--- Hide only a farther group whose arrows physically overlap a nearer group
--- while pointing in the opposite direction. Nearby route groups are never
--- discarded by a count or distance quota.
--- Reject route sections whose forward arrow direction is opposite to the
--- direction of the route segment currently acquired under the car.
-local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
--- A visible group is released immediately after its complete turn has been passed.
+-- Route-order selection is authoritative: a valid corner on the recorded path
+-- must never be rejected because its tangent differs from the current heading.
 
 local function getArrowRouteMetrics()
   local count=#state.nodes
@@ -1920,13 +1915,7 @@ local function selectPathCornerGroups(
     local wasVisible=previous[group.key]==true
     local stillClearing=wasVisible and endGap>=-OUTER_ARROW_FADE_DISTANCE
     local withinWarningRange=gap<=lookahead
-    local directionDot=(group.routeDirectionX or focusTX)*focusTX
-      +(group.routeDirectionZ or focusTZ)*focusTZ
-    local isOppositeDirection=
-      directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
-
-    if isCurrent or stillClearing
-        or (not isOppositeDirection and withinWarningRange) then
+    if isCurrent or stillClearing or withinWarningRange then
       local effectiveGap=(isCurrent or stillClearing) and 0.0
         or math.max(0.0,gap)
       local lapOffset=0.0
