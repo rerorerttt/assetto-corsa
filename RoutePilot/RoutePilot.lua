@@ -415,7 +415,7 @@ local function closeLoopGap()
   handle1=math.max(1e-4,handle1)
   local m0x,m0z=tx0*handle0,tz0*handle0
   local m1x,m1z=tx1*handle1,tz1*handle1
-  local steps=math.min(128,math.max(2,math.ceil(gap/1.75)))
+  local steps=math.min(128,math.max(8,math.ceil(gap/0.75)))
   local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
   local left1,right1=safeNumber(state.boundsL[1],-3.5),safeNumber(state.boundsR[1],3.5)
   for step=1,steps-1 do
@@ -1640,6 +1640,14 @@ local function getBoundaryPoint(index,side)
   local previous=state.nodes[boundaryNodeIndex(i-1,count)]
   local current=state.nodes[i]
   local following=state.nodes[boundaryNodeIndex(i+1,count)]
+  -- If the loop closes by duplicating its first point, both copies must use
+  -- the same centered seam tangent or the two boundary endpoints split apart.
+  if state.loopRoute and state.loopClosureOriginalCount==count
+      and flatDist(state.nodes[1],state.nodes[count])<0.08
+      and (i==1 or i==count) then
+    previous=state.nodes[count-1]
+    following=state.nodes[2]
+  end
   local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
   if flatDist(previous,following)<0.001 then
     tx,tz=normalize2(following.x-current.x,following.z-current.z)
