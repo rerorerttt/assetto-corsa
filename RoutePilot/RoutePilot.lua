@@ -85,7 +85,7 @@ local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
-  surfacePointCache={}, boundarySeamOffsets={}, 
+  surfacePointCache={}, boundarySeamOffsets={}, boundarySeamRightOffsets={},
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -2746,7 +2746,7 @@ function windowMain(dt)
             else
               state.recordingStartNode=1
               state.resumeBoundaryBias=0.0
-              state.boundarySeams={}
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}
               state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
             end
             state.status="Запись линии продолжается от текущего положения..."
