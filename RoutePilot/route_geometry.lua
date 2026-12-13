@@ -22,7 +22,7 @@ local function derivative(a,b,c,d,u)
   local u2=u*u
   return 0.5*((-a+c)+2*(2*a-5*b+4*c-d)*u+3*(-a+3*b-3*c+d)*u2)
 end
-function Geometry.build(nodes, loopRoute, subdivisions, seam)
+function Geometry.build(nodes, loopRoute, subdivisions)
   local count=#nodes
   if count < 2 then return nil end
   -- closeLoopGap() preserves the Stable duplicate endpoint in the source
@@ -46,100 +46,20 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
     tx,tz=normalize(tx,tz)
     samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,seg=seg,t=t,s=0,k=0}
   end
-  -- A loop must use the same closure geometry as the stable baseline.
-  -- Resume-recording seam overrides apply only to open routes.
-  local activeSeam=not loopRoute and seam or nil
-  local seamIndex=activeSeam and math.floor(tonumber(activeSeam.index) or 0) or 0
-  local seamT=activeSeam and clamp(tonumber(activeSeam.t) or 0,0,1) or 0
-  local controls=activeSeam and activeSeam.controls or nil
-  local validIncoming=seamIndex>=2 and seamIndex<=count and controls
-    and controls.p0 and controls.p1 and controls.p2 and controls.p3
-  local transitionEnd=validIncoming and math.min(count,seamIndex+4) or 0
-  local transition=nil
-  if validIncoming and transitionEnd>seamIndex then
-    local total=0
-    local distances={[seamIndex]=0}
-    for i=seamIndex+1,transitionEnd do
-      local a,b=nodes[i-1],nodes[i]
-      total=total+math.sqrt((b.x-a.x)^2+(b.z-a.z)^2)
-      distances[i]=total
-    end
-    if total>1e-4 then
-      local tx,tz=normalize(tonumber(seam.tx) or 0,tonumber(seam.tz) or 1)
-      local before=nodes[math.max(1,transitionEnd-1)]
-      local finish=nodes[transitionEnd]
-      local after=loopRoute and nodes[(transitionEnd%count)+1]
-        or nodes[math.min(count,transitionEnd+1)]
-      local ex,ez=normalize(after.x-before.x,after.z-before.z)
-      local endHorizontal=math.sqrt((after.x-before.x)^2+(after.z-before.z)^2)
-      local endSlope=(after.y-before.y)/math.max(1e-5,endHorizontal)
-      local startSlope=tonumber(seam.ty) or 0.0
-      local handle=math.min(18.0,math.max(1.0,total*0.45))
-      transition={
-        start=nodes[seamIndex],finish=finish,
-        m0x=tx*handle,m0y=startSlope*handle,m0z=tz*handle,
-        m1x=ex*handle,m1y=endSlope*handle,m1z=ez*handle,
-        total=total,distances=distances,endIndex=transitionEnd
-      }
-    end
-  end
-  local function hermite(u)
-    local q=transition
-    local u2,u3=u*u,u*u*u
-    local h00=2*u3-3*u2+1
-    local h10=u3-2*u2+u
-    local h01=-2*u3+3*u2
-    local h11=u3-u2
-    local x=h00*q.start.x+h10*q.m0x+h01*q.finish.x+h11*q.m1x
-    local z=h00*q.start.z+h10*q.m0z+h01*q.finish.z+h11*q.m1z
-    local y=h00*q.start.y+h10*q.m0y+h01*q.finish.y+h11*q.m1y
-    local dh00=6*u2-6*u
-    local dh10=3*u2-4*u+1
-    local dh01=-dh00
-    local dh11=3*u2-2*u
-    local dx=dh00*q.start.x+dh10*q.m0x+dh01*q.finish.x+dh11*q.m1x
-    local dz=dh00*q.start.z+dh10*q.m0z+dh01*q.finish.z+dh11*q.m1z
-    return x,y,z,dx,dz
-  end
+  -- All seams use the same single Catmull-Rom route geometry. No
+  -- synthetic connector or transition curve is layered over the route.
   local segCount=loopRoute and count or count-1
   for seg=1,segCount do
-    if validIncoming and seg==seamIndex-1 then
-      local p0,p1,p2,p3=controls.p0,controls.p1,controls.p2,controls.p3
-      for j=0,steps do
-        if seg==1 and j==0 or j>0 then
-          local localT=j/steps
-          local u=seamT*localT
-          local x=catmull(p0.x,p1.x,p2.x,p3.x,u)
-          local y=catmull(p0.y,p1.y,p2.y,p3.y,u)
-          local z=catmull(p0.z,p1.z,p2.z,p3.z,u)
-          local tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
-          local tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
-          append(x,y,z,tx,tz,seg,u)
-        end
-      end
-    elseif transition and seg>=seamIndex and seg<transition.endIndex then
-      local u0=transition.distances[seg]/transition.total
-      local u1=transition.distances[seg+1]/transition.total
-      for j=0,steps do
-        if seg==1 and j==0 or j>0 then
-          local localT=j/steps
-          local u=u0+(u1-u0)*localT
-          local x,y,z,tx,tz=hermite(u)
-          append(x,y,z,tx,tz,seg,localT)
-        end
-      end
-    else
-      local p0,p1,p2,p3=nodeAt(seg-1),nodeAt(seg),nodeAt(seg+1),nodeAt(seg+2)
-      for j=0,steps do
-        if seg==1 and j==0 or j>0 then
-          local u=j/steps
-          local x=catmull(p0.x,p1.x,p2.x,p3.x,u)
-          local z=catmull(p0.z,p1.z,p2.z,p3.z,u)
-          local y=catmull(p0.y,p1.y,p2.y,p3.y,u)
-          local tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
-          local tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
-          append(x,y,z,tx,tz,seg,u)
-        end
+    local p0,p1,p2,p3=nodeAt(seg-1),nodeAt(seg),nodeAt(seg+1),nodeAt(seg+2)
+    for j=0,steps do
+      if seg==1 and j==0 or j>0 then
+        local u=j/steps
+        local x=catmull(p0.x,p1.x,p2.x,p3.x,u)
+        local z=catmull(p0.z,p1.z,p2.z,p3.z,u)
+        local y=catmull(p0.y,p1.y,p2.y,p3.y,u)
+        local tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
+        local tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
+        append(x,y,z,tx,tz,seg,u)
       end
     end
   end
@@ -191,7 +111,7 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
     end
   end
   return {samples=samples,total=total,loop=loopRoute==true,nodeCount=count,
-    steps=steps,seamIndex=seamIndex}
+    steps=steps}
 end
 function Geometry.sample(route, distance)
   if not route then return nil end
