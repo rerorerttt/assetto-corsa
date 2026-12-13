@@ -1691,13 +1691,21 @@ local function routeBoundarySamples(route,indices)
 
   local function signedCurvature(index)
     if state.loopRoute then
-      local first=index==1 and (#samples-1) or index
-      local prevIndex=first-1
-      local nextIndex=first+1
-      if prevIndex<1 then prevIndex=#samples-1 end
-      if nextIndex>#samples then nextIndex=2 end
+      local lastUnique=#samples
+      if flatDist(samples[#samples],samples[1])<1e-5 then
+        lastUnique=lastUnique-1
+      end
+      local prevIndex,nextIndex,wraps
+      if index<=1 or index>lastUnique then
+        prevIndex=lastUnique
+        nextIndex=2
+        wraps=true
+      else
+        prevIndex=index-1
+        nextIndex=index+1
+      end
       local a,b=samples[prevIndex],samples[nextIndex]
-      local ds=(route.total-a.s)+b.s
+      local ds=wraps and ((route.total-a.s)+b.s) or (b.s-a.s)
       if ds<1e-4 then return 0 end
       local ax,az=normalize2(a.tx,a.tz)
       local bx,bz=normalize2(b.tx,b.tz)
