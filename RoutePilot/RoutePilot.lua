@@ -2645,6 +2645,7 @@ function windowMain(dt)
             if state.recBounds then finishBoundsRecording() end
             local recordingCar=ac.getCar(0)
             local oldCount=#state.nodes
+            local seamLeft,seamRight=nil,nil
             if oldCount>=2 and recordingCar then
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
@@ -2671,9 +2672,9 @@ function windowMain(dt)
               -- cannot guarantee that the two world-space edges meet.
               local oldLeftA,oldLeftB=getBoundaryPoint(seg,"left"),getBoundaryPoint(seg+1,"left")
               local oldRightA,oldRightB=getBoundaryPoint(seg,"right"),getBoundaryPoint(seg+1,"right")
-              local seamLeft=vec3(lerp(oldLeftA.x,oldLeftB.x,t),
+              seamLeft=vec3(lerp(oldLeftA.x,oldLeftB.x,t),
                 lerp(oldLeftA.y,oldLeftB.y,t),lerp(oldLeftA.z,oldLeftB.z,t))
-              local seamRight=vec3(lerp(oldRightA.x,oldRightB.x,t),
+              seamRight=vec3(lerp(oldRightA.x,oldRightB.x,t),
                 lerp(oldRightA.y,oldRightB.y,t),lerp(oldRightA.z,oldRightB.z,t))
               local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
               local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
