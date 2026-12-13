@@ -1681,10 +1681,49 @@ local function routeBoundarySamples(route,indices)
   local count=#state.nodes
   if not samples or count<2 then return {} end
 
-  -- Boundaries are point-for-point offsets of the exact AI route samples.
-  -- No independent boundary spline, curvature clamp, or local shape correction:
-  -- changing the AI route changes both edges at the same sample immediately.
-  -- Width alone is interpolated between the two recorded boundary values.
+  -- Derive the offset normal from neighboring positions on the actual AI
+  -- spline. Stored analytic tangents can become undefined at a near-zero
+  -- Catmull derivative; their old (0,1) fallback created sudden 90-degree
+  -- normal jumps and boundary spikes. A centered geometric tangent avoids it.
+  local sampleCount=#samples
+  local duplicateLoopEnd=route.loop and sampleCount>2
+    and (samples[1].x-samples[sampleCount].x)^2+
+        (samples[1].z-samples[sampleCount].z)^2<1e-8
+  local function routeTangent(index)
+    if route.loop and duplicateLoopEnd and index==sampleCount then
+      index=1
+    end
+    local previousIndex,nextIndex
+    if route.loop then
+      previousIndex=index-1
+      nextIndex=index+1
+      if previousIndex<1 then
+        previousIndex=duplicateLoopEnd and sampleCount-1 or sampleCount
+      end
+      if nextIndex>sampleCount or (duplicateLoopEnd and nextIndex==sampleCount) then
+        nextIndex=duplicateLoopEnd and 2 or 1
+      end
+    else
+      previousIndex=math.max(1,index-1)
+      nextIndex=math.min(sampleCount,index+1)
+    end
+    local current=samples[index]
+    local previous=samples[previousIndex]
+    local following=samples[nextIndex]
+    local tx,tz=following.x-previous.x,following.z-previous.z
+    if tx*tx+tz*tz<1e-8 then
+      local inX,inZ=current.x-previous.x,current.z-previous.z
+      local outX,outZ=following.x-current.x,following.z-current.z
+      if outX*outX+outZ*outZ>=inX*inX+inZ*inZ then
+        tx,tz=outX,outZ
+      else
+        tx,tz=inX,inZ
+      end
+    end
+    if tx*tx+tz*tz<1e-8 then tx,tz=current.tx,current.tz end
+    return normalize2(tx,tz)
+  end
+
   local result={}
   local segments=segmentCount()
   for _,sampleIndex in ipairs(indices) do
@@ -1697,11 +1736,30 @@ local function routeBoundarySamples(route,indices)
     local leftOffset=lerp(left0,left1,t)
     local rightOffset=lerp(right0,right1,t)
 
-    local tx,tz=normalize2(sample.tx,sample.tz)
+    local tx,tz=routeTangent(sampleIndex)
     local leftX=sample.x-tz*leftOffset
     local leftZ=sample.z+tx*leftOffset
     local rightX=sample.x-tz*rightOffset
     local rightZ=sample.z+tx*rightOffset
+
+    -- Resume-seam corrections are part of the recorded boundary geometry.
+    -- Interpolate them over the same AI segment instead of dropping them
+    -- when rendering the sampled route.
+    local leftCorrections=state.boundarySeamOffsets
+    local rightCorrections=state.boundarySeamRightOffsets
+    local leftCorrection0=leftCorrections and leftCorrections[seg]
+    local leftCorrection1=leftCorrections and leftCorrections[nextIndex]
+    local rightCorrection0=rightCorrections and rightCorrections[seg]
+    local rightCorrection1=rightCorrections and rightCorrections[nextIndex]
+    leftX=leftX+lerp(leftCorrection0 and leftCorrection0.x or 0,
+      leftCorrection1 and leftCorrection1.x or 0,t)
+    leftZ=leftZ+lerp(leftCorrection0 and leftCorrection0.z or 0,
+      leftCorrection1 and leftCorrection1.z or 0,t)
+    rightX=rightX+lerp(rightCorrection0 and rightCorrection0.x or 0,
+      rightCorrection1 and rightCorrection1.x or 0,t)
+    rightZ=rightZ+lerp(rightCorrection0 and rightCorrection0.z or 0,
+      rightCorrection1 and rightCorrection1.z or 0,t)
+
     local edgeY=sample.y+0.05
     result[sampleIndex]={
       left=vec3(leftX,edgeY,leftZ),
