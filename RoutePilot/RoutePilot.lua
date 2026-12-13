@@ -1564,7 +1564,7 @@ local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=8.0
 local OUTER_ARROW_RENDER_RANGE=300.0
 local OUTER_ARROW_MIN_VISIBLE_DISTANCE=200.0
-local OUTER_ARROW_MAX_VISIBLE_GROUPS=3
+local OUTER_ARROW_MAX_VISIBLE_GROUPS=1
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -1883,8 +1883,8 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     return a.gap<b.gap
   end)
 
-  -- Render only the nearest corner groups around the car. Drawing every
-  -- upcoming corner on a long route caused thousands of quads per frame.
+  -- Render only the single nearest corner group. Allowing several independent
+  -- groups made later corners pop in beside arrows already visible ahead.
   local selected={}
   for _,candidate in ipairs(candidates) do
     if candidate.gap>OUTER_ARROW_RENDER_RANGE then break end
