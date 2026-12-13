@@ -1563,6 +1563,7 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=8.0
 local OUTER_ARROW_RENDER_RANGE=300.0
+local OUTER_ARROW_MIN_VISIBLE_DISTANCE=200.0
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=3
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
@@ -1872,27 +1873,18 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     +segmentLength*clamp(focusT or 0.0,0.0,1.0)
 
   for _,group in ipairs(groups) do
-    local gap,isCurrent,endGap=routeGapToCornerGroup(
+    local gap,isCurrent=routeGapToCornerGroup(
       group,progressDistance,metrics)
-    local wasVisible=previous[group.key]==true
     local directionDot=(group.routeDirectionX or focusTX)*focusTX
       +(group.routeDirectionZ or focusTZ)*focusTZ
     local isOppositeDirection=
       directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
 
-    -- The current/previously entered section is never dropped before its end.
-    -- New sections are admitted only when they travel in the same general
-    -- direction as the currently acquired route segment.
-    if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
-      candidates[#candidates+1]={
-        group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
-        locked=true,
-      }
-    elseif isCurrent then
-      candidates[#candidates+1]={
-        group=group,gap=0.0,locked=true,
-      }
-    elseif not isOppositeDirection and gap<=OUTER_ARROW_RENDER_RANGE then
+    -- Keep chevrons well ahead of the car: never show the current turn or
+    -- an upcoming group once its entry is closer than 200 metres.
+    if not isCurrent and not isOppositeDirection
+        and gap>=OUTER_ARROW_MIN_VISIBLE_DISTANCE
+        and gap<=OUTER_ARROW_RENDER_RANGE then
       candidates[#candidates+1]={
         group=group,gap=gap,locked=false,
       }
