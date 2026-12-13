@@ -1676,36 +1676,6 @@ local function catmullRomPoint(p0,p1,p2,p3,t)
     axis(p0.z,p1.z,p2.z,p3.z))
 end
 
-local function boundaryTurnAngle(a,b,c)
-  local ax,az=normalize2(b.x-a.x,b.z-a.z)
-  local bx,bz=normalize2(c.x-b.x,c.z-b.z)
-  return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
-end
-
--- Keep the proven Race_0.03-Stable boundary curve: calculate edge vertices
--- at recorded nodes, project them onto the track, then join with Catmull-Rom.
-local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
-  local p0=getBoundaryPoint(index-1,side)
-  local p1=getBoundaryPoint(index,side)
-  local p2=getBoundaryPoint(nextIndex,side)
-  local p3=getBoundaryPoint(nextIndex+1,side)
-  local angle=math.max(boundaryTurnAngle(p0,p1,p2),
-    boundaryTurnAngle(p1,p2,p3))
-  local steps=1
-  if cameraDistance<100.0 then
-    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
-  end
-  local previous=p1
-  for step=1,steps do
-    local t=step/steps
-    local point=catmullRomPoint(p0,p1,p2,p3,t)
-    point.y=lerp(p1.y,p2.y,t)
-    if step==steps then point=p2 end
-    drawThickBoundaryLine(previous,point,color,width)
-    previous=point
-  end
-end
-
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
   local count=#state.nodes
