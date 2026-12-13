@@ -59,6 +59,12 @@ function Geometry.build(nodes, loopRoute, subdivisions)
         local y=catmull(p0.y,p1.y,p2.y,p3.y,u)
         local tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
         local tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
+        if tx*tx+tz*tz<1e-8 then
+          tx,tz=p2.x-p1.x,p2.z-p1.z
+          if tx*tx+tz*tz<1e-8 then
+            tx,tz=p3.x-p0.x,p3.z-p0.z
+          end
+        end
         append(x,y,z,tx,tz,seg,u)
       end
     end
