@@ -2055,14 +2055,20 @@ render.on('main.track.transparent', function()
     if visibleBoundaryIndices then
       local boundaryHint=state.boundaryFocusSegment
         or state.arrowFocusSegment or 1
-      local nearestDistance
-      seg,_,nearestDistance=findNearestSeg(
+      local nearestT,nearestDistance
+      seg,nearestT,nearestDistance=findNearestSeg(
         player.position,boundaryHint,false,player.look,true,12,48)
-      -- One global reacquisition is allowed only on first use or after a
-      -- teleport/off-route excursion, never as a per-frame full-route scan.
-      if not state.boundaryFocusSegment or nearestDistance>45.0 then
+      -- One global reacquisition is allowed on first use or after meaningful
+      -- movement away from the last acquisition, never every frame off-route.
+      local lastGlobalX=state.boundaryLastGlobalX
+      local lastGlobalZ=state.boundaryLastGlobalZ
+      local movedSinceGlobal=not lastGlobalX or not lastGlobalZ
+        or flatDist(player.position,{x=lastGlobalX,z=lastGlobalZ})>15.0
+      if not state.boundaryFocusSegment or (nearestDistance>45.0 and movedSinceGlobal) then
         seg=select(1,findNearestSeg(
           player.position,boundaryHint,true,player.look,true))
+        state.boundaryLastGlobalX=player.position.x
+        state.boundaryLastGlobalZ=player.position.z
       end
       state.boundaryFocusSegment=seg
       local seen={}
