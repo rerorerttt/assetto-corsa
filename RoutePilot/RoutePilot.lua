@@ -1541,8 +1541,8 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,camera
   -- A straight section needs only one quad; subdivisions increase only where
   -- the local heading changes, keeping tight corners smoothly rounded.
   local steps=1
-  if cameraDistance<100.0 then
-    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+  if cameraDistance<35.0 then
+    steps=clamp(math.ceil(angle/(14.0*math.pi/180)),1,2)
   end
   local previous=p1
   for step=1,steps do
@@ -1564,8 +1564,16 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
+local OUTER_ARROW_WARNING_LEAD=32.0
+local OUTER_ARROW_EXIT_TAIL=12.0
+local OUTER_ARROW_FADE_DISTANCE=24.0
+local OUTER_ARROW_VISIBLE_MARKERS=30
+local OUTER_ARROW_MAX_VISIBLE_GROUPS=2
+local OUTER_ARROW_LOOKAHEAD_BASE=105.0
+local OUTER_ARROW_LOOKAHEAD_SPEED=1.0
+local OUTER_ARROW_LOOKAHEAD_MAX=170.0
 -- Camera-local visibility radius for boundary geometry (metres).
-local OUTER_ARROW_RENDER_RANGE=220.0
+local OUTER_ARROW_RENDER_RANGE=90.0
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -1621,7 +1629,6 @@ local function buildOuterCornerArrowGroups(metrics)
   local previousNext=nil
 
   local MIN_ARROW_COUNT=10
-  local MAX_ARROW_COUNT=30
   local MIN_CORNER_ANGLE=24.0*math.pi/180.0
   local MIN_CORNER_CURVATURE=0.0040
   local MIN_CORNER_LENGTH=MIN_ARROW_COUNT*OUTER_ARROW_SPACING+0.05
@@ -1633,12 +1640,86 @@ local function buildOuterCornerArrowGroups(metrics)
     return clamp(index,1,metrics.count)
   end
 
-  -- A five-node chord suppresses point-to-point recording noise while
-  -- retaining the actual direction changes of a sustained corner.
   local function smoothTangentAt(index)
     local before=state.nodes[routeIndex(index-2)]
     local after=state.nodes[routeIndex(index+2)]
     return normalize2(after.x-before.x,after.z-before.z)
+  end
+
+  local function segmentAtDistance(distance)
+    if metrics.segmentTotal<1 or metrics.total<0.001 then return nil,0.0 end
+    local target=distance
+    if metrics.loop then
+      target=((target%metrics.total)+metrics.total)%metrics.total
+    else
+      target=clamp(target,0.0,metrics.total)
+      if target>=metrics.total then return metrics.segmentTotal,1.0 end
+    end
+    local low,high=1,metrics.segmentTotal
+    while low<=high do
+      local middle=math.floor((low+high)*0.5)
+      local first=metrics.cumulative[middle] or 0.0
+      local length=metrics.lengths[middle] or 0.0
+      local last=first+length
+      if target<first then
+        high=middle-1
+      elseif target>=last and middle<metrics.segmentTotal then
+        low=middle+1
+      else
+        return middle,clamp((target-first)/math.max(0.001,length),0.0,1.0)
+      end
+    end
+    return metrics.segmentTotal,1.0
+  end
+
+  -- Rebuild a complete, evenly spaced guide from the approach through the
+  -- corner exit. Sampling by route distance avoids short fragments and keeps
+  -- the same world-space interval on every section of the outside boundary.
+  local function buildCompleteGuide(group)
+    local firstDistance=group.turnStartDistance-OUTER_ARROW_WARNING_LEAD
+    local lastDistance=group.turnEndDistance+OUTER_ARROW_EXIT_TAIL
+    if not metrics.loop then
+      firstDistance=math.max(0.0,firstDistance)
+      lastDistance=math.min(metrics.total,lastDistance)
+    end
+    local markers={}
+    local distance=firstDistance
+    local guard=0
+    while distance<=lastDistance+0.001 and guard<2000 do
+      local index,t=segmentAtDistance(distance)
+      if not index then break end
+      local nextIndex=index<metrics.count and index+1
+        or (metrics.loop and 1 or nil)
+      if not nextIndex then break end
+      local current=state.nodes[index]
+      local following=state.nodes[nextIndex]
+      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
+      local leftA=getBoundaryPoint(index,"left")
+      local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
+      -- boundsL is negative: this geometric test selects the outside edge
+      -- regardless of whether a track's left/right offsets were inverted.
+      local side=group.sign*leftSide<0.0 and "left" or "right"
+      local edgeA=getBoundaryPoint(index,side)
+      local edgeB=getBoundaryPoint(nextIndex,side)
+      local tx,tz=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
+      if tx*bx+tz*bz<0.0 then tx,tz=-tx,-tz end
+      markers[#markers+1]={
+        point=vec3(
+          lerp(edgeA.x,edgeB.x,t),
+          lerp(edgeA.y,edgeB.y,t),
+          lerp(edgeA.z,edgeB.z,t)),
+        tx=tx,tz=tz,turnSign=group.sign,
+        routeDistance=distance,
+        centerPoint=vec3(
+          lerp(current.x,following.x,t),
+          lerp(current.y,following.y,t),
+          lerp(current.z,following.z,t)),
+        routeTX=bx,routeTZ=bz,
+      }
+      distance=distance+OUTER_ARROW_SPACING
+      guard=guard+1
+    end
+    return markers,firstDistance,lastDistance
   end
 
   local function finishGroup()
@@ -1648,91 +1729,59 @@ local function buildOuterCornerArrowGroups(metrics)
       local qualified=active.totalTurn>=MIN_CORNER_ANGLE
         and active.curveLength>=MIN_CORNER_LENGTH
         and averageCurvature>=MIN_CORNER_CURVATURE
-        and #active.markers>=MIN_ARROW_COUNT
       if qualified then
-        -- Keep a compact, contiguous run around the sharpest part of the
-        -- corner. Never spread markers across a longer bend: adjacent arrow
-        -- centres retain the same 1.85 m world-space spacing.
-        if #active.markers>MAX_ARROW_COUNT then
-          local peakMarkerIndex=1
-          local peakDistance=math.huge
-          for markerIndex,marker in ipairs(active.markers) do
-            local distance=math.abs((marker.routeDistance or active.peakDistance)
-              -active.peakDistance)
-            if distance<peakDistance then
-              peakDistance=distance
-              peakMarkerIndex=markerIndex
-            end
-          end
-          local firstMarker=clamp(
-            peakMarkerIndex-math.floor(MAX_ARROW_COUNT*0.5),
-            1,#active.markers-MAX_ARROW_COUNT+1)
-          local compact={}
-          for markerIndex=firstMarker,firstMarker+MAX_ARROW_COUNT-1 do
-            compact[#compact+1]=active.markers[markerIndex]
-          end
-          active.markers=compact
+        active.turnStartDistance=active.startDistance
+        active.turnEndDistance=active.endDistance
+        local markers,warningStart,guideEnd=buildCompleteGuide(active)
+        if #markers>=MIN_ARROW_COUNT then
+          active.markers=markers
+          active.startDistance=warningStart
+          active.endDistance=guideEnd
+          groups[#groups+1]=active
         end
-        groups[#groups+1]=active
       end
     end
     active=nil
   end
 
-  -- Build fixed world-space markers once per route revision. A group is
-  -- admitted only after the complete connected section proves to be a
-  -- sustained, sufficiently tight corner with room for at least 10 arrows.
   for index=1,metrics.segmentTotal do
     local nextIndex=index<metrics.count and index+1
       or (metrics.loop and 1 or nil)
     local segmentStartDistance=metrics.cumulative[index] or 0.0
 
-    if previousNext and index~=previousNext then
-      finishGroup()
-    end
+    if previousNext and index~=previousNext then finishGroup() end
 
     if nextIndex then
       local current=state.nodes[index]
       local following=state.nodes[nextIndex]
-      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
       local tangentAX,tangentAZ=smoothTangentAt(index)
       local tangentBX,tangentBZ=smoothTangentAt(nextIndex)
       local cross=tangentAX*tangentBZ-tangentAZ*tangentBX
       local dot=clamp(tangentAX*tangentBX+tangentAZ*tangentBZ,-1.0,1.0)
       local signedTurn=math.acos(dot)
-      if cross<0 then signedTurn=-signedTurn end
+      if cross<0.0 then signedTurn=-signedTurn end
 
       local segmentLength=metrics.lengths[index] or 0.0
       local turnMagnitude=math.abs(signedTurn)
       local curvature=turnMagnitude/math.max(0.1,segmentLength)
-      local sign=signedTurn>=0 and 1 or -1
+      local sign=signedTurn>=0.0 and 1 or -1
       local isCorner=turnMagnitude>=0.003
         and curvature>=MIN_CORNER_CURVATURE
         and segmentLength>0.05
 
       if isCorner then
-        if active and active.sign~=sign then
-          finishGroup()
-        end
+        if active and active.sign~=sign then finishGroup() end
         if not active then
           active={
-            sign=sign,
-            markers={},
-            distanceUntilMarker=OUTER_ARROW_SPACING,
-            gapDistance=0.0,
-            firstIndex=index,
-            lastIndex=nextIndex,
+            sign=sign,markers={},gapDistance=0.0,
+            firstIndex=index,lastIndex=nextIndex,
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
-            totalTurn=0.0,
-            curveLength=0.0,
-            peakCurvature=curvature,
-            peakIndex=index,
-            peakDistance=segmentStartDistance+segmentLength*0.5,
+            totalTurn=0.0,curveLength=0.0,
+            peakCurvature=curvature,peakIndex=index,
             key=string.format("%d:%d",index,sign),
           }
         end
-
         active.lastIndex=nextIndex
         active.gapDistance=0.0
         active.endDistance=segmentStartDistance+segmentLength
@@ -1741,43 +1790,7 @@ local function buildOuterCornerArrowGroups(metrics)
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
           active.peakIndex=index
-          active.peakDistance=segmentStartDistance+segmentLength*0.5
-        end
-
-        -- Choose the boundary by its geometric side, not by the stored
-        -- left/right label: positive/negative width offsets can be inverted.
-        local leftA=getBoundaryPoint(index,"left")
-        local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
-        -- boundsL is stored as a negative offset and boundsR as positive.
-        -- For a signed turn, the outside edge is opposite the turn's inner side.
-        local side=sign*leftSide<0 and "left" or "right"
-        local edgeA=getBoundaryPoint(index,side)
-        local edgeB=getBoundaryPoint(nextIndex,side)
-        local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
-        if edgeTX*bx+edgeTZ*bz<0 then
-          edgeTX,edgeTZ=-edgeTX,-edgeTZ
-        end
-
-        local edgeLength=flatDist(edgeA,edgeB)
-        if edgeLength>0.05 then
-          while active.distanceUntilMarker<edgeLength do
-            local markerDistance=math.max(0.0,active.distanceUntilMarker)
-            local t=clamp(markerDistance/edgeLength,0.0,0.999)
-            local x=lerp(edgeA.x,edgeB.x,t)
-            local z=lerp(edgeA.z,edgeB.z,t)
-            local y=lerp(edgeA.y,edgeB.y,t)
-            active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=sign,
-              routeDistance=segmentStartDistance+t*segmentLength,
-              centerPoint=vec3(lerp(current.x,following.x,t),
-                lerp(current.y,following.y,t),
-                lerp(current.z,following.z,t)),
-              routeTX=bx,routeTZ=bz}
-            active.distanceUntilMarker=
-              active.distanceUntilMarker+OUTER_ARROW_SPACING
-          end
-          active.distanceUntilMarker=
-            active.distanceUntilMarker-edgeLength
+          active.key=string.format("%d:%d",index,active.sign)
         end
       elseif active then
         local nextGapDistance=active.gapDistance+segmentLength
@@ -1857,12 +1870,14 @@ local function buildArrowGroupDirections(groups)
   end
 end
 
-local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
+local function selectPathCornerGroups(
+    groups,focusSegment,focusT,metrics,lookahead)
   local candidates={}
   local previous=state.arrowVisibleGroupKeys or {}
   local nextVisible={}
   local focusStart=state.nodes[focusSegment]
   local focusEnd=segEnd(focusSegment)
+  if not focusStart or not focusEnd then return {} end
   local focusTX,focusTZ=normalize2(
     focusEnd.x-focusStart.x,focusEnd.z-focusStart.z)
   local segmentLength=metrics.lengths[focusSegment]
@@ -1874,40 +1889,55 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     local gap,isCurrent,endGap=routeGapToCornerGroup(
       group,progressDistance,metrics)
     local wasVisible=previous[group.key]==true
+    local stillClearing=wasVisible and endGap>=-OUTER_ARROW_FADE_DISTANCE
+    local withinWarningRange=gap<=lookahead
     local directionDot=(group.routeDirectionX or focusTX)*focusTX
       +(group.routeDirectionZ or focusTZ)*focusTZ
     local isOppositeDirection=
       directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
 
-    -- The current/previously entered section is never dropped before its end.
-    -- New sections are admitted only when they travel in the same general
-    -- direction as the currently acquired route segment.
-    if wasVisible and endGap>=0.0 then
+    if not isOppositeDirection and
+        (isCurrent or stillClearing or withinWarningRange) then
+      local effectiveGap=(isCurrent or stillClearing) and 0.0
+        or math.max(0.0,gap)
+      local lapOffset=0.0
+      if metrics.loop and not isCurrent and not stillClearing
+          and gap<math.huge then
+        lapOffset=progressDistance+gap-group.startDistance
+      end
+      local absoluteStart=group.startDistance+lapOffset
+      local absoluteEnd=group.endDistance+lapOffset
+      local windowLength=(OUTER_ARROW_VISIBLE_MARKERS-1)*OUTER_ARROW_SPACING
+      local windowStart=math.max(absoluteStart,
+        math.min(progressDistance-10.0,absoluteEnd-windowLength))
+      local windowEnd=math.min(absoluteEnd,windowStart+windowLength)
+      local alpha=1.0
+      if endGap<0.0 then
+        alpha=clamp(1.0+endGap/OUTER_ARROW_FADE_DISTANCE,0.0,1.0)
+      elseif not isCurrent and gap>lookahead-OUTER_ARROW_FADE_DISTANCE then
+        alpha=clamp((lookahead-gap)/OUTER_ARROW_FADE_DISTANCE,0.0,1.0)
+      end
       candidates[#candidates+1]={
-        group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
-        locked=true,
-      }
-    elseif isCurrent then
-      candidates[#candidates+1]={
-        group=group,gap=0.0,locked=true,
-      }
-    elseif not isOppositeDirection and gap<math.huge then
-      candidates[#candidates+1]={
-        group=group,gap=gap,locked=false,
+        group=group,gap=effectiveGap,
+        renderOffset=lapOffset,
+        renderStartDistance=windowStart,
+        renderEndDistance=windowEnd,
+        alpha=alpha,
       }
     end
   end
 
-  table.sort(candidates,function(a,b)
-    return a.gap<b.gap
-  end)
-
-  -- No proximity or overlap test: the only rejected groups are those
-  -- facing against the currently travelled route direction.
+  table.sort(candidates,function(a,b) return a.gap<b.gap end)
   local selected={}
-  for _,candidate in ipairs(candidates) do
-    selected[#selected+1]=candidate.group
-    nextVisible[candidate.group.key]=true
+  for index=1,math.min(#candidates,OUTER_ARROW_MAX_VISIBLE_GROUPS) do
+    local candidate=candidates[index]
+    local group=candidate.group
+    group.renderOffset=candidate.renderOffset
+    group.renderStartDistance=candidate.renderStartDistance
+    group.renderEndDistance=candidate.renderEndDistance
+    group.renderAlpha=candidate.alpha
+    selected[#selected+1]=group
+    nextVisible[group.key]=true
   end
 
   state.arrowVisibleGroupKeys=nextVisible
@@ -1986,12 +2016,13 @@ render.on('main.track.transparent', function()
     -- not the continuity or extent of the rendered line.
     local count=0
     local maxSteps=segmentCount()
-    local visibleBoundaryIndices=state.showBounds and {} or nil
+    local visibleBoundaryIndices=(state.showBounds or isRec or state.showWorldLines)
+      and {} or nil
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
-    -- With only Большие границы enabled, collect a short route window around
-    -- the camera instead of scanning and measuring every point of the track.
+    -- Build one local boundary window for every mode. Even while recording,
+    -- never scan the complete route merely to test boundary distance.
     local seg=1
-    if visibleBoundaryIndices and not isRec then
+    if visibleBoundaryIndices then
       seg=select(1,findNearestSeg(player.position,1))
       local seen={}
       local function addBoundaryIndex(index)
@@ -2028,29 +2059,26 @@ render.on('main.track.transparent', function()
       local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
       if not nextIndex then break end
       count=count+1
-      local node=state.nodes[i2]
-      local boundaryVisible=false
-      if (visibleBoundaryIndices and isRec)
-          or (not state.showBounds and (isRec or state.showWorldLines)) then
-        boundaryVisible=flatDist(cameraPosition,node)<OUTER_ARROW_RENDER_RANGE
-      end
-      if visibleBoundaryIndices and isRec and boundaryVisible then
-        visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
-      end
       if isRec or state.showWorldLines then
         render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
       end
-      if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
-        local leftA=getBoundaryPoint(i2,"left")
-        local leftB=getBoundaryPoint(nextIndex,"left")
-        local rightA=getBoundaryPoint(i2,"right")
-        local rightB=getBoundaryPoint(nextIndex,"right")
-        render.debugLine(leftA,leftB,RED)
-        render.debugLine(rightA,rightB,RED)
-      end
       i2=nextIndex
     end
-    if state.showBounds then
+    if not state.showBounds and visibleBoundaryIndices then
+      for _,boundaryIndex in ipairs(visibleBoundaryIndices) do
+        local boundaryNext=boundaryIndex<n and boundaryIndex+1
+          or (state.loopRoute and 1 or nil)
+        if boundaryNext then
+          local leftA=getBoundaryPoint(boundaryIndex,"left")
+          local leftB=getBoundaryPoint(boundaryNext,"left")
+          local rightA=getBoundaryPoint(boundaryIndex,"right")
+          local rightB=getBoundaryPoint(boundaryNext,"right")
+          render.debugLine(leftA,leftB,RED)
+          render.debugLine(rightA,rightB,RED)
+        end
+      end
+    end
+    if state.showBounds and not isRec then
       local arrowHeading=player.look
       local velocity=player.velocity
       if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
@@ -2068,8 +2096,8 @@ render.on('main.track.transparent', function()
       local arrowMetrics=getArrowRouteMetrics()
       local outerCornerGroups={}
       if arrowMetrics.segmentTotal>0 then
-        -- Static markers are built once and reused; only the nearest route
-        -- segment and the small distance queue are evaluated each frame.
+        -- Static corner geometry is built once for a finished route. During
+        -- active recording it is deliberately not rebuilt every graphics frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
           local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
           buildArrowGroupDirections(allGroups)
@@ -2081,9 +2109,13 @@ render.on('main.track.transparent', function()
           state.arrowCornerGroups=allGroups
           state.arrowCornerGroupsMetrics=arrowMetrics
         end
+        local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
+        local arrowLookahead=clamp(
+          OUTER_ARROW_LOOKAHEAD_BASE+arrowSpeed*OUTER_ARROW_LOOKAHEAD_SPEED,
+          OUTER_ARROW_LOOKAHEAD_BASE,OUTER_ARROW_LOOKAHEAD_MAX)
         outerCornerGroups=selectPathCornerGroups(
           state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
-          arrowMetrics)
+          arrowMetrics,arrowLookahead)
       end
       local function drawBoundaryPass(color)
         for visibleIndex=1,#visibleBoundaryIndices do
@@ -2101,8 +2133,15 @@ render.on('main.track.transparent', function()
         -- complete group; camera position must not hide them mid-corner.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
+          local groupColor=rgbm(state.boundsColor.r,state.boundsColor.g,
+            state.boundsColor.b,math.max(0.0,color.mult*group.renderAlpha))
           for arrowIndex=1,#group.markers do
-            drawVerticalChevron(group.markers[arrowIndex],color)
+            local marker=group.markers[arrowIndex]
+            local markerDistance=marker.routeDistance+(group.renderOffset or 0.0)
+            if markerDistance>=group.renderStartDistance
+                and markerDistance<=group.renderEndDistance then
+              drawVerticalChevron(marker,groupColor)
+            end
           end
         end
       end
@@ -2110,9 +2149,10 @@ render.on('main.track.transparent', function()
       -- One geometry pass only: drawing every boundary and arrow twice
       -- (opaque + additive) doubled the expensive per-frame render workload.
       local effectiveGlow=clamp(state.boundsGlow,0.0,100.0)*0.01
+      local boundaryColor=rgbm(state.boundsColor.r,state.boundsColor.g,
+        state.boundsColor.b,math.max(0.18,effectiveGlow))
       render.setBlendMode(render.BlendMode.BlendAdd)
-      drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
-        state.boundsColor.b,math.max(0.18,effectiveGlow)))
+      drawBoundaryPass(boundaryColor)
       render.setBlendMode(render.BlendMode.AlphaBlend)
     end
     render.setDepthMode(render.DepthMode.Normal)
