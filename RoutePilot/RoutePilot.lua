@@ -1192,6 +1192,51 @@ local function addPoint(pos)
     if distance<CFG.RECORD_DISTANCE then return end
     state.recordDistance=state.recordDistance+distance
   end
+
+  local pending=state.resumeConnectorPending
+  if pending and #state.nodes>0 then
+    -- Match the Hermite connector used by closeLoopGap(), joining the saved
+    -- route tangent to the newly recorded direction without a boundary offset
+    -- correction or a second interpolation of displaced control points.
+    local start=state.nodes[#state.nodes]
+    local dx,dz=pos.x-start.x,pos.z-start.z
+    local chord=math.sqrt(dx*dx+dz*dz)
+    if chord>0.08 then
+      local tx1,tz1=dx/chord,dz/chord
+      local handle=math.min(18.0,math.max(1.0,chord*0.45))
+      local m0x,m0z=pending.tx*handle,pending.tz*handle
+      local m1x,m1z=tx1*handle,tz1*handle
+      local steps=math.min(128,math.max(4,math.ceil(chord/0.75)))
+      local endWidth=widthFromKeys(state.recordDistance,state.lineWidthKeys)
+      local bias=safeNumber(state.resumeBoundaryBias,0.0)
+      local endLeft,endRight=bias-endWidth*0.5,bias+endWidth*0.5
+      local previous=start
+      state.recordDistance=state.recordDistance-distance
+      for step=1,steps-1 do
+        local t=step/steps
+        local t2,t3=t*t,t*t*t
+        local h00=2*t3-3*t2+1
+        local h10=t3-2*t2+t
+        local h01=-2*t3+3*t2
+        local h11=t3-t2
+        local x=h00*start.x+h10*m0x+h01*pos.x+h11*m1x
+        local z=h00*start.z+h10*m0z+h01*pos.z+h11*m1z
+        local y=start.y+(pos.y-start.y)*t
+        local sample={x=x,z=z}
+        local stepDistance=flatDist(previous,sample)
+        if stepDistance>0.08 then
+          state.nodes[#state.nodes+1]=vec3(x,y,z)
+          state.boundsL[#state.nodes]=lerp(pending.left,endLeft,t)
+          state.boundsR[#state.nodes]=lerp(pending.right,endRight,t)
+          state.recordDistance=state.recordDistance+stepDistance
+          previous=state.nodes[#state.nodes]
+        end
+      end
+      state.recordDistance=state.recordDistance+flatDist(previous,pos)
+    end
+    state.resumeConnectorPending=nil
+  end
+
   state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
@@ -1512,14 +1557,6 @@ local function getBoundaryPoint(index,side)
   local offset=side=="left" and left or right
   local x,z=current.x-tz*offset,current.z+tx*offset
   local point=trackSurfacePoint(side,i,x,current.y+0.05,z)
-  -- A resumed route can change the tangent at its first new node. Apply a
-  -- precomputed, four-node edge correction so seam rendering stays O(1).
-  local corrections=side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets
-  local correction=corrections and corrections[i]
-  if correction then
-    point.x=point.x+correction.x
-    point.z=point.z+correction.z
-  end
   return point
 end
 
@@ -2670,14 +2707,18 @@ function windowMain(dt)
               seamLeft=catmullRomPoint(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
               seamRight=catmullRomPoint(oldRight0,oldRight1,oldRight2,oldRight3,t)
               local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
-              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
-                safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
-              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
-                safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
+              local oldTX,oldTZ=normalize2(b.x-a.x,b.z-a.z)
+              local normalX,normalZ=-oldTZ,oldTX
+              -- Preserve the actual old edge offsets at the seam, measured
+              -- against the original route tangent used by the Hermite join.
+              local projectedL=(seamLeft.x-projected.x)*normalX
+                +(seamLeft.z-projected.z)*normalZ
+              local projectedR=(seamRight.x-projected.x)*normalX
+                +(seamRight.z-projected.z)*normalZ
               if flatDist(trimmed[#trimmed],projected)>0.05 then
                 trimmed[#trimmed+1]=projected
-                trimmedL[#trimmed+1]=projectedL
-                trimmedR[#trimmed+1]=projectedR
+                trimmedL[#trimmedL+1]=projectedL
+                trimmedR[#trimmedR+1]=projectedR
               else
                 trimmed[#trimmed]=projected
                 trimmedL[#trimmed]=projectedL
@@ -2689,11 +2730,9 @@ function windowMain(dt)
                 state.recordDistance=state.recordDistance+
                   flatDist(trimmed[i-1],trimmed[i])
               end
-              -- Continue from the exact route projection, not from an extra
-              -- off-centre car-position node. Preserve both edge offsets at
-              -- the seam and use their actual width as the first recording key.
               state.recordingStartNode=#trimmed
               state.resumeBoundaryBias=(projectedL+projectedR)*0.5
+              state.resumeConnectorPending={tx=oldTX,tz=oldTZ,left=projectedL,right=projectedR}
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
@@ -2701,44 +2740,10 @@ function windowMain(dt)
               if recordingCar then addPoint(recordingCar.position) end
             end
             state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
-            if oldCount>=2 and recordingCar then
-              local seamIndex=#state.nodes
-              local baseLeft=getBoundaryPoint(seamIndex,"left")
-              local baseRight=getBoundaryPoint(seamIndex,"right")
-              state.boundarySeamOffsets=state.boundarySeamOffsets or {}
-              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
-              -- The old route suffix was discarded; remove its cached seam
-              -- corrections while retaining every correction on the kept prefix.
-              for index in pairs(state.boundarySeamOffsets) do
-                if index>seamIndex then state.boundarySeamOffsets[index]=nil end
-              end
-              for index in pairs(state.boundarySeamRightOffsets) do
-                if index>seamIndex then state.boundarySeamRightOffsets[index]=nil end
-              end
-              local leftCorrection=vec3(seamLeft.x-baseLeft.x,0.0,seamLeft.z-baseLeft.z)
-              local rightCorrection=vec3(seamRight.x-baseRight.x,0.0,seamRight.z-baseRight.z)
-              for offsetIndex=0,3 do
-                local t=offsetIndex/4
-                local fade=1.0-t*t*(3.0-2.0*t)
-                local nodeIndex=seamIndex+offsetIndex
-                local accumulated=state.boundarySeamOffsets[nodeIndex] or {x=0.0,z=0.0}
-                accumulated.x=accumulated.x+leftCorrection.x*fade
-                accumulated.z=accumulated.z+leftCorrection.z*fade
-                state.boundarySeamOffsets[nodeIndex]=accumulated
-                -- Right and left corrections are stored separately below.
-              end
-              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
-              for offsetIndex=0,3 do
-                local t=offsetIndex/4
-                local fade=1.0-t*t*(3.0-2.0*t)
-                local nodeIndex=seamIndex+offsetIndex
-                local accumulated=state.boundarySeamRightOffsets[nodeIndex] or {x=0.0,z=0.0}
-                accumulated.x=accumulated.x+rightCorrection.x*fade
-                accumulated.z=accumulated.z+rightCorrection.z*fade
-                state.boundarySeamRightOffsets[nodeIndex]=accumulated
-              end
-            else
-              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}
+            state.boundarySeamOffsets={}
+            state.boundarySeamRightOffsets={}
+            if not (oldCount>=2 and recordingCar) then
+              state.resumeConnectorPending=nil
             end
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
