@@ -550,6 +550,48 @@ local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware)
   end
   return bestSeg,bestT,math.sqrt(bestDist)
 end
+local function findResumeSegment(pos,hintSeg,heading)
+  local segs=segmentCount()
+  if segs<1 then return 1,0,0 end
+  local hx,hz=nil,nil
+  if heading and type(heading.x)=="number" and type(heading.z)=="number" then
+    hx,hz=normalize2(heading.x,heading.z)
+  end
+  local base=clamp(hintSeg or 1,1,segs)
+  local bestSeg,bestT=base,0.0
+  local bestDistance,bestScore=math.huge,math.huge
+  local function check(index)
+    local a=state.nodes[index]
+    local b=segEnd(index)
+    if not a or not b then return end
+    local vx,vz=b.x-a.x,b.z-a.z
+    local lenSq=vx*vx+vz*vz
+    if lenSq<0.00001 then return end
+    local t=clamp(((pos.x-a.x)*vx+(pos.z-a.z)*vz)/lenSq,0.0,1.0)
+    local dx=pos.x-(a.x+vx*t)
+    local dz=pos.z-(a.z+vz*t)
+    local distanceSq=dx*dx+dz*dz
+    local alignment=1.0
+    if hx then
+      local tx,tz=normalize2(vx,vz)
+      alignment=math.max(0.0,hx*tx+hz*tz)
+    end
+    local indexDelta=math.abs(index-base)
+    if state.loopRoute then indexDelta=math.min(indexDelta,segs-indexDelta) end
+    -- At crossings and parallel sections, prefer the branch matching the
+    -- car's forward direction; use the last acquired segment only as a tie-break.
+    local score=distanceSq+64.0*(1.0-alignment)*(1.0-alignment)
+      +math.min(indexDelta,100)*0.015
+    if score<bestScore then
+      bestScore=score
+      bestDistance=math.sqrt(distanceSq)
+      bestSeg=index
+      bestT=t
+    end
+  end
+  for index=1,segs do check(index) end
+  return bestSeg,bestT,bestDistance
+end
 local function lateralOf(pos,seg)
   local a=state.nodes[seg]; local b=segEnd(seg)
   local lx,lz=normalize2(b.x-a.x,b.z-a.z)
@@ -1654,7 +1696,7 @@ local function buildOuterCornerArrowGroups(metrics)
             local z=lerp(edgeA.z,edgeB.z,t)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=active.sign,
               routeDistance=segmentStartDistance+(markerDistance/edgeLength)*segmentLength}
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
@@ -1714,6 +1756,51 @@ local function routeGapToCornerGroup(group,progressDistance,metrics)
     end
   end
   return gap,false,endGap
+end
+
+local function splitLongArrowGroups(groups)
+  local split={}
+  for _,group in ipairs(groups) do
+    local markers=group.markers or {}
+    local count=#markers
+    if count<=10 then
+      group.turnSign=group.sign
+      split[#split+1]=group
+    else
+      local ranges={}
+      if count<=30 then
+        local chunkCount=math.min(3,math.ceil(count/10))
+        local baseSize=math.floor(count/chunkCount)
+        local extra=count%chunkCount
+        local first=1
+        for chunk=1,chunkCount do
+          local size=baseSize+(chunk<=extra and 1 or 0)
+          ranges[#ranges+1]={first,first+size-1}
+          first=first+size
+        end
+      else
+        local middleStart=math.floor((count-10)*0.5)+1
+        ranges={{1,10},{middleStart,middleStart+9},{count-9,count}}
+      end
+      for chunk,range in ipairs(ranges) do
+        local subset={}
+        for index=range[1],range[2] do
+          subset[#subset+1]=markers[index]
+        end
+        if #subset>0 then
+          split[#split+1]={
+            sign=group.sign,turnSign=group.sign,markers=subset,
+            firstIndex=group.firstIndex,lastIndex=group.lastIndex,
+            peakIndex=group.peakIndex,
+            startDistance=subset[1].routeDistance or group.startDistance,
+            endDistance=subset[#subset].routeDistance or group.endDistance,
+            key=tostring(group.key)..":"..tostring(chunk),
+          }
+        end
+      end
+    end
+  end
+  return split
 end
 
 local function buildArrowGroupDirections(groups)
@@ -1847,6 +1934,13 @@ local function makeChevronQuads(marker,width)
   }
 end
 
+local function cameraOnInnerTurnSide(marker,cameraPosition)
+  local dx=cameraPosition.x-marker.point.x
+  local dz=cameraPosition.z-marker.point.z
+  local signedSide=marker.tx*dz-marker.tz*dx
+  return (marker.turnSign or 0)*signedSide>0.25
+end
+
 local function drawVerticalChevron(marker,color)
   local quads=marker.quads
   if not quads then return end
@@ -1976,29 +2070,10 @@ render.on('main.track.transparent', function()
         -- Static markers are built once and reused; only the nearest route
         -- segment and the small distance queue are evaluated each frame.
         if state.arrowCornerGroupsMetrics~=arrowMetrics then
-          local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
+          local allGroups=splitLongArrowGroups(
+            buildOuterCornerArrowGroups(arrowMetrics))
           buildArrowGroupDirections(allGroups)
           for _,group in ipairs(allGroups) do
-            local markers=group.markers
-            if #markers>10 then
-              -- Keep ten consecutive arrows around the corner apex. Never
-              -- spread them across the whole bend: their original 1.85 m
-              -- spacing must remain unchanged.
-              local peakDistance=(arrowMetrics.cumulative[group.peakIndex] or group.startDistance)
-                +(arrowMetrics.lengths[group.peakIndex] or 0.0)*0.5
-              local nearest=1
-              local nearestGap=math.huge
-              for markerIndex,marker in ipairs(markers) do
-                local gap=math.abs((marker.routeDistance or peakDistance)-peakDistance)
-                if gap<nearestGap then nearest,nearestGap=markerIndex,gap end
-              end
-              local first=clamp(nearest-4,1,#markers-9)
-              local reduced={}
-              for markerIndex=first,first+9 do
-                reduced[#reduced+1]=markers[markerIndex]
-              end
-              group.markers=reduced
-            end
             for _,marker in ipairs(group.markers) do
               marker.quads=makeChevronQuads(marker,0.36)
             end
@@ -2025,7 +2100,10 @@ render.on('main.track.transparent', function()
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           for arrowIndex=1,#group.markers do
-            drawVerticalChevron(group.markers[arrowIndex],color)
+            local marker=group.markers[arrowIndex]
+            if cameraOnInnerTurnSide(marker,cameraPosition) then
+              drawVerticalChevron(marker,color)
+            end
           end
         end
       end
@@ -2556,8 +2634,8 @@ function windowMain(dt)
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
               restoreLoopSource()
-              local seg,t=findNearestSeg(recordingCar.position,state.arrowFocusSegment or 1,
-                true,recordingCar.look,true)
+              local seg,t,resumeDistance=findResumeSegment(
+                recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
               local source=state.nodes
               local sourceL,sourceR=state.boundsL,state.boundsR
               local trimmed,trimmedL,trimmedR={},{},{}
@@ -2566,16 +2644,38 @@ function windowMain(dt)
                 trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
-              local a,b=source[seg],seg<oldCount and source[seg+1] or source[1]
+              local a,b=source[seg],source[seg+1] or source[1]
               local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
-              if flatDist(trimmed[#trimmed],projected)>0.25 then
+              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
+                safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
+              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
+                safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
+              if flatDist(trimmed[#trimmed],projected)>0.05 then
                 trimmed[#trimmed+1]=projected
-                trimmedL[#trimmed+1]=lerp(trimmedL[#trimmed],safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
-                trimmedR[#trimmed+1]=lerp(trimmedR[#trimmed],safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
+                trimmedL[#trimmed+1]=projectedL
+                trimmedR[#trimmed+1]=projectedR
+              else
+                trimmed[#trimmed]=projected
+                trimmedL[#trimmed]=projectedL
+                trimmedR[#trimmed]=projectedR
               end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
               state.recordDistance=0.0
-              for i=2,#trimmed do state.recordDistance=state.recordDistance+flatDist(trimmed[i-1],trimmed[i]) end
+              for i=2,#trimmed do
+                state.recordDistance=state.recordDistance+
+                  flatDist(trimmed[i-1],trimmed[i])
+              end
+              -- Seed the recorder at the car's actual position as well as the
+              -- projected route point. This prevents the first 3 m sample from
+              -- drawing a long chord or leaving a detached duplicate segment.
+              local connector=flatDist(state.nodes[#state.nodes],recordingCar.position)
+              if connector>0.25 and connector<=6.0 then
+                state.nodes[#state.nodes+1]=vec3(recordingCar.position.x,
+                  recordingCar.position.y+0.1,recordingCar.position.z)
+                state.boundsL[#state.nodes]=projectedL
+                state.boundsR[#state.nodes]=projectedR
+                state.recordDistance=state.recordDistance+connector
+              end
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
