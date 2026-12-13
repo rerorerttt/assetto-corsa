@@ -1697,10 +1697,17 @@ local function buildOuterCornerArrowGroups(metrics)
         and curvature>=MIN_CORNER_CURVATURE
         and segmentLength>0.05
 
-      if isCorner then
-        if active and active.sign~=sign then
-          finishGroup()
-        end
+      -- Once a qualifying corner has started, keep following its same-sign
+      -- arc through gentler segments. This prevents a single physical turn
+      -- from being split merely because local curvature briefly falls below
+      -- the admission threshold. A meaningful opposite turn closes it.
+      if active and turnMagnitude>=0.001 and active.sign~=sign then
+        finishGroup()
+      end
+      local continuesCorner=active and active.sign==sign
+        and turnMagnitude>=0.001 and segmentLength>0.05
+
+      if isCorner or continuesCorner then
         if not active then
           active={
             sign=sign,
@@ -1723,12 +1730,17 @@ local function buildOuterCornerArrowGroups(metrics)
         active.lastIndex=nextIndex
         active.gapDistance=0.0
         active.endDistance=segmentStartDistance+segmentLength
-        active.totalTurn=active.totalTurn+turnMagnitude
-        active.curveLength=active.curveLength+segmentLength
-        if curvature>active.peakCurvature then
-          active.peakCurvature=curvature
-          active.peakIndex=index
-          active.peakDistance=segmentStartDistance+segmentLength*0.5
+        -- Qualification metrics remain based on the original corner
+        -- threshold. Gentle continuation segments extend the same group and
+        -- receive markers, but do not weaken its minimum-angle/curvature test.
+        if isCorner then
+          active.totalTurn=active.totalTurn+turnMagnitude
+          active.curveLength=active.curveLength+segmentLength
+          if curvature>active.peakCurvature then
+            active.peakCurvature=curvature
+            active.peakIndex=index
+            active.peakDistance=segmentStartDistance+segmentLength*0.5
+          end
         end
 
         -- Choose the boundary by its geometric side, not by the stored
@@ -1944,13 +1956,30 @@ local function makeChevronQuads(marker,width)
   }
 end
 
-local function drawVerticalChevron(marker,color)
+local function drawVerticalChevron(marker,color,cameraPosition)
   local quads=marker.quads
-  if not quads then return end
-  render.quad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],
-    color,nil,true)
-  render.quad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],
-    color,nil,true)
+  local inside=marker.centerPoint
+  if not quads or not inside or not cameraPosition then return end
+
+  -- render.quad() is double-sided in this legacy drawing path. Select only
+  -- the face visible from the road interior without changing global render
+  -- state or affecting boundary geometry.
+  for quadIndex=1,2 do
+    local q=quads[quadIndex]
+    local p1,p2,p3,p4=q[1],q[2],q[3],q[4]
+    local ax,ay,az=p2.x-p1.x,p2.y-p1.y,p2.z-p1.z
+    local bx,by,bz=p3.x-p1.x,p3.y-p1.y,p3.z-p1.z
+    local nx,ny,nz=ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx
+    local cx=(p1.x+p2.x+p3.x+p4.x)*0.25
+    local cy=(p1.y+p2.y+p3.y+p4.y)*0.25
+    local cz=(p1.z+p2.z+p3.z+p4.z)*0.25
+    local insideSide=nx*(inside.x-cx)+ny*(inside.y-cy)+nz*(inside.z-cz)
+    local cameraSide=nx*(cameraPosition.x-cx)+ny*(cameraPosition.y-cy)
+      +nz*(cameraPosition.z-cz)
+    if insideSide*cameraSide>0.0 then
+      render.quad(p1,p2,p3,p4,color,nil,true)
+    end
+  end
 end
 
 -- 3D WORLD LINES.
@@ -2089,7 +2118,7 @@ render.on('main.track.transparent', function()
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           for arrowIndex=1,#group.markers do
-            drawVerticalChevron(group.markers[arrowIndex],color)
+            drawVerticalChevron(group.markers[arrowIndex],color,cameraPosition)
           end
         end
       end
