@@ -37,9 +37,12 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
     tx,tz=normalize(tx,tz)
     samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,seg=seg,t=t,s=0,k=0}
   end
-  local seamIndex=seam and math.floor(tonumber(seam.index) or 0) or 0
-  local seamT=seam and clamp(tonumber(seam.t) or 0,0,1) or 0
-  local controls=seam and seam.controls or nil
+  -- A loop must use the same closure geometry as the stable baseline.
+  -- Resume-recording seam overrides apply only to open routes.
+  local activeSeam=not loopRoute and seam or nil
+  local seamIndex=activeSeam and math.floor(tonumber(activeSeam.index) or 0) or 0
+  local seamT=activeSeam and clamp(tonumber(activeSeam.t) or 0,0,1) or 0
+  local controls=activeSeam and activeSeam.controls or nil
   local validIncoming=seamIndex>=2 and seamIndex<=count and controls
     and controls.p0 and controls.p1 and controls.p2 and controls.p3
   local transitionEnd=validIncoming and math.min(count,seamIndex+4) or 0
@@ -145,7 +148,7 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
     local closing=math.sqrt((b.x-a.x)^2+(b.z-a.z)^2)
     if closing>1e-5 then
       total=total+closing
-      samples[#samples+1]={x=b.x,y=b.y,z=b.z,tx=b.tx,tz=b.tz,seg=segCount,t=1,s=total,k=0}
+      samples[#samples+1]={x=b.x,y=b.y,z=b.z,tx=b.tx,tz=b.tz,seg=1,t=0,s=total,k=0}
     end
   end
   if total<1 then return nil end
