@@ -396,6 +396,11 @@ local function closeLoopGap()
     -- Keep the exact Stable closure behavior: retain the final source point
     -- and snap it to the first point. Do not remove its recorded boundary data.
     nodes[count]=vec3(first.x,first.y,first.z)
+    -- The final point is only a duplicate closure marker. Its two recorded
+    -- widths must alias the first point, otherwise the zero-length source
+    -- segment can pull one boundary edge into a small seam loop.
+    state.boundsL[count]=safeNumber(state.boundsL[1],safeNumber(state.boundsL[count],-3.5))
+    state.boundsR[count]=safeNumber(state.boundsR[1],safeNumber(state.boundsR[count],3.5))
     state.routeGeometry=nil
     state.routeMetricCount=nil
     state.routeMetricSeam=state.routeSeam
