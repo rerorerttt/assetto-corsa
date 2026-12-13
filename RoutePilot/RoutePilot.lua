@@ -2539,6 +2539,7 @@ function windowMain(dt)
         end
 
         -- Recording controls; route closure is automatic on return to start.
+        local pairGap=4
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
         if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
