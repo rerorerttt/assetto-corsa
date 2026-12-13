@@ -2168,6 +2168,47 @@ render.on('main.track.transparent', function()
     local maxSteps=segmentCount()
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     local sampleStride=math.max(1,math.ceil((#samples-1)/12000))
+    local visibleSampleIndices={}
+    local focusSeg,focusT=findNearestSeg(player.position,state.arrowFocusSegment or 1)
+    local focusS=Geometry.distanceAt(route,focusSeg,focusT) or 0.0
+    local function lowerSampleBound(value)
+      local lo,hi=1,#samples
+      while lo<hi do
+        local mid=math.floor((lo+hi)*0.5)
+        if samples[mid].s<value then lo=mid+1 else hi=mid end
+      end
+      return lo
+    end
+    local function addVisibleRange(low,high)
+      if high<low then return end
+      local first=lowerSampleBound(math.max(0,low))
+      local last=lowerSampleBound(math.min(route.total,high))
+      for sampleIndex=math.max(1,first-1),math.min(#samples-1,last+1) do
+        visibleSampleIndices[#visibleSampleIndices+1]=sampleIndex
+      end
+    end
+    local range=OUTER_ARROW_RENDER_RANGE
+    if route.loop and route.total>0 then
+      local low,high=focusS-range,focusS+range
+      if low<0 then
+        addVisibleRange(0,high)
+        addVisibleRange(route.total+low,route.total)
+      elseif high>route.total then
+        addVisibleRange(low,route.total)
+        addVisibleRange(0,high-route.total)
+      else
+        addVisibleRange(low,high)
+      end
+    else
+      addVisibleRange(math.max(0,focusS-range),math.min(route.total,focusS+range))
+    end
+    table.sort(visibleSampleIndices)
+    local previousVisible=nil
+    for _,sampleIndex in ipairs(visibleSampleIndices) do
+      if sampleIndex~=previousVisible then
+        previousVisible=sampleIndex
+      end
+    end
     if isRec or state.showWorldLines then
       for i=1,#samples-1,sampleStride do
         local nextSample=math.min(i+sampleStride,#samples)
@@ -2223,10 +2264,9 @@ render.on('main.track.transparent', function()
           arrowMetrics)
       end
       local function drawBoundaryPass(color)
-        for sampleIndex=1,#samples-1 do
+        for _,sampleIndex in ipairs(visibleSampleIndices) do
           local a,b=samples[sampleIndex],samples[sampleIndex+1]
-          if flatDist(cameraPosition,a)<OUTER_ARROW_RENDER_RANGE or
-              flatDist(cameraPosition,b)<OUTER_ARROW_RENDER_RANGE then
+          if a and b then
             local leftA=routeBoundaryPoint(a,"left",sampleIndex,true)
             local leftB=routeBoundaryPoint(b,"left",sampleIndex+1,true)
             local rightA=routeBoundaryPoint(a,"right",sampleIndex,true)
@@ -2930,7 +2970,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
@@ -3031,6 +3071,5 @@ end
 state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
-loadBounds()
 writeLog("ROUTEPILOT 0.9.20 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
