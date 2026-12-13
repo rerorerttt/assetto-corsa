@@ -1898,33 +1898,63 @@ render.on('main.track.transparent', function()
     local maxSteps=segmentCount()
     local visibleBoundaryIndices=state.showBounds and {} or nil
     local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
+    -- With only Большие границы enabled, collect a short route window around
+    -- the camera instead of scanning and measuring every point of the track.
+    if visibleBoundaryIndices and not isRec then
+      local seen={}
+      local function addBoundaryIndex(index)
+        if index and index>=1 and index<=n and not seen[index] then
+          seen[index]=true
+          visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
+        end
+      end
+      local forward=seg
+      local forwardDistance=0.0
+      local visited=0
+      while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(forward)
+        forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
+        forward=nextIndex
+        visited=visited+1
+      end
+      local backward=seg>1 and seg-1 or (state.loopRoute and n or nil)
+      local backwardDistance=0.0
+      visited=0
+      while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(backward)
+        backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
+        backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
+        visited=visited+1
+      end
+    end
     local i2=fromI
-    while count<maxSteps do
+    while (isRec or state.showWorldLines) and count<maxSteps do
       local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
       if not nextIndex then break end
       count=count+1
       local node=state.nodes[i2]
-      local nx=state.nodes[nextIndex]
-      -- A finished route is rendered in full: culling against the player made
-    -- distant sections disappear even though the route and map remained intact.
-    local segmentVisible=true
-    local boundaryDistance=flatDist(cameraPosition,node)
-    local boundaryVisible=boundaryDistance<300.0
-      if segmentVisible then
-        if visibleBoundaryIndices and boundaryVisible then
-          visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
-        end
-        if isRec or state.showWorldLines then
-          render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
-        end
-        if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
-          local leftA=getBoundaryPoint(i2,"left")
-          local leftB=getBoundaryPoint(nextIndex,"left")
-          local rightA=getBoundaryPoint(i2,"right")
-          local rightB=getBoundaryPoint(nextIndex,"right")
-          render.debugLine(leftA,leftB,RED)
-          render.debugLine(rightA,rightB,RED)
-        end
+      local boundaryVisible=false
+      if (visibleBoundaryIndices and isRec)
+          or (not state.showBounds and (isRec or state.showWorldLines)) then
+        boundaryVisible=flatDist(cameraPosition,node)<OUTER_ARROW_RENDER_RANGE
+      end
+      if visibleBoundaryIndices and isRec and boundaryVisible then
+        visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
+      end
+      if isRec or state.showWorldLines then
+        render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
+      end
+      if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
+        local leftA=getBoundaryPoint(i2,"left")
+        local leftB=getBoundaryPoint(nextIndex,"left")
+        local rightA=getBoundaryPoint(i2,"right")
+        local rightB=getBoundaryPoint(nextIndex,"right")
+        render.debugLine(leftA,leftB,RED)
+        render.debugLine(rightA,rightB,RED)
       end
       if i2==toI then break end
       i2=nextIndex
