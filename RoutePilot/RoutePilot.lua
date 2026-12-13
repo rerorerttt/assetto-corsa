@@ -85,7 +85,7 @@ local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
-  surfacePointCache={}, boundarySeams={},
+  surfacePointCache={}, boundarySeamOffsets={}, 
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -427,7 +427,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeams={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1512,20 +1512,13 @@ local function getBoundaryPoint(index,side)
   local offset=side=="left" and left or right
   local x,z=current.x-tz*offset,current.z+tx*offset
   local point=trackSurfacePoint(side,i,x,current.y+0.05,z)
-  -- A resumed route can change the tangent at its new first node. Preserve
-  -- the exact old edge position at each seam, then fade the correction over
-  -- four recorded nodes so both boundary edges join without a notch.
-  for _,seam in ipairs(state.boundarySeams or {}) do
-    local offsetIndex=i-seam.index
-    if offsetIndex>=0 and offsetIndex<4 then
-      local t=offsetIndex/4
-      local fade=1.0-t*t*(3.0-2.0*t)
-      local correction=side=="left" and seam.left or seam.right
-      if correction then
-        point.x=point.x+correction.x*fade
-        point.z=point.z+correction.z*fade
-      end
-    end
+  -- A resumed route can change the tangent at its first new node. Apply a
+  -- precomputed, four-node edge correction so seam rendering stays O(1).
+  local corrections=side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets
+  local correction=corrections and corrections[i]
+  if correction then
+    point.x=point.x+correction.x
+    point.z=point.z+correction.z
   end
   return point
 end
@@ -2712,14 +2705,31 @@ function windowMain(dt)
               local seamIndex=#state.nodes
               local baseLeft=getBoundaryPoint(seamIndex,"left")
               local baseRight=getBoundaryPoint(seamIndex,"right")
-              state.boundarySeams=state.boundarySeams or {}
-              state.boundarySeams[#state.boundarySeams+1]={
-                index=seamIndex,
-                left=vec3(seamLeft.x-baseLeft.x,0.0,seamLeft.z-baseLeft.z),
-                right=vec3(seamRight.x-baseRight.x,0.0,seamRight.z-baseRight.z),
-              }
+              state.boundarySeamOffsets=state.boundarySeamOffsets or {}
+              local leftCorrection=vec3(seamLeft.x-baseLeft.x,0.0,seamLeft.z-baseLeft.z)
+              local rightCorrection=vec3(seamRight.x-baseRight.x,0.0,seamRight.z-baseRight.z)
+              for offsetIndex=0,3 do
+                local t=offsetIndex/4
+                local fade=1.0-t*t*(3.0-2.0*t)
+                local nodeIndex=seamIndex+offsetIndex
+                local accumulated=state.boundarySeamOffsets[nodeIndex] or {x=0.0,z=0.0}
+                accumulated.x=accumulated.x+leftCorrection.x*fade
+                accumulated.z=accumulated.z+leftCorrection.z*fade
+                state.boundarySeamOffsets[nodeIndex]=accumulated
+                -- Right and left corrections are stored separately below.
+              end
+              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
+              for offsetIndex=0,3 do
+                local t=offsetIndex/4
+                local fade=1.0-t*t*(3.0-2.0*t)
+                local nodeIndex=seamIndex+offsetIndex
+                local accumulated=state.boundarySeamRightOffsets[nodeIndex] or {x=0.0,z=0.0}
+                accumulated.x=accumulated.x+rightCorrection.x*fade
+                accumulated.z=accumulated.z+rightCorrection.z*fade
+                state.boundarySeamRightOffsets[nodeIndex]=accumulated
+              end
             else
-              state.boundarySeams={}
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}
             end
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
@@ -2812,7 +2822,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.boundarySeams={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
