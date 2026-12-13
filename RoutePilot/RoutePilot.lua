@@ -454,7 +454,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1224,6 +1224,7 @@ local function addPoint(pos)
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+  if finalizeBoundarySeam then finalizeBoundarySeam(false) end
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
@@ -1584,7 +1585,6 @@ finalizeBoundarySeam=function(force)
       total=total+flatDist(state.nodes[i-1],state.nodes[i])
       distances[i]=total
     end
-    total=total+flatDist(state.nodes[last],state.nodes[last+1])
     if total<0.5 then return false end
 
     local endTangentX,endTangentZ=normalize2(
@@ -2221,9 +2221,15 @@ local function computeMapBounds()
       b={x=nd.x+(nd.x-prev.x),z=nd.z+(nd.z-prev.z)}
     end
     local lx,lz=normalize2(b.x-nd.x,b.z-nd.z)
+    local leftX,leftZ=nd.x-lz*l,nd.z+lx*l
+    local rightX,rightZ=nd.x-lz*r,nd.z+lx*r
+    local leftCorrection=state.boundarySeamOffsets and state.boundarySeamOffsets[i]
+    local rightCorrection=state.boundarySeamRightOffsets and state.boundarySeamRightOffsets[i]
+    if leftCorrection then leftX=leftX+leftCorrection.x; leftZ=leftZ+leftCorrection.z end
+    if rightCorrection then rightX=rightX+rightCorrection.x; rightZ=rightZ+rightCorrection.z end
     local pts={
-      {x=nd.x-lz*l,z=nd.z+lx*l},
-      {x=nd.x-lz*r,z=nd.z+lx*r},
+      {x=leftX,z=leftZ},
+      {x=rightX,z=rightZ},
     }
     for _,q in ipairs(pts) do
       if q.x<minX then minX=q.x end
@@ -2274,6 +2280,9 @@ local function drawMapInRect(q0,q1)
       end
       local worldX=node.x-tz*offset
       local worldZ=node.z+tx*offset
+      local corrections=pass==1 and state.boundarySeamOffsets or state.boundarySeamRightOffsets
+      local correction=corrections and corrections[i]
+      if correction then worldX=worldX+correction.x; worldZ=worldZ+correction.z end
       points[i]=vec2(mx+(worldX-cx)*scale,my+(worldZ-cz)*scale)
     end
     for i=2,n do
@@ -2706,6 +2715,16 @@ function windowMain(dt)
               end
               local source=state.nodes
               local sourceL,sourceR=state.boundsL,state.boundsR
+              -- Capture the original Catmull–Rom boundary position and tangent
+              -- before trimming changes the tangent at the resumed endpoint.
+              local oldLeft0,oldLeft1=getBoundaryPoint(seg-1,"left"),getBoundaryPoint(seg,"left")
+              local oldLeft2,oldLeft3=getBoundaryPoint(seg+1,"left"),getBoundaryPoint(seg+2,"left")
+              local oldRight0,oldRight1=getBoundaryPoint(seg-1,"right"),getBoundaryPoint(seg,"right")
+              local oldRight2,oldRight3=getBoundaryPoint(seg+1,"right"),getBoundaryPoint(seg+2,"right")
+              local seamLeft=catmullRomPoint(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
+              local seamRight=catmullRomPoint(oldRight0,oldRight1,oldRight2,oldRight3,t)
+              local seamLeftTangent=catmullRomTangent(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
+              local seamRightTangent=catmullRomTangent(oldRight0,oldRight1,oldRight2,oldRight3,t)
               local trimmed,trimmedL,trimmedR={},{},{}
               for i=1,seg do
                 trimmed[#trimmed+1]=source[i]
@@ -2728,6 +2747,19 @@ function windowMain(dt)
                 trimmedR[#trimmed]=projectedR
               end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
+              state.boundarySeamOffsets=state.boundarySeamOffsets or {}
+              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
+              local seamIndex=#trimmed
+              for index in pairs(state.boundarySeamOffsets) do
+                if index>=seamIndex then state.boundarySeamOffsets[index]=nil end
+              end
+              for index in pairs(state.boundarySeamRightOffsets) do
+                if index>=seamIndex then state.boundarySeamRightOffsets[index]=nil end
+              end
+              state.boundarySeamPending={
+                index=seamIndex,left=seamLeft,right=seamRight,
+                leftTangent=seamLeftTangent,rightTangent=seamRightTangent,
+              }
               state.recordDistance=0.0
               for i=2,#trimmed do
                 state.recordDistance=state.recordDistance+
@@ -2741,6 +2773,7 @@ function windowMain(dt)
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
               if recordingCar then addPoint(recordingCar.position) end
             end
@@ -2835,7 +2868,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
