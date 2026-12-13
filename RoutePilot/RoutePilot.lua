@@ -94,7 +94,7 @@ local state = {
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
-  loopBoundarySeamOffsets={}, loopBoundarySeamRightOffsets={}, loopBoundarySeam=false,
+  loopClosureOriginalBounds=nil,
   routeSeam=nil, routeMetricSeam=nil,
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
@@ -392,14 +392,24 @@ local function closeLoopGap()
   local prev,nextNode=nodes[count-1],nodes[2]
   local dx,dz=first.x-last.x,first.z-last.z
   local gap=math.sqrt(dx*dx+dz*dz)
+  local leftFirst=safeNumber(state.boundsL[1],-3.5)
+  local rightFirst=safeNumber(state.boundsR[1],3.5)
+  local leftLast=safeNumber(state.boundsL[count],-3.5)
+  local rightLast=safeNumber(state.boundsR[count],3.5)
+  -- Both ends use one averaged cross-section. The closure must not carry two
+  -- competing widths or a second set of boundary curves over the AI spline.
+  local leftSeam=(leftFirst+leftLast)*0.5
+  local rightSeam=(rightFirst+rightLast)*0.5
   state.loopClosureOriginalCount=count
-  state.loopBoundarySeamOffsets={}
-  state.loopBoundarySeamRightOffsets={}
-  state.loopBoundarySeam=false
+  state.loopClosureOriginalBounds={
+    leftFirst=leftFirst,rightFirst=rightFirst,
+    leftLast=leftLast,rightLast=rightLast
+  }
+  state.boundsL[1],state.boundsR[1]=leftSeam,rightSeam
+  state.boundsL[count],state.boundsR[count]=leftSeam,rightSeam
+
   if gap<0.08 then
     nodes[count]=vec3(first.x,first.y,first.z)
-    state.boundsL[count]=safeNumber(state.boundsL[1],safeNumber(state.boundsL[count],-3.5))
-    state.boundsR[count]=safeNumber(state.boundsR[1],safeNumber(state.boundsR[count],3.5))
     state.routeGeometry=nil
     state.routeMetricCount=nil
     state.routeMetricSeam=state.routeSeam
@@ -407,6 +417,7 @@ local function closeLoopGap()
     state.arrowRouteMetrics=nil; state.arrowProgress=nil
     return true
   end
+
   local cx,cz=dx/gap,dz/gap
   local function direction(ax,az)
     local length=math.sqrt(ax*ax+az*az)
@@ -424,9 +435,6 @@ local function closeLoopGap()
   local m0x,m0z=tx0*handle,tz0*handle
   local m1x,m1z=tx1*handle,tz1*handle
   local steps=math.min(128,math.max(2,math.ceil(gap/1.75)))
-  local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
-  local left1,right1=safeNumber(state.boundsL[1],-3.5),safeNumber(state.boundsR[1],3.5)
-  local targetParameters={}
   for step=1,steps-1 do
     local t=step/steps
     local t2,t3=t*t,t*t*t
@@ -439,74 +447,9 @@ local function closeLoopGap()
     local y=last.y+(first.y-last.y)*t
     if flatDist(nodes[#nodes],{x=x,z=z})>0.08 then
       nodes[#nodes+1]=vec3(x,y,z)
-      state.boundsL[#nodes]=lerp(left0,left1,t)
-      state.boundsR[#nodes]=lerp(right0,right1,t)
-      targetParameters[#nodes]=t
+      state.boundsL[#nodes]=leftSeam
+      state.boundsR[#nodes]=rightSeam
     end
-  end
-
-  -- Left and right edges receive independent Hermite connectors. Endpoint
-  -- positions and tangents are taken from the completed route's edge geometry.
-  local totalCount=#nodes
-  if totalCount>count then
-    local function tangentAt(index)
-      local previous=nodes[index==1 and totalCount or index-1]
-      local following=nodes[index==totalCount and 1 or index+1]
-      return normalize2(following.x-previous.x,following.z-previous.z)
-    end
-    local function boundaryAt(index,side)
-      local node=nodes[index]
-      local tx,tz=tangentAt(index)
-      local wrapped=((index-1)%totalCount)+1
-      local left=safeNumber(state.boundsL[wrapped],-3.5)
-      local right=safeNumber(state.boundsR[wrapped],3.5)
-      local offset=side=="left" and left or right
-      return {x=node.x-tz*offset,z=node.z+tx*offset}
-    end
-    local function edgeDirection(a,b,fx,fz)
-      local dxEdge,dzEdge=b.x-a.x,b.z-a.z
-      if dxEdge*dxEdge+dzEdge*dzEdge<1e-8 then return fx,fz end
-      local tx,tz=normalize2(dxEdge,dzEdge)
-      if tx*fx+tz*fz<0 then tx,tz=-tx,-tz end
-      return tx,tz
-    end
-    local function hermitePoint(p0,p1,m0x,m0z,m1x,m1z,t)
-      local t2,t3=t*t,t*t*t
-      local h00=2*t3-3*t2+1
-      local h10=t3-2*t2+t
-      local h01=-2*t3+3*t2
-      local h11=t3-t2
-      return {
-        x=h00*p0.x+h10*m0x+h01*p1.x+h11*m1x,
-        z=h00*p0.z+h10*m0z+h01*p1.z+h11*m1z
-      }
-    end
-    local lp,ls,le,ln=boundaryAt(count-1,"left"),boundaryAt(count,"left"),
-      boundaryAt(1,"left"),boundaryAt(2,"left")
-    local rp,rs,re,rn=boundaryAt(count-1,"right"),boundaryAt(count,"right"),
-      boundaryAt(1,"right"),boundaryAt(2,"right")
-    local lstx,lstz=edgeDirection(lp,ls,tx0,tz0)
-    local letx,letz=edgeDirection(le,ln,tx1,tz1)
-    local rstx,rstz=edgeDirection(rp,rs,tx0,tz0)
-    local retx,retz=edgeDirection(re,rn,tx1,tz1)
-    for index=count+1,totalCount do
-      local t=targetParameters[index]
-      if t then
-        local targetL=hermitePoint(ls,le,lstx*handle,lstz*handle,
-          letx*handle,letz*handle,t)
-        local targetR=hermitePoint(rs,re,rstx*handle,rstz*handle,
-          retx*handle,retz*handle,t)
-        local node=nodes[index]
-        local tx,tz=tangentAt(index)
-        local left,right=state.boundsL[index],state.boundsR[index]
-        state.loopBoundarySeamOffsets[index]={
-          x=targetL.x-(node.x-tz*left),z=targetL.z-(node.z+tx*left)}
-        state.loopBoundarySeamRightOffsets[index]={
-          x=targetR.x-(node.x-tz*right),z=targetR.z-(node.z+tx*right)}
-      end
-    end
-    state.loopBoundarySeam=next(state.loopBoundarySeamOffsets)~=nil
-      and next(state.loopBoundarySeamRightOffsets)~=nil
   end
 
   writeLog("LOOP_CONNECTOR_BUILT source_points=%d added=%d gap=%.2f steps=%d",
@@ -528,10 +471,13 @@ local function restoreLoopSource()
     state.boundsL[i]=nil
     state.boundsR[i]=nil
   end
+  local originalBounds=state.loopClosureOriginalBounds
+  if originalBounds then
+    state.boundsL[1],state.boundsR[1]=originalBounds.leftFirst,originalBounds.rightFirst
+    state.boundsL[originalCount],state.boundsR[originalCount]=originalBounds.leftLast,originalBounds.rightLast
+  end
   state.loopClosureOriginalCount=nil
-  state.loopBoundarySeamOffsets={}
-  state.loopBoundarySeamRightOffsets={}
-  state.loopBoundarySeam=false
+  state.loopClosureOriginalBounds=nil
   state.routeGeometry=nil
   state.routeMetricCount=nil
   state.routeMetricSeam=state.routeSeam
@@ -588,7 +534,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopBoundarySeamOffsets={}; state.loopBoundarySeamRightOffsets={}; state.loopBoundarySeam=false; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalBounds=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1735,14 +1681,8 @@ local function getBoundaryPoint(index,side)
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
   local x,z=current.x-tz*offset,current.z+tx*offset
-  local corrections
-  if state.loopRoute then
-    if state.loopBoundarySeam then
-      corrections=side=="left" and state.loopBoundarySeamOffsets or state.loopBoundarySeamRightOffsets
-    end
-  else
-    corrections=side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets
-  end
+  local corrections=not state.loopRoute and
+    (side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets) or nil
   local correction=corrections and corrections[i]
   if correction then x=x+correction.x; z=z+correction.z end
   return trackSurfacePoint(side,i,x,current.y+0.05,z)
@@ -1814,16 +1754,8 @@ local function routeBoundarySamples(route,indices,projectSurface)
       tangentX,tangentZ=sample.tx or 0,sample.tz or 1
     end
     local tx,tz=normalize2(tangentX,tangentZ)
-    local leftCorrections,rightCorrections
-    if state.loopRoute then
-      if state.loopBoundarySeam then
-        leftCorrections=state.loopBoundarySeamOffsets
-        rightCorrections=state.loopBoundarySeamRightOffsets
-      end
-    else
-      leftCorrections=state.boundarySeamOffsets
-      rightCorrections=state.boundarySeamRightOffsets
-    end
+    local leftCorrections=not state.loopRoute and state.boundarySeamOffsets or nil
+    local rightCorrections=not state.loopRoute and state.boundarySeamRightOffsets or nil
     local leftCorrection0=leftCorrections and leftCorrections[seg]
     local leftCorrection1=leftCorrections and leftCorrections[nextIndex]
     local rightCorrection0=rightCorrections and rightCorrections[seg]
@@ -3111,7 +3043,7 @@ function windowMain(dt)
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
-              state.loopBoundarySeamOffsets={}; state.loopBoundarySeamRightOffsets={}; state.loopBoundarySeam=false
+              state.loopClosureOriginalBounds=nil
               state.previewFocusSegment=nil
               state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
@@ -3210,7 +3142,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopBoundarySeamOffsets={}; state.loopBoundarySeamRightOffsets={}; state.loopBoundarySeam=false; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopClosureOriginalBounds=nil; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
