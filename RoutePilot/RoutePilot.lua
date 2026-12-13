@@ -1620,44 +1620,87 @@ local function buildOuterCornerArrowGroups(metrics)
   local active=nil
   local previousNext=nil
 
+  local MIN_ARROW_COUNT=10
+  local MAX_ARROW_COUNT=30
+  local MIN_CORNER_ANGLE=24.0*math.pi/180.0
+  local MIN_CORNER_CURVATURE=0.0040
+  local MIN_CORNER_LENGTH=(MIN_ARROW_COUNT-1)*OUTER_ARROW_SPACING
+
+  local function routeIndex(index)
+    if metrics.loop then
+      return ((index-1)%metrics.count)+1
+    end
+    return clamp(index,1,metrics.count)
+  end
+
+  -- A five-node chord suppresses point-to-point recording noise while
+  -- retaining the actual direction changes of a sustained corner.
+  local function smoothTangentAt(index)
+    local before=state.nodes[routeIndex(index-2)]
+    local after=state.nodes[routeIndex(index+2)]
+    return normalize2(after.x-before.x,after.z-before.z)
+  end
+
   local function finishGroup()
-    if active and #active.markers>0 then groups[#groups+1]=active end
+    if active then
+      local averageCurvature=active.curveLength>0.001
+        and active.totalTurn/active.curveLength or 0.0
+      local qualified=active.totalTurn>=MIN_CORNER_ANGLE
+        and active.curveLength>=MIN_CORNER_LENGTH
+        and averageCurvature>=MIN_CORNER_CURVATURE
+        and #active.markers>=MIN_ARROW_COUNT
+      if qualified then
+        -- Keep at most 30 arrows. Subsampling only increases spacing:
+        -- the existing 1.85 m minimum gap is never compressed.
+        if #active.markers>MAX_ARROW_COUNT then
+          local source=active.markers
+          local reduced={}
+          for markerIndex=1,MAX_ARROW_COUNT do
+            local sourceIndex=math.floor(1.0
+              +(markerIndex-1)*(#source-1)/(MAX_ARROW_COUNT-1)+0.5)
+            reduced[markerIndex]=source[sourceIndex]
+          end
+          active.markers=reduced
+        end
+        groups[#groups+1]=active
+      end
+    end
     active=nil
   end
 
-  -- Build world-space arrow geometry from the complete route exactly once
-  -- per route revision. Sampling a moving visibility window made arrows slide.
+  -- Build fixed world-space markers once per route revision. A group is
+  -- admitted only after the complete connected section proves to be a
+  -- sustained, sufficiently tight corner with room for at least 10 arrows.
   for index=1,metrics.segmentTotal do
     local nextIndex=index<metrics.count and index+1
       or (metrics.loop and 1 or nil)
-    local previousIndex=index>1 and index-1
-      or (metrics.loop and metrics.count or nil)
     local segmentStartDistance=metrics.cumulative[index] or 0.0
 
     if previousNext and index~=previousNext then
       finishGroup()
     end
 
-    if previousIndex and nextIndex then
-      local previous=state.nodes[previousIndex]
+    if nextIndex then
       local current=state.nodes[index]
       local following=state.nodes[nextIndex]
-      local ax,az=normalize2(current.x-previous.x,current.z-previous.z)
       local bx,bz=normalize2(following.x-current.x,following.z-current.z)
-      local cross=ax*bz-az*bx
-      local dot=clamp(ax*bx+az*bz,-1.0,1.0)
-      local turn=math.acos(dot)
+      local tangentAX,tangentAZ=smoothTangentAt(index)
+      local tangentBX,tangentBZ=smoothTangentAt(nextIndex)
+      local cross=tangentAX*tangentBZ-tangentAZ*tangentBX
+      local dot=clamp(tangentAX*tangentBX+tangentAZ*tangentBZ,-1.0,1.0)
+      local signedTurn=math.acos(dot)
+      if cross<0 then signedTurn=-signedTurn end
+
       local segmentLength=metrics.lengths[index] or 0.0
-      local averageLength=math.max(0.1,
-        (flatDist(previous,current)+segmentLength)*0.5)
-      local curvature=turn/averageLength
-      local sign=cross>=0 and 1 or -1
-      local isCorner=turn>=0.0025 and curvature>=0.0008
+      local turnMagnitude=math.abs(signedTurn)
+      local curvature=turnMagnitude/math.max(0.1,segmentLength)
+      local sign=signedTurn>=0 and 1 or -1
+      local isCorner=turnMagnitude>=0.003
+        and curvature>=MIN_CORNER_CURVATURE
         and segmentLength>0.05
 
       if isCorner then
-        if active and (active.sign~=sign
-            or active.gapDistance>OUTER_ARROW_GROUP_GAP) then
+        if active and active.sign~=sign then
           finishGroup()
         end
         if not active then
@@ -1670,21 +1713,29 @@ local function buildOuterCornerArrowGroups(metrics)
             lastIndex=nextIndex,
             startDistance=segmentStartDistance,
             endDistance=segmentStartDistance,
+            totalTurn=0.0,
+            curveLength=0.0,
             peakCurvature=curvature,
             peakIndex=index,
             key=string.format("%d:%d",index,sign),
           }
         end
+
         active.lastIndex=nextIndex
         active.gapDistance=0.0
         active.endDistance=segmentStartDistance+segmentLength
+        active.totalTurn=active.totalTurn+turnMagnitude
+        active.curveLength=active.curveLength+segmentLength
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
           active.peakIndex=index
-          active.key=string.format("%d:%d",index,active.sign)
         end
 
-        local side=sign>0 and "left" or "right"
+        -- Choose the boundary by its geometric side, not by the stored
+        -- left/right label: positive/negative width offsets can be inverted.
+        local leftA=getBoundaryPoint(index,"left")
+        local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
+        local side=sign*leftSide>0 and "left" or "right"
         local edgeA=getBoundaryPoint(index,side)
         local edgeB=getBoundaryPoint(nextIndex,side)
         local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
@@ -1701,7 +1752,7 @@ local function buildOuterCornerArrowGroups(metrics)
             local z=lerp(edgeA.z,edgeB.z,t)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
-              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ}
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=sign}
             active.distanceUntilMarker=
               active.distanceUntilMarker+OUTER_ARROW_SPACING
           end
@@ -1713,9 +1764,6 @@ local function buildOuterCornerArrowGroups(metrics)
         if nextGapDistance>OUTER_ARROW_GROUP_GAP then
           finishGroup()
         else
-          -- A small straight section belongs to the same corner group.
-          -- Extend its end distance as well, so the arrows are not released
-          -- while the car is still completing that connected turn.
           active.lastIndex=nextIndex
           active.gapDistance=nextGapDistance
           active.endDistance=segmentStartDistance+segmentLength
@@ -1725,8 +1773,6 @@ local function buildOuterCornerArrowGroups(metrics)
       finishGroup()
     end
 
-    -- Keep loop seam groups separate so their route-distance intervals
-    -- remain monotonic and can be placed in the correct lap by the selector.
     if metrics.loop and index==metrics.count then
       finishGroup()
       previousNext=nil
@@ -2038,12 +2084,15 @@ render.on('main.track.transparent', function()
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
         end
-        -- Same rendering path as Race_0.01: draw the complete marker
-        -- set for each selected corner, without camera-side culling.
+        -- Markers are built on the geometric inner boundary. Draw them
+        -- only while the camera is also on the inner side of that turn.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           for arrowIndex=1,#group.markers do
-            drawVerticalChevron(group.markers[arrowIndex],color)
+            local marker=group.markers[arrowIndex]
+            if cameraOnInnerTurnSide(marker,cameraPosition) then
+              drawVerticalChevron(marker,color)
+            end
           end
         end
       end
