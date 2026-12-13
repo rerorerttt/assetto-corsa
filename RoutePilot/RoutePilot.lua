@@ -1872,7 +1872,7 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     +segmentLength*clamp(focusT or 0.0,0.0,1.0)
 
   for _,group in ipairs(groups) do
-    local gap,isCurrent=routeGapToCornerGroup(
+    local gap,isCurrent,endGap=routeGapToCornerGroup(
       group,progressDistance,metrics)
     local directionDot=(group.routeDirectionX or focusTX)*focusTX
       +(group.routeDirectionZ or focusTZ)*focusTZ
