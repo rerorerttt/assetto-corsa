@@ -1595,11 +1595,11 @@ local OUTER_ARROW_FADE_DISTANCE=24.0
 local OUTER_ARROW_MARKER_FADE_DISTANCE=8.0
 local OUTER_ARROW_VISIBLE_MARKERS=18
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=2
--- Arrow warning begins roughly 200 m before the detected corner entry:
--- 160 m to the warning-zone start plus the 40 m lead-in.
-local OUTER_ARROW_LOOKAHEAD_BASE=160.0
+-- Arrow markers enter the visible horizon about 200 m ahead of the car.
+-- The warning zone itself begins 40 m before the detected corner entry.
+local OUTER_ARROW_LOOKAHEAD_BASE=200.0
 local OUTER_ARROW_LOOKAHEAD_SPEED=0.25
-local OUTER_ARROW_LOOKAHEAD_MAX=180.0
+local OUTER_ARROW_LOOKAHEAD_MAX=220.0
 -- Camera-local boundary visibility: long forward preview, short rear cleanup.
 local OUTER_BOUNDARY_FORWARD_RANGE=220.0
 local OUTER_BOUNDARY_BACKWARD_RANGE=30.0
