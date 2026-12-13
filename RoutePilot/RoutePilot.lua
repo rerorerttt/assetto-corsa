@@ -85,7 +85,7 @@ local state = {
   enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
-  surfacePointCache={}, boundarySeamOffsets={}, boundarySeamRightOffsets={},
+  surfacePointCache={}, boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -451,7 +451,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -2222,16 +2222,9 @@ local function computeMapBounds()
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
   for i=1,#state.nodes do
     local nd=state.nodes[i]
-    local l,r=boundsAt(i)
-    local b=segEnd(i)
-    if not b then
-      local prev=state.nodes[i-1]
-      b={x=nd.x+(nd.x-prev.x),z=nd.z+(nd.z-prev.z)}
-    end
-    local lx,lz=normalize2(b.x-nd.x,b.z-nd.z)
     local pts={
-      {x=nd.x-lz*l,z=nd.z+lx*l},
-      {x=nd.x-lz*r,z=nd.z+lx*r},
+      getBoundaryPlanarPoint(i,"left"),
+      getBoundaryPlanarPoint(i,"right"),
     }
     for _,q in ipairs(pts) do
       if q.x<minX then minX=q.x end
@@ -2266,23 +2259,23 @@ local function drawMapInRect(q0,q1)
   for pass=1,2 do
     local points={}
     for i=1,n do
-      local previousIndex=i>1 and i-1 or (state.loopRoute and n or i)
-      local nextIndex=i<n and i+1 or (state.loopRoute and 1 or i)
-      local previous=state.nodes[previousIndex]
       local node=state.nodes[i]
-      local following=state.nodes[nextIndex]
-      local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
-      if flatDist(previous,following)<0.001 then
-        tx,tz=normalize2(following.x-node.x,following.z-node.z)
+      local side=pass==1 and "left" or "right"
+      local boundary=getBoundaryPlanarPoint(i,side)
+      local dx,dz=boundary.x-node.x,boundary.z-node.z
+      local distance=math.sqrt(dx*dx+dz*dz)
+      if distance*scale<minOff then
+        if distance<0.0001 then
+          local previous=state.nodes[i>1 and i-1 or (state.loopRoute and n or i)]
+          local following=state.nodes[i<n and i+1 or (state.loopRoute and 1 or i)]
+          local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+          dx,dz=(pass==1 and -tz or tz),(pass==1 and tx or -tx)
+          distance=1.0
+        end
+        local target=minOff/math.max(scale,0.0001)
+        dx,dz=dx/distance*target,dz/distance*target
       end
-      local left,right=boundsAt(i)
-      local offset=(pass==1) and left or right
-      if math.abs(offset)*scale<minOff then
-        offset=(offset>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
-      end
-      local worldX=node.x-tz*offset
-      local worldZ=node.z+tx*offset
-      points[i]=vec2(mx+(worldX-cx)*scale,my+(worldZ-cz)*scale)
+      points[i]=vec2(mx+(node.x+dx-cx)*scale,my+(node.z+dz-cz)*scale)
     end
     for i=2,n do
       local a,b=points[i-1],points[i]
@@ -2777,28 +2770,12 @@ function windowMain(dt)
               for index in pairs(state.boundarySeamRightOffsets) do
                 if index>seamIndex then state.boundarySeamRightOffsets[index]=nil end
               end
-              local leftCorrection=vec3(seamLeft.x-baseLeft.x,0.0,seamLeft.z-baseLeft.z)
-              local rightCorrection=vec3(seamRight.x-baseRight.x,0.0,seamRight.z-baseRight.z)
-              for offsetIndex=0,3 do
-                local t=offsetIndex/4
-                local fade=1.0-t*t*(3.0-2.0*t)
-                local nodeIndex=seamIndex+offsetIndex
-                local accumulated=state.boundarySeamOffsets[nodeIndex] or {x=0.0,z=0.0}
-                accumulated.x=accumulated.x+leftCorrection.x*fade
-                accumulated.z=accumulated.z+leftCorrection.z*fade
-                state.boundarySeamOffsets[nodeIndex]=accumulated
-                -- Right and left corrections are stored separately below.
-              end
-              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
-              for offsetIndex=0,3 do
-                local t=offsetIndex/4
-                local fade=1.0-t*t*(3.0-2.0*t)
-                local nodeIndex=seamIndex+offsetIndex
-                local accumulated=state.boundarySeamRightOffsets[nodeIndex] or {x=0.0,z=0.0}
-                accumulated.x=accumulated.x+rightCorrection.x*fade
-                accumulated.z=accumulated.z+rightCorrection.z*fade
-                state.boundarySeamRightOffsets[nodeIndex]=accumulated
-              end
+              -- Wait for the first new node before deriving the resumed tangent.
+              state.boundarySeamPending={
+                index=seamIndex,left=seamLeft,right=seamRight,
+              }
+            else
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
             else
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}
             end
@@ -2893,7 +2870,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
