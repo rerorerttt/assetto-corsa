@@ -1650,25 +1650,12 @@ local function buildOuterCornerArrowGroups(metrics)
         and averageCurvature>=MIN_CORNER_CURVATURE
         and #active.markers>=MIN_ARROW_COUNT
       if qualified then
-        -- Keep a compact, contiguous run around the sharpest part of the
-        -- corner. Never spread markers across a longer bend: adjacent arrow
-        -- centres retain the same 1.85 m world-space spacing.
+        -- Keep the first markers from the detected turn entrance.
+        -- Centering this cap on peak curvature discarded the entrance and
+        -- left arrows clustered around the middle or exit of long corners.
         if #active.markers>MAX_ARROW_COUNT then
-          local peakMarkerIndex=1
-          local peakDistance=math.huge
-          for markerIndex,marker in ipairs(active.markers) do
-            local distance=math.abs((marker.routeDistance or active.peakDistance)
-              -active.peakDistance)
-            if distance<peakDistance then
-              peakDistance=distance
-              peakMarkerIndex=markerIndex
-            end
-          end
-          local firstMarker=clamp(
-            peakMarkerIndex-math.floor(MAX_ARROW_COUNT*0.5),
-            1,#active.markers-MAX_ARROW_COUNT+1)
           local compact={}
-          for markerIndex=firstMarker,firstMarker+MAX_ARROW_COUNT-1 do
+          for markerIndex=1,MAX_ARROW_COUNT do
             compact[#compact+1]=active.markers[markerIndex]
           end
           active.markers=compact
@@ -1718,7 +1705,7 @@ local function buildOuterCornerArrowGroups(metrics)
           active={
             sign=sign,
             markers={},
-            distanceUntilMarker=OUTER_ARROW_SPACING,
+            distanceUntilMarker=0.0,
             gapDistance=0.0,
             firstIndex=index,
             lastIndex=nextIndex,
