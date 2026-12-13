@@ -1758,12 +1758,22 @@ local function buildOuterCornerArrowGroups(metrics)
       if qualified then
         active.turnStartDistance=active.startDistance
         active.turnEndDistance=active.turnEndDistance or active.endDistance
-        local markers,warningStart,guideEnd=buildCompleteGuide(active)
-        if #markers>=MIN_ARROW_COUNT then
-          active.markers=markers
-          active.startDistance=warningStart
-          active.endDistance=guideEnd
-          groups[#groups+1]=active
+        local warningStart=active.turnStartDistance-OUTER_ARROW_WARNING_LEAD
+        local guideEnd=active.turnEndDistance+OUTER_ARROW_EXIT_TAIL
+        if not metrics.loop then
+          warningStart=math.max(0.0,warningStart)
+          guideEnd=math.min(metrics.total,guideEnd)
+        end
+        if guideEnd-warningStart>=MIN_ARROW_COUNT*OUTER_ARROW_SPACING then
+          local group=active
+          group.startDistance=warningStart
+          group.endDistance=guideEnd
+          -- Build expensive boundary points and chevron geometry only when
+          -- this corner becomes one of the next visible warnings.
+          group.buildMarkers=function()
+            return buildCompleteGuide(group)
+          end
+          groups[#groups+1]=group
         end
       end
     end
@@ -2120,13 +2130,7 @@ render.on('main.track.transparent', function()
         local arrowMetrics=getArrowRouteMetrics()
         if arrowMetrics.segmentTotal>0 then
           if state.arrowCornerGroupsMetrics~=arrowMetrics then
-            local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
-            for _,group in ipairs(allGroups) do
-              for _,marker in ipairs(group.markers) do
-                marker.quads=makeChevronQuads(marker,0.36)
-              end
-            end
-            state.arrowCornerGroups=allGroups
+            state.arrowCornerGroups=buildOuterCornerArrowGroups(arrowMetrics)
             state.arrowCornerGroupsMetrics=arrowMetrics
           end
           local arrowSpeed=math.max(0.0,safeNumber(player.speedMs,0.0))
@@ -2136,6 +2140,16 @@ render.on('main.track.transparent', function()
           outerCornerGroups=selectPathCornerGroups(
             state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
             arrowMetrics,arrowLookahead)
+          for _,group in ipairs(outerCornerGroups) do
+            if not group.markers then
+              local markers=group.buildMarkers and group.buildMarkers()
+              group.markers=markers or {}
+              group.buildMarkers=nil
+              if #group.markers<10 then
+                group.rejected=true
+              end
+            end
+          end
         end
       end
       local function drawBoundaryPass(color,baseAlpha)
@@ -2171,6 +2185,7 @@ render.on('main.track.transparent', function()
             local markerDistance=marker.routeDistance+(group.renderOffset or 0.0)
             if markerDistance>=group.renderStartDistance
                 and markerDistance<=group.renderEndDistance then
+              if not marker.quads then marker.quads=makeChevronQuads(marker,0.36) end
               drawVerticalChevron(marker,groupColor)
             end
           end
