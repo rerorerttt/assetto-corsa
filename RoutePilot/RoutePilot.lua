@@ -1565,7 +1565,7 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=8.0
 local OUTER_ARROW_RENDER_RANGE=300.0
-local OUTER_ARROW_MIN_VISIBLE_DISTANCE=200.0
+local OUTER_ARROW_MIN_VISIBLE_DISTANCE=220.0
 local OUTER_ARROW_MAX_VISIBLE_GROUPS=3
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
@@ -2069,7 +2069,7 @@ render.on('main.track.transparent', function()
       -- Keep the arrow-only search local while leaving all other callers'
       -- established nearest-segment search windows unchanged.
       local arrowFocusSegment,arrowFocusT=findNearestSeg(
-        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true,12,12)
+        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true,12,4)
       state.arrowFocusSegment=arrowFocusSegment
 
       local arrowMetrics=getArrowRouteMetrics()
