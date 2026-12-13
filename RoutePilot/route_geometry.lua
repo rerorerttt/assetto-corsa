@@ -202,14 +202,21 @@ function Geometry.distanceAt(route, segment, parameter)
   if not route or not segment then return nil end
   local samples=route.samples
   local u=clamp(parameter or 0,0,1)
-  local before,after
-  for i=1,#samples do
-    local sample=samples[i]
-    if sample.seg==segment then
-      if sample.t<=u then before=sample end
-      if sample.t>=u then after=sample; break end
+  local lo,hi=1,#samples
+  while lo<hi do
+    local mid=math.floor((lo+hi)*0.5)
+    local sample=samples[mid]
+    if sample.seg<segment or (sample.seg==segment and sample.t<u) then
+      lo=mid+1
+    else
+      hi=mid
     end
   end
+  local after=samples[lo]
+  if not after or after.seg~=segment then after=nil end
+  local previous=samples[math.max(1,lo-1)]
+  local before=previous and previous.seg==segment and previous or nil
+  if after and math.abs(after.t-u)<1e-8 then before=after end
   if not before then return after and after.s or nil end
   if not after then return before.s end
   local span=after.t-before.t
@@ -242,7 +249,7 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
       end
       if delta < -back or delta > maxForward then return end
     end
-    local tx,tz=normalize(vx,vz)
+    local tx,tz=normalize(a.tx+(b.tx-a.tx)*t,a.tz+(b.tz-a.tz)*t)
     local score=dSq
     if heading then
       local hx,hz=normalize(heading.x,heading.z)
