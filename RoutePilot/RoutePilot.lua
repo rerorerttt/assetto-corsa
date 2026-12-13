@@ -2670,12 +2670,12 @@ function windowMain(dt)
               -- Capture the actual old boundary positions before trimming the
               -- route. The resumed tangent may differ, so scalar widths alone
               -- cannot guarantee that the two world-space edges meet.
-              local oldLeftA,oldLeftB=getBoundaryPoint(seg,"left"),getBoundaryPoint(seg+1,"left")
-              local oldRightA,oldRightB=getBoundaryPoint(seg,"right"),getBoundaryPoint(seg+1,"right")
-              seamLeft=vec3(lerp(oldLeftA.x,oldLeftB.x,t),
-                lerp(oldLeftA.y,oldLeftB.y,t),lerp(oldLeftA.z,oldLeftB.z,t))
-              seamRight=vec3(lerp(oldRightA.x,oldRightB.x,t),
-                lerp(oldRightA.y,oldRightB.y,t),lerp(oldRightA.z,oldRightB.z,t))
+              local oldLeft0,oldLeft1=getBoundaryPoint(seg-1,"left"),getBoundaryPoint(seg,"left")
+              local oldLeft2,oldLeft3=getBoundaryPoint(seg+1,"left"),getBoundaryPoint(seg+2,"left")
+              local oldRight0,oldRight1=getBoundaryPoint(seg-1,"right"),getBoundaryPoint(seg,"right")
+              local oldRight2,oldRight3=getBoundaryPoint(seg+1,"right"),getBoundaryPoint(seg+2,"right")
+              seamLeft=catmullRomPoint(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
+              seamRight=catmullRomPoint(oldRight0,oldRight1,oldRight2,oldRight3,t)
               local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
               local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
                 safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
