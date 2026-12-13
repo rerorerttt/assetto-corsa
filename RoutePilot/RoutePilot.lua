@@ -2190,7 +2190,7 @@ render.on('main.track.transparent', function()
               local markerAhead=markerDistance-group.renderProgressDistance
               local markerFade=1.0
               local fadeStart=(OUTER_ARROW_VISIBLE_MARKERS-1)*OUTER_ARROW_SPACING
-                -OUTER_ARROW_MARKER_FADE_DISTANCE
+                -10.0-OUTER_ARROW_MARKER_FADE_DISTANCE
               if markerAhead>fadeStart then
                 markerFade=clamp(
                   (fadeStart+OUTER_ARROW_MARKER_FADE_DISTANCE-markerAhead)
