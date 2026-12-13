@@ -1961,9 +1961,9 @@ local function drawVerticalChevron(marker,color,cameraPosition)
   local inside=marker.centerPoint
   if not quads or not inside or not cameraPosition then return end
 
-  -- render.quad() is double-sided in this legacy drawing path. Select only
-  -- the face visible from the road interior without changing global render
-  -- state or affecting boundary geometry.
+  -- The SDK exposes no per-quad culling argument for render.quad().
+  -- Select only the face visible from the road interior without changing
+  -- global render state or affecting boundary geometry.
   for quadIndex=1,2 do
     local q=quads[quadIndex]
     local p1,p2,p3,p4=q[1],q[2],q[3],q[4]
