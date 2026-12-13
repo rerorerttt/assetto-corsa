@@ -702,23 +702,6 @@ local function getRouteGeometry()
   state.routeMetricSeam=state.routeSeam
   return state.routeGeometry
 end
-local function routeSampleOffset(sample,side)
-  local seg=clamp(sample.seg or 1,1,segmentCount())
-  local nextIndex=seg<#state.nodes and seg+1 or (state.loopRoute and 1 or seg)
-  local left0,right0=boundsAt(seg)
-  local left1,right1=boundsAt(nextIndex)
-  local t=clamp(sample.t or 0,0,1)
-  return side=="left" and lerp(left0,left1,t) or lerp(right0,right1,t)
-end
-local function routeBoundaryPoint(sample,side,index,projectToSurface)
-  local offset=routeSampleOffset(sample,side)
-  local x=sample.x-sample.tz*offset
-  local z=sample.z+sample.tx*offset
-  if projectToSurface then
-    return trackSurfacePoint("spline_"..side,index,x,sample.y+0.05,z)
-  end
-  return {x=x,y=sample.y,z=z}
-end
 local function routeSampleIndices(route,maxSegments)
   local samples=route and route.samples
   if not samples or #samples<2 then return {} end
