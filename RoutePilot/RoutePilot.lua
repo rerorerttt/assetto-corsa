@@ -1573,7 +1573,7 @@ local OUTER_ARROW_RENDER_RANGE=220.0
 -- Reject route sections whose forward arrow direction is opposite to the
 -- direction of the route segment currently acquired under the car.
 local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
-local OUTER_ARROW_PASSED_TAIL=45.0
+-- A visible group is released immediately after its complete turn has been passed.
 
 local function getArrowRouteMetrics()
   local count=#state.nodes
@@ -1650,17 +1650,28 @@ local function buildOuterCornerArrowGroups(metrics)
         and averageCurvature>=MIN_CORNER_CURVATURE
         and #active.markers>=MIN_ARROW_COUNT
       if qualified then
-        -- Keep at most 30 arrows. Subsampling only increases spacing:
-        -- the existing 1.85 m minimum gap is never compressed.
+        -- Keep a compact, contiguous run around the sharpest part of the
+        -- corner. Never spread markers across a longer bend: adjacent arrow
+        -- centres retain the same 1.85 m world-space spacing.
         if #active.markers>MAX_ARROW_COUNT then
-          local source=active.markers
-          local reduced={}
-          for markerIndex=1,MAX_ARROW_COUNT do
-            local sourceIndex=math.floor(1.0
-              +(markerIndex-1)*(#source-1)/(MAX_ARROW_COUNT-1)+0.5)
-            reduced[markerIndex]=source[sourceIndex]
+          local peakMarkerIndex=1
+          local peakDistance=math.huge
+          for markerIndex,marker in ipairs(active.markers) do
+            local distance=math.abs((marker.routeDistance or active.peakDistance)
+              -active.peakDistance)
+            if distance<peakDistance then
+              peakDistance=distance
+              peakMarkerIndex=markerIndex
+            end
           end
-          active.markers=reduced
+          local firstMarker=clamp(
+            peakMarkerIndex-math.floor(MAX_ARROW_COUNT*0.5),
+            1,#active.markers-MAX_ARROW_COUNT+1)
+          local compact={}
+          for markerIndex=firstMarker,firstMarker+MAX_ARROW_COUNT-1 do
+            compact[#compact+1]=active.markers[markerIndex]
+          end
+          active.markers=compact
         end
         groups[#groups+1]=active
       end
@@ -1717,6 +1728,7 @@ local function buildOuterCornerArrowGroups(metrics)
             curveLength=0.0,
             peakCurvature=curvature,
             peakIndex=index,
+            peakDistance=segmentStartDistance+segmentLength*0.5,
             key=string.format("%d:%d",index,sign),
           }
         end
@@ -1729,13 +1741,16 @@ local function buildOuterCornerArrowGroups(metrics)
         if curvature>active.peakCurvature then
           active.peakCurvature=curvature
           active.peakIndex=index
+          active.peakDistance=segmentStartDistance+segmentLength*0.5
         end
 
         -- Choose the boundary by its geometric side, not by the stored
         -- left/right label: positive/negative width offsets can be inverted.
         local leftA=getBoundaryPoint(index,"left")
         local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
-        local side=sign*leftSide>0 and "left" or "right"
+        -- boundsL is stored as a negative offset and boundsR as positive.
+        -- For a signed turn, the outside edge is opposite the turn's inner side.
+        local side=sign*leftSide<0 and "left" or "right"
         local edgeA=getBoundaryPoint(index,side)
         local edgeB=getBoundaryPoint(nextIndex,side)
         local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
@@ -1753,6 +1768,7 @@ local function buildOuterCornerArrowGroups(metrics)
             local y=lerp(edgeA.y,edgeB.y,t)
             active.markers[#active.markers+1]={
               point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=sign,
+              routeDistance=segmentStartDistance+t*segmentLength,
               centerPoint=vec3(lerp(current.x,following.x,t),
                 lerp(current.y,following.y,t),
                 lerp(current.z,following.z,t)),
@@ -1866,7 +1882,7 @@ local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
     -- The current/previously entered section is never dropped before its end.
     -- New sections are admitted only when they travel in the same general
     -- direction as the currently acquired route segment.
-    if wasVisible and endGap>=-OUTER_ARROW_PASSED_TAIL then
+    if wasVisible and endGap>=0.0 then
       candidates[#candidates+1]={
         group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
         locked=true,
@@ -1939,17 +1955,6 @@ local function makeChevronQuads(marker,width)
     makeQuad(a.s,a.y,b.s,b.y),
     makeQuad(b.s,b.y,c.s,c.y),
   }
-end
-
-local function cameraOnInnerTurnSide(marker,cameraPosition)
-  local center=marker.centerPoint
-  if not center then return false end
-  local dx=cameraPosition.x-center.x
-  local dz=cameraPosition.z-center.z
-  local signedSide=marker.routeTX*dz-marker.routeTZ*dx
-  -- Keep the arrows visible from the inner half of the road, including
-  -- the centreline, and hide them when viewed from the outer half.
-  return (marker.turnSign or 0)*signedSide>=-0.25
 end
 
 local function drawVerticalChevron(marker,color)
@@ -2092,15 +2097,12 @@ render.on('main.track.transparent', function()
             drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
         end
-        -- Markers are built on the geometric inner boundary. Draw them
-        -- only while the camera is also on the inner side of that turn.
+        -- The arrows are built on the outer edge and remain visible as a
+        -- complete group; camera position must not hide them mid-corner.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           for arrowIndex=1,#group.markers do
-            local marker=group.markers[arrowIndex]
-            if cameraOnInnerTurnSide(marker,cameraPosition) then
-              drawVerticalChevron(marker,color)
-            end
+            drawVerticalChevron(group.markers[arrowIndex],color)
           end
         end
       end
