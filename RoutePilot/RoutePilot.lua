@@ -86,6 +86,7 @@ local state = {
   followGap=8.0, widthPreset=initialWidthPreset,
   boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
   surfacePointCache={}, resumeConnectorPending=false, recordingStartNode=nil,
+  resumeTangentX=nil, resumeTangentZ=nil,
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   showWorldLines=uiPreferences.showWorldLines==true,
@@ -427,7 +428,8 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.resumeConnectorPending=false; state.recordingStartNode=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.resumeConnectorPending=false; state.recordingStartNode=nil;
+    state.resumeTangentX=nil; state.resumeTangentZ=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1167,10 +1169,10 @@ end
 local function buildResumeHermiteConnector(forward)
   if not state.resumeConnectorPending then return false end
   local seamIndex=state.recordingStartNode
-  if not seamIndex or seamIndex<2 or #state.nodes<=seamIndex then return false end
+  if not seamIndex or seamIndex<1 or #state.nodes<=seamIndex then return false end
   local nodes=state.nodes
-  local previous,last,first=nodes[seamIndex-1],nodes[seamIndex],nodes[seamIndex+1]
-  if not previous or not last or not first then return false end
+  local last,first=nodes[seamIndex],nodes[seamIndex+1]
+  if not last or not first then return false end
 
   local dx,dz=first.x-last.x,first.z-last.z
   local gap=math.sqrt(dx*dx+dz*dz)
@@ -1189,7 +1191,7 @@ local function buildResumeHermiteConnector(forward)
     if bl<1e-5 then return cx,cz end
     return bx/bl,bz/bl
   end
-  local tx0,tz0=direction(last.x-previous.x,last.z-previous.z)
+  local tx0,tz0=direction(state.resumeTangentX or 0.0,state.resumeTangentZ or 0.0)
   local tx1,tz1=cx,cz
   if forward then tx1,tz1=direction(forward.x,forward.z) end
   local handle=math.min(18.0,math.max(1.0,gap*0.45))
@@ -1234,6 +1236,8 @@ local function buildResumeHermiteConnector(forward)
   state.arrowRouteMetrics=nil
   state.arrowProgress=nil
   state.resumeConnectorPending=false
+  state.resumeTangentX=nil
+  state.resumeTangentZ=nil
   return true
 end
 
@@ -2725,6 +2729,7 @@ function windowMain(dt)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
               local a,b=source[seg],source[seg+1] or source[1]
+              state.resumeTangentX,state.resumeTangentZ=normalize2(b.x-a.x,b.z-a.z)
               local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
               local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
                 safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
@@ -2757,6 +2762,7 @@ function windowMain(dt)
               state.recordDistance=0.0
               state.recordingStartNode=1
               state.resumeConnectorPending=false
+              state.resumeTangentX=nil; state.resumeTangentZ=nil
               if recordingCar then addPoint(recordingCar.position,recordingCar.look) end
             end
             state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
@@ -2851,7 +2857,8 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.resumeConnectorPending=false; state.recordingStartNode=nil; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.resumeConnectorPending=false; state.recordingStartNode=nil;
+           state.resumeTangentX=nil; state.resumeTangentZ=nil; state.p={}; state.boundsL={}; state.boundsR={}; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
