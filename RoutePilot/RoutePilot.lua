@@ -321,8 +321,15 @@ local function loadBounds()
           for token in string.gmatch(line,"%S+") do fields[#fields+1]=token end
           if fields[1]=="@S" and (#fields==17 or #fields>=18) then
             local v={}
-            for i=2,#fields do v[#v+1]=tonumber(fields[i]) end
-            if #v==16 or #v==17 then
+            local valid=true
+            for i=2,#fields do
+              local value=tonumber(fields[i])
+              if not value or value~=value or value==math.huge or value==-math.huge then
+                valid=false
+              end
+              v[#v+1]=value
+            end
+            if valid and (#v==16 or #v==17) then
               routeSeam={
                 index=v[1],t=v[2],
                 controls={
@@ -2829,6 +2836,8 @@ function windowMain(dt)
                 end
               end
               if seamSegment then
+                seamPosition=catmullRomPoint(p0,p1,p2,p3,seamParameter)
+                trimmed[#trimmed]=seamPosition
                 local seamTangent=catmullRomTangent(p0,p1,p2,p3,seamParameter)
                 seamTangentX,seamTangentZ=seamTangent.x,seamTangent.z
                 local epsilon=0.001
