@@ -2792,48 +2792,78 @@ function windowMain(dt)
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
               restoreLoopSource()
-              local seg,t,resumeDistance=findResumeSegment(
-                recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
-              if resumeDistance>2.5 then
+              local source=state.nodes
+              local sourceL,sourceR=state.boundsL,state.boundsR
+              local sourceGeometry=Geometry and
+                Geometry.build(source,state.loopRoute,8,state.routeSeam) or nil
+              local projection=sourceGeometry and Geometry.project(
+                sourceGeometry,recordingCar.position,nil,recordingCar.look,0,0,false) or nil
+              local seamSample=projection and Geometry.sample(sourceGeometry,projection.s) or nil
+              local seg=projection and projection.seg or 1
+              local t=projection and projection.t or 0
+              local resumeDistance=projection and projection.distance or math.huge
+              if not seamSample or resumeDistance>2.5 then
                 state.recLine=false
                 state.status=string.format(
                   "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
                 return
               end
-              local source=state.nodes
-              local sourceL,sourceR=state.boundsL,state.boundsR
-              -- Capture the original Catmull–Rom boundary position and tangent
-              -- before trimming changes the tangent at the resumed endpoint.
-              local oldLeft0,oldLeft1=getBoundaryPoint(seg-1,"left"),getBoundaryPoint(seg,"left")
-              local oldLeft2,oldLeft3=getBoundaryPoint(seg+1,"left"),getBoundaryPoint(seg+2,"left")
-              local oldRight0,oldRight1=getBoundaryPoint(seg-1,"right"),getBoundaryPoint(seg,"right")
-              local oldRight2,oldRight3=getBoundaryPoint(seg+1,"right"),getBoundaryPoint(seg+2,"right")
-              local seamLeft=catmullRomPoint(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
-              local seamRight=catmullRomPoint(oldRight0,oldRight1,oldRight2,oldRight3,t)
-              local seamLeftTangent=catmullRomTangent(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
-              local seamRightTangent=catmullRomTangent(oldRight0,oldRight1,oldRight2,oldRight3,t)
+              local oldCount=#source
+              local function sourceNode(index)
+                if state.loopRoute then
+                  return source[((index-1)%oldCount)+1]
+                end
+                return source[clamp(index,1,oldCount)]
+              end
+              local seamSegment=seg
+              local seamParameter=t
+              local seamPosition=vec3(seamSample.x,seamSample.y,seamSample.z)
+              local seamTangentX,seamTangentZ=seamSample.tx,seamSample.tz
+              local p0,p1,p2,p3=sourceNode(seg-1),sourceNode(seg),
+                sourceNode(seg+1),sourceNode(seg+2)
+              local nextWidthIndex=seg<oldCount and seg+1 or 1
+              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
+                safeNumber(sourceL[nextWidthIndex],-3.5),t)
+              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
+                safeNumber(sourceR[nextWidthIndex],3.5),t)
               local trimmed,trimmedL,trimmedR={},{},{}
               for i=1,seg do
                 trimmed[#trimmed+1]=source[i]
                 trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
-              local a,b=source[seg],source[seg+1] or source[1]
-              local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
-              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
-                safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
-              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
-                safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
-              if flatDist(trimmed[#trimmed],projected)>0.05 then
-                trimmed[#trimmed+1]=projected
-                trimmedL[#trimmed+1]=projectedL
-                trimmedR[#trimmed+1]=projectedR
+              if flatDist(trimmed[#trimmed],seamPosition)>0.001 then
+                trimmed[#trimmed+1]=seamPosition
+                trimmedL[#trimmedL+1]=projectedL
+                trimmedR[#trimmedR+1]=projectedR
               else
-                trimmed[#trimmed]=projected
-                trimmedL[#trimmed]=projectedL
-                trimmedR[#trimmed]=projectedR
+                trimmed[#trimmed]=seamPosition
+                trimmedL[#trimmedL]=projectedL
+                trimmedR[#trimmedR]=projectedR
+                if seg>1 then
+                  seamSegment=seg-1
+                  seamParameter=1.0
+                  p0,p1,p2,p3=sourceNode(seg-2),sourceNode(seg-1),
+                    sourceNode(seg),sourceNode(seg+1)
+                else
+                  seamSegment=nil
+                end
               end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
+              state.routeSeam=nil
+              if seamSegment and #trimmed>=2 then
+                local seamIndex=#trimmed
+                state.routeSeam={
+                  index=seamIndex,t=seamParameter,
+                  controls={
+                    p0={x=p0.x,y=p0.y,z=p0.z},
+                    p1={x=p1.x,y=p1.y,z=p1.z},
+                    p2={x=p2.x,y=p2.y,z=p2.z},
+                    p3={x=p3.x,y=p3.y,z=p3.z},
+                  },
+                  tx=seamTangentX,tz=seamTangentZ
+                }
+              end
               state.boundarySeamOffsets=state.boundarySeamOffsets or {}
               state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
               local seamIndex=#trimmed
@@ -2843,10 +2873,7 @@ function windowMain(dt)
               for index in pairs(state.boundarySeamRightOffsets) do
                 if index>=seamIndex then state.boundarySeamRightOffsets[index]=nil end
               end
-              state.boundarySeamPending={
-                index=seamIndex,left=seamLeft,right=seamRight,
-                leftTangent=seamLeftTangent,rightTangent=seamRightTangent,
-              }
+              state.boundarySeamPending=nil
               state.recordDistance=0.0
               for i=2,#trimmed do
                 state.recordDistance=state.recordDistance+
@@ -2860,12 +2887,14 @@ function windowMain(dt)
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
               if recordingCar then addPoint(recordingCar.position) end
             end
             state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             state.playerTelemetry=nil; state.routeGeometry=nil
+            state.routeMetricCount=nil; state.routeMetricSeam=state.routeSeam
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
             state.arrowRouteMetrics=nil; state.arrowProgress=nil
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
