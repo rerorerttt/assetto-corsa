@@ -48,6 +48,7 @@ local CFG = {
   SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
   LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
   PREVIEW_AHEAD=30.0, PREVIEW_BACK=8.0, DRAW_RANGE=600.0,
+  LOOP_CLOSE_RADIUS=9.0, LOOP_CLOSE_MIN_LENGTH=100.0,
   BOUNDS_MIN_PASS=3.0, SAFE_RESPAWN_CLEAR=8.0,
   MAP_TOP=205.0, MAP_PAD=6.0, MAP_MIN_OFFSET=10.0,
 }
@@ -380,7 +381,13 @@ local finishBoundsRecording
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
-  closeLoopGap()
+  if state.recLine then
+    state.recLine=false
+    state.loopRoute=false
+    state.loopClosureOriginalCount=nil
+    saveLoopPreference()
+  end
+  if state.loopRoute then closeLoopGap() else restoreLoopSource() end
   local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
   local wroteFile=false
   if io and io.open then
@@ -1109,6 +1116,25 @@ local function addPoint(pos)
   local distance=0.0
   if #state.nodes>0 then
     distance=flatDist(state.nodes[#state.nodes],pos)
+    local first=state.nodes[1]
+    local gap=flatDist(first,pos)
+    if #state.nodes>=math.floor(CFG.LOOP_CLOSE_MIN_LENGTH/CFG.RECORD_DISTANCE)
+        and state.recordDistance>=CFG.LOOP_CLOSE_MIN_LENGTH
+        and gap<=CFG.LOOP_CLOSE_RADIUS then
+      if distance>=0.25 then
+        state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+        local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
+        state.boundsL[#state.nodes],state.boundsR[#state.nodes]=-width*0.5,width*0.5
+      end
+      state.loopRoute=true
+      state.recLine=false
+      closeLoopGap()
+      state.loaded=#state.nodes>=3
+      saveLoopPreference()
+      saveLine()
+      state.status="Трасса автоматически замкнута и сохранена"
+      return
+    end
     if distance<CFG.RECORD_DISTANCE then return end
     state.recordDistance=state.recordDistance+distance
   end
@@ -1395,8 +1421,15 @@ local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
   local surfaceY=referenceY+0.05
   if physics and physics.raycastTrack then
     local hitPoint=vec3()
+    -- First use a short ray (cheap and avoids accidentally snapping to an
+    -- upper road deck). If the recorded Y is far from the terrain, retry with
+    -- a broad vertical search so hills, banks and deep dips do not vanish.
     local ok,distance=pcall(physics.raycastTrack,
       vec3(x,referenceY+2.0,z),vec3(0,-1,0),6.0,hitPoint,false,false)
+    if not ok or type(distance)~="number" or distance<0 then
+      ok,distance=pcall(physics.raycastTrack,
+        vec3(x,referenceY+100.0,z),vec3(0,-1,0),500.0,hitPoint,false,false)
+    end
     if ok and type(distance)=="number" and distance>=0 then
       surfaceY=hitPoint.y+0.15
     end
@@ -1458,15 +1491,10 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width)
   for step=1,steps do
     local t=step/steps
     local point=catmullRomPoint(p0,p1,p2,p3,t)
-    -- Cubic Y can overshoot on crests and dips; keep height linear and
-    -- raycast intermediate curve samples onto the actual road surface.
+    -- Endpoint heights already come from the cached terrain projection.
+    -- Interpolate between them instead of raycasting every curve subdivision.
     point.y=lerp(p1.y,p2.y,t)
-    if step<steps then
-      point=trackSurfacePoint(side..":curve:"..steps..":"..step,
-        index,point.x,point.y,point.z)
-    else
-      point=p2
-    end
+    if step==steps then point=p2 end
     drawThickBoundaryLine(previous,point,color,width)
     previous=point
   end
@@ -1861,7 +1889,9 @@ render.on('main.track.transparent', function()
       count=count+1
       local node=state.nodes[i2]
       local nx=state.nodes[nextIndex]
-      local segmentVisible=isRec or flatDist(player.position,node)<CFG.DRAW_RANGE
+      -- A finished route is rendered in full: culling against the player made
+    -- distant sections disappear even though the route and map remained intact.
+    local segmentVisible=true
       if segmentVisible then
         if visibleBoundaryIndices then
           visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
@@ -1901,6 +1931,15 @@ render.on('main.track.transparent', function()
           local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
           buildArrowGroupDirections(allGroups)
           for _,group in ipairs(allGroups) do
+            local markers=group.markers
+            if #markers>10 then
+              local reduced={}
+              for markerIndex=1,10 do
+                local sourceIndex=math.floor((markerIndex-1)*(#markers-1)/9)+1
+                reduced[#reduced+1]=markers[sourceIndex]
+              end
+              group.markers=reduced
+            end
             for _,marker in ipairs(group.markers) do
               marker.quads=makeChevronQuads(marker,0.36)
             end
@@ -1930,18 +1969,12 @@ render.on('main.track.transparent', function()
         end
       end
 
-      -- Keep the boundary visibly lit, while using a restrained HDR multiplier.
-      -- In rgbm, the fourth component is brightness (not only alpha); feeding
-      -- the old 0..100 slider value directly into BlendAdd caused extreme glare.
-      render.setBlendMode(render.BlendMode.OpaqueForced)
-      drawBoundaryPass(rgbm(state.boundsColor.r*0.18,
-        state.boundsColor.g*0.18,state.boundsColor.b*0.18,1.0))
+      -- One geometry pass only: drawing every boundary and arrow twice
+      -- (opaque + additive) doubled the expensive per-frame render workload.
       local effectiveGlow=clamp(state.boundsGlow,0.0,100.0)*0.01
-      if effectiveGlow>0 then
-        render.setBlendMode(render.BlendMode.BlendAdd)
-        drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
-          state.boundsColor.b,effectiveGlow))
-      end
+      render.setBlendMode(render.BlendMode.BlendAdd)
+      drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
+        state.boundsColor.b,math.max(0.18,effectiveGlow)))
       render.setBlendMode(render.BlendMode.AlphaBlend)
     end
     render.setDepthMode(render.DepthMode.Normal)
@@ -2481,7 +2514,11 @@ function windowMain(dt)
             state.boundsL={}; state.boundsR={}
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
             state.recordDistance=0.0
+            state.loopRoute=false
+            saveLoopPreference()
             state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
+            local recordingCar=ac.getCar(0)
+            if recordingCar then addPoint(recordingCar.position) end
             state.status="Запись линии и границ..."
           else
             closeLoopGap()
