@@ -1775,38 +1775,6 @@ finalizeBoundarySeam=function(force)
 end
 
 
-local function boundaryTurnAngle(a,b,c)
-  local ax,az=normalize2(b.x-a.x,b.z-a.z)
-  local bx,bz=normalize2(c.x-b.x,c.z-b.z)
-  return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
-end
-
-local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
-  local p0=getBoundaryPoint(index-1,side)
-  local p1=getBoundaryPoint(index,side)
-  local p2=getBoundaryPoint(nextIndex,side)
-  local p3=getBoundaryPoint(nextIndex+1,side)
-  local angle=math.max(boundaryTurnAngle(p0,p1,p2),
-    boundaryTurnAngle(p1,p2,p3))
-  -- A straight section needs only one quad; subdivisions increase only where
-  -- the local heading changes, keeping tight corners smoothly rounded.
-  local steps=1
-  if cameraDistance<100.0 then
-    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
-  end
-  local previous=p1
-  for step=1,steps do
-    local t=step/steps
-    local point=catmullRomPoint(p0,p1,p2,p3,t)
-    -- Endpoint heights already come from the cached terrain projection.
-    -- Interpolate between them instead of raycasting every curve subdivision.
-    point.y=lerp(p1.y,p2.y,t)
-    if step==steps then point=p2 end
-    drawThickBoundaryLine(previous,point,color,width)
-    previous=point
-  end
-end
-
 -- Turn groups retain the original RoutePilot corner classifier and marker geometry.
 -- Progress metadata below is used only to select which groups are allowed to render.
 local OUTER_ARROW_SPACING=1.85
@@ -1815,7 +1783,6 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 -- Camera-local visibility radius for boundary geometry (metres).
-local OUTER_ARROW_RENDER_RANGE=220.0
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -2224,7 +2191,6 @@ render.on('main.track.transparent', function()
     local RED=rgbm(0.6,0.05,0.05,1)
     -- Render the same sampled spline that the AI controller projects onto.
     -- The complete centerline is connected; only its draw density is bounded.
-    local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
     local centerSampleIndices=routeSampleIndices(route,12000)
     -- Boundary edges share the AI spline's exact sampled segment/t values.
     local boundarySamples=routeBoundarySamples(route,centerSampleIndices)
