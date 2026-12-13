@@ -1893,8 +1893,10 @@ local function selectPathCornerGroups(
       group,progressDistance,metrics)
     local wasVisible=previous[group.key]==true
     local lapOffset=occurrenceOffset or 0.0
-    local stillClearing=wasVisible and endGap>=-OUTER_ARROW_FADE_DISTANCE
-    if metrics.loop and wasVisible and not isCurrent then
+    local stillClearing=false
+    if wasVisible and not metrics.loop then
+      stillClearing=endGap>=-OUTER_ARROW_FADE_DISTANCE
+    elseif metrics.loop and wasVisible and not isCurrent then
       local previousEndGap=group.endDistance+lapOffset-metrics.total
         -progressDistance
       if previousEndGap<0.0
