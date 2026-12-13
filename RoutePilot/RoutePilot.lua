@@ -20,6 +20,11 @@ local okLogger, Logger = pcall(require, "logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
+local okGeometry, Geometry = pcall(require, "route_geometry")
+if not okGeometry or type(Geometry) ~= "table" or
+    type(Geometry.build) ~= "function" or type(Geometry.project) ~= "function" then
+  Geometry = nil
+end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
 local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
@@ -89,6 +94,8 @@ local state = {
   boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
   recordDistance=0.0, lineWidthKeys={},
   boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
+  loopClosureOriginalBounds=nil,
+  routeSeam=nil, routeMetricSeam=nil,
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
@@ -96,7 +103,7 @@ local state = {
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
   logsEnabled=uiPreferences.logsEnabled==true, driftPathAttempted=false,
   activeTrackTag=nil, endTeleportCooldown={},
-  arrowFocusSegment=1, arrowRouteMetrics=nil, arrowProgress=nil,
+  arrowFocusSegment=1, previewFocusSegment=nil, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
   armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
@@ -278,6 +285,18 @@ local function saveBounds()
   end
   appendSeamRows("L",state.boundarySeamOffsets)
   appendSeamRows("R",state.boundarySeamRightOffsets)
+  local seam=state.routeSeam
+  if seam and seam.index and seam.controls then
+    local c=seam.controls
+    local p0,p1,p2,p3=c.p0,c.p1,c.p2,c.p3
+    if p0 and p1 and p2 and p3 then
+      parts[#parts+1]=string.format(
+        "@S %d %.7f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
+        seam.index,seam.t or 0,
+        p0.x,p0.y,p0.z,p1.x,p1.y,p1.z,p2.x,p2.y,p2.z,p3.x,p3.y,p3.z,
+        seam.tx or 0,seam.tz or 1,seam.ty or 0)
+    end
+  end
   if io and io.open then
     local ok,f=pcall(io.open,getBoundsFilePath(),"w")
     if ok and f then
@@ -297,21 +316,53 @@ local function loadBounds()
       end)
       if success and type(raw)=="string" and raw~="" then
         local L,R,seamL,seamR={},{},{},{}
+        local routeSeam=nil
         for line in string.gmatch(raw,"[^\r\n]+") do
-          local side,index,x,z=string.match(line,"^%s*@([LR])%s+(%d+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-          if side then
-            local target=side=="L" and seamL or seamR
-            target[tonumber(index)]={x=tonumber(x) or 0.0,z=tonumber(z) or 0.0}
+          local fields={}
+          for token in string.gmatch(line,"%S+") do fields[#fields+1]=token end
+          if fields[1]=="@S" and (#fields==17 or #fields>=18) then
+            local v={}
+            local valid=true
+            for i=2,#fields do
+              local value=tonumber(fields[i])
+              if not value or value~=value or value==math.huge or value==-math.huge then
+                valid=false
+              end
+              v[#v+1]=value
+            end
+            if valid and (#v==16 or #v==17) then
+              routeSeam={
+                index=v[1],t=v[2],
+                controls={
+                  p0={x=v[3],y=v[4],z=v[5]},
+                  p1={x=v[6],y=v[7],z=v[8]},
+                  p2={x=v[9],y=v[10],z=v[11]},
+                  p3={x=v[12],y=v[13],z=v[14]},
+                },
+                tx=v[15],tz=v[16],ty=v[17] or 0
+              }
+            end
           else
-            local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
-            if ls and rs then
-              L[#L+1]=tonumber(ls) or -1.5
-              R[#R+1]=tonumber(rs) or 1.5
+            local side,index,x,z=string.match(line,"^%s*@([LR])%s+(%d+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+            if side then
+              local target=side=="L" and seamL or seamR
+              target[tonumber(index)]={x=tonumber(x) or 0.0,z=tonumber(z) or 0.0}
+            else
+              local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+              if ls and rs then
+                L[#L+1]=tonumber(ls) or -1.5
+                R[#R+1]=tonumber(rs) or 1.5
+              end
             end
           end
         end
         if #L==n then
           state.boundsL,state.boundsR=L,R
+          state.routeSeam=routeSeam and routeSeam.index>=2 and
+            routeSeam.index<=n and routeSeam or nil
+          state.routeGeometry=nil
+          state.routeMetricCount=nil
+          state.routeMetricSeam=state.routeSeam
           state.boundarySeamOffsets,state.boundarySeamRightOffsets=seamL,seamR
           invalidateArrowCornerCache()
           writeLog("BOUNDS_LOADED points=%d",n)
@@ -321,6 +372,10 @@ local function loadBounds()
     end
   end
   state.boundsL,state.boundsR={},{}
+  state.routeSeam=nil
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=nil
   state.boundarySeamOffsets,state.boundarySeamRightOffsets={},{}
   invalidateArrowCornerCache()
   local half=WIDTH_PRESETS[state.widthPreset]/2
@@ -329,85 +384,35 @@ local function loadBounds()
   return false
 end
 -- Shared forward-facing closure connector: every mode, map and renderer use these nodes.
+-- Loop closure is part of the same periodic route spline. No synthetic
+-- connector or boundary correction is added at the seam.
 local function closeLoopGap()
   if not state.loopRoute or #state.nodes<3 or state.loopClosureOriginalCount then return false end
-  local nodes=state.nodes
-  local count=#nodes
-  local first,last=nodes[1],nodes[count]
-  local prev,nextNode=nodes[count-1],nodes[2]
-  local dx,dz=first.x-last.x,first.z-last.z
-  local gap=math.sqrt(dx*dx+dz*dz)
-  state.loopClosureOriginalCount=count
-  if gap<0.08 then
-    nodes[count]=vec3(first.x,first.y,first.z)
-    state.routeGeometry=nil
-    state.routeMetricCount=nil
-    state.endRouteMetrics=nil
-    state.arrowRouteMetrics=nil; state.arrowProgress=nil
-    return true
-  end
-  local cx,cz=dx/gap,dz/gap
-  local function direction(ax,az)
-    local length=math.sqrt(ax*ax+az*az)
-    if length<1e-5 then return cx,cz end
-    ax,az=ax/length,az/length
-    if ax*cx+az*cz<0.15 then return cx,cz end
-    local bx,bz=ax*0.72+cx*0.28,az*0.72+cz*0.28
-    local bl=math.sqrt(bx*bx+bz*bz)
-    if bl<1e-5 then return cx,cz end
-    return bx/bl,bz/bl
-  end
-  local tx0,tz0=direction(last.x-prev.x,last.z-prev.z)
-  local tx1,tz1=direction(nextNode.x-first.x,nextNode.z-first.z)
-  local handle=math.min(18.0,math.max(1.0,gap*0.45))
-  local m0x,m0z=tx0*handle,tz0*handle
-  local m1x,m1z=tx1*handle,tz1*handle
-  local steps=math.min(128,math.max(2,math.ceil(gap/1.75)))
-  local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
-  local left1,right1=safeNumber(state.boundsL[1],-3.5),safeNumber(state.boundsR[1],3.5)
-  for step=1,steps-1 do
-    local t=step/steps
-    local t2,t3=t*t,t*t*t
-    local h00=2*t3-3*t2+1
-    local h10=t3-2*t2+t
-    local h01=-2*t3+3*t2
-    local h11=t3-t2
-    local x=h00*last.x+h10*m0x+h01*first.x+h11*m1x
-    local z=h00*last.z+h10*m0z+h01*first.z+h11*m1z
-    local y=last.y+(first.y-last.y)*t
-    if flatDist(nodes[#nodes],{x=x,z=z})>0.08 then
-      nodes[#nodes+1]=vec3(x,y,z)
-      state.boundsL[#nodes]=lerp(left0,left1,t)
-      state.boundsR[#nodes]=lerp(right0,right1,t)
-    end
-  end
-  writeLog("LOOP_CONNECTOR_BUILT source_points=%d added=%d gap=%.2f steps=%d",
-    count,#nodes-count,gap,steps)
+  state.loopClosureOriginalCount=#state.nodes
+  state.loopClosureOriginalBounds=nil
   state.routeGeometry=nil
   state.routeMetricCount=nil
+  state.routeMetricSeam=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  state.arrowRouteMetrics=nil
+  state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
 local function restoreLoopSource()
-  local originalCount=state.loopClosureOriginalCount
-  if not originalCount then return false end
-  for i=#state.nodes,originalCount+1,-1 do
-    state.nodes[i]=nil
-    state.boundsL[i]=nil
-    state.boundsR[i]=nil
-  end
+  if not state.loopClosureOriginalCount then return false end
   state.loopClosureOriginalCount=nil
+  state.loopClosureOriginalBounds=nil
   state.routeGeometry=nil
   state.routeMetricCount=nil
+  state.routeMetricSeam=nil
   state.endRouteMetrics=nil
-  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  state.arrowRouteMetrics=nil
+  state.arrowProgress=nil
   state.driftPathAttempted=false
   return true
 end
-local finishBoundsRecording
-local finalizeBoundarySeam
+
 local function saveLine()
   if state.recBounds then finishBoundsRecording() end
   if #state.nodes<2 then state.status="Недостаточно точек" return end
@@ -418,7 +423,6 @@ local function saveLine()
     state.loaded=#state.nodes>=3
     saveLoopPreference()
   end
-  if finalizeBoundarySeam then finalizeBoundarySeam(true) end
   if state.loopRoute then closeLoopGap() else restoreLoopSource() end
   local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
   local wroteFile=false
@@ -454,7 +458,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.loaded=true; state.arrowFocusSegment=1; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalBounds=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -630,6 +634,57 @@ local function boundsAt(index)
   if state.loopRoute then i=((i-1)%n)+1
   elseif i<1 or i>n then i=clamp(i,1,n) end
   return safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5)
+end
+local trackSurfacePoint
+local function getRouteGeometry()
+  if not Geometry or #state.nodes<2 then return nil end
+  if state.routeGeometry and state.routeMetricCount==#state.nodes and
+      state.routeMetricLoop==state.loopRoute and
+      state.routeMetricSeam==state.routeSeam then
+    return state.routeGeometry
+  end
+  state.routeGeometry=Geometry.build(state.nodes,state.loopRoute,8,state.routeSeam)
+  state.routeLength=state.routeGeometry and state.routeGeometry.total or 0
+  state.routeMetricCount=#state.nodes
+  state.routeMetricLoop=state.loopRoute
+  state.routeMetricSeam=state.routeSeam
+  return state.routeGeometry
+end
+local function routeSampleIndices(route,maxSegments)
+  local samples=route and route.samples
+  if not samples or #samples<2 then return {} end
+  local selected={}
+  local stride=math.max(1,math.ceil((#samples-1)/math.max(1,maxSegments or 4000)))
+  for i=1,#samples,stride do selected[i]=true end
+  selected[#samples]=true
+  local function includeSegment(segment)
+    local lo,hi=1,#samples+1
+    while lo<hi do
+      local mid=math.floor((lo+hi)*0.5)
+      if mid<=#samples and samples[mid].seg<segment then lo=mid+1
+      else hi=mid end
+    end
+    local index=lo
+    while index<=#samples and samples[index].seg==segment do
+      selected[index]=true
+      index=index+1
+    end
+  end
+  local count=#state.nodes
+  local seamIndex=route.seamIndex or 0
+  if seamIndex>=2 then
+    for segment=math.max(1,seamIndex-1),math.min(count,seamIndex+4) do
+      includeSegment(segment)
+    end
+  end
+  if state.loopRoute then
+    for segment=1,math.min(4,count) do includeSegment(segment) end
+    for segment=math.max(1,count-4),count do includeSegment(segment) end
+  end
+  local indices={}
+  for index in pairs(selected) do indices[#indices+1]=index end
+  table.sort(indices)
+  return indices
 end
 local function carAheadFull(carIndex,car,lateralWidth)
   local fx,fz=normalize2(car.look.x,car.look.z)
@@ -1206,7 +1261,6 @@ local function addPoint(pos)
         local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
         local bias=safeNumber(state.resumeBoundaryBias,0.0)
         state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
-        if finalizeBoundarySeam then finalizeBoundarySeam(true) end
       end
       state.loopRoute=true
       state.recLine=false
@@ -1221,11 +1275,13 @@ local function addPoint(pos)
     state.recordDistance=state.recordDistance+distance
   end
   state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=state.routeSeam
   state.arrowRouteMetrics=nil; state.arrowProgress=nil
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
-  if finalizeBoundarySeam then finalizeBoundarySeam(false) end
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
@@ -1322,11 +1378,10 @@ function script.update(dt)
       invalidateDriftPath()
       state.activeTrackTag=currentTrackTag
       loadLoopPreference(currentTrackTag)
-      state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil
+      state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil
       state.endRouteMetrics=nil; state.endRouteMetricCount=nil
       state.loaded=false
       loadLine()
-      loadBounds()
       writeLog("TRACK_CHANGED tag=%s loop=%s",currentTrackTag,tostring(state.loopRoute))
     end
     if state.recLine and player then addPoint(player.position) end
@@ -1493,7 +1548,7 @@ end
 
 -- Cache physical asphalt heights by route point and side. Raycasts run only
 -- when a point is new or its position changes, never on every render frame.
-local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
+trackSurfacePoint=function(cacheSide,index,x,referenceY,z)
   local key=cacheSide..":"..tostring(index)
   local cached=state.surfacePointCache[key]
   if cached and math.abs(cached.x-x)<0.02 and math.abs(cached.z-z)<0.02
@@ -1533,6 +1588,14 @@ local function getBoundaryPoint(index,side)
   local previous=state.nodes[boundaryNodeIndex(i-1,count)]
   local current=state.nodes[i]
   local following=state.nodes[boundaryNodeIndex(i+1,count)]
+  -- If the loop closes by duplicating its first point, both copies must use
+  -- the same centered seam tangent or the two boundary endpoints split apart.
+  if state.loopRoute and state.loopClosureOriginalCount==count
+      and flatDist(state.nodes[1],state.nodes[count])<0.08
+      and (i==1 or i==count) then
+    previous=state.nodes[count-1]
+    following=state.nodes[2]
+  end
   local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
   if flatDist(previous,following)<0.001 then
     tx,tz=normalize2(following.x-current.x,following.z-current.z)
@@ -1540,129 +1603,87 @@ local function getBoundaryPoint(index,side)
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
   local x,z=current.x-tz*offset,current.z+tx*offset
-  local corrections=side=="left" and state.boundarySeamOffsets or state.boundarySeamRightOffsets
-  local correction=corrections and corrections[i]
-  if correction then x=x+correction.x; z=z+correction.z end
   return trackSurfacePoint(side,i,x,current.y+0.05,z)
 end
 
-local function catmullRomPoint(p0,p1,p2,p3,t)
-  local t2,t3=t*t,t*t*t
-  local function axis(a,b,c,d)
-    return 0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t2+(-a+3*b-3*c+d)*t3)
-  end
-  return vec3(
-    axis(p0.x,p1.x,p2.x,p3.x),
-    axis(p0.y,p1.y,p2.y,p3.y),
-    axis(p0.z,p1.z,p2.z,p3.z))
-end
 
-local function catmullRomTangent(p0,p1,p2,p3,t)
-  local epsilon=0.001
-  local before=catmullRomPoint(p0,p1,p2,p3,math.max(0.0,t-epsilon))
-  local after=catmullRomPoint(p0,p1,p2,p3,math.min(1.0,t+epsilon))
-  local dx,dz=after.x-before.x,after.z-before.z
-  local tx,tz=normalize2(dx,dz)
-  if dx*dx+dz*dz<0.00000001 then
-    tx,tz=normalize2(p2.x-p1.x,p2.z-p1.z)
-  end
-  return {x=tx,z=tz}
-end
 
--- Reconstruct the two resumed boundary edges with the same cubic Hermite
--- connector used by closeLoopGap(). The old edge position/tangent is retained
--- at the seam; the new natural edge position/tangent is retained at the end.
-finalizeBoundarySeam=function(force)
-  local pending=state.boundarySeamPending
-  if not pending or not state.nodes[pending.index] then return false end
-  local first=pending.index
-  if #state.nodes<first+2 then return false end
-  local last=math.min(first+4,#state.nodes-1)
-  if last<first+1 then return false end
+local function routeBoundarySamples(route,indices,projectSurface)
+  local samples=route and route.samples
+  local count=#state.nodes
+  if not samples or count<2 then return {} end
 
-  local function buildSide(side,oldPoint,oldTangent,offsets)
-    -- Rebuild from uncorrected geometry on every added sample until the
-    -- four-node Hermite transition is complete.
-    for i=first,first+4 do offsets[i]=nil end
-    local base={}
-    for i=first,last+1 do base[i]=getBoundaryPoint(i,side) end
+  -- Boundary positions and directions come from the exact AI spline samples.
+  -- Closed routes do not inherit resume-seam corrections: those corrections
+  -- belong to an open recording transition, not to the loop closure.
+  local result={}
+  local segments=segmentCount()
+  for _,sampleIndex in ipairs(indices) do
+    local sample=samples[sampleIndex]
+    local seg=clamp(math.floor(sample.seg or 1),1,segments)
+    local nextIndex=seg<count and seg+1 or (state.loopRoute and 1 or count)
+    local t=clamp(sample.t or 0,0,1)
+    local left0,right0=boundsAt(seg)
+    local left1,right1=boundsAt(nextIndex)
+    local leftOffset=lerp(left0,left1,t)
+    local rightOffset=lerp(right0,right1,t)
 
-    local total=0.0
-    local distances={[first]=0.0}
-    for i=first+1,last do
-      total=total+flatDist(state.nodes[i-1],state.nodes[i])
-      distances[i]=total
+    -- Derive the edge normal from neighboring positions on the sampled
+    -- centerline. The analytic derivative can collapse at a seam and its
+    -- fallback direction is unrelated to the local path.
+    local previousSampleIndex=sampleIndex-1
+    local nextSampleIndex=sampleIndex+1
+    if state.loopRoute then
+      if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
+      if nextSampleIndex>#samples then nextSampleIndex=2 end
+    else
+      previousSampleIndex=clamp(previousSampleIndex,1,#samples)
+      nextSampleIndex=clamp(nextSampleIndex,1,#samples)
     end
-    if total<0.5 then return false end
-
-    local endDX,endDZ=base[last+1].x-base[last-1].x,
-      base[last+1].z-base[last-1].z
-    local endTangentX,endTangentZ=normalize2(endDX,endDZ)
-    if endDX*endDX+endDZ*endDZ<0.00000001 then
-      endTangentX,endTangentZ=normalize2(
-        base[last].x-base[last-1].x,base[last].z-base[last-1].z)
-    end
-    local handle=math.min(18.0,math.max(1.0,total*0.45))
-    local m0x,m0z=oldTangent.x*handle,oldTangent.z*handle
-    local m1x,m1z=endTangentX*handle,endTangentZ*handle
-
-    for i=first,last do
-      local t=distances[i]/total
-      local t2,t3=t*t,t*t*t
-      local h00=2*t3-3*t2+1
-      local h10=t3-2*t2+t
-      local h01=-2*t3+3*t2
-      local h11=t3-t2
-      local targetX=h00*oldPoint.x+h10*m0x+h01*base[last].x+h11*m1x
-      local targetZ=h00*oldPoint.z+h10*m0z+h01*base[last].z+h11*m1z
-      local dx,dz=targetX-base[i].x,targetZ-base[i].z
-      if math.abs(dx)>0.00001 or math.abs(dz)>0.00001 then
-        offsets[i]={x=dx,z=dz}
+    local beforeSample=samples[previousSampleIndex]
+    local afterSample=samples[nextSampleIndex]
+    local tangentX=afterSample.x-beforeSample.x
+    local tangentZ=afterSample.z-beforeSample.z
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      local incomingX,incomingZ=sample.x-beforeSample.x,sample.z-beforeSample.z
+      local outgoingX,outgoingZ=afterSample.x-sample.x,afterSample.z-sample.z
+      if incomingX*incomingX+incomingZ*incomingZ
+          >=outgoingX*outgoingX+outgoingZ*outgoingZ then
+        tangentX,tangentZ=incomingX,incomingZ
+      else
+        tangentX,tangentZ=outgoingX,outgoingZ
       end
     end
-    offsets[last]=nil
-    return true
-  end
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      local nodeA=state.nodes[seg]
+      local nodeB=state.nodes[nextIndex]
+      tangentX,tangentZ=nodeB.x-nodeA.x,nodeB.z-nodeA.z
+    end
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      tangentX,tangentZ=sample.tx or 0,sample.tz or 1
+    end
+    local tx,tz=normalize2(tangentX,tangentZ)
+    local leftX=sample.x-tz*leftOffset
+    local leftZ=sample.z+tx*leftOffset
+    local rightX=sample.x-tz*rightOffset
+    local rightZ=sample.z+tx*rightOffset
 
-  local leftOK=buildSide("left",pending.left,pending.leftTangent,state.boundarySeamOffsets)
-  local rightOK=buildSide("right",pending.right,pending.rightTangent,state.boundarySeamRightOffsets)
-  if not leftOK or not rightOK then return false end
-  if force or last>=first+4 then state.boundarySeamPending=nil end
-  return true
+    local edgeY=sample.y+0.05
+    if projectSurface then
+      -- Reuse the exact centerline surface projection and cache entry; do not
+      -- raycast each edge independently or add extra render-time workload.
+      edgeY=trackSurfacePoint(
+        "center",sampleIndex,sample.x,sample.y+0.05,sample.z).y
+    end
+    result[sampleIndex]={
+      left=vec3(leftX,edgeY,leftZ),
+      right=vec3(rightX,edgeY,rightZ)
+    }
+  end
+  return result
 end
 
 
-local function boundaryTurnAngle(a,b,c)
-  local ax,az=normalize2(b.x-a.x,b.z-a.z)
-  local bx,bz=normalize2(c.x-b.x,c.z-b.z)
-  return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
-end
-
-local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
-  local p0=getBoundaryPoint(index-1,side)
-  local p1=getBoundaryPoint(index,side)
-  local p2=getBoundaryPoint(nextIndex,side)
-  local p3=getBoundaryPoint(nextIndex+1,side)
-  local angle=math.max(boundaryTurnAngle(p0,p1,p2),
-    boundaryTurnAngle(p1,p2,p3))
-  -- A straight section needs only one quad; subdivisions increase only where
-  -- the local heading changes, keeping tight corners smoothly rounded.
-  local steps=1
-  if cameraDistance<100.0 then
-    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
-  end
-  local previous=p1
-  for step=1,steps do
-    local t=step/steps
-    local point=catmullRomPoint(p0,p1,p2,p3,t)
-    -- Endpoint heights already come from the cached terrain projection.
-    -- Interpolate between them instead of raycasting every curve subdivision.
-    point.y=lerp(p1.y,p2.y,t)
-    if step==steps then point=p2 end
-    drawThickBoundaryLine(previous,point,color,width)
-    previous=point
-  end
-end
 
 -- Turn groups retain the original RoutePilot corner classifier and marker geometry.
 -- Progress metadata below is used only to select which groups are allowed to render.
@@ -1672,7 +1693,6 @@ local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
 -- Camera-local visibility radius for boundary geometry (metres).
-local OUTER_ARROW_RENDER_RANGE=220.0
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
 -- while pointing in the opposite direction. Nearby route groups are never
@@ -2067,6 +2087,9 @@ end
 render.on('main.track.transparent', function()
   local n=#state.nodes
   if n<2 then return end
+  local route=getRouteGeometry()
+  local samples=route and route.samples
+  if not samples or #samples<2 then return end
   local isRec=state.recLine or state.recBounds
   if not (state.showWorldLines or state.showBounds or isRec) then return end
   local ok=pcall(function()
@@ -2076,73 +2099,71 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    -- Always traverse the complete route. Recording changes the route data,
-    -- not the continuity or extent of the rendered line.
-    local count=0
-    local maxSteps=segmentCount()
-    local visibleBoundaryIndices=state.showBounds and {} or nil
-    local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
-    -- With only Большие границы enabled, collect a short route window around
-    -- the camera instead of scanning and measuring every point of the track.
-    local seg=1
-    if visibleBoundaryIndices and not isRec then
-      seg=select(1,findNearestSeg(player.position,1))
-      local seen={}
-      local function addBoundaryIndex(index)
-        if index and index>=1 and index<=n and not seen[index] then
-          seen[index]=true
-          visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
-        end
-      end
-      local forward=seg
-      local forwardDistance=0.0
-      local visited=0
-      while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
-        local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
-        if not nextIndex then break end
-        addBoundaryIndex(forward)
-        forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
-        forward=nextIndex
-        visited=visited+1
-      end
-      local backward=seg>1 and seg-1 or (state.loopRoute and n or nil)
-      local backwardDistance=0.0
-      visited=0
-      while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
-        local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
-        if not nextIndex then break end
-        addBoundaryIndex(backward)
-        backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
-        backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
-        visited=visited+1
+    -- Render the same sampled spline that the AI controller projects onto.
+    -- The complete centerline is connected; only its draw density is bounded.
+    local centerSampleIndices=routeSampleIndices(route,12000)
+    -- Boundary edges share the AI spline's exact sampled segment/t values.
+    local boundarySamples=routeBoundarySamples(route,centerSampleIndices,true)
+    if isRec or state.showWorldLines then
+      for sampleIndex=1,#centerSampleIndices-1 do
+        local i=centerSampleIndices[sampleIndex]
+        local nextSample=centerSampleIndices[sampleIndex+1]
+        local a,b=samples[i],samples[nextSample]
+        local centerA=trackSurfacePoint("center",i,a.x,a.y+0.05,a.z)
+        local centerB=trackSurfacePoint("center",nextSample,b.x,b.y+0.05,b.z)
+        render.debugLine(centerA,centerB,YELLOW)
       end
     end
-    local i2=1
-    while (isRec or state.showWorldLines) and count<maxSteps do
-      local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
-      if not nextIndex then break end
-      count=count+1
-      local node=state.nodes[i2]
-      local boundaryVisible=false
-      if (visibleBoundaryIndices and isRec)
-          or (not state.showBounds and (isRec or state.showWorldLines)) then
-        boundaryVisible=flatDist(cameraPosition,node)<OUTER_ARROW_RENDER_RANGE
+    if not state.showBounds and (isRec or state.showWorldLines) then
+      for sampleIndex=1,#centerSampleIndices-1 do
+        local a=boundarySamples[centerSampleIndices[sampleIndex]]
+        local b=boundarySamples[centerSampleIndices[sampleIndex+1]]
+        if a and b then
+          render.debugLine(a.left,b.left,RED)
+          render.debugLine(a.right,b.right,RED)
+        end
       end
-      if visibleBoundaryIndices and isRec and boundaryVisible then
-        visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
+    end
+
+    -- The forward preview is visible only while the line recorder is active.
+    -- It does not depend on the static line or large-boundary visibility toggles.
+    if state.recLine then
+      local previewHint=state.previewFocusSegment or 1
+      local previewSegment,previewT
+      if state.previewFocusSegment then
+        previewSegment,previewT=findNearestSeg(
+          player.position,previewHint,false,player.look,true,48,96)
+      else
+        previewSegment,previewT=findNearestSeg(
+          player.position,previewHint,true,player.look,true)
       end
-      if isRec or state.showWorldLines then
-        render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
+      state.previewFocusSegment=previewSegment
+      local previewNext=previewSegment<n and previewSegment+1
+        or (state.loopRoute and 1 or n)
+      local previewLeft0,previewRight0=boundsAt(previewSegment)
+      local previewLeft1,previewRight1=boundsAt(previewNext)
+      local previewLeft=lerp(previewLeft0,previewLeft1,previewT or 0)
+      local previewRight=lerp(previewRight0,previewRight1,previewT or 0)
+      local bodyX,bodyZ=normalize2(player.look.x,player.look.z)
+      local function previewPoint(offset,distance)
+        local x=player.position.x-bodyZ*offset+bodyX*distance
+        local z=player.position.z+bodyX*offset+bodyZ*distance
+        local y=player.position.y+0.15
+        if physics and physics.raycastTrack then
+          local hitPoint=vec3()
+          local okRay,rayDistance=pcall(physics.raycastTrack,
+            vec3(x,player.position.y+3.0,z),vec3(0,-1,0),12.0,
+            hitPoint,nil,false,false)
+          if okRay and type(rayDistance)=="number" and rayDistance>=0 then
+            y=hitPoint.y+0.15
+          end
+        end
+        return vec3(x,y,z)
       end
-      if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
-        local leftA=getBoundaryPoint(i2,"left")
-        local leftB=getBoundaryPoint(nextIndex,"left")
-        local rightA=getBoundaryPoint(i2,"right")
-        local rightB=getBoundaryPoint(nextIndex,"right")
-        render.debugLine(leftA,leftB,RED)
-        render.debugLine(rightA,rightB,RED)
-      end
-      i2=nextIndex
+      render.debugLine(previewPoint(previewLeft,1.5),
+        previewPoint(previewLeft,20.0),RED)
+      render.debugLine(previewPoint(previewRight,1.5),
+        previewPoint(previewRight,20.0),RED)
     end
     if state.showBounds then
       local arrowHeading=player.look
@@ -2179,18 +2200,55 @@ render.on('main.track.transparent', function()
           state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
           arrowMetrics)
       end
+      local visibleBoundaryIndices={}
+      local boundarySegment,boundaryT=findNearestSeg(
+        player.position,state.arrowFocusSegment or 1)
+      local function addVisibleBoundary(index)
+        if index>=1 and index<=n then
+          visibleBoundaryIndices[index]=true
+        end
+      end
+      local function collectBoundaryDirection(startIndex,step)
+        local index=startIndex
+        local travelled=0.0
+        local visited=0
+        while travelled<OUTER_ARROW_RENDER_RANGE and visited<segmentCount() do
+          local nextIndex=index+step
+          if state.loopRoute then
+            nextIndex=((nextIndex-1)%n)+1
+          elseif nextIndex<1 or nextIndex>n then
+            break
+          end
+          if index==nextIndex then break end
+          addVisibleBoundary(index)
+          travelled=travelled+flatDist(state.nodes[index],state.nodes[nextIndex])
+          index=nextIndex
+          visited=visited+1
+        end
+      end
+      collectBoundaryDirection(boundarySegment,1)
+      collectBoundaryDirection(boundarySegment,-1)
       local function drawBoundaryPass(color)
-        for visibleIndex=1,#visibleBoundaryIndices do
-          local boundaryIndex=visibleBoundaryIndices[visibleIndex]
-          local boundaryNext=boundaryIndex<n and boundaryIndex+1
-            or (state.loopRoute and 1 or nil)
-          if boundaryNext then
-            local boundaryNode=state.nodes[boundaryIndex]
-            local cameraDistance=flatDist(cameraPosition,boundaryNode)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36,cameraDistance)
-            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
+        -- Use exactly the same ordered AI samples as the yellow centerline.
+        -- No separate edge spline is fitted across the resumed seam.
+        for sampleIndex=1,#centerSampleIndices-1 do
+          local currentIndex=centerSampleIndices[sampleIndex]
+          local nextIndex=centerSampleIndices[sampleIndex+1]
+          local currentSample=samples[currentIndex]
+          local nextSample=samples[nextIndex]
+          local currentSegment=clamp(math.floor(currentSample.seg or 1),1,n)
+          local nextSegment=clamp(math.floor(nextSample.seg or currentSegment),1,n)
+          if visibleBoundaryIndices[currentSegment]
+              or visibleBoundaryIndices[nextSegment] then
+            local a=boundarySamples[currentIndex]
+            local b=boundarySamples[nextIndex]
+            if a and b then
+              drawThickBoundaryLine(a.left,b.left,color,0.36)
+              drawThickBoundaryLine(a.right,b.right,color,0.36)
+            end
           end
         end
+
         -- The arrows are built on the outer edge and remain visible as a
         -- complete group; camera position must not hide them mid-corner.
         for groupIndex=1,#outerCornerGroups do
@@ -2218,35 +2276,36 @@ render.on('main.track.transparent', function()
   end
 end)
 
--- MAP: window-local coords (comfy_map pattern). Bigger scale, thick lines,
--- bounds with a minimum offset so they never merge with the AI line.
-local function computeMapBounds()
+-- MAP: centerline and boundaries share the AI route spline; scale formula is unchanged.
+local function computeMapBounds(route,indices,boundarySamples)
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
-  for i=1,#state.nodes do
-    local nd=state.nodes[i]
-    local l,r=boundsAt(i)
-    local b=segEnd(i)
-    if not b then
-      local prev=state.nodes[i-1]
-      b={x=nd.x+(nd.x-prev.x),z=nd.z+(nd.z-prev.z)}
-    end
-    local lx,lz=normalize2(b.x-nd.x,b.z-nd.z)
-    local pts={
-      {x=nd.x-lz*l,z=nd.z+lx*l},
-      {x=nd.x-lz*r,z=nd.z+lx*r},
-    }
-    for _,q in ipairs(pts) do
-      if q.x<minX then minX=q.x end
-      if q.x>maxX then maxX=q.x end
-      if q.z<minZ then minZ=q.z end
-      if q.z>maxZ then maxZ=q.z end
+  local samples=route and route.samples
+  if not samples then return nil end
+  local function include(x,z)
+    if x<minX then minX=x end
+    if x>maxX then maxX=x end
+    if z<minZ then minZ=z end
+    if z>maxZ then maxZ=z end
+  end
+  for _,index in ipairs(indices) do
+    local sample=samples[index]
+    local edges=boundarySamples and boundarySamples[index]
+    include(sample.x,sample.z)
+    if edges then
+      include(edges.left.x,edges.left.z)
+      include(edges.right.x,edges.right.z)
     end
   end
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
 end
 local function drawMapInRect(q0,q1)
-  local b=computeMapBounds()
+  local route=getRouteGeometry()
+  local samples=route and route.samples
+  if not samples or #samples<2 then return end
+  local indices=routeSampleIndices(route,4000)
+  local boundarySamples=routeBoundarySamples(route,indices)
+  local b=computeMapBounds(route,indices,boundarySamples)
   if not b then return end
   ui.drawRectFilled(q0,q1,rgbm(0.08,0.08,0.10,1),4)
   ui.drawRect(q0,q1,rgbm(0.3,0.3,0.35,1),4)
@@ -2261,55 +2320,33 @@ local function drawMapInRect(q0,q1)
     return not (x1<q0.x and x2<q0.x) and not (x1>q1.x and x2>q1.x)
       and not (y1<q0.y and y2<q0.y) and not (y1>q1.y and y2>q1.y)
   end
-  local n=#state.nodes
-  local minOff=CFG.MAP_MIN_OFFSET
-  -- Build one shared boundary vertex per route node. Adjacent segments,
-  -- including the loop seam, reuse the exact same screen-space endpoint.
-  for pass=1,2 do
-    local points={}
-    for i=1,n do
-      local previousIndex=i>1 and i-1 or (state.loopRoute and n or i)
-      local nextIndex=i<n and i+1 or (state.loopRoute and 1 or i)
-      local previous=state.nodes[previousIndex]
-      local node=state.nodes[i]
-      local following=state.nodes[nextIndex]
-      local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
-      if flatDist(previous,following)<0.001 then
-        tx,tz=normalize2(following.x-node.x,following.z-node.z)
+  -- Draw both edges between the exact same AI spline samples as yellow.
+  for sampleIndex=1,#indices-1 do
+    local a=boundarySamples[indices[sampleIndex]]
+    local b=boundarySamples[indices[sampleIndex+1]]
+    if a and b then
+      local leftA=vec2(mx+(a.left.x-cx)*scale,my+(a.left.z-cz)*scale)
+      local leftB=vec2(mx+(b.left.x-cx)*scale,my+(b.left.z-cz)*scale)
+      local rightA=vec2(mx+(a.right.x-cx)*scale,my+(a.right.z-cz)*scale)
+      local rightB=vec2(mx+(b.right.x-cx)*scale,my+(b.right.z-cz)*scale)
+      if segVisible(leftA.x,leftA.y,leftB.x,leftB.y) then
+        ui.drawLine(leftA,leftB,rgbm(0.55,0.05,0.05,1),3)
       end
-      local left,right=boundsAt(i)
-      local offset=(pass==1) and left or right
-      if math.abs(offset)*scale<minOff then
-        offset=(offset>=0 and 1 or -1)*(minOff/math.max(scale,0.0001))
+      if segVisible(rightA.x,rightA.y,rightB.x,rightB.y) then
+        ui.drawLine(rightA,rightB,rgbm(0.55,0.05,0.05,1),3)
       end
-      local worldX=node.x-tz*offset
-      local worldZ=node.z+tx*offset
-      local corrections=pass==1 and state.boundarySeamOffsets or state.boundarySeamRightOffsets
-      local correction=corrections and corrections[i]
-      if correction then worldX=worldX+correction.x; worldZ=worldZ+correction.z end
-      points[i]=vec2(mx+(worldX-cx)*scale,my+(worldZ-cz)*scale)
-    end
-    for i=2,n do
-      local a,b=points[i-1],points[i]
-      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
-    end
-    if state.loopRoute and n>=3 then
-      local a,b=points[n],points[1]
-      ui.drawLine(a,b,rgbm(0.55,0.05,0.05,1),3)
     end
   end
-  -- AI line: yellow, thick
+  -- The yellow AI line uses the exact sampled spline that Driver.project() follows.
   do
-    local prev=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-    for i=2,n do
-      local sx=mx+(state.nodes[i].x-cx)*scale
-      local sy=my+(state.nodes[i].z-cz)*scale
-      ui.drawLine(prev,vec2(sx,sy),rgbm(1.0,0.85,0.0,0.95),3)
-      prev=vec2(sx,sy)
-    end
-    if state.loopRoute then
-      local first=vec2(mx+(state.nodes[1].x-cx)*scale,my+(state.nodes[1].z-cz)*scale)
-      ui.drawLine(prev,first,rgbm(1.0,0.85,0.0,0.95),3)
+    local previous=nil
+    for _,sampleIndex in ipairs(indices) do
+      local sample=samples[sampleIndex]
+      local point=vec2(mx+(sample.x-cx)*scale,my+(sample.z-cz)*scale)
+      if previous and segVisible(previous.x,previous.y,point.x,point.y) then
+        ui.drawLine(previous,point,rgbm(1.0,0.85,0.0,0.95),3)
+      end
+      previous=point
     end
   end
   -- Drift path preview: decimated for a bounded UI cost, never drawn in
@@ -2709,80 +2746,72 @@ function windowMain(dt)
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
               restoreLoopSource()
-              local seg,t,resumeDistance=findResumeSegment(
-                recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
-              if resumeDistance>2.5 then
+              local source=state.nodes
+              local sourceL,sourceR=state.boundsL,state.boundsR
+              local sourceGeometry=Geometry and
+                Geometry.build(source,state.loopRoute,8,state.routeSeam) or nil
+              local projection=sourceGeometry and Geometry.project(
+                sourceGeometry,recordingCar.position,nil,recordingCar.look,0,0,false) or nil
+              local seamSample=projection and Geometry.sample(sourceGeometry,projection.s) or nil
+              local seg=projection and projection.seg or 1
+              local t=projection and projection.t or 0
+              local resumeDistance=projection and projection.distance or math.huge
+              if not seamSample or resumeDistance>2.5 then
                 state.recLine=false
                 state.status=string.format(
                   "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
                 return
               end
-              local source=state.nodes
-              local sourceL,sourceR=state.boundsL,state.boundsR
-              -- Capture the original Catmull–Rom boundary position and tangent
-              -- before trimming changes the tangent at the resumed endpoint.
-              local oldLeft0,oldLeft1=getBoundaryPoint(seg-1,"left"),getBoundaryPoint(seg,"left")
-              local oldLeft2,oldLeft3=getBoundaryPoint(seg+1,"left"),getBoundaryPoint(seg+2,"left")
-              local oldRight0,oldRight1=getBoundaryPoint(seg-1,"right"),getBoundaryPoint(seg,"right")
-              local oldRight2,oldRight3=getBoundaryPoint(seg+1,"right"),getBoundaryPoint(seg+2,"right")
-              local seamLeft=catmullRomPoint(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
-              local seamRight=catmullRomPoint(oldRight0,oldRight1,oldRight2,oldRight3,t)
-              local seamLeftTangent=catmullRomTangent(oldLeft0,oldLeft1,oldLeft2,oldLeft3,t)
-              local seamRightTangent=catmullRomTangent(oldRight0,oldRight1,oldRight2,oldRight3,t)
+              local sourceCount=#source
+              local geometryCount=sourceGeometry.nodeCount or sourceCount
+              local nextWidthIndex=seg<geometryCount and seg+1 or 1
+              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
+                safeNumber(sourceL[nextWidthIndex],-3.5),t)
+              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
+                safeNumber(sourceR[nextWidthIndex],3.5),t)
+              local seamPosition=vec3(seamSample.x,seamSample.y,seamSample.z)
               local trimmed,trimmedL,trimmedR={},{},{}
               for i=1,seg do
                 trimmed[#trimmed+1]=source[i]
                 trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
-              local a,b=source[seg],source[seg+1] or source[1]
-              local projected=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
-              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
-                safeNumber(sourceL[seg+1] or sourceL[1],-3.5),t)
-              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
-                safeNumber(sourceR[seg+1] or sourceR[1],3.5),t)
-              if flatDist(trimmed[#trimmed],projected)>0.05 then
-                trimmed[#trimmed+1]=projected
-                trimmedL[#trimmed+1]=projectedL
-                trimmedR[#trimmed+1]=projectedR
+              if flatDist(trimmed[#trimmed],seamPosition)>0.001 then
+                trimmed[#trimmed+1]=seamPosition
+                trimmedL[#trimmedL+1]=projectedL
+                trimmedR[#trimmedR+1]=projectedR
               else
-                trimmed[#trimmed]=projected
-                trimmedL[#trimmed]=projectedL
-                trimmedR[#trimmed]=projectedR
+                trimmed[#trimmed]=seamPosition
+                trimmedL[#trimmedL]=projectedL
+                trimmedR[#trimmedR]=projectedR
               end
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
-              state.boundarySeamOffsets=state.boundarySeamOffsets or {}
-              state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
-              local seamIndex=#trimmed
-              for index in pairs(state.boundarySeamOffsets) do
-                if index>=seamIndex then state.boundarySeamOffsets[index]=nil end
-              end
-              for index in pairs(state.boundarySeamRightOffsets) do
-                if index>=seamIndex then state.boundarySeamRightOffsets[index]=nil end
-              end
-              state.boundarySeamPending={
-                index=seamIndex,left=seamLeft,right=seamRight,
-                leftTangent=seamLeftTangent,rightTangent=seamRightTangent,
-              }
+              state.routeSeam=nil
+              -- Discard all saved edge overlays. The recorded prefix and
+              -- subsequent points are rendered and driven as one spline.
+              state.boundarySeamOffsets={}
+              state.boundarySeamRightOffsets={}
+              state.boundarySeamPending=nil
               state.recordDistance=0.0
               for i=2,#trimmed do
                 state.recordDistance=state.recordDistance+
                   flatDist(trimmed[i-1],trimmed[i])
               end
-              -- Continue from the exact route projection, not from an extra
-              -- off-centre car-position node. Preserve both edge offsets at
-              -- the seam and use their actual width as the first recording key.
               state.recordingStartNode=#trimmed
               state.resumeBoundaryBias=(projectedL+projectedR)*0.5
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.loopClosureOriginalBounds=nil
+              state.previewFocusSegment=nil
+              state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
               if recordingCar then addPoint(recordingCar.position) end
             end
             state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             state.playerTelemetry=nil; state.routeGeometry=nil
+            state.routeMetricCount=nil; state.routeMetricSeam=state.routeSeam
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
             state.arrowRouteMetrics=nil; state.arrowProgress=nil
             state.loaded=false; state.recBounds=false; state.boundsEdit=nil
@@ -2872,7 +2901,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopClosureOriginalBounds=nil; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
@@ -2973,6 +3002,5 @@ end
 state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
-loadBounds()
 writeLog("ROUTEPILOT 0.9.20 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
