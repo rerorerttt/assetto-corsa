@@ -2758,8 +2758,6 @@ function windowMain(dt)
             state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
             if oldCount>=2 and recordingCar then
               local seamIndex=#state.nodes
-              local baseLeft=getBoundaryPoint(seamIndex,"left")
-              local baseRight=getBoundaryPoint(seamIndex,"right")
               state.boundarySeamOffsets=state.boundarySeamOffsets or {}
               state.boundarySeamRightOffsets=state.boundarySeamRightOffsets or {}
               -- The old route suffix was discarded; remove its cached seam
@@ -2776,8 +2774,6 @@ function windowMain(dt)
               }
             else
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
-            else
-              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}
             end
             state.playerTelemetry=nil; state.routeGeometry=nil
             state.endRouteMetrics=nil; state.endRouteMetricCount=nil
