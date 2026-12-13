@@ -1977,7 +1977,12 @@ local function drawVerticalChevron(marker,color,cameraPosition)
     local cameraSide=nx*(cameraPosition.x-cx)+ny*(cameraPosition.y-cy)
       +nz*(cameraPosition.z-cz)
     if insideSide*cameraSide>0.0 then
-      render.quad(p1,p2,p3,p4,color,nil,true)
+      -- Keep the face winding pointed toward the road interior as well.
+      if insideSide>0.0 then
+        render.quad(p1,p2,p3,p4,color,nil,true)
+      else
+        render.quad(p1,p4,p3,p2,color,nil,true)
+      end
     end
   end
 end
