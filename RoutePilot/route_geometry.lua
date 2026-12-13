@@ -58,11 +58,14 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
       local finish=nodes[transitionEnd]
       local after=nodes[math.min(count,transitionEnd+1)]
       local ex,ez=normalize(after.x-before.x,after.z-before.z)
+      local endHorizontal=math.sqrt((after.x-before.x)^2+(after.z-before.z)^2)
+      local endSlope=(after.y-before.y)/math.max(1e-5,endHorizontal)
+      local startSlope=tonumber(seam.ty) or 0.0
       local handle=math.min(18.0,math.max(1.0,total*0.45))
       transition={
         start=nodes[seamIndex],finish=finish,
-        m0x=tx*handle,m0z=tz*handle,
-        m1x=ex*handle,m1z=ez*handle,
+        m0x=tx*handle,m0y=startSlope*handle,m0z=tz*handle,
+        m1x=ex*handle,m1y=endSlope*handle,m1z=ez*handle,
         total=total,distances=distances,endIndex=transitionEnd
       }
     end
@@ -76,7 +79,7 @@ function Geometry.build(nodes, loopRoute, subdivisions, seam)
     local h11=u3-u2
     local x=h00*q.start.x+h10*q.m0x+h01*q.finish.x+h11*q.m1x
     local z=h00*q.start.z+h10*q.m0z+h01*q.finish.z+h11*q.m1z
-    local y=q.start.y+(q.finish.y-q.start.y)*u
+    local y=h00*q.start.y+h10*q.m0y+h01*q.finish.y+h11*q.m1y
     local dh00=6*u2-6*u
     local dh10=3*u2-4*u+1
     local dh01=-dh00
