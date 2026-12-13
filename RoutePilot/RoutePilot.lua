@@ -676,6 +676,78 @@ local function findResumeSegment(pos,hintSeg,heading)
   for index=1,segs do check(index) end
   return bestSeg,bestT,bestDistance
 end
+local function fitResumeApproach(nodes,heading)
+  local count=#nodes
+  if count<5 or not heading then return false,"insufficient_nodes" end
+  local hx,hz=normalize2(heading.x or 0,heading.z or 0)
+  if math.abs(hx)+math.abs(hz)<0.1 then return false,"invalid_heading" end
+  -- Refit only the final approach of the retained route. The endpoint stays
+  -- on the projected spline; its tangent is aligned with the recording heading.
+  for _,window in ipairs({24.0,36.0,48.0}) do
+    local anchorIndex=count-1
+    local arc=0.0
+    while anchorIndex>1 and arc<window do
+      arc=arc+flatDist(nodes[anchorIndex],nodes[anchorIndex+1])
+      if arc<window then anchorIndex=anchorIndex-1 end
+    end
+    if anchorIndex>=2 and count-anchorIndex>=3 and arc>=8.0 then
+      local first,last=nodes[anchorIndex],nodes[count]
+      local chord=flatDist(first,last)
+      if chord>=arc*0.35 then
+        local sx,sz=normalize2(
+          nodes[math.min(count,anchorIndex+1)].x-nodes[anchorIndex-1].x,
+          nodes[math.min(count,anchorIndex+1)].z-nodes[anchorIndex-1].z)
+        local handle=math.min(arc,chord*1.6)
+        local m0x,m0z=sx*handle,sz*handle
+        local m1x,m1z=hx*handle,hz*handle
+        local candidate={}
+        local distance=0.0
+        local cumulative={[anchorIndex]=0.0}
+        for i=anchorIndex+1,count do
+          distance=distance+flatDist(nodes[i-1],nodes[i])
+          cumulative[i]=distance
+        end
+        local valid=true
+        local previousX,previousZ=first.x,first.z
+        local previousDX,previousDZ=nil,nil
+        local maxDeviation=0.0
+        for i=anchorIndex+1,count do
+          local u=clamp(cumulative[i]/math.max(arc,1e-6),0,1)
+          local u2,u3=u*u,u*u*u
+          local x=(2*u3-3*u2+1)*first.x+(u3-2*u2+u)*m0x+
+            (-2*u3+3*u2)*last.x+(u3-u2)*m1x
+          local z=(2*u3-3*u2+1)*first.z+(u3-2*u2+u)*m0z+
+            (-2*u3+3*u2)*last.z+(u3-u2)*m1z
+          local dx,dz=x-previousX,z-previousZ
+          local segmentLength=math.sqrt(dx*dx+dz*dz)
+          local original=nodes[i]
+          local deviation=flatDist(original,{x=x,z=z})
+          if segmentLength<0.20 or segmentLength>6.5 or deviation>8.0 then
+            valid=false
+            break
+          end
+          if previousDX then
+            local dot=previousDX*dx+previousDZ*dz
+            local lengths=math.sqrt((previousDX*previousDX+previousDZ*previousDZ)*
+              (dx*dx+dz*dz))
+            if lengths>1e-6 and dot/lengths< -0.15 then valid=false break end
+          end
+          candidate[i]=vec3(x,original.y,z)
+          previousX,previousZ=x,z
+          previousDX,previousDZ=dx,dz
+          maxDeviation=math.max(maxDeviation,deviation)
+        end
+        if valid then
+          for i=anchorIndex+1,count do nodes[i]=candidate[i] end
+          return true,string.format("window=%.1f anchor=%d arc=%.2f max_shift=%.2f",
+            window,anchorIndex,arc,maxDeviation)
+        end
+      end
+    end
+  end
+  return false,"safe_fit_not_found"
+end
+
 local function lateralOf(pos,seg)
   local a=state.nodes[seg]; local b=segEnd(seg)
   local lx,lz=normalize2(b.x-a.x,b.z-a.z)
@@ -1682,39 +1754,18 @@ local function routeBoundarySamples(route,indices,projectSurface)
     local leftOffset=lerp(left0,left1,t)
     local rightOffset=lerp(right0,right1,t)
 
-    -- Derive the edge normal from neighboring positions on the sampled
-    -- centerline. The analytic derivative can collapse at a seam and its
-    -- fallback direction is unrelated to the local path.
-    local previousSampleIndex=sampleIndex-1
-    local nextSampleIndex=sampleIndex+1
-    if state.loopRoute then
-      if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
-      if nextSampleIndex>#samples then nextSampleIndex=2 end
-    else
-      previousSampleIndex=clamp(previousSampleIndex,1,#samples)
-      nextSampleIndex=clamp(nextSampleIndex,1,#samples)
-    end
-    local beforeSample=samples[previousSampleIndex]
-    local afterSample=samples[nextSampleIndex]
-    local tangentX=afterSample.x-beforeSample.x
-    local tangentZ=afterSample.z-beforeSample.z
+    -- Use the analytic tangent of the same Catmull-Rom centerline sampled
+    -- by the AI and yellow line, so both red edges share its local direction.
+    local tangentX,tangentZ=sample.tx or 0,sample.tz or 1
     if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      local incomingX,incomingZ=sample.x-beforeSample.x,sample.z-beforeSample.z
-      local outgoingX,outgoingZ=afterSample.x-sample.x,afterSample.z-sample.z
-      if incomingX*incomingX+incomingZ*incomingZ
-          >=outgoingX*outgoingX+outgoingZ*outgoingZ then
-        tangentX,tangentZ=incomingX,incomingZ
-      else
-        tangentX,tangentZ=outgoingX,outgoingZ
-      end
+      local previousSample=samples[math.max(1,sampleIndex-1)]
+      local nextSample=samples[math.min(#samples,sampleIndex+1)]
+      tangentX,tangentZ=nextSample.x-previousSample.x,nextSample.z-previousSample.z
     end
     if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
       local nodeA=state.nodes[seg]
       local nodeB=state.nodes[nextIndex]
       tangentX,tangentZ=nodeB.x-nodeA.x,nodeB.z-nodeA.z
-    end
-    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      tangentX,tangentZ=sample.tx or 0,sample.tz or 1
     end
     local tx,tz=normalize2(tangentX,tangentZ)
     local leftX=sample.x-tz*leftOffset
@@ -2853,6 +2904,9 @@ function windowMain(dt)
                 trimmedL[#trimmedL]=projectedL
                 trimmedR[#trimmedR]=projectedR
               end
+              local fitOK,fitInfo=fitResumeApproach(trimmed,recordingCar.look)
+              writeLog("RESUME_APPROACH_FIT ok=%s info=%s",
+                tostring(fitOK),tostring(fitInfo))
               writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s spacing_min=%.2f",
                 seg,t,resumeDistance,tostring(hintS),minSeamSpacing)
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
