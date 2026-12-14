@@ -2,8 +2,13 @@
 -- The entire route bounding area is sampled; no narrow route corridor is
 -- allowed to discard roadside poles, walls or other track structures.
 local Scanner = {}
-local STEP = 1.0
-local HEIGHTS = {0.30, 0.85, 1.8, 3.6}
+local okSurface,SurfaceSampler=pcall(require,"surface_sampler")
+if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)~="function" then
+  SurfaceSampler=nil
+end
+local STEP = 0.5
+-- Only car-height surfaces are candidates; roof-level bands are excluded.
+local HEIGHTS = {0.15, 0.35, 0.60, 0.90, 1.30, 1.70}
 local DIRECTIONS = {
   {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
 }
@@ -70,20 +75,20 @@ function Scanner.new()
     previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
     scanIndex=0,total=0,scanX=0,scanZ=0,scanCells={},reason=nil,sceneMeshes=nil,
     hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0,
-    groundSamples=0,groundHits=0,sweptCells=0}
+    groundSamples=0,groundHits=0,sweptCells=0,seedY=0}
 end
 local function worldAt(s,ix,iz)
   return s.bounds.minX+(ix-1)*STEP,s.bounds.minZ+(iz-1)*STEP
 end
 
-function Scanner.start(s,bounds,minY,maxY,route,loopRoute)
+function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   if not bounds or type(bounds.minX)~="number" or type(bounds.maxX)~="number"
       or type(bounds.minZ)~="number" or type(bounds.maxZ)~="number"
       or bounds.maxX<=bounds.minX or bounds.maxZ<=bounds.minZ then
     s.phase="error"; s.reason="Некорректные границы области сканирования"; return false
   end
-  if not physics or not physics.raycastTrack then
-    s.phase="error"; s.reason="physics.raycastTrack недоступен для съёма высоты поверхности"; return false
+  if not physics or not physics.raycastTrack or not SurfaceSampler then
+    s.phase="error"; s.reason="Общий механизм съёма поверхности недоступен"; return false
   end
   -- A node reference can raycast its descendant meshes directly. This is
   -- the SDK-supported path; do not require a separate child-mesh query to
@@ -128,24 +133,42 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute)
   if #s.scanCells==0 or #s.scanCells>600000 then
     s.phase="error"; s.reason="Область слишком велика для безопасного полного сканирования"; return false
   end
-  s.scanTop=math.max(maxY or minY or 0,minY or 0)+200
+  s.seedY=(seedPosition and seedPosition.y) or minY or 0
   s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
   s.scanX,s.scanZ=worldAt(s,1,1)
   s.phase="ground"; s.progress=0; s.reason=nil
   return true
 end
+local function groundReference(s,ix,iz)
+  local values={}
+  for radius=1,6 do
+    for dz=-radius,radius do
+      for dx=-radius,radius do
+        if math.max(math.abs(dx),math.abs(dz))==radius then
+          local row=s.ground[iz+dz]
+          local y=row and row[ix+dx]
+          if y then values[#values+1]=y end
+        end
+      end
+    end
+    if #values>=5 then break end
+  end
+  if #values==0 then return s.seedY end
+  table.sort(values)
+  return values[math.floor((#values+1)*0.5)]
+end
 local function sampleGround(s,cell)
   local x,z=worldAt(s,cell.ix,cell.iz)
-  -- Keep the original broad vertical terrain/structure scan. The ray begins
-  -- above the complete route elevation range and is not tied to node.y.
-  local hit=raycast(vec3(x,s.scanTop,z),vec3(0,-1,0),1000)
+  -- Ground height propagates from the player's actual local terrain height.
+  -- No AI centerline or saved side boundaries are required.
+  local referenceY=groundReference(s,cell.ix,cell.iz)
+  local groundY=SurfaceSampler.sample(x,referenceY,z)
   s.groundSamples=s.groundSamples+1
-  if hit then
+  s.ground[cell.iz]=s.ground[cell.iz] or {}
+  if groundY then
     s.groundHits=s.groundHits+1
-    s.ground[cell.iz]=s.ground[cell.iz] or {}
-    s.ground[cell.iz][cell.ix]=hit.y
+    s.ground[cell.iz][cell.ix]=groundY
   else
-    s.ground[cell.iz]=s.ground[cell.iz] or {}
     s.ground[cell.iz][cell.ix]=nil
   end
 end
@@ -248,9 +271,8 @@ local function sampleObstacleCell(s,ix,iz)
   local x,z=worldAt(s,ix,iz)
   local baseY=localGround(s,ix,iz)
   if not baseY then return end
-  -- A broad height spread around a sample indicates a steep natural slope,
-  -- embankment or elevated terrain face rather than an isolated wall surface.
-  if localTerrainSpread(s,ix,iz)>5.0 then return end
+  -- Reject steep terrain faces, which are ground geometry rather than objects.
+  if localTerrainSpread(s,ix,iz)>2.0 then return end
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
@@ -260,7 +282,7 @@ local function sampleObstacleCell(s,ix,iz)
       if physicsFound then s.physicsRayHits=s.physicsRayHits+1 end
       for _,hit in ipairs(hits) do
         local verticalFace=hit.source=="scene" or math.abs(hit.ny)<=0.42
-        if verticalFace and hit.y>=baseY+0.15 and hit.y<=baseY+5.2 then
+        if verticalFace and hit.y>=baseY+0.10 and hit.y<=baseY+2.0 then
           addObstacleSample(s,ix,iz,hit,level,baseY)
         end
       end
