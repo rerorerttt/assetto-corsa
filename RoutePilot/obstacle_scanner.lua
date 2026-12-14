@@ -118,6 +118,23 @@ local function updateCellPreview(s,c)
   local front=neighbor(0,1)
   if front then setPreviewEdge(s,x0,z1,x1,z1,c.groundY,false) end
 end
+local function localTerrainSpread(s,ix,iz)
+  local values={}
+  for dz=-2,2 do
+    for dx=-2,2 do
+      if math.max(math.abs(dx),math.abs(dz))>=1 then
+        local row=s.ground[iz+dz]
+        local y=row and row[ix+dx]
+        if y then values[#values+1]=y end
+      end
+    end
+  end
+  if #values<6 then return 0 end
+  table.sort(values)
+  local low=values[math.max(1,math.floor(#values*0.20))]
+  local high=values[math.min(#values,math.ceil(#values*0.80))]
+  return high-low
+end
 local function addObstacleSample(s,ix,iz,hit,level,groundY)
   local k=cellKey(ix,iz)
   local c=s.cells[k]
@@ -141,6 +158,9 @@ local function sampleObstacleCell(s,ix,iz)
   local x,z=worldAt(s,ix,iz)
   local baseY=localGround(s,ix,iz)
   if not baseY then return end
+  -- A broad height spread around a sample indicates a steep natural slope,
+  -- embankment or elevated terrain face rather than an isolated wall surface.
+  if localTerrainSpread(s,ix,iz)>1.8 then return end
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
