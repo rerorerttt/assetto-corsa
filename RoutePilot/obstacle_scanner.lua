@@ -203,13 +203,18 @@ end
 -- Pass one: one low scan plane across the complete map, producing object seeds.
 local function sampleObstacleCell(s,ix,iz)
   local x,z=worldAt(s,ix,iz); local gy=localGround(s,ix,iz); if not gy then return end
-  for _,d in ipairs(DIRECTIONS) do
-    local h=obstacleRaycasts(vec3(x-d.x*0.9,gy+0.85,z-d.z*0.9),vec3(d.x,0,d.z),1.8)
-    s.rayCount=(s.rayCount or 0)+1
-    if h then
-      s.physicsRayHits=s.physicsRayHits+1
-      if h.y>=gy+0.10 and h.y<=gy+5.2 then addObstacleSample(s,ix,iz,h,gy,d)
-      else s.rejectedHeight=(s.rejectedHeight or 0)+1 end
+  -- Two low horizontal scan planes catch both ground-level barriers and
+  -- ordinary walls without sampling roofs or elevated render geometry.
+  local scanHeights={0.25,0.85}
+  for _,height in ipairs(scanHeights) do
+    for _,d in ipairs(DIRECTIONS) do
+      local h=obstacleRaycasts(vec3(x-d.x*0.9,gy+height,z-d.z*0.9),vec3(d.x,0,d.z),1.8)
+      s.rayCount=(s.rayCount or 0)+1
+      if h then
+        s.physicsRayHits=s.physicsRayHits+1
+        if h.y>=gy+0.05 and h.y<=gy+5.2 then addObstacleSample(s,ix,iz,h,gy,d)
+        else s.rejectedHeight=(s.rejectedHeight or 0)+1 end
+      end
     end
   end
 end
