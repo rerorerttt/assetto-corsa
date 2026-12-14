@@ -2696,8 +2696,8 @@ local function selectMode(modeID)
   flushLog()
   return false
 end
+local modeBannerAssetCache={}
 local function ensureModuleBannerAssets()
-  if state.modeBannerAssetsLoaded then return end
   local appRoot=""
   if ac.getFolder and ac.FolderID then
     if ac.FolderID.ScriptOrigin then
@@ -2709,52 +2709,65 @@ local function ensureModuleBannerAssets()
       if ok and type(folder)=="string" then appRoot=folder.."/lua/RoutePilot" end
     end
   end
-  local all=MODE_BANNERS
-  for i=1,#all do
-    local banner=all[i]
-    local relativePath=banner.bannerPath
-    local imageSource=nil
-    local assetExists=false
-    if relativePath and appRoot~="" and io and io.open then
-      local opened,file=pcall(io.open,appRoot.."/"..relativePath,"rb")
-      if opened and file then
-        local readOK,bytes=pcall(function()
-          local data=file:read("*all")
-          file:close()
-          return data
-        end)
-        if readOK and type(bytes)=="string" and #bytes>0 then
-          assetExists=true
-          if ui.decodeImage then
-            local decodedOK,decoded=pcall(ui.decodeImage,bytes)
-            if decodedOK and decoded then
-              imageSource=decoded
-              banner.decoded=true
+
+  -- Process each descriptor independently: newly discovered mode folders
+  -- must not be blocked by a one-time global "all assets loaded" flag.
+  for i=1,#MODE_BANNERS do
+    local banner=MODE_BANNERS[i]
+    if not banner.assetsLoaded then
+      local relativePath=banner.bannerPath
+      local cacheEntry=nil
+      if relativePath and appRoot~="" and io and io.open then
+        local opened,file=pcall(io.open,appRoot.."/"..relativePath,"rb")
+        if opened and file then
+          local readOK,bytes=pcall(function()
+            local data=file:read("*all")
+            file:close()
+            return data
+          end)
+          if readOK and type(bytes)=="string" and #bytes>0 then
+            cacheEntry=modeBannerAssetCache[bytes]
+            if not cacheEntry then
+              local imageSource=nil
+              if ui.decodeImage then
+                local decodedOK,decoded=pcall(ui.decodeImage,bytes)
+                if decodedOK and decoded then imageSource=decoded end
+              end
+              local image=imageSource or relativePath
+              local size=vec2(0,0)
+              if image and ui.imageSize then
+                local sizeOK,value=pcall(ui.imageSize,image)
+                if sizeOK and value then size=value end
+              end
+              if (not size.x or size.x<=1 or not size.y or size.y<=1) and image and ui.isImageReady then
+                pcall(ui.isImageReady,image)
+                if ui.imageSize then
+                  local sizeOK,value=pcall(ui.imageSize,image)
+                  if sizeOK and value then size=value end
+                end
+              end
+              local aspect=(size.x and size.x>1 and size.y and size.y>1)
+                and (size.x/size.y) or MODE_BANNER_ASPECT_FALLBACK
+              cacheEntry={image=image,aspect=aspect,decoded=imageSource~=nil}
+              -- Exact file bytes are the cache key, so only truly identical
+              -- banners share one decoded image resource.
+              modeBannerAssetCache[bytes]=cacheEntry
             end
+          elseif file then
+            pcall(function() file:close() end)
           end
-        elseif file then
-          pcall(function() file:close() end)
         end
       end
-    end
 
-    banner.image=imageSource or (relativePath and assetExists and relativePath or nil)
-    local size=vec2(0,0)
-    if ui.imageSize then
-      local sizeOK,value=pcall(ui.imageSize,banner.image)
-      if sizeOK and value then size=value end
-    end
-    if (not size.x or size.x<=1 or not size.y or size.y<=1) and ui.isImageReady then
-      pcall(ui.isImageReady,banner.image)
-      if ui.imageSize then
-        local sizeOK,value=pcall(ui.imageSize,banner.image)
-        if sizeOK and value then size=value end
+      if cacheEntry then
+        banner.image=cacheEntry.image
+        banner.aspect=cacheEntry.aspect
+        banner.decoded=cacheEntry.decoded
+      else
+        banner.image=nil
+        banner.aspect=MODE_BANNER_ASPECT_FALLBACK
       end
-    end
-    if size.x and size.x>1 and size.y and size.y>1 then
-      banner.aspect=size.x/size.y
-    else
-      banner.aspect=MODE_BANNER_ASPECT_FALLBACK
+      banner.assetsLoaded=true
     end
   end
   state.modeBannerAssetsLoaded=true
