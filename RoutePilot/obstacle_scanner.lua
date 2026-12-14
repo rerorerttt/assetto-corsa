@@ -104,7 +104,8 @@ local function buildCorridorCells(s,route,loopRoute)
             local ix=clamp(math.floor(fx+0.5)+1,1,s.nx)
             local iz=clamp(math.floor(fz+0.5)+1,1,s.nz)
             local key=cellKey(ix,iz)
-            local gx,gz=worldAt(s,ix,iz)
+            local gx=s.bounds.minX+(ix-1)*STEP
+            local gz=s.bounds.minZ+(iz-1)*STEP
             local distance=(gx-x)*(gx-x)+(gz-z)*(gz-z)
             local existing=cellsByKey[key]
             if not existing then
