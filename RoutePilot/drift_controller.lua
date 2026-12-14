@@ -971,12 +971,22 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   elseif not routeTurnActive then
     -- Only when there is no sliding lead and no real corner, use a long
     -- 95 m weave to restore a missing drift angle. This avoids short flicks.
-    if p.weaveNextS == nil then p.weaveNextS = projection.s + 95.0 end
-    if signedRouteGap(p.weaveNextS, projection.s) >= 0.0 then
-      p.driftSign = -(p.driftSign == 0 and 1 or p.driftSign)
+    if p.weaveNextS == nil then
       p.weaveNextS = projection.s + 95.0
+      if activeRoute.loop then p.weaveNextS = p.weaveNextS % activeRoute.total end
     end
-    driftTurnSign = p.driftSign == 0 and 1 or p.driftSign
+    if signedRouteGap(p.weaveNextS, projection.s) >= 0.0 then
+      p.weavePendingSign = -(p.driftSign == 0 and 1 or p.driftSign)
+      p.weaveNextS = projection.s + 95.0
+      if activeRoute.loop then p.weaveNextS = p.weaveNextS % activeRoute.total end
+    end
+    driftTurnSign = p.weavePendingSign or
+      (p.driftSign == 0 and 1 or p.driftSign)
+    if p.weavePendingSign and p.driftPhase == "HOLD" then
+      p.driftPhase = "TRANSITION"
+      p.transitionSign = p.weavePendingSign
+      p.phaseTimer = 0.0
+    end
     driftTurnActive = true
   end
   -- Keep a detected corner committed across small curvature/projection gaps.
@@ -1089,17 +1099,17 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     local eased = t * t * (3.0 - 2.0 * t)
     targetSlide = p.driftSign * botSlideAngle * (1.0 - eased)
     if t >= 1.0 then
-      p.driftPhase = "RECOVER"
+      p.driftSign = p.transitionSign or driftTurnSign
+      p.weavePendingSign = nil
+      p.transitionSign = nil
+      p.driftPhase = "INITIATE"
       p.phaseTimer = 0.0
-      p.recoverStartSlide = safe(p.lastTargetSlide,
-        p.driftSign * botSlideAngle)
-      targetSlide = p.recoverStartSlide
+      targetSlide = 0.0
     end
   else -- RECOVER
     if driftTurnActive and not scoreSafety then
       p.driftSign = driftTurnSign
-      targetSlide = driftTurnSign * math.max(0.24, math.min(
-        botSlideAngle, math.abs(actualSlip)))
+      targetSlide = driftTurnSign * botSlideAngle
     else
       local recoverStart = safe(p.recoverStartSlide,
         p.driftSign * math.max(0.24, math.abs(actualSlip)))
