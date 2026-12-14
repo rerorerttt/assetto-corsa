@@ -454,7 +454,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
           candidateR[#candidateR+1]=anchorRight
         else
           candidate[#candidate]={x=p0x,y=p0y,z=p0z}
-          candidateL[#candidateL],candidateR[#candidateL]=anchorLeft,anchorRight
+          candidateL[#candidateL],candidateR[#candidateR]=anchorLeft,anchorRight
         end
         local bridgeIndex=#candidate
         for step=1,steps do
