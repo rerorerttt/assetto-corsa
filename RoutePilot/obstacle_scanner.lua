@@ -129,6 +129,10 @@ local function buildCorridorCells(s,route,loopRoute)
   return cells
 end
 
+local function worldAt(s,ix,iz)
+  return s.bounds.minX+(ix-1)*STEP,s.bounds.minZ+(iz-1)*STEP
+end
+
 function Scanner.start(s,bounds,minY,maxY,route,loopRoute)
   if not bounds or type(bounds.minX)~="number" or type(bounds.maxX)~="number"
       or type(bounds.minZ)~="number" or type(bounds.maxZ)~="number"
@@ -187,9 +191,6 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute)
   s.scanX,s.scanZ=worldAt(s,first.ix,first.iz)
   s.phase="ground"; s.progress=0; s.reason=nil
   return true
-end
-local function worldAt(s,ix,iz)
-  return s.bounds.minX+(ix-1)*STEP,s.bounds.minZ+(iz-1)*STEP
 end
 local function sampleGround(s,cell)
   local x,z=worldAt(s,cell.ix,cell.iz)
