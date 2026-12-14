@@ -2122,14 +2122,12 @@ end)
 -- Keep this callback independent so scanner rendering does not depend on route nodes
 -- or on the regular boundary visibility toggles.
 render.on('main.track.transparent', function()
-  if not state.scannerModeEnabled or not boundaryScan or
-      (boundaryScan.phase~="ground" and boundaryScan.phase~="sweeping" and
-       boundaryScan.phase~="done") then return end
+  -- Render only completed contours whose vertices came from physical
+  -- raycastTrack contacts. Never draw preview cells, seed grids or guesses.
+  if not state.scannerModeEnabled or not boundaryScan or boundaryScan.phase~="done" then return end
   local walls,poles=BoundaryScanner.results(boundaryScan)
-  local preview=BoundaryScanner.previewEdges and
-    BoundaryScanner.previewEdges(boundaryScan) or {}
   local hasClassified=(walls and #walls>0) or (poles and #poles>0)
-  if not hasClassified and not next(preview) then return end
+  if not hasClassified then return end
   local ok=pcall(function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local RED=rgbm(0.6,0.05,0.05,1)
@@ -2140,16 +2138,8 @@ render.on('main.track.transparent', function()
         render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),RED)
       end
     end
-    if boundaryScan.phase=="done" and hasClassified then
-      for _,path in ipairs(walls or {}) do drawScannerPath(path) end
-      for _,path in ipairs(poles or {}) do drawScannerPath(path) end
-    else
-      -- Live contours are supplied as world-space edge endpoints by the scanner.
-      for _,edge in pairs(preview) do
-        local a,b=edge.a,edge.b
-        render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),RED)
-      end
-    end
+    for _,path in ipairs(walls or {}) do drawScannerPath(path) end
+    for _,path in ipairs(poles or {}) do drawScannerPath(path) end
     render.setDepthMode(render.DepthMode.Normal)
   end)
   if not ok then
