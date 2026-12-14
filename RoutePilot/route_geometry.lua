@@ -341,6 +341,12 @@ local function routeSampleLimit(route,maxS)
   return clamp(lastIndex,2,#samples)
 end
 
+local function segmentAlignment(a,b,c,d)
+  local ax,az=normalize(b.x-a.x,b.z-a.z)
+  local bx,bz=normalize(d.x-c.x,d.z-c.z)
+  return math.abs(ax*bx+az*bz)
+end
+
 local function firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,side)
   local samples=route.samples
   local lastIndex=routeSampleLimit(route,maxS)
@@ -367,7 +373,8 @@ local function firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpa
           local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
           if arcGap>(averageSpacing or 1.0)*3.0 then
             local distanceSq,height=segmentDistance(a,b,c,d)
-            if distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
+            if segmentAlignment(a,b,c,d)>=0.65 and
+                distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
               local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
               earliest=not earliest and segment or math.min(earliest,segment)
             end
