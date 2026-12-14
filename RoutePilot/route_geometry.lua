@@ -417,12 +417,20 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
     local c1=((tonumber(rightBounds[i]) or 3.5)+(tonumber(leftBounds[i]) or -3.5))*0.5
     if math.abs(c1-c0)>scale*0.20 then mark(i-1,"BOUNDARY_CENTER_JUMP") end
   end
+  local nodeTurns={}
   for i=2,nodeLimit do
     local a,b,c=nodes[i-1],nodes[i],nodes[math.min(#nodes,i+1)]
     if c then
       local ax,az=normalize(b.x-a.x,b.z-a.z)
       local bx,bz=normalize(c.x-b.x,c.z-b.z)
-      if math.abs(angle(ax,az,bx,bz))>0.55 then mark(i-1,"NODE_KINK") end
+      nodeTurns[i]=math.abs(angle(ax,az,bx,bz))
+    end
+  end
+  for i=2,nodeLimit do
+    local turn=nodeTurns[i] or 0.0
+    local neighbor=math.max(nodeTurns[i-1] or 0.0,nodeTurns[i+1] or 0.0)
+    if turn>0.75 or (turn>0.45 and turn>math.max(0.12,neighbor*2.5)) then
+      mark(i-1,"NODE_KINK")
     end
   end
   return earliest,reason
@@ -547,7 +555,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
         local startS=Geometry.distanceAt(route,anchorSegment,0.0)
         local rebuiltStart=startS and Geometry.sample(route,startS) or nil
         if rebuiltStart and
-            rebuiltStart.tx*anchorSample.tx+rebuiltStart.tz*anchorSample.tz<0.995 then
+            rebuiltStart.tx*anchorTangent.x+rebuiltStart.tz*anchorTangent.z<0.995 then
           return false,math.max(1,anchorSegment-1),"START_TANGENT_DISCONTINUITY"
         end
         local rebuiltEnd=Geometry.sample(route,route.total)
