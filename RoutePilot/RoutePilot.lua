@@ -1967,11 +1967,10 @@ end
 -- recording and finished states; camera-local culling applies only to
 -- expensive boundary geometry and arrow groups.
 render.on('main.track.transparent', function()
-  if state.scannerModeEnabled then return end
   local n=#state.nodes
   if n<2 then return end
   local isRec=state.recLine or state.recBounds
-  if not (state.showWorldLines or state.showBounds or isRec) then return end
+  if not (state.showWorldLines or state.showBounds or isRec) and not state.scannerModeEnabled then return end
   local ok=pcall(function()
     local player=ac.getCar(0)
     if not player then return end
@@ -2112,6 +2111,35 @@ render.on('main.track.transparent', function()
         state.boundsColor.b,math.max(0.18,effectiveGlow)))
       render.setBlendMode(render.BlendMode.AlphaBlend)
     end
+
+    -- Add scanner contours to the existing world-line render pass. This is
+    -- additive: the normal route boundaries and their UI toggles above remain
+    -- untouched. Use the same thin red debugLine style as ordinary bounds.
+    if state.scannerModeEnabled and boundaryScan and
+        (boundaryScan.phase=="ground" or boundaryScan.phase=="sweeping" or
+         boundaryScan.phase=="done") then
+      local walls,poles=BoundaryScanner.results(boundaryScan)
+      local preview=BoundaryScanner.previewEdges and
+        BoundaryScanner.previewEdges(boundaryScan) or {}
+      local hasClassified=(walls and #walls>0) or (poles and #poles>0)
+      local function drawScannerPath(points)
+        if not points or #points<2 then return end
+        for pointIndex=1,#points-1 do
+          local a,b=points[pointIndex],points[pointIndex+1]
+          render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),RED)
+        end
+      end
+      if boundaryScan.phase=="done" and hasClassified then
+        for _,path in ipairs(walls or {}) do drawScannerPath(path) end
+        for _,path in ipairs(poles or {}) do drawScannerPath(path) end
+      else
+        for _,edge in pairs(preview) do
+          local a,b=edge.a,edge.b
+          render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),RED)
+        end
+      end
+    end
+
     render.setDepthMode(render.DepthMode.Normal)
   end)
   if not ok then
@@ -2121,10 +2149,6 @@ render.on('main.track.transparent', function()
   end
 end)
 
--- Scanner contours use the same thick world-space boundary quad and terrain
--- projection as the regular RoutePilot boundaries. The normal route renderer
--- is suppressed while this independent mode is active.
-render.on('main.track.transparent', function()
   if not state.scannerModeEnabled or not boundaryScan or
       (boundaryScan.phase~="ground" and boundaryScan.phase~="sweeping" and
        boundaryScan.phase~="done") then return end
