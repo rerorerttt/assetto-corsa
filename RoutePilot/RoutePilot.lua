@@ -2821,7 +2821,8 @@ function windowMain(dt)
               end
               local trimmed,trimmedL,trimmedR,rebuildInfo=
                 Geometry.rebuildResume(source,sourceL,sourceR,sourceGeometry,
-                  projection.s,recordingCar.look,CFG.RECORD_DISTANCE)
+                  projection.s,recordingCar.look,CFG.RECORD_DISTANCE,
+                  vec3(recordingCar.position.x,recordingCar.position.y+0.1,recordingCar.position.z))
               if not trimmed then
                 state.recLine=false
                 state.status="Продолжение записи: участок не удалось перестроить без дефектов ("..

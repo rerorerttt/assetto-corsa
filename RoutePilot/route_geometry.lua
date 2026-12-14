@@ -347,97 +347,100 @@ local function segmentAlignment(a,b,c,d)
   return math.abs(ax*bx+az*bz)
 end
 
-local function firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,side)
-  local samples=route.samples
-  local lastIndex=routeSampleLimit(route,maxS)
-  if lastIndex<4 then return nil end
-  local cellSize=math.max(0.5,(averageSpacing or 1.0)*8.0)
-  local buckets,earliest={},nil
-  local closedRoute=route.loop and maxS>=route.total-1e-4
-  local function key(x,z) return tostring(x)..":"..tostring(z) end
-  for i=2,lastIndex do
-    local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,side)
-    local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,side)
-    local x0,x1=math.floor(math.min(a.x,b.x)/cellSize),math.floor(math.max(a.x,b.x)/cellSize)
-    local z0,z1=math.floor(math.min(a.z,b.z)/cellSize),math.floor(math.max(a.z,b.z)/cellSize)
-    local seen={}
-    for cx=x0,x1 do for cz=z0,z1 do
-      local bucket=buckets[key(cx,cz)]
-      if bucket then for _,j in ipairs(bucket) do
-        if not seen[j] and i-j>2 then
-          seen[j]=true
-          local c=routeSamplePoint(route,samples[j-1],leftBounds,rightBounds,side)
-          local d=routeSamplePoint(route,samples[j],leftBounds,rightBounds,side)
-          local arcGap=math.abs((a.s+b.s-c.s-d.s)*0.5)
-          if closedRoute then arcGap=math.min(arcGap,math.max(0,route.total-arcGap)) end
-          local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
-          if arcGap>(averageSpacing or 1.0)*3.0 then
-            local distanceSq,height=segmentDistance(a,b,c,d)
-            if segmentAlignment(a,b,c,d)>=0.65 and
-                distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
-              local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
-              earliest=not earliest and segment or math.min(earliest,segment)
-            end
-          end
-        end
-      end end
-    end end
-    for cx=x0,x1 do for cz=z0,z1 do
-      local k=key(cx,cz)
-      if not buckets[k] then buckets[k]={} end
-      buckets[k][#buckets[k]+1]=i
-    end end
-  end
-  return earliest
-end
-
-local function firstPolylineCrossing(route,leftBounds,rightBounds,maxS,
+local function firstPolylineConflict(route,leftBounds,rightBounds,maxS,
     averageSpacing,sideA,sideB)
   local samples=route.samples
   local lastIndex=routeSampleLimit(route,maxS)
-  if lastIndex<2 then return nil end
-  local cellSize=math.max(0.5,(averageSpacing or 1.0)*8.0)
-  local buckets,earliest={},nil
-  local closedRoute=route.loop and maxS>=route.total-1e-4
-  local function key(x,z) return tostring(x)..":"..tostring(z) end
+  if lastIndex<4 then return nil end
+
+  local maxWidth=0.5
   for i=2,lastIndex do
     local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,sideA)
     local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,sideA)
-    local x0,x1=math.floor(math.min(a.x,b.x)/cellSize),math.floor(math.max(a.x,b.x)/cellSize)
-    local z0,z1=math.floor(math.min(a.z,b.z)/cellSize),math.floor(math.max(a.z,b.z)/cellSize)
+    maxWidth=math.max(maxWidth,a.width,b.width)
+    if sideB and sideB~=sideA then
+      local c=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,sideB)
+      local d=routeSamplePoint(route,samples[i],leftBounds,rightBounds,sideB)
+      maxWidth=math.max(maxWidth,c.width,d.width)
+    end
+  end
+
+  local maxTolerance=math.max(0.15,maxWidth*0.12)
+  local cellSize=math.max(1.0,maxTolerance*2.0)
+  local buckets,earliest={},nil
+  local closedRoute=route.loop and maxS>=route.total-1e-4
+  local function key(x,z) return tostring(x)..":"..tostring(z) end
+  local function cellRange(a,b,margin)
+    return math.floor((math.min(a.x,b.x)-margin)/cellSize),
+      math.floor((math.max(a.x,b.x)+margin)/cellSize),
+      math.floor((math.min(a.z,b.z)-margin)/cellSize),
+      math.floor((math.max(a.z,b.z)+margin)/cellSize)
+  end
+  local function arcSeparation(a,b,c,d)
+    local gap=math.abs((a.s+b.s-c.s-d.s)*0.5)
+    if closedRoute then gap=math.min(gap,math.max(0.0,route.total-gap)) end
+    return gap
+  end
+  local function testPair(i,j,a,b,c,d,samePolyline)
+    if samePolyline and i-j<=2 then return end
+    local gap=arcSeparation(a,b,c,d)
+    if gap<=math.max(0.5,(averageSpacing or 1.0)*3.0) then return end
+    local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
+    local tolerance=math.max(0.15,width*0.12)
+    local distanceSq,height=segmentDistance(a,b,c,d)
+    if distanceSq>tolerance*tolerance or height>math.max(1.5,width*0.20) then return end
+    local alignment=segmentAlignment(a,b,c,d)
+    local nearPerpendicularContact=distanceSq<=0.0225
+    if not nearPerpendicularContact and alignment<0.65 then return end
+    local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
+    earliest=not earliest and segment or math.min(earliest,segment)
+  end
+
+  for i=2,lastIndex do
+    local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,sideA)
+    local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,sideA)
+    local x0,x1,z0,z1=cellRange(a,b,maxTolerance)
+    local seen={}
+    for cx=x0,x1 do for cz=z0,z1 do
+      local bucket=buckets[key(cx,cz)]
+      if bucket then
+        for _,j in ipairs(bucket) do
+          if not seen[j] then
+            seen[j]=true
+            local c=routeSamplePoint(route,samples[j-1],leftBounds,rightBounds,sideA)
+            local d=routeSamplePoint(route,samples[j],leftBounds,rightBounds,sideA)
+            testPair(i,j,a,b,c,d,true)
+          end
+        end
+      end
+    end end
     for cx=x0,x1 do for cz=z0,z1 do
       local k=key(cx,cz)
       if not buckets[k] then buckets[k]={} end
       buckets[k][#buckets[k]+1]=i
     end end
   end
-  for i=2,lastIndex do
-    local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,sideB)
-    local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,sideB)
-    local x0,x1=math.floor(math.min(a.x,b.x)/cellSize),math.floor(math.max(a.x,b.x)/cellSize)
-    local z0,z1=math.floor(math.min(a.z,b.z)/cellSize),math.floor(math.max(a.z,b.z)/cellSize)
-    local seen={}
-    for cx=x0,x1 do for cz=z0,z1 do
-      local bucket=buckets[key(cx,cz)]
-      if bucket then for _,j in ipairs(bucket) do
-        if not seen[j] then
-          seen[j]=true
-          local c=routeSamplePoint(route,samples[j-1],leftBounds,rightBounds,sideA)
-          local d=routeSamplePoint(route,samples[j],leftBounds,rightBounds,sideA)
-          local arcGap=math.abs((a.s+b.s-c.s-d.s)*0.5)
-          if closedRoute then arcGap=math.min(arcGap,math.max(0,route.total-arcGap)) end
-          local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
-          if arcGap>(averageSpacing or 1.0)*3.0 then
-            local distanceSq,height=segmentDistance(a,b,c,d)
-            if segmentAlignment(a,b,c,d)>=0.65 and
-                distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
-              local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
-              earliest=not earliest and segment or math.min(earliest,segment)
+
+  if sideB and sideB~=sideA then
+    for i=2,lastIndex do
+      local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,sideB)
+      local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,sideB)
+      local x0,x1,z0,z1=cellRange(a,b,maxTolerance)
+      local seen={}
+      for cx=x0,x1 do for cz=z0,z1 do
+        local bucket=buckets[key(cx,cz)]
+        if bucket then
+          for _,j in ipairs(bucket) do
+            if not seen[j] then
+              seen[j]=true
+              local c=routeSamplePoint(route,samples[j-1],leftBounds,rightBounds,sideA)
+              local d=routeSamplePoint(route,samples[j],leftBounds,rightBounds,sideA)
+              testPair(i,j,a,b,c,d,false)
             end
           end
         end
       end end
-    end end
+    end
   end
   return earliest
 end
@@ -449,8 +452,10 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
   local samples=route.samples
   local lastIndex=routeSampleLimit(route,maxS)
   local earliest,reason=nil,nil
+  local maxSegment=route.loop and math.min(#nodes,route.nodeCount or #nodes)
+    or math.max(1,#nodes-1)
   local function mark(segment,why)
-    segment=clamp(math.floor(segment or 1),1,math.max(1,#nodes-1))
+    segment=clamp(math.floor(segment or 1),1,maxSegment)
     if not earliest or segment<earliest then earliest,reason=segment,why end
   end
   local spacingTotal,spacingCount=0,0
@@ -477,26 +482,32 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
     end
   end
 
-  local hit=firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,"center")
+  local hit=firstPolylineConflict(route,leftBounds,rightBounds,maxS,averageSpacing,"center")
   if hit then mark(hit,"CENTERLINE_LOOP") end
-  hit=firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,"left")
+  hit=firstPolylineConflict(route,leftBounds,rightBounds,maxS,averageSpacing,"left")
   if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
-  hit=firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,"right")
+  hit=firstPolylineConflict(route,leftBounds,rightBounds,maxS,averageSpacing,"right")
   if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
-  hit=firstPolylineCrossing(route,leftBounds,rightBounds,maxS,averageSpacing,"left","right")
+  hit=firstPolylineConflict(route,leftBounds,rightBounds,maxS,averageSpacing,"left","right")
   if hit then mark(hit,"BOUNDARY_CROSSING") end
+  hit=firstPolylineConflict(route,leftBounds,rightBounds,maxS,averageSpacing,"center","left")
+  if hit then mark(hit,"CENTER_LEFT_CROSSING") end
+  hit=firstPolylineConflict(route,leftBounds,rightBounds,maxS,averageSpacing,"center","right")
+  if hit then mark(hit,"CENTER_RIGHT_CROSSING") end
 
   local target=Geometry.sample(route,maxS)
-  local nodeLimit=clamp(target and math.floor(target.seg or 1) or #nodes-1,1,#nodes-1)
-  local widthLimit=clamp(nodeLimit+((target and (target.t or 0)>1e-4) and 1 or 0),2,#nodes)
-  for i=2,widthLimit do
-    local w0=(tonumber(rightBounds[i-1]) or 3.5)-(tonumber(leftBounds[i-1]) or -3.5)
-    local w1=(tonumber(rightBounds[i]) or 3.5)-(tonumber(leftBounds[i]) or -3.5)
+  local nodeLimit=clamp(target and math.floor(target.seg or 1) or maxSegment,1,maxSegment)
+  local lastWidthSegment=nodeLimit
+  if target and (target.t or 0)<=1e-4 then lastWidthSegment=lastWidthSegment-1 end
+  for segment=1,math.max(0,lastWidthSegment) do
+    local nextIndex=segment<maxSegment and segment+1 or (route.loop and 1 or #nodes)
+    local w0=(tonumber(rightBounds[segment]) or 3.5)-(tonumber(leftBounds[segment]) or -3.5)
+    local w1=(tonumber(rightBounds[nextIndex]) or 3.5)-(tonumber(leftBounds[nextIndex]) or -3.5)
     local scale=math.max(0.5,math.max(math.abs(w0),math.abs(w1)))
-    if w0<=0.5 or w1<=0.5 or math.abs(w1-w0)>scale*0.25 then mark(i-1,"WIDTH_JUMP") end
-    local c0=((tonumber(rightBounds[i-1]) or 3.5)+(tonumber(leftBounds[i-1]) or -3.5))*0.5
-    local c1=((tonumber(rightBounds[i]) or 3.5)+(tonumber(leftBounds[i]) or -3.5))*0.5
-    if math.abs(c1-c0)>scale*0.20 then mark(i-1,"BOUNDARY_CENTER_JUMP") end
+    if w0<=0.5 or w1<=0.5 or math.abs(w1-w0)>scale*0.25 then mark(segment,"WIDTH_JUMP") end
+    local c0=((tonumber(rightBounds[segment]) or 3.5)+(tonumber(leftBounds[segment]) or -3.5))*0.5
+    local c1=((tonumber(rightBounds[nextIndex]) or 3.5)+(tonumber(leftBounds[nextIndex]) or -3.5))*0.5
+    if math.abs(c1-c0)>scale*0.20 then mark(segment,"BOUNDARY_CENTER_JUMP") end
   end
   local nodeTurns={}
   for i=2,nodeLimit do
@@ -589,10 +600,17 @@ local function appendBridge(candidate,candidateL,candidateR,anchor,target,
 end
 
 function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
-    projectionS,heading,recordSpacing)
+    projectionS,heading,recordSpacing,resumePosition)
   if not sourceRoute or #nodes<2 then return nil,nil,nil,"SOURCE_GEOMETRY_MISSING" end
-  local target=Geometry.sample(sourceRoute,projectionS)
-  if not target then return nil,nil,nil,"RESUME_PROJECTION_MISSING" end
+  local projectedTarget=Geometry.sample(sourceRoute,projectionS)
+  if not projectedTarget then return nil,nil,nil,"RESUME_PROJECTION_MISSING" end
+  local target=projectedTarget
+  if resumePosition and type(resumePosition.x)=="number"
+      and type(resumePosition.y)=="number" and type(resumePosition.z)=="number" then
+    target={x=resumePosition.x,y=resumePosition.y,z=resumePosition.z,
+      tx=projectedTarget.tx,tz=projectedTarget.tz,k=projectedTarget.k,
+      s=projectedTarget.s,seg=projectedTarget.seg,t=projectedTarget.t}
+  end
   local maxSegment=sourceRoute.loop and math.min(#nodes,sourceRoute.nodeCount or #nodes) or #nodes-1
   local targetSegment=clamp(math.floor(target.seg or 1),1,math.max(1,maxSegment))
   local sourceDefect,sourceReason=Geometry.findRouteDefect(
@@ -603,7 +621,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
   local headingHorizontal=math.sqrt(hx*hx+hz*hz)
   local headingVector={x=hx,y=(tonumber(heading and heading.y) or 0.0)/
     math.max(1e-8,headingHorizontal),z=hz}
-  local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,sourceRoute.nodeCount or #nodes,sourceRoute.loop)
+  local targetLeft,targetRight=sampleOffsets(projectedTarget,leftBounds,rightBounds,sourceRoute.nodeCount or #nodes,sourceRoute.loop)
   local attempts,lastReason=0,sourceReason or "NO_SOURCE_DEFECT"
   local maxAttempts=math.min(#nodes,256)
 
@@ -649,6 +667,14 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
         if rebuiltStart and
             rebuiltStart.tx*anchorTangent.x+rebuiltStart.tz*anchorTangent.z<0.995 then
           return false,math.max(1,anchorSegment-1),"START_TANGENT_DISCONTINUITY"
+        end
+        if rebuiltStart and anchorSegment>1 then
+          local curvatureDelta=math.abs((rebuiltStart.k or 0)-(anchorSample.k or 0))
+          local curvatureScale=math.max(math.abs(rebuiltStart.k or 0),
+            math.abs(anchorSample.k or 0))
+          if curvatureDelta>math.max(0.015,curvatureScale*0.50) then
+            return false,math.max(1,anchorSegment-1),"START_CURVATURE_DISCONTINUITY"
+          end
         end
         local rebuiltEnd=Geometry.sample(route,route.total)
         if rebuiltEnd and
