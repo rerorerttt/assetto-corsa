@@ -2357,6 +2357,17 @@ local function drawScannerMap(q0,q1)
     end
   end
   if phase=="ground" or phase=="sweeping" or phase=="tracing" then
+    -- Restore the real scan-progress row and moving sample point from
+    -- Race_0.10-Scanner-Startup-Progress. Keep it separate from the
+    -- independent decorative sweep and its left-to-right light beam.
+    local scanZ=boundaryScan.scanZ or b.minZ
+    ui.drawLine(point(b.minX,scanZ),point(b.maxX,scanZ),
+      rgbm(0.0,0.85,1.0,0.95),2)
+    if boundaryScan.scanX then
+      ui.drawCircleFilled(point(boundaryScan.scanX,scanZ),4,
+        rgbm(0.0,0.95,1.0,1),12)
+    end
+
     -- Scan row moves visually from screen top to screen bottom.
     -- Map screen Y grows with world Z, therefore world Z must increase.
     -- Keep this animation clock independent from physical scan progress.
