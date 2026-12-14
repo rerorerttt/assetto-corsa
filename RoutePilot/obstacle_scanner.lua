@@ -41,7 +41,7 @@ end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
     previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
-    scanIndex=0,total=0,scanX=0,scanZ=0,scanCells={},reason=nil,sceneMeshes=nil,
+    scanIndex=0,total=0,scanX=0,scanZ=0,scanLineZ=0,scanCells={},reason=nil,sceneMeshes=nil,
     hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0,
     groundSamples=0,groundHits=0,sweptCells=0,seedY=0}
 end
@@ -96,6 +96,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   s.seedY=(seedPosition and seedPosition.y) or minY or 0
   s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
   s.scanX,s.scanZ=worldAt(s,1,1)
+  s.scanLineZ=bounds.minZ
   s.phase="ground"; s.progress=0; s.reason=nil
   return true
 end
@@ -180,21 +181,31 @@ local function localTerrainSpread(s,ix,iz)
   return high-low
 end
 local function addObstacleSample(s,ix,iz,hit,level,groundY)
+  if type(s.cells)~="table" then s.cells={} end
   local k=cellKey(ix,iz)
   local c=s.cells[k]
   if type(c)~="table" then
     local x,z=worldAt(s,ix,iz)
-    c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0,sceneHits=0,samples={}}
+    c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0,sceneHits=0}
     s.cells[k]=c
     updateCellPreview(s,c)
   end
-  -- Repair cells created by an older scanner instance or partially retained
-  -- state before appending. The cell may exist while samples is absent.
-  if type(c.samples)~="table" then c.samples={} end
-  if type(c.levels)~="table" then c.levels={} end
+  -- Use a local array reference: old or partially retained cell records may
+  -- have no samples field even when the cell itself already exists.
+  local samples=c.samples
+  if type(samples)~="table" then
+    samples={}
+    c.samples=samples
+  end
+  local levels=c.levels
+  if type(levels)~="table" then
+    levels={}
+    c.levels=levels
+  end
   c.hits=(tonumber(c.hits) or 0)+1
-  c.samples[#c.samples+1]={x=hit.x,z=hit.z}
-  c.levels[level]=true
+  local sampleCount=#samples
+  samples[sampleCount+1]={x=hit.x,z=hit.z}
+  levels[level]=true
   c.groundY=math.min(c.groundY or groundY,groundY)
 end
 local function sampleObstacleCell(s,ix,iz)
@@ -347,10 +358,14 @@ function Scanner.update(s,budget)
     done=done+1
   end
   s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
+  -- A single smooth row-sweep indicator, not the distance-ordered sample cursor.
+  local rowIndex=math.min(s.nz-1,math.floor(s.progress*math.max(1,s.nz)))
+  s.scanLineZ=s.bounds.minZ+rowIndex*STEP
   if s.scanIndex>=s.total then
     if s.phase=="ground" then
       s.phase="sweeping"; s.scanIndex=0; s.progress=0
       s.scanX,s.scanZ=worldAt(s,1,1)
+      s.scanLineZ=s.bounds.minZ
     else
       classify(s)
       s.phase="done"; s.progress=1
