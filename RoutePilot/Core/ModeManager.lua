@@ -68,9 +68,27 @@ function ModeManager.discover(category)
         pcall(function() bannerFile:close() end)
       end
     end
+    -- A copied built-in mode folder is a zero-edit alias of the original
+    -- controller. Compare controller identity, not the folder or descriptor ID:
+    -- users can copy Race to Race2/Race3/... without editing mode.lua.
+    if type(descriptor.controller)=="table" then
+      local sources={
+        {id="Race",module="Modes.Race.driver"},
+        {id="Drift",module="Modes.Drift.drift_controller"},
+        {id="Armageddon",module="Modes.Armageddon.armageddon_controller"},
+      }
+      for sourceIndex=1,#sources do
+        local source=sources[sourceIndex]
+        local sourceOK,sourceController=pcall(require,source.module)
+        if sourceOK and sourceController==descriptor.controller then
+          if folder~=source.id then descriptor.aliasOf=source.id end
+          break
+        end
+      end
+    end
     descriptor.id=folder
-    descriptor.name=tostring(descriptor.name or folder)
-    descriptor.label=tostring(descriptor.label or string.upper(descriptor.name))
+    descriptor.name=folder
+    descriptor.label=string.upper(folder)
     descriptor.folder=folder
     descriptor.path=path
     descriptor.bannerPath=descriptor.banner and (category.."/"..folder.."/"..tostring(descriptor.banner)) or nil
