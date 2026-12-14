@@ -95,7 +95,7 @@ local state = {
   recordDistance=0.0, lineWidthKeys={},
   boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
   loopClosureOriginalBounds=nil,
-  routeSeam=nil, routeMetricSeam=nil,
+  routeSeam=nil, routeMetricSeam=nil, resumeJoin=nil,
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
@@ -512,7 +512,7 @@ local function loadLine()
     if ok and raw then loaded=parseNodes(raw) end
   end
   if loaded then
-    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalBounds=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.nodes=loaded; state.resumeJoin=nil; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalBounds=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
     state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
     if not state.spawnPerformed then
       state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
@@ -1300,6 +1300,35 @@ finishBoundsRecording = function()
   flushLog()
 end
 
+local function updateResumeJoin()
+  local join=state.resumeJoin
+  if not join then return end
+  local anchorIndex=join.anchorIndex
+  local seamIndex=join.seamIndex
+  local previous=state.nodes[anchorIndex-1]
+  local anchor=state.nodes[anchorIndex]
+  local seam=state.nodes[seamIndex]
+  local following=state.nodes[seamIndex+1]
+  if not previous or not anchor or not seam or not following then return end
+
+  -- Match the Catmull-Rom tangents on both sides of the replacement segment.
+  -- The cubic bridge is C1-continuous with the untouched prefix and new route.
+  local d0x,d0y,d0z=(seam.x-previous.x)*0.5,(seam.y-previous.y)*0.5,(seam.z-previous.z)*0.5
+  local d1x,d1y,d1z=(following.x-anchor.x)*0.5,(following.y-anchor.y)*0.5,(following.z-anchor.z)*0.5
+  local controls={
+    p0={x=anchor.x,y=anchor.y,z=anchor.z},
+    p1={x=anchor.x+d0x/3,y=anchor.y+d0y/3,z=anchor.z+d0z/3},
+    p2={x=seam.x-d1x/3,y=seam.y-d1y/3,z=seam.z-d1z/3},
+    p3={x=seam.x,y=seam.y,z=seam.z}
+  }
+  state.routeSeam={index=anchorIndex,t=0,controls=controls,
+    tx=d1x,tz=d1z,ty=d1y}
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=state.routeSeam
+  state.resumeJoin=nil
+end
+
 local function addPoint(pos)
   if #state.nodes>=CFG.MAX_ROUTE_POINTS then state.recLine=false; state.status="Достигнут лимит точек"; return end
   local distance=0.0
@@ -1336,6 +1365,7 @@ local function addPoint(pos)
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+  updateResumeJoin()
 end
 local function startBoundsRecording(player)
   stopArmageddonMode("Armageddon остановлен: запись границ")
@@ -2834,28 +2864,58 @@ function windowMain(dt)
                 safeNumber(sourceL[nextIndex],-3.5),t)
               local projectedR=lerp(safeNumber(sourceR[seg],3.5),
                 safeNumber(sourceR[nextIndex],3.5),t)
+
+              -- Remove the old local approach to the resume point. Keep the
+              -- route prefix, then replace the last 8 metres with one cubic
+              -- transition matched to both adjacent Catmull-Rom tangents.
+              local anchorS=math.max(0.0,projection.s-8.0)
+              local anchorSample=Geometry.sample(sourceGeometry,anchorS)
+              if not anchorSample then
+                state.recLine=false
+                state.status="Продолжение записи: не удалось построить точку стыка"
+                return
+              end
+              if anchorSample.seg<2 then
+                anchorSample=Geometry.sample(sourceGeometry,
+                  Geometry.distanceAt(sourceGeometry,2,0.0) or 0.0)
+              end
+              if not anchorSample or anchorSample.seg<2 then
+                state.recLine=false
+                state.status="Продолжение записи: недостаточно точек перед стыком"
+                return
+              end
+              local anchorSeg=anchorSample.seg
+              local anchorNext=anchorSeg<geometryCount and anchorSeg+1 or
+                (state.loopRoute and 1 or math.min(anchorSeg+1,#source))
+              local anchorL=lerp(safeNumber(sourceL[anchorSeg],-3.5),
+                safeNumber(sourceL[anchorNext],-3.5),anchorSample.t or 0)
+              local anchorR=lerp(safeNumber(sourceR[anchorSeg],3.5),
+                safeNumber(sourceR[anchorNext],3.5),anchorSample.t or 0)
               local trimmed,trimmedL,trimmedR={},{},{}
-              for i=1,seg do
+              for i=1,anchorSeg do
                 trimmed[#trimmed+1]=source[i]
                 trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
-              -- Do not leave a tiny final chord at the splice: the recorder's
-              -- next sample is at RECORD_DISTANCE, so the incoming chord must
-              -- not collapse to a fraction of that length.
-              local minSeamSpacing=math.max(0.75,CFG.RECORD_DISTANCE*0.5)
-              if flatDist(trimmed[#trimmed],projected)>minSeamSpacing then
-                trimmed[#trimmed+1]=projected
-                trimmedL[#trimmedL+1]=projectedL
-                trimmedR[#trimmedR+1]=projectedR
+              local anchor=vec3(anchorSample.x,anchorSample.y,anchorSample.z)
+              if flatDist(trimmed[#trimmed],anchor)>0.05 then
+                trimmed[#trimmed+1]=anchor
+                trimmedL[#trimmedL+1]=anchorL
+                trimmedR[#trimmedR+1]=anchorR
               else
-                trimmed[#trimmed]=projected
-                trimmedL[#trimmedL]=projectedL
-                trimmedR[#trimmedR]=projectedR
+                trimmed[#trimmed]=anchor
+                trimmedL[#trimmedL]=anchorL
+                trimmedR[#trimmedR]=anchorR
               end
-              writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s spacing_min=%.2f",
-                seg,t,resumeDistance,tostring(hintS),minSeamSpacing)
+              local anchorIndex=#trimmed
+              trimmed[#trimmed+1]=projected
+              trimmedL[#trimmedL+1]=projectedL
+              trimmedR[#trimmedR+1]=projectedR
+              local seamIndex=#trimmed
+              writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s trim_m=%.2f anchor_seg=%d",
+                seg,t,resumeDistance,tostring(hintS),projection.s-anchorS,anchorSeg)
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
+              state.resumeJoin={anchorIndex=anchorIndex,seamIndex=seamIndex}
               state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
@@ -2871,6 +2931,7 @@ function windowMain(dt)
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.resumeJoin=nil
               state.loopClosureOriginalBounds=nil
               state.previewFocusSegment=nil
               state.routeSeam=nil
@@ -2970,7 +3031,7 @@ function windowMain(dt)
           state.driftMode=false
           state.selectedMode="Race"
           invalidateDriftPath()
-          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopClosureOriginalBounds=nil; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.nodes={}; state.resumeJoin=nil; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopClosureOriginalBounds=nil; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
           state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
           state.status="Очищено"; state.loaded=false
         end
