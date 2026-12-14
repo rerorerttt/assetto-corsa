@@ -1568,20 +1568,26 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,camera
   drawSmoothBoundaryPoints(p0,p1,p2,p3,color,width,cameraDistance)
 end
 
-local function drawScannerBoundaryPass(camera,color)
-  -- Draw the actual RoutePilot track boundaries in scanner mode. This is the
-  -- same geometry path used by the normal boundary renderer: getBoundaryPoint,
-  -- track-surface projection, Catmull-Rom smoothing and 0.36 m quad strips.
-  -- Deliberately do not invoke the big-boundary or arrow renderers here.
-  local count=#state.nodes
-  local segments=segmentCount()
-  if count<2 or segments<1 then return end
-  for index=1,segments do
-    local nextIndex=index<count and index+1 or (state.loopRoute and 1 or nil)
-    if nextIndex then
-      local cameraDistance=flatDist(camera,state.nodes[index])
-      drawSmoothBoundarySegment(index,nextIndex,"left",color,0.36,cameraDistance)
-      drawSmoothBoundarySegment(index,nextIndex,"right",color,0.36,cameraDistance)
+local function drawScannerBoundaryPass()
+  if not boundaryScan or not BoundaryScanner then return end
+  local walls,poles,phase=BoundaryScanner.results(boundaryScan)
+  local function drawPath(path)
+    for i=1,#path-1 do
+      local a,b=path[i],path[i+1]
+      render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),rgbm(0.6,0.05,0.05,1))
+    end
+  end
+  if phase=="done" then
+    -- Render only contours accepted by the scanner's wall/pole classifier.
+    for _,path in ipairs(walls or {}) do drawPath(path) end
+    for _,path in ipairs(poles or {}) do drawPath(path) end
+  else
+    -- During the sweep, show the currently detected contour edges just like
+    -- the scanner map; shared edges are already removed by the scanner.
+    local preview=BoundaryScanner.previewEdges(boundaryScan) or {}
+    for _,edge in pairs(preview) do
+      local a,b=edge.a,edge.b
+      render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),rgbm(0.6,0.05,0.05,1))
     end
   end
 end
@@ -1989,19 +1995,11 @@ end
 render.on('main.track.transparent', function()
   if state.scannerModeEnabled then
     local ok,err=pcall(function()
-      -- Scanner contours enter the exact same world-render pass and state as
-      -- ordinary route boundaries; no second render callback or big-boundary
-      -- renderer is involved.
+      -- Scanner output uses the same thin red debug lines as the ordinary
+      -- route-boundary renderer. It does not depend on the Большие границы
+      -- toggle or its glow/color settings.
       render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
-      render.setBlendMode(render.BlendMode.BlendAdd)
-      local player=ac.getCar(0)
-      local camera=ac.getCameraPosition and ac.getCameraPosition() or
-        (player and player.position) or vec3()
-      local glow=clamp(state.boundsGlow,0.0,100.0)*0.01
-      local color=rgbm(state.boundsColor.r,state.boundsColor.g,
-        state.boundsColor.b,math.max(0.18,glow))
-      drawScannerBoundaryPass(camera,color)
-      render.setBlendMode(render.BlendMode.AlphaBlend)
+      drawScannerBoundaryPass()
       render.setDepthMode(render.DepthMode.Normal)
     end)
     if not ok then
