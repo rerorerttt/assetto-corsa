@@ -2357,23 +2357,14 @@ local function drawScannerMap(q0,q1)
     end
   end
   if phase=="ground" or phase=="sweeping" or phase=="tracing" then
-    local z=boundaryScan.scanZ or b.minZ
-    local lineStart=point(b.minX,z)
-    local lineEnd=point(b.maxX,z)
-    local lineWidth=math.max(1,lineEnd.x-lineStart.x)
+    -- Visual scan slider moves smoothly from the top to the bottom of the map.
+    -- Its clock is time-based and deliberately independent from physics scan progress.
     local animTime=tonumber(boundaryScan.scanAnimTime) or 0
-    -- Keep the original left-to-right moving slider animation; remove only the separate scanX point.
-    local dotCount=25
-    local travel=(animTime*0.42)%1
-    for i=0,dotCount-1 do
-      local u=i/(dotCount-1)
-      local phaseOffset=(u-travel)%1
-      local pulse=math.max(0,1-math.min(phaseOffset,1-phaseOffset)/0.22)
-      local alpha=0.28+0.72*pulse
-      local radius=1.6+1.5*pulse
-      local p=vec2(lineStart.x+lineWidth*u,lineStart.y)
-      ui.drawCircleFilled(p,radius,rgbm(0.0,0.82+0.16*pulse,1.0,alpha),10)
-    end
+    local visualPhase=(animTime*0.10)%1
+    local visualZ=b.minZ+(b.maxZ-b.minZ)*visualPhase
+    local lineStart=point(b.minX,visualZ)
+    local lineEnd=point(b.maxX,visualZ)
+    ui.drawLine(lineStart,lineEnd,rgbm(0.0,0.86,1.0,0.95),2.5)
     ui.text(string.format("%s: %.0f%%",phase=="tracing" and "Обход физических объектов" or (phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий"),progress*100))
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
