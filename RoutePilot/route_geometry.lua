@@ -431,8 +431,11 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
     local curved=curvature>0.0025 or turn>0.025
     local defective=edgeRisk>=0.88 or turn>0.30 or widthSlope>0.75
       or previous.tx*current.tx+previous.tz*current.tz<0.15
-      or accumulatedTurn>math.pi*1.75
-    if curved or defective then
+    if accumulatedTurn>math.pi*1.75 then
+      foundTurn=true
+      anchorSampleIndex=nil
+      accumulatedTurn=0.0
+    elseif curved or defective then
       foundTurn=true
       anchorSampleIndex=nil
     elseif foundTurn then
