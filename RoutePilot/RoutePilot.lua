@@ -22,6 +22,11 @@ local okDriver, Driver = pcall(require, "driver")
 if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
 local okDrift, Drift = pcall(require, "drift_controller")
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
+local okScanner, BoundaryScanner = pcall(require, "obstacle_scanner")
+if not okScanner or type(BoundaryScanner) ~= "table" or
+    type(BoundaryScanner.new) ~= "function" or type(BoundaryScanner.update) ~= "function" then
+  BoundaryScanner = nil
+end
 local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
 local armageddonLoadError = nil
 if not okArmageddon then
@@ -100,6 +105,7 @@ local state = {
   arrowVisibleGroupKeys={},
   armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
+local boundaryScan = BoundaryScanner and BoundaryScanner.new() or nil
 local logger=nil
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
@@ -1285,6 +1291,7 @@ function script.update(dt)
     local sim=ac.getSim()
     if not sim then return end
     local player=ac.getCar(0)
+    if boundaryScan and BoundaryScanner then BoundaryScanner.update(boundaryScan,1200) end
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
       if state.recBounds then finishBoundsRecording() end
@@ -2255,6 +2262,45 @@ local function drawMapInRect(q0,q1)
     end
   end
 end
+
+local function drawScannerMap(q0,q1)
+  if not boundaryScan or not boundaryScan.bounds then
+    ui.text("Нажмите «Скан границ», чтобы начать независимое сканирование всей области карты.")
+    return
+  end
+  local b=boundaryScan.bounds
+  ui.drawRectFilled(q0,q1,rgbm(0.055,0.06,0.07,1),4)
+  ui.drawRect(q0,q1,rgbm(0.3,0.3,0.35,1),4)
+  local spanX=math.max(1,b.maxX-b.minX)+CFG.MAP_PAD*2
+  local spanZ=math.max(1,b.maxZ-b.minZ)+CFG.MAP_PAD*2
+  local scale=math.min((q1.x-q0.x)/spanX,(q1.y-q0.y)/spanZ)
+  local cx=(b.minX+b.maxX)*0.5
+  local cz=(b.minZ+b.maxZ)*0.5
+  local mx=(q0.x+q1.x)*0.5
+  local my=(q0.y+q1.y)*0.5
+  local function point(x,z)
+    return vec2(mx+(x-cx)*scale,my+(z-cz)*scale)
+  end
+  local walls,poles,phase,progress,reason=BoundaryScanner.results(boundaryScan)
+  for _,w in ipairs(walls or {}) do
+    ui.drawLine(point(w.ax,w.az),point(w.bx,w.bz),rgbm(1,0.015,0.015,1),3)
+  end
+  for _,p in ipairs(poles or {}) do
+    local h=p.half
+    local a=point(p.x-h,p.z-h)
+    local c=point(p.x+h,p.z+h)
+    local d=point(p.x-h,p.z+h)
+    local e=point(p.x+h,p.z-h)
+    ui.drawLine(a,e,rgbm(1,0.015,0.015,1),2.5)
+    ui.drawLine(e,c,rgbm(1,0.015,0.015,1),2.5)
+    ui.drawLine(c,d,rgbm(1,0.015,0.015,1),2.5)
+    ui.drawLine(d,a,rgbm(1,0.015,0.015,1),2.5)
+  end
+  if phase=="terrain" then ui.text(string.format("Скан поверхности: %.0f%%",progress*100))
+  elseif phase=="obstacles" then ui.text(string.format("Поиск вертикальных препятствий: %.0f%%",progress*100))
+  elseif phase=="done" then ui.text(string.format("Сканирование завершено | стен: %d | столбов: %d",#(walls or {}),#(poles or {})))
+  elseif phase=="error" then ui.text(reason or "Ошибка сканирования") end
+end
 local function stateButton(label,size,active)
   if active then
     ui.pushStyleColor(ui.StyleColor.Button,rgbm(0.62,0.045,0.045,1.0))
@@ -2764,6 +2810,47 @@ function windowMain(dt)
           end
         else
           ui.text("Нет линии — нажмите «Запись линии»")
+        end
+      end)
+      ui.tabItem("Сканер границ", function()
+        if not boundaryScan or not BoundaryScanner then
+          ui.text("Модуль сканера не загрузился.")
+          return
+        end
+        local phase=boundaryScan.phase
+        if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="terrain" or phase=="obstacles") then
+          local bounds=computeMapBounds()
+          if bounds then
+            bounds.minX=bounds.minX-CFG.MAP_PAD
+            bounds.maxX=bounds.maxX+CFG.MAP_PAD
+            bounds.minZ=bounds.minZ-CFG.MAP_PAD
+            bounds.maxZ=bounds.maxZ+CFG.MAP_PAD
+            local minY,maxY=math.huge,-math.huge
+            for i=1,#state.nodes do
+              minY=math.min(minY,state.nodes[i].y)
+              maxY=math.max(maxY,state.nodes[i].y)
+            end
+            if BoundaryScanner.start(boundaryScan,bounds,minY,maxY) then
+              state.status="Сканирование области карты запущено"
+            else
+              state.status=boundaryScan.reason or "Не удалось запустить сканирование"
+            end
+          else
+            boundaryScan.phase="error"
+            boundaryScan.reason="Нет сохранённой геометрии маршрута для определения области карты"
+          end
+        end
+        ui.text("Отдельная карта препятствий. Данные режимов RoutePilot, Drift и Armageddon здесь не отображаются.")
+        ui.separator()
+        local ws=ui.windowSize()
+        local mapTop=math.max(CFG.MAP_TOP,ui.getCursorY())
+        if ws.y>mapTop+1 then
+          if ui.pushClipRect and ui.popClipRect then ui.pushClipRect(vec2(0,mapTop),ws) end
+          drawScannerMap(vec2(0,mapTop),vec2(ws.x,ws.y))
+          if ui.pushClipRect and ui.popClipRect then ui.popClipRect() end
+          ui.dummy(vec2(1,math.max(1,ws.y-mapTop)))
+        else
+          ui.dummy(vec2(1,math.max(1,mapTop-ws.y+80)))
         end
       end)
       ui.tabItem("Dev", function()
