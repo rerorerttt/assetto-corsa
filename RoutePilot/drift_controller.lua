@@ -27,8 +27,8 @@ local DRIFT_PROFILE = {
   lateralAccelLimit = 5.2,
   brakingDecel = 6.5,
   planningDistance = 220.0,
-  transitionDuration = 1.35,
-  initiateDuration = 0.72,
+  transitionDuration = 2.20,
+  initiateDuration = 1.60,
   counterSteerGain = 0.68,
   holdBeforeFlip = 14.0,
 }
@@ -449,7 +449,7 @@ local function getScoreState(index, car)
     bestCombo = 0, driftTime = 0, penaltyPoints = 0, penalties = 0,
     donuts = 0, offTrackCount = 0, lastEvent = "",
     offTrackTimer = 0, offTrackActive = false, offTrackPenaltyTimer = 0,
-    scoreLossFlash = 0, lastPenaltyAmount = 0,
+    scoreLossFlash = 0, scoreFreezeTimer = 0, lastPenaltyAmount = 0,
     donutYaw = 0, donutCooldown = 0, spinoutActive = false,
     previousLookX = nil, previousLookZ = nil, previousSlip = nil,
     previousProgress = nil, invalidTimer = 0, lastSlip = 0,
@@ -468,6 +468,7 @@ local function applyScorePenalty(p, amount, event)
   p.invalidTimer = 0
   p.lastEvent = event
   p.scoreLossFlash = 0.85
+  p.scoreFreezeTimer = 0.85
   p.lastPenaltyAmount = amount
 end
 
@@ -475,6 +476,7 @@ local function updateScore(index, car, projection, dt)
   local p = getScoreState(index, car)
   local speed = math.max(0, safe(car.speedMs))
   p.scoreLossFlash = math.max(0, safe(p.scoreLossFlash) - dt)
+  p.scoreFreezeTimer = math.max(0, safe(p.scoreFreezeTimer) - dt)
   local moveX, moveZ = movementDirection(car)
   local bodyX, bodyZ = normalize(
     safe(car.look and car.look.x), safe(car.look and car.look.z, 1))
@@ -497,8 +499,12 @@ local function updateScore(index, car, projection, dt)
     sample.tx, sample.tz = projection.tx, projection.tz
     local left, right = roadBounds(activeRoute.nodes, activeRoute.leftBounds,
       activeRoute.rightBounds, activeRoute.loopRoute, sample)
-    local outerEdge = projection.lateral < left - 0.50 or
-      projection.lateral > right + 0.50
+    local bodyToRoute = signedAngle(projection.tx, projection.tz, bodyX, bodyZ)
+    local bodyEnvelope = halfWidth * math.abs(math.cos(bodyToRoute)) +
+      halfLength * math.abs(math.sin(bodyToRoute))
+    -- Detect the car footprint crossing the recorded edge, not just its centre.
+    local outerEdge = projection.lateral - bodyEnvelope < left - 0.10 or
+      projection.lateral + bodyEnvelope > right + 0.10
     local detachedFromRoute = projection.distance > 4.0
     offTrack = outerEdge or detachedFromRoute
 
@@ -551,6 +557,7 @@ local function updateScore(index, car, projection, dt)
         p.total = p.total - drain
         p.penaltyPoints = p.penaltyPoints + drain
         p.scoreLossFlash = 0.85
+        p.scoreFreezeTimer = 0.85
         p.lastPenaltyAmount = drain
         p.lastEvent = "ШТРАФ ЗА ВЫЛЕТ"
       end
@@ -561,7 +568,8 @@ local function updateScore(index, car, projection, dt)
     p.offTrackPenaltyTimer = 0
   end
 
-  local validDrift = not offTrack and not donutCandidate and not spinout and
+  local validDrift = p.scoreFreezeTimer <= 0 and
+    not offTrack and not donutCandidate and not spinout and
     speed >= SCORE_CFG.minSpeed and absSlip >= SCORE_CFG.minAngle and
     absSlip <= SCORE_CFG.maxAngle and math.abs(yawRate) < 2.8
   if validDrift then
@@ -1019,7 +1027,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
       p.stableHold = 0.0
-      targetSlide = 0.0
+      p.recoverStartSlide = p.driftSign * math.max(0.24, math.min(
+        botSlideAngle, math.max(0.24, math.abs(actualSlip))))
+      targetSlide = p.recoverStartSlide
     else
       p.driftSign = driftTurnSign
       targetSlide = driftTurnSign * botSlideAngle
@@ -1047,9 +1057,15 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     end
   else -- RECOVER
     if driftTurnActive and not scoreSafety then
-      targetSlide = driftTurnSign * 0.24
+      p.driftSign = driftTurnSign
+      targetSlide = driftTurnSign * math.max(0.24, math.min(
+        botSlideAngle, math.abs(actualSlip)))
     else
-      targetSlide = 0.0
+      local recoverStart = safe(p.recoverStartSlide,
+        p.driftSign * math.max(0.24, math.abs(actualSlip)))
+      local recoverT = clamp(p.phaseTimer / 2.20, 0.0, 1.0)
+      local eased = recoverT * recoverT * (3.0 - 2.0 * recoverT)
+      targetSlide = recoverStart * (1.0 - eased)
     end
     if math.abs(actualSlip) < 0.12 and
         math.abs(p.yawRateFiltered or 0.0) < 0.40 and speed > 5.0 then
@@ -1060,6 +1076,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
         p.driftPhase = "APPROACH"
       end
       p.phaseTimer = 0.0
+      p.recoverStartSlide = nil
     end
   end
 
