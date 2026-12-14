@@ -89,7 +89,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
     s.phase="error"; s.reason="Область слишком велика для безопасного полного сканирования"; return false
   end
   s.seedY=(seedPosition and seedPosition.y) or minY or 0
-  s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
+  s.ix=1; s.iz=1; s.scanIndex=0
   s.scanX,s.scanZ=worldAt(s,1,1)
   s.scanLineZ=bounds.minZ
   s.scanLineX=bounds.minX
@@ -259,7 +259,13 @@ local function wallStep(s,o,st)
   s.rayCount=(s.rayCount or 0)+1
   if validTraceHit(h,st.gy,st.nx,st.nz) then
     st.miss=0
-    if math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)>0.08 then path[#path+1]={x=h.x,y=h.y,z=h.z} end
+    local segmentLength=math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)
+    local faceDot=math.abs((h.nx or st.nx)*st.nx+(h.nz or st.nz)*st.nz)
+    -- Only connect adjacent contacts on the same physical face. Large gaps
+    -- are left empty rather than bridged by a line floating through space.
+    if segmentLength>0.08 and segmentLength<=0.48 and faceDot>=0.65 then
+      path[#path+1]={x=h.x,y=h.y,z=h.z}
+    end
     local nx,nz=h.nx or st.nx,h.nz or st.nz; local l=math.sqrt(nx*nx+nz*nz)
     if l>0.15 then nx,nz=nx/l,nz/l; if nx*st.nx+nz*st.nz<0 then nx,nz=-nx,-nz end; st.nx,st.nz=nx,nz end
   else
