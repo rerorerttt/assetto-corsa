@@ -277,7 +277,7 @@ local function prepareTraceObjects(s)
     -- A post must have contacts on several differently-facing sides and a
     -- compact footprint. A straight wall face cannot satisfy this test.
     if n>=5 and width>=0.18 and height>=0.18
-        and math.max(width,height)<=1.45 and binCount>=3 then
+        and math.max(width,height)<=1.45 and binCount>=2 then
       local cx,cz=sx/n,sz/n
       local key=cellKey(math.floor(cx/1.0),math.floor(cz/1.0))
       if not seenPole[key] then
@@ -405,6 +405,35 @@ local function wallStep(s,o,st)
   local scanY=gy+scanOffset
   local h=obstacleRaycasts(vec3(x+st.nx*1.25,scanY,z+st.nz*1.25),vec3(-st.nx,0,-st.nz),2.5)
   s.rayCount=(s.rayCount or 0)+1
+  -- At a sharp corner the old face normal no longer intersects the wall.
+  -- Re-acquire the nearest physical face around the next path point instead
+  -- of declaring the wall finished at the first change of direction.
+  if not validTraceHit(h,gy,st.nx,st.nz) then
+    local nearest,nearestDistance,nearestDirection=nil,math.huge,nil
+    for _,d in ipairs(DIRECTIONS) do
+      local candidate=obstacleRaycasts(
+        vec3(x-d.x*0.9,scanY,z-d.z*0.9),vec3(d.x,0,d.z),1.8)
+      s.rayCount=(s.rayCount or 0)+1
+      if candidate and candidate.y>=gy+0.05 and candidate.y<=gy+5.2 then
+        local nl=math.sqrt((candidate.nx or 0)^2+(candidate.nz or 0)^2)
+        local ddx,ddz=candidate.x-x,candidate.z-z
+        local distance=math.sqrt(ddx*ddx+ddz*ddz)
+        if nl>=0.35 and distance<=0.85 and distance<nearestDistance then
+          nearest,nearestDistance,nearestDirection=candidate,distance,d
+        end
+      end
+    end
+    if nearest then
+      h=nearest
+      local nx,nz=h.nx or -nearestDirection.x,h.nz or -nearestDirection.z
+      local nl=math.sqrt(nx*nx+nz*nz)
+      if nl>0.15 then
+        nx,nz=nx/nl,nz/nl
+        if nx*nearestDirection.x+nz*nearestDirection.z>0 then nx,nz=-nx,-nz end
+        st.nx,st.nz=nx,nz
+      end
+    end
+  end
   if validTraceHit(h,gy,st.nx,st.nz) then
     st.miss=0
     st.gy=gy
