@@ -2359,9 +2359,6 @@ local function drawScannerMap(q0,q1)
   if phase=="ground" or phase=="sweeping" or phase=="tracing" then
     local z=boundaryScan.scanZ or b.minZ
     ui.drawLine(point(b.minX,z),point(b.maxX,z),rgbm(0.0,0.85,1.0,0.95),2)
-    if boundaryScan.scanX then
-      ui.drawCircleFilled(point(boundaryScan.scanX,z),4,rgbm(0.0,0.95,1.0,1),12)
-    end
     ui.text(string.format("%s: %.0f%%",phase=="tracing" and "Обход физических объектов" or (phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий"),progress*100))
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
@@ -2908,16 +2905,18 @@ function windowMain(dt)
         if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="ground" or phase=="sweeping" or phase=="tracing") then
           local player=ac.getCar(0)
           local bounds=computeMapBounds()
-          -- Without a saved route or boundary lines, scan a local 200 m area.
+          -- Scan the complete playable area around the recorded route, not only
+          -- the road corridor. Without a route, use a 400 m square around the car.
           if not bounds and player then
-            bounds={minX=player.position.x-100,maxX=player.position.x+100,
-              minZ=player.position.z-100,maxZ=player.position.z+100}
+            bounds={minX=player.position.x-200,maxX=player.position.x+200,
+              minZ=player.position.z-200,maxZ=player.position.z+200}
           end
           if bounds and player then
-            bounds.minX=bounds.minX-CFG.MAP_PAD
-            bounds.maxX=bounds.maxX+CFG.MAP_PAD
-            bounds.minZ=bounds.minZ-CFG.MAP_PAD
-            bounds.maxZ=bounds.maxZ+CFG.MAP_PAD
+            local worldMargin=100.0
+            bounds.minX=bounds.minX-CFG.MAP_PAD-worldMargin
+            bounds.maxX=bounds.maxX+CFG.MAP_PAD+worldMargin
+            bounds.minZ=bounds.minZ-CFG.MAP_PAD-worldMargin
+            bounds.maxZ=bounds.maxZ+CFG.MAP_PAD+worldMargin
             local minY,maxY=player.position.y,player.position.y
             for i=1,#state.nodes do
               minY=math.min(minY,state.nodes[i].y)
