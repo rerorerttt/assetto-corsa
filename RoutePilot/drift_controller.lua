@@ -407,7 +407,7 @@ local function planDriftSpeed(route, progress, bodyEnvelope)
   return clamp(targetSpeed, 8.0, maxSpeed), limitingDistance, limitingCurvature
 end
 
-local signedRouteGap\nlocal scoreStates = {}
+local signedRouteGap
 local scoreHUDHook = nil
 local scoreHUDX, scoreHUDY = nil, nil
 
