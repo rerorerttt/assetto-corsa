@@ -295,7 +295,7 @@ local function prepareTraceObjects(s)
   -- One wall seed per roughly 1.5 m of detected physical boundary. Unlike
   -- connected-component classification, this cannot let one nearby post or
   -- junction consume an entire wall and leave its other stretches unvisited.
-  local wallSeeds={}
+  local wallSeedBuckets={}
   for _,cell in ipairs(cells) do
     local best=nil
     for _,p in ipairs(cell.samples or {}) do
@@ -303,11 +303,18 @@ local function prepareTraceObjects(s)
           math.abs(best.nx)+math.abs(best.nz) then best=p end
     end
     if best then
+      local bx,bz=math.floor(best.x/1.5),math.floor(best.z/1.5)
       local keep=true
-      for _,seed in ipairs(wallSeeds) do
-        local dx,dz=best.x-seed.x,best.z-seed.z
-        if dx*dx+dz*dz<1.5*1.5 then keep=false; break end
-      end
+      for dz=-1,1 do for dx=-1,1 do
+        local bucket=wallSeedBuckets[cellKey(bx+dx,bz+dz)]
+        if bucket then
+          for _,seed in ipairs(bucket) do
+            local ddx,ddz=best.x-seed.x,best.z-seed.z
+            if ddx*ddx+ddz*ddz<1.5*1.5 then keep=false; break end
+          end
+        end
+        if not keep then break end
+      end if not keep then break end end
       -- Do not start a wall walk from the middle of a post.
       if keep then
         local nearPole=false
@@ -317,7 +324,12 @@ local function prepareTraceObjects(s)
             nearPole=true; break
           end
         end
-        if not nearPole then wallSeeds[#wallSeeds+1]=best end
+        if not nearPole then
+          wallSeeds[#wallSeeds+1]=best
+          local key=cellKey(bx,bz)
+          wallSeedBuckets[key]=wallSeedBuckets[key] or {}
+          wallSeedBuckets[key][#wallSeedBuckets[key]+1]=best
+        end
       end
     end
   end
@@ -402,7 +414,21 @@ end
 local function traceStep(s)
   local o=s.traceObjects[s.traceObjectIndex or 1]
   if not o then s.phase="done"; s.progress=1; return false end
-  if not s.traceState then s.traceState=beginTrace(o) end
+  if not s.traceState then
+    -- A completed walk already covers the same physical wall. Skip later
+    -- seeds lying on that exact traced polyline instead of ray-walking it
+    -- hundreds of times from neighboring grid cells.
+    local covered=false
+    for _,path in ipairs(s.walls or {}) do
+      for i=1,#path do
+        local dx,dz=o.seed.x-path[i].x,o.seed.z-path[i].z
+        if dx*dx+dz*dz<=0.28*0.28 then covered=true; break end
+      end
+      if covered then break end
+    end
+    if covered then s.traceObjectIndex=s.traceObjectIndex+1; return true end
+    s.traceState=beginTrace(o)
+  end
   local done
   if o.kind=="pole" then done=poleStep(s,o,s.traceState) else done=wallStep(s,o,s.traceState) end
   if done then s.traceObjectIndex=s.traceObjectIndex+1; s.traceState=nil end
