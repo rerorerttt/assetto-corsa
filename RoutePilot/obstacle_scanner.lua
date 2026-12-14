@@ -265,9 +265,19 @@ end
 local function poleStep(s,o,st)
   if st.angle>=360 then
     table.sort(st.points,function(a,b) return a.angle<b.angle end)
-    if #st.points>=8 then
-      local path={}; for _,p in ipairs(st.points) do path[#path+1]={x=p.x,y=st.gy+0.08,z=p.z} end
-      local p=path[1]; path[#path+1]={x=p.x,y=p.y,z=p.z}; s.poles[#s.poles+1]=path
+    if #st.points>=24 then
+      table.sort(st.points,function(a,b) return a.angle<b.angle end)
+      local maxGap=0
+      for i=1,#st.points do
+        local nextAngle=st.points[i+1] and st.points[i+1].angle or (st.points[1].angle+360)
+        maxGap=math.max(maxGap,nextAngle-st.points[i].angle)
+      end
+      if maxGap<=30 then
+        local path={}
+        for _,p in ipairs(st.points) do path[#path+1]={x=p.x,y=st.gy+0.08,z=p.z} end
+        local p=path[1]; path[#path+1]={x=p.x,y=p.y,z=p.z}
+        s.poles[#s.poles+1]=path
+      end
     end
     return true
   end
@@ -309,7 +319,8 @@ local function traceStep(s)
   local o=s.traceObjects[s.traceObjectIndex or 1]
   if not o then s.phase="done"; s.progress=1; return false end
   if not s.traceState then s.traceState=beginTrace(o) end
-  local done=o.kind=="pole" and poleStep(s,o,s.traceState) or wallStep(s,o,s.traceState)
+  local done
+  if o.kind=="pole" then done=poleStep(s,o,s.traceState) else done=wallStep(s,o,s.traceState) end
   if done then s.traceObjectIndex=s.traceObjectIndex+1; s.traceState=nil end
   return true
 end
@@ -321,6 +332,11 @@ function Scanner.update(s,budget,frameDt)
   if s.phase=="tracing" then
     local n=0
     while n<budget and s.phase=="tracing" do if not traceStep(s) then break end; n=n+1 end
+    local current=s.traceObjects and s.traceObjects[s.traceObjectIndex or 1]
+    if current then s.scanLineTargetX=current.centerX; s.scanLineTargetZ=current.centerZ end
+    local blend=1-math.exp(-dt*0.55)
+    s.scanLineX=s.scanLineX+(s.scanLineTargetX-s.scanLineX)*blend
+    s.scanLineZ=s.scanLineZ+(s.scanLineTargetZ-s.scanLineZ)*blend
     s.progress=math.min(1,((s.traceObjectIndex or 1)-1)/math.max(1,#(s.traceObjects or {})))
     return
   end
