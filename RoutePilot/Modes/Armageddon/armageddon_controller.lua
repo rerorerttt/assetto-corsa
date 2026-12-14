@@ -58,12 +58,12 @@ local DRIFT_AWARD_SPEED = 12.5
 local DRIFT_AWARD_ANGLE = math.rad(18.0)
 local DRIFT_AWARD_HOLD = 1.7
 local DRIFT_AWARD_COOLDOWN = 22.0
-local GIF_ASSET_PATHS = {
-  portrait2 = "Modes/Armageddon/Assets/Gifs/portrait_2.gif",
-  portrait3 = "Modes/Armageddon/Assets/Gifs/portrait_3.gif",
-  crash = "Modes/Armageddon/Assets/Gifs/Crash.gif",
-  drift = "Modes/Armageddon/Assets/Gifs/Drift.gif",
-  killer = "Modes/Armageddon/Assets/Gifs/Killer.gif"
+local GIF_ASSET_FOLDER = "Modes/Armageddon/Assets/Gifs"
+local SUPPORTED_GIF_ASSET_EXTENSIONS = {
+  gif = 1, png = 2, jpg = 3, jpeg = 4
+}
+local ACHIEVEMENT_ASSET_NAMES = {
+  crash = true, drift = true, killer = true
 }
 
 local defaults = { x = -1, y = -1 }
@@ -85,6 +85,8 @@ local runtime = {
   playerFireEmitter = nil,
   explosionKicks = {},
   gifPlayers = {},
+  gifAssetPaths = {},
+  portraitAssetKeys = {},
   dialogue = nil,
   achievementBanner = nil,
   careerOpen = false,
@@ -251,18 +253,30 @@ local function startParticipantLife(carIndex)
   entry.lastKillAt = -1000
 end
 
+local function getCombatAssetFolderPath()
+  local base = type(ac.dirname) == "function" and ac.dirname() or ""
+  if type(base) == "string" and base ~= "" then
+    return base:gsub("[\\/]+$", "") .. "/" .. GIF_ASSET_FOLDER
+  end
+  return GIF_ASSET_FOLDER
+end
+
 local function getCombatGifPlayer(key)
   runtime.gifPlayers = runtime.gifPlayers or {}
-  local player = runtime.gifPlayers[key]
-  if player then return player end
-  local path = GIF_ASSET_PATHS[key]
-  if not path or type(ui) ~= "table" or type(ui.GIFPlayer) ~= "function" then
-    return nil
-  end
+  local cached = runtime.gifPlayers[key]
+  if cached then return cached end
+  local asset = runtime.gifAssetPaths and runtime.gifAssetPaths[key]
+  if not asset then return nil end
 
-  local ok, created = pcall(ui.GIFPlayer, path, true)
+  if not asset.isGif then
+    runtime.gifPlayers[key] = asset.path
+    return asset.path
+  end
+  if type(ui) ~= "table" or type(ui.GIFPlayer) ~= "function" then return nil end
+
+  local ok, created = pcall(ui.GIFPlayer, asset.path, true)
   if not ok or not created then
-    logEvent("ARMAGEDDON_GIF_LOAD_FAILED key=%s path=%s", key, path)
+    logEvent("ARMAGEDDON_GIF_LOAD_FAILED key=%s path=%s", key, asset.path)
     return nil
   end
   created.keepRunning = false
@@ -270,24 +284,102 @@ local function getCombatGifPlayer(key)
     pcall(created.pause, created)
   end
   runtime.gifPlayers[key] = created
-  logEvent("ARMAGEDDON_GIF_READY key=%s path=%s", key, path)
+  logEvent("ARMAGEDDON_GIF_READY key=%s path=%s", key, asset.path)
   return created
 end
 
 local function loadCombatGifPlayers()
   runtime.gifPlayers = {}
-  if type(ui) ~= "table" or type(ui.GIFPlayer) ~= "function" then
-    logEvent("ARMAGEDDON_GIF_UNAVAILABLE")
-    return
+  runtime.gifAssetPaths = {}
+  runtime.portraitAssetKeys = {}
+
+  local folder = getCombatAssetFolderPath()
+  local files = {}
+  if type(io) == "table" and type(io.scanDir) == "function" then
+    local ok, scanned = pcall(io.scanDir, folder, "*")
+    if ok and type(scanned) == "table" then files = scanned end
   end
-  -- Keep the two speaker portraits ready; achievement animations load on demand.
-  getCombatGifPlayer("portrait2")
-  getCombatGifPlayer("portrait3")
+
+  local selected = {}
+  for _, fileName in ipairs(files) do
+    if type(fileName) == "string" then
+      local stem, extension = fileName:match("^(.*)%.([^%.]+)$")
+      extension = extension and extension:lower() or nil
+      local priority = extension and SUPPORTED_GIF_ASSET_EXTENSIONS[extension] or nil
+      if stem and priority then
+        local lowerStem = stem:lower()
+        local portraitNumber = tonumber(lowerStem:match("^portrait_(%d+)$"))
+        local key = portraitNumber and ("portrait_" .. tostring(portraitNumber))
+          or (ACHIEVEMENT_ASSET_NAMES[lowerStem] and lowerStem or nil)
+        if key then
+          local current = selected[key]
+          if not current or priority < current.priority or
+              (priority == current.priority and fileName < current.fileName) then
+            selected[key] = {
+              fileName = fileName,
+              path = folder:gsub("[\\/]+$", "") .. "/" .. fileName,
+              extension = extension,
+              priority = priority
+            }
+          end
+        end
+      end
+    end
+  end
+
+  -- Fall back to the original bundled GIF names if directory scanning is unavailable.
+  if next(selected) == nil then
+    local fallbackNames = {
+      "portrait_2.gif", "portrait_3.gif", "Crash.gif", "Drift.gif", "Killer.gif"
+    }
+    for _, fileName in ipairs(fallbackNames) do
+      local stem, extension = fileName:match("^(.*)%.([^%.]+)$")
+      local lowerStem = stem:lower()
+      local portraitNumber = tonumber(lowerStem:match("^portrait_(%d+)$"))
+      local key = portraitNumber and ("portrait_" .. tostring(portraitNumber))
+        or (ACHIEVEMENT_ASSET_NAMES[lowerStem] and lowerStem or nil)
+      if key then
+        selected[key] = {
+          fileName = fileName,
+          path = GIF_ASSET_FOLDER .. "/" .. fileName,
+          extension = extension:lower(),
+          priority = SUPPORTED_GIF_ASSET_EXTENSIONS.gif
+        }
+      end
+    end
+  end
+
+  local portraitNumbers = {}
+  for key, asset in pairs(selected) do
+    asset.isGif = asset.extension == "gif"
+    runtime.gifAssetPaths[key] = asset
+    local number = tonumber(key:match("^portrait_(%d+)$"))
+    if number then portraitNumbers[#portraitNumbers + 1] = { number = number, key = key } end
+  end
+  table.sort(portraitNumbers, function(a, b) return a.number < b.number end)
+  for _, portrait in ipairs(portraitNumbers) do
+    runtime.portraitAssetKeys[#runtime.portraitAssetKeys + 1] = portrait.key
+    getCombatGifPlayer(portrait.key)
+  end
+
+  local achievementCount = 0
+  for key in pairs(ACHIEVEMENT_ASSET_NAMES) do
+    if runtime.gifAssetPaths[key] then achievementCount = achievementCount + 1 end
+  end
+  logEvent("ARMAGEDDON_ASSETS_READY portraits=%d achievements=%d folder=%s",
+    #runtime.portraitAssetKeys, achievementCount, folder)
+end
+
+local function getPortraitAssetKey(speakerIndex)
+  local keys = runtime.portraitAssetKeys or {}
+  if #keys == 0 then return nil end
+  local index = (math.max(0, math.floor(safe(speakerIndex))) % #keys) + 1
+  return keys[index]
 end
 
 local function startGifPlayer(key)
   local player = getCombatGifPlayer(key)
-  if not player then return end
+  if type(player) ~= "table" then return end
   if type(player.rewind) == "function" then
     pcall(player.rewind, player)
   end
@@ -311,7 +403,7 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
 
   local speakerCar = ac.getCar(speakerIndex)
-  local portraitKey = (speakerIndex == 0 or speakerIndex % 2 == 0) and "portrait2" or "portrait3"
+  local portraitKey = getPortraitAssetKey(speakerIndex)
   runtime.dialogue = {
     speakerIndex = speakerIndex,
     speakerName = getDriverName(speakerIndex, speakerCar),
@@ -1563,16 +1655,25 @@ local function drawCareerScreen(screen)
 end
 
 local function drawSquareGif(player, topLeft, bottomRight, alpha)
-  if not player or type(player.ready) ~= "function" then return false end
-  local readyOK, ready = pcall(player.ready, player)
-  if not readyOK or not ready then return false end
+  if not player then return false end
 
+  local imageSource = player
   local width, height = 0, 0
-  if type(player.resolution) == "function" then
-    local resolutionOK, resolution = pcall(player.resolution, player)
-    if resolutionOK and resolution then
-      width, height = safe(resolution.x), safe(resolution.y)
+  if type(player) == "table" then
+    if type(player.ready) ~= "function" then return false end
+    local readyOK, ready = pcall(player.ready, player)
+    if not readyOK or not ready then return false end
+    if type(player.resolution) == "function" then
+      local resolutionOK, resolution = pcall(player.resolution, player)
+      if resolutionOK and resolution then
+        width, height = safe(resolution.x), safe(resolution.y)
+      end
     end
+  elseif type(player) == "string" then
+    local sizeOK, size = pcall(ui.imageSize, player)
+    if sizeOK and size then width, height = safe(size.x), safe(size.y) end
+  else
+    return false
   end
 
   local uv1, uv2 = vec2(0, 0), vec2(1, 1)
@@ -1586,7 +1687,7 @@ local function drawSquareGif(player, topLeft, bottomRight, alpha)
     end
   end
 
-  local drawOK = pcall(ui.drawImage, player, topLeft, bottomRight,
+  local drawOK = pcall(ui.drawImage, imageSource, topLeft, bottomRight,
     rgbm(1, 1, 1, clamp(safe(alpha, 1), 0, 1)),
     uv1, uv2, ui.ImageFit.Stretch)
   return drawOK
@@ -1622,7 +1723,7 @@ local function drawCombatDialogue(screen)
   local portraitMax = vec2(left + portraitSize, top + portraitSize)
   ui.drawRectFilled(portraitMin, portraitMax,
     rgbm(0.008, 0.012, 0.016, 0.96 * alpha), 8)
-  local portrait = runtime.gifPlayers[dialogue.portraitKey]
+  local portrait = dialogue.portraitKey and getCombatGifPlayer(dialogue.portraitKey) or nil
   if not drawSquareGif(portrait, portraitMin, portraitMax, alpha) then
     ui.dwriteDrawTextClipped(dialogue.speakerName, 12 * scale,
       vec2(left + 8 * scale, top + 8 * scale),
