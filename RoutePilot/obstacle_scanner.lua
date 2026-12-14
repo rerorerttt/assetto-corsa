@@ -7,8 +7,8 @@ if not okSurface or type(SurfaceSampler) ~= "table" or type(SurfaceSampler.sampl
   SurfaceSampler = nil
 end
 
-local STEP = 1.75
-local TRACE_STEP = 0.40
+local STEP = 4.0
+local TRACE_STEP = 0.55
 local MAX_SEED_HEIGHT = 5.2
 local DIAG=0.7071067812
 local DIRECTIONS = {
@@ -128,8 +128,8 @@ local function sampleObstacleCell(s,ix,iz)
   -- One low body-height scan plane, eight directions. A seed is recorded
   -- only for a real vertical physical collider hit.
   for _,d in ipairs(DIRECTIONS) do
-    local origin=vec3(x-d.x*1.25,groundY+0.85,z-d.z*1.25)
-    local h=raycast(origin,vec3(d.x,0,d.z),2.5)
+    local origin=vec3(x-d.x*2.0,groundY+0.85,z-d.z*2.0)
+    local h=raycast(origin,vec3(d.x,0,d.z),4.0)
     s.rayCount=s.rayCount+1
     if h then
       s.physicsRayHits=s.physicsRayHits+1
@@ -374,9 +374,10 @@ function Scanner.update(s,budget,frameDt)
   s.scanAnimTime=(s.scanAnimTime or 0)+dt
 
   if s.phase=="sweeping" then
-    -- One cell per frame = at most eight horizontal casts plus the shared
-    -- ground sampler. This keeps physics work bounded to protect frame rate.
-    local count=1
+    -- A coarse 4 m sweep avoids the old dense grid. Process a small fixed
+    -- batch each frame so a full-area scan finishes promptly without a
+    -- single-frame burst of physics casts.
+    local count=8
     local done=0
     while done<count and s.scanIndex<s.total do
       local nextIndex=s.scanIndex+1
@@ -401,7 +402,7 @@ function Scanner.update(s,budget,frameDt)
     return
   end
 
-  local count=math.min(2,math.max(1,math.floor(tonumber(budget) or 2)))
+  local count=math.min(16,math.max(8,math.floor(tonumber(budget) or 16)))
   local done=0
   while done<count and s.phase=="tracing" do
     if not traceStep(s) then break end
