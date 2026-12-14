@@ -22,15 +22,15 @@ local DRIFT_PROFILE = {
   rearGripMin = 0.28,
   rearGripMax = 0.48,
   slideAngleMax = 0.74,
-  straightSlideAngle = 0.34,
-  cornerSlideAngle = 0.70,
+  straightSlideAngle = 0.56,
+  cornerSlideAngle = 0.66,
   lateralAccelLimit = 5.2,
   brakingDecel = 6.5,
   planningDistance = 220.0,
   transitionDuration = 1.35,
   initiateDuration = 0.72,
   counterSteerGain = 0.68,
-  holdBeforeFlip = 4.5,
+  holdBeforeFlip = 14.0,
 }
 
 local function clamp(v, lo, hi)
@@ -413,24 +413,24 @@ local scoreHUDX, scoreHUDY = nil, nil
 
 local SCORE_CFG = {
   minSpeed = 7.5,
-  minAngle = 0.18,
-  maxAngle = 1.12,
-  targetAngle = 0.62,
-  baseRate = 120.0,
-  maxMultiplier = 5.0,
-  comboRampSeconds = 8.0,
-  comboGrace = 1.60,
-  offTrackGrace = 0.20,
-  offTrackPenalty = 1500,
-  offTrackDrain = 250,
-  donutPenalty = 2500,
-  donutYawThreshold = 1.30,
-  donutSlipThreshold = 1.05,
-  donutProgressRatio = 0.40,
-  donutMinSpeed = 2.5,
-  donutMaxSpeed = 10.0,
-  donutCooldown = 4.5,
-  spinoutPenalty = 800,
+  minAngle = 0.26,
+  maxAngle = 1.10,
+  targetAngle = 0.58,
+  baseRate = 150.0,
+  maxMultiplier = 6.0,
+  comboRampSeconds = 7.0,
+  comboGrace = 0.75,
+  offTrackGrace = 0.10,
+  offTrackPenalty = 2500,
+  offTrackDrain = 500,
+  donutPenalty = 4000,
+  donutYawThreshold = 1.00,
+  donutSlipThreshold = 1.00,
+  donutProgressRatio = 0.48,
+  donutMinSpeed = 2.0,
+  donutMaxSpeed = 12.0,
+  donutCooldown = 3.0,
+  spinoutPenalty = 1500,
 }
 
 local function getScoreState(index, car)
@@ -497,7 +497,8 @@ local function updateScore(index, car, projection, dt)
     local left, right = roadBounds(activeRoute.nodes, activeRoute.leftBounds,
       activeRoute.rightBounds, activeRoute.loopRoute, sample)
     offTrack = projection.lateral - envelope < left - 0.25 or
-      projection.lateral + envelope > right + 0.25
+      projection.lateral + envelope > right + 0.25 or
+      projection.distance > math.max(4.0, halfLength + halfWidth)
 
     if p.previousProgress ~= nil and dt > 1e-4 then
       local progressDelta = math.abs(signedRouteGap(p.previousProgress, projection.s))
@@ -518,14 +519,15 @@ local function updateScore(index, car, projection, dt)
   else
     p.donutYaw = math.max(0, p.donutYaw - dt * 2.0)
   end
-  if p.donutYaw >= math.pi * 1.75 and p.donutCooldown <= 0 then
+  if p.donutYaw >= math.pi * 1.35 and p.donutCooldown <= 0 then
     applyScorePenalty(p, SCORE_CFG.donutPenalty, "ПОНЧИК")
     p.donuts = p.donuts + 1
     p.donutCooldown = SCORE_CFG.donutCooldown
     p.donutYaw = 0
   end
 
-  local spinout = speed > 4.0 and absSlip >= 2.0
+  local spinout = speed > 5.0 and absSlip >= 1.55 and
+    (math.abs(yawRate) >= 0.75 or absSlip >= 1.90)
   if spinout and not p.spinoutActive then
     applyScorePenalty(p, SCORE_CFG.spinoutPenalty, "РАЗВОРОТ")
   end
@@ -562,9 +564,11 @@ local function updateScore(index, car, projection, dt)
     p.combo = math.min(SCORE_CFG.maxMultiplier,
       1.0 + p.comboTime / SCORE_CFG.comboRampSeconds)
     p.bestCombo = math.max(p.bestCombo, p.combo)
-    local angleQuality = clamp(
-      1.0 - math.abs(absSlip - SCORE_CFG.targetAngle) / 0.72, 0.20, 1.0)
-    local speedQuality = clamp(speed / 22.0, 0.55, 1.35)
+    -- Score depends on the measured body-to-velocity angle and uninterrupted
+    -- time spent holding it. Wheelspin is intentionally not part of scoring.
+    local angleError = math.abs(absSlip - SCORE_CFG.targetAngle)
+    local angleQuality = clamp(1.0 - angleError / 0.48, 0.05, 1.0)
+    local speedQuality = clamp(speed / 24.0, 0.65, 1.20)
     local stability = clamp(1.0 - math.abs(absSlip - safe(p.previousSlip, absSlip)) * 2.6,
       0.30, 1.0)
     stability = stability * clamp(1.0 - math.max(0, math.abs(yawRate) - 1.5) * 0.18,
