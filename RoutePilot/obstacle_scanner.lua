@@ -193,11 +193,10 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
       end
     end
   end
-  -- The player position is the only reliable in-bounds point known to be
-  -- drivable. Seed the connected region there first; map-center candidates
-  -- are fallback only, because route bounds may be asymmetric or off-track.
+  -- The scan must originate at the player's car. Do not seed from the
+  -- geometric map center: it can be in a disconnected or irrelevant area.
+  -- Nearby cells are only local fallbacks for sampling at the exact car point.
   enqueueSeedRing(sx,sz,8)
-  enqueueSeedRing(cx,cz,8)
   s.traceObjects={}; s.traceObjectIndex=1; s.traceState=nil
   s.scanIndex=0; s.progress=0; s.ix=sx; s.iz=sz
   s.scanX,s.scanZ=centerX,centerZ
