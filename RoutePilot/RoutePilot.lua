@@ -2716,9 +2716,14 @@ local function ensureModuleBannerAssets()
     local banner=MODE_BANNERS[i]
     if not banner.assetsLoaded then
       local relativePath=banner.bannerPath
+      -- Use the exact folder path discovered by ModeManager. Rebuilding it
+      -- from the display/category name can break filesystem access for
+      -- non-ASCII folder names on some Windows/CSP path configurations.
+      local bannerFilePath=(type(banner.path)=="string" and banner.path~="")
+        and (banner.path.."/"..tostring(banner.banner or "banner.jpg")) or nil
       local cacheEntry=nil
-      if relativePath and appRoot~="" and io and io.open then
-        local opened,file=pcall(io.open,appRoot.."/"..relativePath,"rb")
+      if bannerFilePath and io and io.open then
+        local opened,file=pcall(io.open,bannerFilePath,"rb")
         if opened and file then
           local readOK,bytes=pcall(function()
             local data=file:read("*all")
@@ -2733,7 +2738,7 @@ local function ensureModuleBannerAssets()
                 local decodedOK,decoded=pcall(ui.decodeImage,bytes)
                 if decodedOK and decoded then imageSource=decoded end
               end
-              local image=imageSource or relativePath
+              local image=imageSource or bannerFilePath
               local size=vec2(0,0)
               if image and ui.imageSize then
                 local sizeOK,value=pcall(ui.imageSize,image)
