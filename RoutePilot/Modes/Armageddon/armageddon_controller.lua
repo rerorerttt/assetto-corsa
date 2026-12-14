@@ -3529,13 +3529,13 @@ function Armageddon.start(sim, helpers)
     })
     if flameOK then runtime.fireEmitter = emitter end
 
-    -- Player fire stays compact enough not to cover the view, but is bright
-    -- and dense enough to remain visible from the chase camera.
+    -- The player's flame starts at the front edge of the bonnet.
+    -- A broader particle with reduced intensity keeps it short and wide.
     local playerFlameOK, playerEmitter = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.42, 0.08, 0.90),
-      size = 1.25,
-      temperatureMultiplier = 1.02,
-      flameIntensity = 1.28
+      size = 1.48,
+      temperatureMultiplier = 0.96,
+      flameIntensity = 0.96
     })
     if playerFlameOK then runtime.playerFireEmitter = playerEmitter end
 
@@ -3648,16 +3648,33 @@ local function emitFireForCar(carIndex, car, carState, dt)
   carState.fireAccum = 0
 
   local fx, fz = normalize2(car.look and car.look.x or 0, car.look and car.look.z or 1)
-  local rearOffset = carIndex == 0 and 1.15 or 0.62
-  local position = vec3(
-    car.position.x - fx * rearOffset,
-    car.position.y + math.max(0.55, safe(car.aabbCenter and car.aabbCenter.y) + 0.18),
-    car.position.z - fz * rearOffset)
-  local velocity = car.velocity or vec3(0, 0, 0)
-  -- Blow the flame backward relative to the car's actual movement.
-  -- Keep the upward lift while reversing only the horizontal velocity.
-  local flameVelocity = vec3(-safe(velocity.x), safe(velocity.y) + 1.25, -safe(velocity.z))
-  local particleCount = carIndex == 0 and 2 or 4
+  local position
+  local flameVelocity
+  local particleCount
+  if carIndex == 0 then
+    -- Car look points forward: move the emitter from the vehicle centre to
+    -- the bonnet, while keeping it just above the front bodywork.
+    local hoodForward = 1.35
+    local hoodHeight = math.max(0.62, safe(car.aabbCenter and car.aabbCenter.y) + 0.38)
+    position = vec3(
+      car.position.x + fx * hoodForward,
+      car.position.y + hoodHeight,
+      car.position.z + fz * hoodForward)
+    local velocity = car.velocity or vec3(0, 0, 0)
+    -- Mostly vertical plume with only a small backward drift.
+    flameVelocity = vec3(-safe(velocity.x) * 0.18,
+      safe(velocity.y) + 2.0, -safe(velocity.z) * 0.18)
+    particleCount = 3
+  else
+    local rearOffset = 0.62
+    position = vec3(
+      car.position.x - fx * rearOffset,
+      car.position.y + math.max(0.55, safe(car.aabbCenter and car.aabbCenter.y) + 0.18),
+      car.position.z - fz * rearOffset)
+    local velocity = car.velocity or vec3(0, 0, 0)
+    flameVelocity = vec3(-safe(velocity.x), safe(velocity.y) + 1.25, -safe(velocity.z))
+    particleCount = 4
+  end
   pcall(emitter.emit, emitter, position, flameVelocity, particleCount)
 end
 
