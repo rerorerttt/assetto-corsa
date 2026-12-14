@@ -104,6 +104,7 @@ local state = {
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
   armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
+  scannerModeEnabled=false,
 }
 local boundaryScan = BoundaryScanner and BoundaryScanner.new() or nil
 local logger=nil
@@ -2119,6 +2120,63 @@ render.on('main.track.transparent', function()
   end
 end)
 
+-- Scanner boundaries use the same world-space quad, surface projection,
+-- Catmull-Rom smoothing, width, color and glow pipeline as regular boundaries.
+render.on('main.track.transparent', function()
+  if not state.scannerModeEnabled or not boundaryScan or
+      boundaryScan.phase~="done" then return end
+  local walls,poles=BoundaryScanner.results(boundaryScan)
+  if (not walls or #walls==0) and (not poles or #poles==0) then return end
+  local ok=pcall(function()
+    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+    local camera=ac.getCameraPosition and ac.getCameraPosition() or
+      (ac.getCar(0) and ac.getCar(0).position) or vec3()
+    local effectiveGlow=clamp(state.boundsGlow,0.0,100.0)*0.01
+    local color=rgbm(state.boundsColor.r,state.boundsColor.g,state.boundsColor.b,
+      math.max(0.18,effectiveGlow))
+    local function drawScannerPath(points,pathKey)
+      if not points or #points<2 then return end
+      local projected={}
+      for i=1,#points do
+        local p=points[i]
+        projected[i]=trackSurfacePoint("scanner:"..pathKey,i,p.x,p.y,p.z)
+      end
+      for i=1,#projected-1 do
+        local p0=projected[math.max(1,i-1)]
+        local p1=projected[i]
+        local p2=projected[i+1]
+        local p3=projected[math.min(#projected,i+2)]
+        local angle=math.max(boundaryTurnAngle(p0,p1,p2),
+          boundaryTurnAngle(p1,p2,p3))
+        local distance=flatDist(camera,p1)
+        local steps=1
+        if distance<100 then
+          steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+        end
+        local previous=p1
+        for step=1,steps do
+          local t=step/steps
+          local point=catmullRomPoint(p0,p1,p2,p3,t)
+          point.y=lerp(p1.y,p2.y,t)
+          if step==steps then point=p2 end
+          drawThickBoundaryLine(previous,point,color,0.36)
+          previous=point
+        end
+      end
+    end
+    render.setBlendMode(render.BlendMode.BlendAdd)
+    for i,path in ipairs(walls or {}) do drawScannerPath(path,"wall:"..i) end
+    for i,path in ipairs(poles or {}) do drawScannerPath(path,"pole:"..i) end
+    render.setBlendMode(render.BlendMode.AlphaBlend)
+    render.setDepthMode(render.DepthMode.Normal)
+  end)
+  if not ok then
+    render.setBlendMode(render.BlendMode.AlphaBlend)
+    render.setDepthMode(render.DepthMode.Normal)
+    writeLog("SCANNER_DRAW_ERROR"); flushLog()
+  end
+end)
+
 -- MAP: window-local coords (comfy_map pattern). Bigger scale, thick lines,
 -- bounds with a minimum offset so they never merge with the AI line.
 local function computeMapBounds()
@@ -2283,24 +2341,26 @@ local function drawScannerMap(q0,q1)
     return vec2(mx+(x-cx)*scale,my+(z-cz)*scale)
   end
   local walls,poles,phase,progress,reason=BoundaryScanner.results(boundaryScan)
-  for _,w in ipairs(walls or {}) do
-    ui.drawLine(point(w.ax,w.az),point(w.bx,w.bz),rgbm(1,0.015,0.015,1),3)
+  local red=rgbm(1,0.015,0.015,1)
+  local function drawPath(path,width)
+    for i=1,#path-1 do
+      local a,b=path[i],path[i+1]
+      ui.drawLine(point(a.x,a.z),point(b.x,b.z),red,width)
+    end
   end
-  for _,p in ipairs(poles or {}) do
-    local h=p.half
-    local a=point(p.x-h,p.z-h)
-    local c=point(p.x+h,p.z+h)
-    local d=point(p.x-h,p.z+h)
-    local e=point(p.x+h,p.z-h)
-    ui.drawLine(a,e,rgbm(1,0.015,0.015,1),2.5)
-    ui.drawLine(e,c,rgbm(1,0.015,0.015,1),2.5)
-    ui.drawLine(c,d,rgbm(1,0.015,0.015,1),2.5)
-    ui.drawLine(d,a,rgbm(1,0.015,0.015,1),2.5)
-  end
-  if phase=="terrain" then ui.text(string.format("Скан поверхности: %.0f%%",progress*100))
-  elseif phase=="obstacles" then ui.text(string.format("Поиск вертикальных препятствий: %.0f%%",progress*100))
-  elseif phase=="done" then ui.text(string.format("Сканирование завершено | стен: %d | столбов: %d",#(walls or {}),#(poles or {})))
-  elseif phase=="error" then ui.text(reason or "Ошибка сканирования") end
+  for _,path in ipairs(walls or {}) do drawPath(path,3) end
+  for _,path in ipairs(poles or {}) do drawPath(path,2.5) end
+  if phase=="sweeping" then
+    local z=boundaryScan.scanZ or b.minZ
+    ui.drawLine(point(b.minX,z),point(b.maxX,z),rgbm(0.0,0.85,1.0,0.95),2)
+    if boundaryScan.scanX then
+      ui.drawCircleFilled(point(boundaryScan.scanX,z),4,rgbm(0.0,0.95,1.0,1),12)
+    end
+    ui.text(string.format("Сканирующая линия: %.0f%%",progress*100))
+  elseif phase=="done" then
+    ui.text(string.format("Сканирование завершено | стен: %d | столбов: %d",#(walls or {}),#(poles or {})))
+  elseif phase=="error" then ui.text(reason or "Ошибка сканирования")
+  else ui.text("Ожидание запуска сканирования") end
 end
 local function stateButton(label,size,active)
   if active then
@@ -2818,8 +2878,12 @@ function windowMain(dt)
           ui.text("Модуль сканера не загрузился.")
           return
         end
+        if stateButton(state.scannerModeEnabled and "Режим сканера: Вкл" or "Режим сканера: Выкл",
+            vec2(ui.availableSpaceX(),28),state.scannerModeEnabled) then
+          state.scannerModeEnabled=not state.scannerModeEnabled
+        end
         local phase=boundaryScan.phase
-        if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="terrain" or phase=="obstacles") then
+        if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="sweeping") then
           local bounds=computeMapBounds()
           if bounds then
             bounds.minX=bounds.minX-CFG.MAP_PAD
@@ -2832,6 +2896,7 @@ function windowMain(dt)
               maxY=math.max(maxY,state.nodes[i].y)
             end
             if BoundaryScanner.start(boundaryScan,bounds,minY,maxY) then
+              state.scannerModeEnabled=true
               state.status="Сканирование области карты запущено"
             else
               state.status=boundaryScan.reason or "Не удалось запустить сканирование"
@@ -2841,7 +2906,7 @@ function windowMain(dt)
             boundaryScan.reason="Нет сохранённой геометрии маршрута для определения области карты"
           end
         end
-        ui.text("Отдельная карта препятствий. Данные режимов RoutePilot, Drift и Armageddon здесь не отображаются.")
+        ui.text("Отдельная карта препятствий. Сканирующая линия проходит всю ширину области; обычная трасса и данные других режимов сюда не выводятся.")
         ui.separator()
         local ws=ui.windowSize()
         local mapTop=math.max(CFG.MAP_TOP,ui.getCursorY())
