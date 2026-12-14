@@ -7,14 +7,19 @@ if not okSurface or type(SurfaceSampler) ~= "table" or type(SurfaceSampler.sampl
   SurfaceSampler = nil
 end
 
-local STEP = 1.5
+local STEP = 1.75
 local TRACE_STEP = 0.40
 local MAX_SEED_HEIGHT = 5.2
+local DIAG=0.7071067812
 local DIRECTIONS = {
   {x=1,z=0,dx=1,dz=0,index=1},
-  {x=0,z=1,dx=0,dz=1,index=2},
-  {x=-1,z=0,dx=-1,dz=0,index=3},
-  {x=0,z=-1,dx=0,dz=-1,index=4}
+  {x=DIAG,z=DIAG,dx=1,dz=1,index=2},
+  {x=0,z=1,dx=0,dz=1,index=3},
+  {x=-DIAG,z=DIAG,dx=-1,dz=1,index=4},
+  {x=-1,z=0,dx=-1,dz=0,index=5},
+  {x=-DIAG,z=-DIAG,dx=-1,dz=-1,index=6},
+  {x=0,z=-1,dx=0,dz=-1,index=7},
+  {x=DIAG,z=-DIAG,dx=1,dz=-1,index=8}
 }
 
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
@@ -118,8 +123,8 @@ local function sampleObstacleCell(s,ix,iz)
   -- One low body-height scan plane, four cardinal directions. A seed is
   -- recorded only for a real vertical physical collider hit.
   for _,d in ipairs(DIRECTIONS) do
-    local origin=vec3(x-d.x*1.05,groundY+0.85,z-d.z*1.05)
-    local h=raycast(origin,vec3(d.x,0,d.z),2.1)
+    local origin=vec3(x-d.x*1.25,groundY+0.85,z-d.z*1.25)
+    local h=raycast(origin,vec3(d.x,0,d.z),2.5)
     s.rayCount=s.rayCount+1
     if h then
       s.physicsRayHits=s.physicsRayHits+1
@@ -193,7 +198,7 @@ local function prepareTraceObjects(s)
       local extent=math.max(maxX-minX,maxZ-minZ)
       local ax,az=best.nx,best.nz
       local l=math.sqrt(ax*ax+az*az)
-      if l<0.15 then ax,az=nx,nz; l=math.sqrt(ax*ax+az*nz) end
+      if l<0.15 then ax,az=nx,nz; l=math.sqrt(ax*ax+az*az) end
       if l<0.001 then ax,az=1,0 else ax,az=ax/l,az/l end
       objects[#objects+1]={
         kind=(extent<=1.65 and quadrantCount>=3) and "pole" or "wall",
@@ -367,7 +372,7 @@ function Scanner.update(s,budget,frameDt)
   if s.phase=="sweeping" then
     -- Four cells per frame = at most 16 horizontal physics casts plus the
     -- shared ground sampler. This is bounded and does not build a giant array.
-    local count=math.min(4,math.max(1,math.floor(tonumber(budget) or 4)))
+    local count=math.min(3,math.max(1,math.floor(tonumber(budget) or 3)))
     local done=0
     while done<count and s.scanIndex<s.total do
       local nextIndex=s.scanIndex+1
