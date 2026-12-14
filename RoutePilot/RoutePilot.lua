@@ -1292,7 +1292,14 @@ function script.update(dt)
     local sim=ac.getSim()
     if not sim then return end
     local player=ac.getCar(0)
-    if boundaryScan and BoundaryScanner then BoundaryScanner.update(boundaryScan,24) end
+    if boundaryScan and BoundaryScanner then
+      local scanOK,scanError=pcall(BoundaryScanner.update,boundaryScan,24)
+      if not scanOK then
+        boundaryScan.phase="error"
+        boundaryScan.reason="Ошибка обновления сканера: "..tostring(scanError)
+        writeLog("SCANNER_UPDATE_ERROR err=%s",tostring(scanError))
+      end
+    end
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
       if BoundaryScanner then boundaryScan=BoundaryScanner.new() end
@@ -2919,12 +2926,23 @@ function windowMain(dt)
               maxY=math.max(maxY,state.nodes[i].y)
             end
             local scannerRoute=buildScannerRoute()
-            if scannerRoute and BoundaryScanner.start(
-                boundaryScan,bounds,minY,maxY,scannerRoute,state.loopRoute) then
+            local startOK,started,startError=false,false,nil
+            if scannerRoute then
+              startOK,started,startError=pcall(BoundaryScanner.start,
+                boundaryScan,bounds,minY,maxY,scannerRoute,state.loopRoute)
+            end
+            if startOK and started then
               state.scannerModeEnabled=true
               state.status="Сканирование рельефа и препятствий вдоль всей трассы запущено"
+              writeLog("SCANNER_STARTED phase=%s cells=%d routePoints=%d",
+                tostring(boundaryScan.phase),safeNumber(boundaryScan.total),#scannerRoute)
             else
-              state.status=boundaryScan.reason or "Не удалось запустить сканирование"
+              boundaryScan.phase="error"
+              boundaryScan.reason=not scannerRoute and "Нет точек маршрута для сканирования"
+                or (not startOK and ("Ошибка запуска сканера: "..tostring(started)))
+                or boundaryScan.reason or tostring(startError or "Не удалось запустить сканирование")
+              state.status=boundaryScan.reason
+              writeLog("SCANNER_START_FAILED reason=%s",tostring(boundaryScan.reason))
             end
           else
             boundaryScan.phase="error"
@@ -2932,6 +2950,20 @@ function windowMain(dt)
           end
         end
         ui.text("Сначала определяется поверхность земли по высоте маршрута, затем на уровне автомобиля ищутся стены и столбы вдоль всей трассы.")
+        local scanWalls,scanPoles,scanPhase,scanProgress,scanReason=BoundaryScanner.results(boundaryScan)
+        if scanPhase=="ground" or scanPhase=="sweeping" then
+          local phaseLabel=scanPhase=="ground" and "Определение рельефа" or "Поиск стен и столбов"
+          ui.text(string.format("%s: %d%%  (%d / %d ячеек)",
+            phaseLabel,math.floor((scanProgress or 0)*100+0.5),
+            safeNumber(boundaryScan.scanIndex),safeNumber(boundaryScan.total)))
+        elseif scanPhase=="done" then
+          ui.text(string.format("Сканирование завершено: стен %d, столбов %d",
+            #(scanWalls or {}),#(scanPoles or {})))
+        elseif scanPhase=="error" then
+          ui.text("Сканер: "..tostring(scanReason or "ошибка без описания"))
+        else
+          ui.text("Сканер ожидает запуска.")
+        end
         ui.separator()
         local ws=ui.windowSize()
         local mapTop=math.max(CFG.MAP_TOP,ui.getCursorY())
