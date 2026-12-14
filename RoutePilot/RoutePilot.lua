@@ -210,7 +210,10 @@ local function stopArmageddonMode(reason)
   if not state.armageddonMode then return end
   state.armageddonMode=false
   if Armageddon and Armageddon.stop then pcall(Armageddon.stop) end
-  if state.selectedMode=="Armageddon" then state.selectedMode="Race" end
+  local selectedModule=ModeManager.find(MODE_BANNERS,state.selectedMode)
+  if state.selectedMode=="Armageddon" or (selectedModule and selectedModule.aliasOf=="Armageddon") then
+    state.selectedMode="Race"
+  end
   state.status=reason or "Armageddon: остановлен"
   writeLog("ARMAGEDDON_MODE_OFF reason=%s",tostring(reason or "user"))
   flushLog()
@@ -2546,7 +2549,11 @@ local function selectMode(modeID)
   local aliasModule=ModeManager.find(MODE_BANNERS,modeID)
   if aliasModule and aliasModule.aliasOf then
     local started=selectMode(aliasModule.aliasOf)
-    if started then state.selectedMode=modeID end
+    if started then
+      state.selectedMode=modeID
+      state.status=tostring(aliasModule.name)..": активен"
+      writeLog("MODE_ALIAS_SELECTED id=%s source=%s",tostring(modeID),tostring(aliasModule.aliasOf))
+    end
     return started
   end
 
