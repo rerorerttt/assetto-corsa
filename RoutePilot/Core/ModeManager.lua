@@ -12,23 +12,29 @@ local function appRoot()
   return nil
 end
 local function listFolders(path)
-  if not io or type(io.popen)~="function" then return nil,"io.popen is unavailable" end
-  local windowsPath=tostring(path):gsub("/","\\")
-  if windowsPath:sub(-1)=="\\" then windowsPath=windowsPath:sub(1,-2) end
-  local command='for /d %D in ("'..windowsPath..'\\*") do @echo %~nxD'
-  local ok,pipe=pcall(io.popen,command,"r")
-  if not ok or not pipe then return nil,tostring(pipe or "directory scan failed") end
+  if not io or type(io.scanDir)~="function" then return nil,"io.scanDir is unavailable" end
+  if not ac or not ac.getFolder or not ac.FolderID or not ac.FolderID.Root then
+    return nil,"AC root folder is unavailable"
+  end
+  local root=ac.getFolder(ac.FolderID.Root)
+  if type(root)~="string" or root=="" then return nil,"AC root folder is unavailable" end
+  root=root:gsub("[/\\]+$","")
+  local prefix=root.."/"
+  if path:sub(1,#prefix):lower()~=prefix:lower() then
+    prefix=root.."\\"
+    if path:sub(1,#prefix):lower()~=prefix:lower() then return nil,"mode folder is outside AC root" end
+  end
+  local relative=path:sub(#prefix+1)
   local folders={}
-  local readOK,readError=pcall(function()
-    for name in pipe:lines() do
-      local lowered=type(name)=="string" and name:lower() or ""
-      if type(name)=="string" and name~="" and name~="." and name~=".." and
-          lowered~="file not found" and lowered~="файл не найден" and
-          not name:find("/",1,true) and not name:find("\\",1,true) and not name:find("[%c]") then folders[#folders+1]=name end
-    end
+  local ok,scanError=pcall(function()
+    io.scanDir(relative,"*",function(name,attributes)
+      if type(name)=="string" and attributes and attributes.isDirectory and
+          name~="" and name~="." and name~=".." and
+          not name:find("/",1,true) and not name:find("\\",1,true) and
+          not name:find("[%c]") then folders[#folders+1]=name end
+    end)
   end)
-  pcall(function() pipe:close() end)
-  if not readOK then return nil,tostring(readError) end
+  if not ok then return nil,tostring(scanError) end
   table.sort(folders,function(a,b) return a:lower()<b:lower() end)
   return folders
 end

@@ -22,8 +22,9 @@ local okModeManager, ModeManager = pcall(require, "Core.ModeManager")
 if not okModeManager or type(ModeManager) ~= "table" or type(ModeManager.discover) ~= "function" then
   error("RoutePilot: Core.ModeManager unavailable: "..tostring(ModeManager))
 end
+local okUpdater, Updater = pcall(require, "Core.Updater")
+if not okUpdater or type(Updater) ~= "table" or type(Updater.start) ~= "function" then Updater=nil end
 local MODE_BANNERS = ModeManager.discover("Modes")
-local TEST_BLOCKS = ModeManager.discover("Tests")
 local RaceMode = ModeManager.find(MODE_BANNERS, "Race")
 local DriftMode = ModeManager.find(MODE_BANNERS, "Drift")
 local ArmageddonMode = ModeManager.find(MODE_BANNERS, "Armageddon")
@@ -113,6 +114,7 @@ local state = {
   arrowVisibleGroupKeys={},
   armageddonMode=false, selectedMode="Race", customMode=nil, customModeId=nil,
   bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
+  updateBusy=false, updateStatus="",
 }
 local logger=nil
 local function invalidateArrowCornerCache()
@@ -166,25 +168,6 @@ local function stopCustomMode(reason)
   if state.selectedMode~="Race" then state.selectedMode="Race" end
 end
 
-local function runTestBlock(testID)
-  local test=ModeManager.find(TEST_BLOCKS,testID)
-  if not test or not test.enabled or type(test.run)~="function" then
-    state.status="Тестовый блок недоступен: "..tostring(testID)
-    return false
-  end
-  local ok,result,reason=pcall(test.run,buildModeContext())
-  if not ok then
-    state.status="Ошибка теста "..tostring(test.name)..": "..tostring(result)
-    writeLog("TEST_BLOCK_ERROR id=%s err=%s",tostring(testID),tostring(result))
-    return false
-  end
-  if result==false then
-    state.status="Тест не пройден: "..tostring(reason or test.name)
-    return false
-  end
-  state.status=type(result)=="string" and result or ("Тест выполнен: "..tostring(test.name))
-  return true
-end
 local function setLogsEnabled(enabled)
   enabled=enabled==true
   if state.logsEnabled==enabled then return end
@@ -2710,9 +2693,7 @@ local function ensureModuleBannerAssets()
       if ok and type(folder)=="string" then appRoot=folder.."/lua/RoutePilot" end
     end
   end
-  local all={}
-  for i=1,#MODE_BANNERS do all[#all+1]=MODE_BANNERS[i] end
-  for i=1,#TEST_BLOCKS do all[#all+1]=TEST_BLOCKS[i] end
+  local all=MODE_BANNERS
   for i=1,#all do
     local banner=all[i]
     local relativePath=banner.bannerPath
@@ -2765,7 +2746,7 @@ end
 
 local function drawModuleBanners(modules, section)
   if #modules==0 then
-    ui.text(section=="Tests" and "Нет тестовых блоков. Добавьте папку в Tests." or "Нет подключённых режимов. Добавьте папку в Modes.")
+    ui.text("Нет подключённых режимов. Добавьте папку в Modes.")
     return
   end
   ensureModuleBannerAssets()
@@ -2873,12 +2854,8 @@ local function drawModuleBanners(modules, section)
     end
 
     if clicked then
-      if section=="Modes" then
-        if banner.enabled then selectMode(banner.id)
-        else state.status="Модуль не готов: "..tostring(banner.name) end
-      else
-        runTestBlock(banner.id)
-      end
+      if banner.enabled then selectMode(banner.id)
+      else state.status="Модуль не готов: "..tostring(banner.name) end
     end
 
     ui.setCursor(vec2(start.x,slotTops[i]+slotHeight+gap))
@@ -2891,16 +2868,12 @@ end
 
 
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
-local function drawTestBlocks() drawModuleBanners(TEST_BLOCKS,"Tests") end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Режимы", function()
         drawModeBanners()
-      end)
-      ui.tabItem("Тесты", function()
-        drawTestBlocks()
       end)
       ui.tabItem("Карта", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
@@ -3135,6 +3108,28 @@ function windowMain(dt)
         end
       end)
       ui.tabItem("Dev", function()
+        local updateLabel=state.updateBusy and "Обновление..." or "Обновить приложение"
+        if stateButton(updateLabel,vec2(ui.availableSpaceX(),34),state.updateBusy) and not state.updateBusy then
+          if not Updater then
+            state.updateStatus="Модуль обновления недоступен"
+          else
+            state.updateBusy=true
+            state.updateStatus="Подключение к GitHub..."
+            local started,reason=Updater.start(
+              function(message) state.updateStatus=tostring(message or "") end,
+              function(success,message)
+                state.updateBusy=false
+                state.updateStatus=tostring(message or "")
+                if success then ac.restartApp() end
+              end)
+            if not started then
+              state.updateBusy=false
+              state.updateStatus=tostring(reason or "Не удалось начать обновление")
+            end
+          end
+        end
+        if state.updateStatus~="" then ui.text(state.updateStatus) end
+        ui.separator()
         ui.text("Диагностика контроллера RoutePilot")
         local logButtonLabel=state.logsEnabled and "Отключить логи" or "Включить логи"
         if stateButton(logButtonLabel,vec2(ui.availableSpaceX(),28),
@@ -3200,10 +3195,6 @@ if ac.onRelease then
     if ui.unloadImage then
       for i=1,#MODE_BANNERS do
         local banner=MODE_BANNERS[i]
-        if banner.decoded and banner.image then pcall(ui.unloadImage,banner.image) end
-      end
-      for i=1,#TEST_BLOCKS do
-        local banner=TEST_BLOCKS[i]
         if banner.decoded and banner.image then pcall(ui.unloadImage,banner.image) end
       end
     end
