@@ -1967,6 +1967,7 @@ end
 -- recording and finished states; camera-local culling applies only to
 -- expensive boundary geometry and arrow groups.
 render.on('main.track.transparent', function()
+  if state.scannerModeEnabled then return end
   local n=#state.nodes
   if n<2 then return end
   local isRec=state.recLine or state.recBounds
@@ -2120,13 +2121,18 @@ render.on('main.track.transparent', function()
   end
 end)
 
--- Scanner boundaries use the same world-space quad, surface projection,
--- Catmull-Rom smoothing, width, color and glow pipeline as regular boundaries.
+-- Scanner contours use the same thick world-space boundary quad and terrain
+-- projection as the regular RoutePilot boundaries. The normal route renderer
+-- is suppressed while this independent mode is active.
 render.on('main.track.transparent', function()
   if not state.scannerModeEnabled or not boundaryScan or
-      boundaryScan.phase~="done" then return end
+      (boundaryScan.phase~="ground" and boundaryScan.phase~="sweeping" and
+       boundaryScan.phase~="done") then return end
   local walls,poles=BoundaryScanner.results(boundaryScan)
-  if (not walls or #walls==0) and (not poles or #poles==0) then return end
+  local preview=BoundaryScanner.previewEdges and
+    BoundaryScanner.previewEdges(boundaryScan) or {}
+  if (not walls or #walls==0) and (not poles or #poles==0) and
+      not next(preview) then return end
   local ok=pcall(function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local camera=ac.getCameraPosition and ac.getCameraPosition() or
@@ -2165,8 +2171,20 @@ render.on('main.track.transparent', function()
       end
     end
     render.setBlendMode(render.BlendMode.BlendAdd)
-    for i,path in ipairs(walls or {}) do drawScannerPath(path,"wall:"..i) end
-    for i,path in ipairs(poles or {}) do drawScannerPath(path,"pole:"..i) end
+    if boundaryScan.phase=="done" then
+      for i,path in ipairs(walls or {}) do drawScannerPath(path,"wall:"..i) end
+      for i,path in ipairs(poles or {}) do drawScannerPath(path,"pole:"..i) end
+    else
+      -- Draw the currently detected outer contours during the sweep.
+      local edgeIndex=0
+      for _,edge in pairs(preview) do
+        edgeIndex=edgeIndex+1
+        local a,b=edge.a,edge.b
+        local pa=trackSurfacePoint("scanner:live",edgeIndex*2,a.x,a.y,a.z)
+        local pb=trackSurfacePoint("scanner:live",edgeIndex*2+1,b.x,b.y,b.z)
+        drawThickBoundaryLine(pa,pb,color,0.36)
+      end
+    end
     render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
   end)
@@ -2348,15 +2366,23 @@ local function drawScannerMap(q0,q1)
       ui.drawLine(point(a.x,a.z),point(b.x,b.z),red,width)
     end
   end
-  for _,path in ipairs(walls or {}) do drawPath(path,3) end
-  for _,path in ipairs(poles or {}) do drawPath(path,2.5) end
-  if phase=="sweeping" then
+  if phase=="done" then
+    for _,path in ipairs(walls or {}) do drawPath(path,3) end
+    for _,path in ipairs(poles or {}) do drawPath(path,2.5) end
+  else
+    local preview=BoundaryScanner.previewEdges and
+      BoundaryScanner.previewEdges(boundaryScan) or {}
+    for _,edge in pairs(preview) do
+      ui.drawLine(point(edge.a.x,edge.a.z),point(edge.b.x,edge.b.z),red,2.5)
+    end
+  end
+  if phase=="ground" or phase=="sweeping" then
     local z=boundaryScan.scanZ or b.minZ
     ui.drawLine(point(b.minX,z),point(b.maxX,z),rgbm(0.0,0.85,1.0,0.95),2)
     if boundaryScan.scanX then
       ui.drawCircleFilled(point(boundaryScan.scanX,z),4,rgbm(0.0,0.95,1.0,1),12)
     end
-    ui.text(string.format("Сканирующая линия: %.0f%%",progress*100))
+    ui.text(string.format("%s: %.0f%%",phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий",progress*100))
   elseif phase=="done" then
     ui.text(string.format("Сканирование завершено | стен: %d | столбов: %d",#(walls or {}),#(poles or {})))
   elseif phase=="error" then ui.text(reason or "Ошибка сканирования")
