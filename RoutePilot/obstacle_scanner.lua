@@ -4,7 +4,10 @@
 -- surfaces. Detected cell edges are exposed immediately as a live preview.
 local Scanner = {}
 local STEP = 1.0
-local HEIGHTS = {0.30, 0.85, 1.8, 3.6}
+local HEIGHTS = {0.25, 0.65, 1.05, 1.55}
+local CORRIDOR_MARGIN = 2.5
+local CORRIDOR_SAMPLE_STEP = 0.5
+local CORRIDOR_LATERAL_STEP = 0.5
 local DIRECTIONS = {
   {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
 }
@@ -69,15 +72,70 @@ end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
     previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
-    scanIndex=0,total=0,scanX=0,scanZ=0,reason=nil,sceneMeshes=nil,
+    scanIndex=0,total=0,scanX=0,scanZ=0,scanCells={},reason=nil,sceneMeshes=nil,
     hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0,
     groundSamples=0,groundHits=0,sweptCells=0}
 end
-function Scanner.start(s,bounds,minY,maxY)
+local function buildCorridorCells(s,route,loopRoute)
+  local cellsByKey={}
+  local segmentCount=loopRoute and #route or (#route-1)
+  for i=1,segmentCount do
+    local a=route[i]
+    local b=route[(i%#route)+1]
+    local dx,dz=b.x-a.x,b.z-a.z
+    local length=math.sqrt(dx*dx+dz*dz)
+    if length>0.01 then
+      local tx,tz=dx/length,dz/length
+      local steps=math.max(1,math.ceil(length/CORRIDOR_SAMPLE_STEP))
+      for step=0,steps do
+        local t=step/steps
+        local cx=a.x+dx*t
+        local cz=a.z+dz*t
+        local referenceY=a.y+(b.y-a.y)*t
+        local left=(a.left or -1.5)+((b.left or -1.5)-(a.left or -1.5))*t
+        local right=(a.right or 1.5)+((b.right or 1.5)-(a.right or 1.5))*t
+        local lateral=left-CORRIDOR_MARGIN
+        while lateral<=right+CORRIDOR_MARGIN+0.001 do
+          local x=cx-tz*lateral
+          local z=cz+tx*lateral
+          local fx=(x-s.bounds.minX)/STEP
+          local fz=(z-s.bounds.minZ)/STEP
+          if fx>=-0.5 and fx<=s.nx-0.5 and fz>=-0.5 and fz<=s.nz-0.5 then
+            local ix=clamp(math.floor(fx+0.5)+1,1,s.nx)
+            local iz=clamp(math.floor(fz+0.5)+1,1,s.nz)
+            local key=cellKey(ix,iz)
+            local gx,gz=worldAt(s,ix,iz)
+            local distance=(gx-x)*(gx-x)+(gz-z)*(gz-z)
+            local existing=cellsByKey[key]
+            if not existing then
+              cellsByKey[key]={ix=ix,iz=iz,referenceY=referenceY,distance=distance}
+            elseif distance<existing.distance then
+              existing.referenceY=referenceY
+              existing.distance=distance
+            end
+          end
+          lateral=lateral+CORRIDOR_LATERAL_STEP
+        end
+      end
+    end
+  end
+  local cells={}
+  for _,cell in pairs(cellsByKey) do cells[#cells+1]=cell end
+  table.sort(cells,function(a,b)
+    if a.iz==b.iz then return a.ix<b.ix end
+    return a.iz<b.iz
+  end)
+  return cells
+end
+
+function Scanner.start(s,bounds,minY,maxY,route,loopRoute)
   if not bounds or type(bounds.minX)~="number" or type(bounds.maxX)~="number"
       or type(bounds.minZ)~="number" or type(bounds.maxZ)~="number"
       or bounds.maxX<=bounds.minX or bounds.maxZ<=bounds.minZ then
     s.phase="error"; s.reason="Некорректные границы области сканирования"; return false
+  end
+  if type(route)~="table" or #route<2 then
+    s.phase="error"; s.reason="Нет точек маршрута для построения коридора сканирования"; return false
   end
   if not physics or not physics.raycastTrack then
     s.phase="error"; s.reason="physics.raycastTrack недоступен для съёма высоты поверхности"; return false
@@ -114,34 +172,46 @@ function Scanner.start(s,bounds,minY,maxY)
   s.bounds={minX=bounds.minX,maxX=bounds.maxX,minZ=bounds.minZ,maxZ=bounds.maxZ}
   s.nx=math.max(2,math.floor((bounds.maxX-bounds.minX)/STEP)+1)
   s.nz=math.max(2,math.floor((bounds.maxZ-bounds.minZ)/STEP)+1)
-  if s.nx*s.nz>600000 then
-    s.phase="error"; s.reason="Область слишком велика для безопасного сканирования"; return false
-  end
-  s.scanTop=math.max(maxY or minY or 0,minY or 0)+200
   s.ground={}; s.cells={}; s.walls={}; s.poles={}
   s.previewEdges={}; s.previewEdgeCount=0
-  s.ix=1; s.iz=1; s.scanIndex=0; s.total=s.nx*s.nz
-  s.scanX=s.bounds.minX; s.scanZ=s.bounds.minZ
+  s.scanCells=buildCorridorCells(s,route,loopRoute==true)
+  if #s.scanCells==0 or #s.scanCells>600000 then
+    s.phase="error"
+    s.reason=#s.scanCells==0 and "Не удалось построить коридор сканирования вдоль маршрута"
+      or "Коридор слишком велик для безопасного сканирования"
+    return false
+  end
+  s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
+  local first=s.scanCells[1]
+  s.scanX,s.scanZ=worldAt(s,first.ix,first.iz)
   s.phase="ground"; s.progress=0; s.reason=nil
   return true
 end
 local function worldAt(s,ix,iz)
   return s.bounds.minX+(ix-1)*STEP,s.bounds.minZ+(iz-1)*STEP
 end
-local function sampleGround(s,ix,iz)
-  local x,z=worldAt(s,ix,iz)
-  local hit=raycast(vec3(x,s.scanTop,z),vec3(0,-1,0),1000)
+local function sampleGround(s,cell)
+  local x,z=worldAt(s,cell.ix,cell.iz)
+  -- Route nodes are recorded at car-body height. Start just above that
+  -- reference and cast only a short downward ray: elevated roofs cannot
+  -- become the terrain model for this cell.
+  local hit=raycast(vec3(x,cell.referenceY+1.0,z),vec3(0,-1,0),5.0)
+  if hit and hit.y<=cell.referenceY+0.55 and hit.y>=cell.referenceY-3.5 then
+    s.groundHits=s.groundHits+1
+    s.ground[ cell.iz ]=s.ground[ cell.iz ] or {}
+    s.ground[cell.iz][cell.ix]=hit.y
+  else
+    s.ground[cell.iz]=s.ground[cell.iz] or {}
+    s.ground[cell.iz][cell.ix]=nil
+  end
   s.groundSamples=s.groundSamples+1
-  if hit then s.groundHits=s.groundHits+1 end
-  s.ground[iz]=s.ground[iz] or {}
-  s.ground[iz][ix]=hit and hit.y or nil
 end
 local function localGround(s,ix,iz)
   -- A wall or pole can occlude the vertical ground ray directly beneath it.
   -- Use the surrounding ring and its median instead of treating an obstacle
   -- top as the terrain height for the horizontal scan.
   local values={}
-  for radius=1,4 do
+  for radius=1,2 do
     for dz=-radius,radius do
       for dx=-radius,radius do
         if math.max(math.abs(dx),math.abs(dz))==radius then
@@ -247,7 +317,7 @@ local function sampleObstacleCell(s,ix,iz)
       if physicsFound then s.physicsRayHits=s.physicsRayHits+1 end
       for _,hit in ipairs(hits) do
         local verticalFace=hit.source=="scene" or math.abs(hit.ny)<=0.42
-        if verticalFace and hit.y>=baseY+0.18 and hit.y<=baseY+5.2 then
+        if verticalFace and hit.y>=baseY+0.15 and hit.y<=baseY+2.0 then
           addObstacleSample(s,ix,iz,hit,level,baseY)
         end
       end
@@ -359,13 +429,9 @@ local function classify(s)
     local depth=(maxZ-minZ+1)*STEP
     local maxExtent=math.max(width,depth)
     local levelCount=levelsIn(component)
-    local hasSceneEvidence=false
-    for _,cell in ipairs(component) do
-      if (cell.sceneHits or 0)>0 then hasSceneEvidence=true; break end
-    end
-    -- Mesh raycasts can identify a real vertical surface from a single
-    -- height band; retain those hits instead of requiring two physics bands.
-    if levelCount>=2 or hasSceneEvidence then
+    -- Require evidence at more than one car-height band. A single isolated
+    -- mesh hit is not enough to turn a roof edge or a stray triangle into a wall.
+    if levelCount>=2 then
       if maxExtent<=2.5 then
         local side=math.max(0.9,maxExtent)
         local half=side*0.5
@@ -389,27 +455,27 @@ function Scanner.update(s,budget)
   if s.phase~="ground" and s.phase~="sweeping" then return end
   budget=math.max(1,math.floor(budget or 60))
   local done=0
-  while done<budget and s.iz<=s.nz do
-    if s.phase=="ground" then sampleGround(s,s.ix,s.iz)
+  while done<budget and s.scanIndex<s.total do
+    local cell=s.scanCells[s.scanIndex+1]
+    if s.phase=="ground" then
+      sampleGround(s,cell)
     else
-      sampleObstacleCell(s,s.ix,s.iz)
+      sampleObstacleCell(s,cell.ix,cell.iz)
       s.sweptCells=s.sweptCells+1
     end
     s.scanIndex=s.scanIndex+1
-    s.ix=s.ix+1
-    if s.ix>s.nx then s.ix=1; s.iz=s.iz+1 end
-    if s.iz<=s.nz then
-      s.scanX=worldAt(s,s.ix,s.iz)
-      s.scanZ=select(2,worldAt(s,1,s.iz))
+    local nextCell=s.scanCells[math.min(s.scanIndex+1,s.total)]
+    if nextCell then
+      s.scanX,s.scanZ=worldAt(s,nextCell.ix,nextCell.iz)
     end
     done=done+1
   end
-  local passTotal=s.total
-  s.progress=math.min(1,s.scanIndex/math.max(1,passTotal))
-  if s.iz>s.nz then
+  s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
+  if s.scanIndex>=s.total then
     if s.phase=="ground" then
-      s.phase="sweeping"; s.ix=1; s.iz=1; s.scanIndex=0; s.progress=0
-      s.scanX=s.bounds.minX; s.scanZ=s.bounds.minZ
+      s.phase="sweeping"; s.scanIndex=0; s.progress=0
+      local first=s.scanCells[1]
+      s.scanX,s.scanZ=worldAt(s,first.ix,first.iz)
     else
       classify(s)
       s.phase="done"; s.progress=1
