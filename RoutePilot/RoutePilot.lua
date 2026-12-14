@@ -2956,11 +2956,12 @@ function windowMain(dt)
             boundaryScan.reason="Для запуска сканера требуется доступная позиция автомобиля"
           end
         end
-        ui.text("Поверхность определяется общим механизмом съёма высоты по лучам; маршрут и записанные границы не обязательны. Затем ищутся стены и столбы в нижней зоне над землёй.")
+        ui.text("Два прохода: сначала поиск опорных точек объектов по всей карте, затем обход каждой стены и периметра каждого столба по физическим коллизиям.")
         local scanWalls,scanPoles,scanPhase,scanProgress,scanReason=BoundaryScanner.results(boundaryScan)
-        if scanPhase=="ground" or scanPhase=="sweeping" then
-          local phaseLabel=scanPhase=="ground" and "Определение рельефа" or "Поиск стен и столбов"
-          ui.text(string.format("%s: %d%%  (%d / %d ячеек)",
+        if scanPhase=="ground" or scanPhase=="sweeping" or scanPhase=="tracing" then
+          local phaseLabel=scanPhase=="ground" and "Определение рельефа"
+            or (scanPhase=="sweeping" and "Поиск опорных точек" or "Обход стен и столбов")
+          ui.text(string.format("%s: %d%%  (%d / %d)",
             phaseLabel,math.floor((scanProgress or 0)*100+0.5),
             safeNumber(boundaryScan.scanIndex),safeNumber(boundaryScan.total)))
         elseif scanPhase=="done" then
