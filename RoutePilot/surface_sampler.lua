@@ -6,8 +6,10 @@ local function cast(x, referenceY, z, offsetX, offsetZ, broad)
   local point=vec3()
   local originY=referenceY+(broad and 100.0 or 2.0)
   local length=broad and 500.0 or 6.0
+  -- Signature: pos, dir, length, point, normal, includeNoise, backfaceCulling.
+  -- Pass nil for the optional normal; false is not a valid normal vector.
   local ok,distance=pcall(physics.raycastTrack,
-    vec3(x+offsetX,originY,z+offsetZ),vec3(0,-1,0),length,point,false,false)
+    vec3(x+offsetX,originY,z+offsetZ),vec3(0,-1,0),length,point,nil,false,false)
   if not ok or type(distance)~="number" or distance<0 then return nil end
   return point.y
 end
