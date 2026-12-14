@@ -2875,47 +2875,61 @@ function windowMain(dt)
                 state.status="Продолжение записи: не удалось построить точку стыка"
                 return
               end
-              if anchorSample.seg<2 then
-                anchorSample=Geometry.sample(sourceGeometry,
-                  Geometry.distanceAt(sourceGeometry,2,0.0) or 0.0)
-              end
-              if not anchorSample or anchorSample.seg<2 then
-                state.recLine=false
-                state.status="Продолжение записи: недостаточно точек перед стыком"
-                return
-              end
-              local anchorSeg=anchorSample.seg
-              local anchorNext=anchorSeg<geometryCount and anchorSeg+1 or
-                (state.loopRoute and 1 or math.min(anchorSeg+1,#source))
-              local anchorL=lerp(safeNumber(sourceL[anchorSeg],-3.5),
-                safeNumber(sourceL[anchorNext],-3.5),anchorSample.t or 0)
-              local anchorR=lerp(safeNumber(sourceR[anchorSeg],3.5),
-                safeNumber(sourceR[anchorNext],3.5),anchorSample.t or 0)
               local trimmed,trimmedL,trimmedR={},{},{}
-              for i=1,anchorSeg do
-                trimmed[#trimmed+1]=source[i]
-                trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
-                trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
-              end
-              local anchor=vec3(anchorSample.x,anchorSample.y,anchorSample.z)
-              if flatDist(trimmed[#trimmed],anchor)>0.05 then
-                trimmed[#trimmed+1]=anchor
-                trimmedL[#trimmedL+1]=anchorL
-                trimmedR[#trimmedR+1]=anchorR
+              local useCubicJoin=anchorSample and anchorSample.seg>=2
+              if useCubicJoin then
+                local anchorSeg=anchorSample.seg
+                local anchorNext=anchorSeg<geometryCount and anchorSeg+1 or
+                  (state.loopRoute and 1 or math.min(anchorSeg+1,#source))
+                local anchorL=lerp(safeNumber(sourceL[anchorSeg],-3.5),
+                  safeNumber(sourceL[anchorNext],-3.5),anchorSample.t or 0)
+                local anchorR=lerp(safeNumber(sourceR[anchorSeg],3.5),
+                  safeNumber(sourceR[anchorNext],3.5),anchorSample.t or 0)
+                for i=1,anchorSeg do
+                  trimmed[#trimmed+1]=source[i]
+                  trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
+                  trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
+                end
+                local anchor=vec3(anchorSample.x,anchorSample.y,anchorSample.z)
+                if flatDist(trimmed[#trimmed],anchor)>0.05 then
+                  trimmed[#trimmed+1]=anchor
+                  trimmedL[#trimmedL+1]=anchorL
+                  trimmedR[#trimmedR+1]=anchorR
+                else
+                  trimmed[#trimmed]=anchor
+                  trimmedL[#trimmedL]=anchorL
+                  trimmedR[#trimmedL]=anchorR
+                end
+                local anchorIndex=#trimmed
+                trimmed[#trimmed+1]=projected
+                trimmedL[#trimmedL+1]=projectedL
+                trimmedR[#trimmedR+1]=projectedR
+                local seamIndex=#trimmed
+                state.resumeJoin={anchorIndex=anchorIndex,seamIndex=seamIndex}
+                writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s trim_m=%.2f anchor_seg=%d",
+                  seg,t,resumeDistance,tostring(hintS),projection.s-anchorS,anchorSeg)
               else
-                trimmed[#trimmed]=anchor
-                trimmedL[#trimmedL]=anchorL
-                trimmedR[#trimmedR]=anchorR
+                -- Near the route start there is not enough incoming geometry
+                -- for a two-sided bridge; preserve the valid prefix unchanged.
+                for i=1,seg do
+                  trimmed[#trimmed+1]=source[i]
+                  trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
+                  trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
+                end
+                if flatDist(trimmed[#trimmed],projected)>0.75 then
+                  trimmed[#trimmed+1]=projected
+                  trimmedL[#trimmedL+1]=projectedL
+                  trimmedR[#trimmedR+1]=projectedR
+                else
+                  trimmed[#trimmed]=projected
+                  trimmedL[#trimmedL]=projectedL
+                  trimmedR[#trimmedL]=projectedR
+                end
+                state.resumeJoin=nil
+                writeLog("RESUME_SPLINE_PROJECT_FALLBACK seg=%d t=%.5f distance=%.3f",
+                  seg,t,resumeDistance)
               end
-              local anchorIndex=#trimmed
-              trimmed[#trimmed+1]=projected
-              trimmedL[#trimmedL+1]=projectedL
-              trimmedR[#trimmedR+1]=projectedR
-              local seamIndex=#trimmed
-              writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s trim_m=%.2f anchor_seg=%d",
-                seg,t,resumeDistance,tostring(hintS),projection.s-anchorS,anchorSeg)
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
-              state.resumeJoin={anchorIndex=anchorIndex,seamIndex=seamIndex}
               state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
               state.recordDistance=0.0
