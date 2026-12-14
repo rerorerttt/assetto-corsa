@@ -180,8 +180,11 @@ local function sampleObstacleCell(s,ix,iz)
   s.blocked[iz]=s.blocked[iz] or {}
   s.contacts[iz]=s.contacts[iz] or {}
   if not groundY then
+    -- Unknown terrain is not a wall. Leave it unclassified so the connected
+    -- free-space pass fails open to the scan bounds instead of drawing a
+    -- fabricated perimeter along missing ground samples.
     s.ground[iz][ix]=nil
-    s.blocked[iz][ix]=true
+    s.blocked[iz][ix]=nil
     return
   end
   s.groundHits=s.groundHits+1
@@ -227,7 +230,7 @@ local function buildInteriorContour(s)
   local sz=clamp(math.floor((pz-s.bounds.minZ)/STEP+1.5),1,s.nz)
   local function isBlocked(ix,iz)
     local row=s.blocked[iz]
-    return not row or row[ix]~=false
+    return row and row[ix]==true or false
   end
   if isBlocked(sx,sz) then
     local found=false
