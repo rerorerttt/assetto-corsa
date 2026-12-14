@@ -6,7 +6,7 @@ local okSurface,SurfaceSampler=pcall(require,"surface_sampler")
 if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)~="function" then
   SurfaceSampler=nil
 end
-local STEP = 1.0
+local STEP = 0.5
 -- Cover low posts and full-height roadside walls without returning to a six-band sweep.
 local HEIGHTS = {0.30, 0.85, 1.8, 3.6}
 local DIRECTIONS = {
@@ -41,7 +41,7 @@ end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
     previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
-    scanIndex=0,total=0,scanX=0,scanZ=0,scanLineZ=0,scanLineX=0,scanLineTargetZ=0,scanLineTargetX=0,scanLineClock=0,scanCells={},reason=nil,sceneMeshes=nil,
+    scanIndex=0,total=0,scanX=0,scanZ=0,scanLineZ=0,scanLineX=0,scanLineTargetZ=0,scanLineTargetX=0,scanLineClock=0,scanAnimTime=0,scanCells={},reason=nil,sceneMeshes=nil,
     hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0,
     groundSamples=0,groundHits=0,sweptCells=0,seedY=0}
 end
@@ -101,6 +101,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   s.scanLineTargetZ=bounds.minZ
   s.scanLineTargetX=bounds.minX
   s.scanLineClock=0
+  s.scanAnimTime=0
   s.phase="ground"; s.progress=0; s.reason=nil
   return true
 end
@@ -271,6 +272,47 @@ local function componentBounds(component)
   local n=#component
   return minX,maxX,minZ,maxZ,cx/n,cz/n,ground/n
 end
+-- Expand collision-derived outlines by 20 cm so the red render remains visible
+-- just outside the physical surface. This never changes the stored hit samples.
+local function offsetConvexPolygon(points,distance)
+  local n=#points
+  if n<3 then return points end
+  local area=0
+  for i=1,n do
+    local a,b=points[i],points[i%n+1]
+    area=area+a.x*b.z-b.x*a.z
+  end
+  local orientation=area>=0 and 1 or -1
+  local result={}
+  for i=1,n do
+    local prev=points[(i-2)%n+1]
+    local curr=points[i]
+    local nextp=points[i%n+1]
+    local e1x,e1z=curr.x-prev.x,curr.z-prev.z
+    local e2x,e2z=nextp.x-curr.x,nextp.z-curr.z
+    local l1=math.sqrt(e1x*e1x+e1z*e1z)
+    local l2=math.sqrt(e2x*e2x+e2z*e2z)
+    if l1>1e-6 and l2>1e-6 then
+      local n1x,n1z=orientation*e1z/l1,-orientation*e1x/l1
+      local n2x,n2z=orientation*e2z/l2,-orientation*e2x/l2
+      local mx,mz=n1x+n2x,n1z+n2z
+      local ml=math.sqrt(mx*mx+mz*mz)
+      if ml>1e-6 then
+        mx,mz=mx/ml,mz/ml
+        local dot=mx*n1x+mz*n1z
+        local scale=distance/math.max(0.35,dot)
+        scale=math.min(scale,distance*2.5)
+        result[#result+1]={x=curr.x+mx*scale,z=curr.z+mz*scale}
+      else
+        result[#result+1]={x=curr.x+n1x*distance,z=curr.z+n1z*distance}
+      end
+    else
+      result[#result+1]={x=curr.x,z=curr.z}
+    end
+  end
+  return result
+end
+
 -- Pole outlines use actual collision contact positions, never scan-cell boxes.
 local function tracePoleContour(component)
   local unique,points={},{}
@@ -297,11 +339,12 @@ local function tracePoleContour(component)
   lower[#lower]=nil; upper[#upper]=nil
   for _,p in ipairs(upper) do lower[#lower+1]=p end
   if #lower<3 then return {} end
+  local expanded=offsetConvexPolygon(lower,0.20)
   local ground=0
   for _,cell in ipairs(component) do ground=ground+(cell.groundY or 0) end
   ground=ground/math.max(1,#component)
   local path={}
-  for _,p in ipairs(lower) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+  for _,p in ipairs(expanded) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
   path[#path+1]={x=path[1].x,y=path[1].y,z=path[1].z}
   return {path}
 end
@@ -320,7 +363,7 @@ local function traceWallContours(component)
       end
       local key=axis..sign
       groups[key]=groups[key] or {}
-      groups[key][#groups[key]+1]={x=p.x,z=p.z,t=tangent,n=normalCoord}
+      groups[key][#groups[key]+1]={x=p.x,z=p.z,t=tangent,n=normalCoord,dirX=p.dirX or 0,dirZ=p.dirZ or 0}
     end
   end
   local paths={}
@@ -333,7 +376,9 @@ local function traceWallContours(component)
     local function flush()
       if #chain>=2 then
         local path={}
-        for _,p in ipairs(chain) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+        for _,p in ipairs(chain) do
+          path[#path+1]={x=p.x-(p.dirX or 0)*0.20,y=ground+0.08,z=p.z-(p.dirZ or 0)*0.20}
+        end
         local simplified={}
         if #path>2 then
           simplified[1]=path[1]
@@ -351,7 +396,7 @@ local function traceWallContours(component)
     for _,p in ipairs(points) do
       local duplicate=previous and math.abs(p.t-previous.t)<0.12 and math.abs(p.n-previous.n)<0.12
       if not duplicate then
-        if previous and (p.t-previous.t>1.65 or math.abs(p.n-previous.n)>0.9) then flush() end
+        if previous and (p.t-previous.t>0.90 or math.abs(p.n-previous.n)>0.9) then flush() end
         chain[#chain+1]=p; previous=p
       end
     end
@@ -390,9 +435,12 @@ local function classify(s)
     end
   end
 end
-function Scanner.update(s,budget)
+function Scanner.update(s,budget,frameDt)
   if s.phase~="ground" and s.phase~="sweeping" then return end
   budget=math.max(1,math.floor(budget or 60))
+  local dt=tonumber(frameDt) or 0.016
+  dt=math.max(0,math.min(0.1,dt))
+  s.scanAnimTime=(s.scanAnimTime or 0)+dt
   local done=0
   while done<budget and s.scanIndex<s.total do
     local cell=s.scanCells[s.scanIndex+1]
@@ -408,15 +456,11 @@ function Scanner.update(s,budget)
     done=done+1
   end
   s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
-  -- A single smooth row-sweep indicator, not the distance-ordered sample cursor.
-  -- Follow the actual distance-ordered scan cursor, as in the original full
-  -- sweep UI. Smooth both coordinates independently of raycast batch jumps.
+  -- Keep the legacy scan cursor smoothed for diagnostics; the map animation
+  -- itself is rendered as several independently moving lanes and contact dots.
   s.scanLineTargetX=s.scanX or s.bounds.minX
   s.scanLineTargetZ=s.scanZ or s.bounds.minZ
-  local dt=(ac and ac.getScriptDeltaT and ac.getScriptDeltaT()) or 0.016
-  dt=math.max(0,math.min(0.1,dt))
-  local elapsed=dt
-  local blend=1-math.exp(-elapsed*0.55)
+  local blend=1-math.exp(-dt*0.55)
   s.scanLineX=s.scanLineX+(s.scanLineTargetX-s.scanLineX)*blend
   s.scanLineZ=s.scanLineZ+(s.scanLineTargetZ-s.scanLineZ)*blend
   if s.scanIndex>=s.total then
