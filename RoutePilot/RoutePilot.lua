@@ -103,7 +103,7 @@ local state = {
   loopClosureOriginalBounds=nil,
   routeSeam=nil, routeMetricSeam=nil,
   showWorldLines=uiPreferences.showWorldLines==true,
-  showBounds=true,
+  showBounds=uiPreferences.showBounds==true,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
