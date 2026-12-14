@@ -401,9 +401,9 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
     leftPoints[i]={x=sample.x-tz*left,y=sample.y,z=sample.z+tx*left,s=sample.s,seg=sample.seg,width=common.width}
     rightPoints[i]={x=sample.x-tz*right,y=sample.y,z=sample.z+tx*right,s=sample.s,seg=sample.seg,width=common.width}
   end
-  local hit=firstPolylineOverlap(centerPoints,averageSpacing,route.loop); if hit then mark(hit,"CENTERLINE_LOOP") end
-  hit=firstPolylineOverlap(leftPoints,averageSpacing,route.loop); if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
-  hit=firstPolylineOverlap(rightPoints,averageSpacing,route.loop); if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
+  local hit=firstPolylineOverlap(centerPoints,averageSpacing,route.loop and maxS>=route.total-1e-4); if hit then mark(hit,"CENTERLINE_LOOP") end
+  hit=firstPolylineOverlap(leftPoints,averageSpacing,route.loop and maxS>=route.total-1e-4); if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
+  hit=firstPolylineOverlap(rightPoints,averageSpacing,route.loop and maxS>=route.total-1e-4); if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
 
   local target=Geometry.sample(route,maxS)
   local nodeLimit=clamp(target and math.floor(target.seg or 1) or #nodes-1,1,#nodes-1)
