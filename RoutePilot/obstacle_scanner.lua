@@ -1,7 +1,7 @@
 -- Independent swept-line obstacle scanner.
--- Pass 1 samples the terrain. Pass 2 sweeps horizontal rays through the
--- complete area at fixed heights above the local terrain and traces vertical
--- surfaces. Detected cell edges are exposed immediately as a live preview.
+-- Pass 1 samples the road and roadside terrain inside the recorded route
+-- corridor. Pass 2 sweeps horizontal rays at car-body heights above that
+-- measured surface and traces walls and poles. Edges are previewed live.
 local Scanner = {}
 local STEP = 1.0
 local HEIGHTS = {0.25, 0.65, 1.05, 1.55}
