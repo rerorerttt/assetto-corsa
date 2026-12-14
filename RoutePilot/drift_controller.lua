@@ -1264,15 +1264,15 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   if p.driftPhase == "TRANSITION" and edgeRoom < 1.10 then
     p.driftPhase = "HOLD"
     p.phaseTimer = 0.0
-    targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
+    targetSlide = p.driftSign * botSlideAngle
   end
   if edgeRoom < 0.35 or math.abs(actualSlip) > 0.82 or
       (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 2.20) then
     if p.driftPhase ~= "RECOVER" then
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      if driftTurnActive then
-        targetSlide = driftTurnSign * 0.30
+      if driftTurnActive and not scoreSafety then
+        targetSlide = driftTurnSign * 0.24
       else
         targetSlide = 0.0
       end
