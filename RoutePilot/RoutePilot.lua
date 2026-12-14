@@ -1639,24 +1639,30 @@ end
 local function getBoundaryPoint(index,side)
   local count=#state.nodes
   local i=boundaryNodeIndex(index,count)
-  local previous=state.nodes[boundaryNodeIndex(i-1,count)]
   local current=state.nodes[i]
-  local following=state.nodes[boundaryNodeIndex(i+1,count)]
-  -- If the loop closes by duplicating its first point, both copies must use
-  -- the same centered seam tangent or the two boundary endpoints split apart.
-  if state.loopRoute and state.loopClosureOriginalCount==count
-      and flatDist(state.nodes[1],state.nodes[count])<0.08
-      and (i==1 or i==count) then
-    previous=state.nodes[count-1]
-    following=state.nodes[2]
+  local route=getRouteGeometry()
+  local center=current
+  local tx,tz=0.0,0.0
+  if route and Geometry then
+    local segment=state.loopRoute and i or math.min(i,count-1)
+    local parameter=not state.loopRoute and i==count and 1.0 or 0.0
+    local distance=Geometry.distanceAt(route,segment,parameter)
+    local sample=distance and Geometry.sample(route,distance) or nil
+    if sample then
+      center=sample
+      tx,tz=sample.tx or 0.0,sample.tz or 0.0
+    end
   end
-  local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
-  if flatDist(previous,following)<0.001 then
-    tx,tz=normalize2(following.x-current.x,following.z-current.z)
+  if tx*tx+tz*tz<1e-8 then
+    local previous=state.nodes[boundaryNodeIndex(i-1,count)]
+    local following=state.nodes[boundaryNodeIndex(i+1,count)]
+    tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+  else
+    tx,tz=normalize2(tx,tz)
   end
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
-  local x,z=current.x-tz*offset,current.z+tx*offset
+  local x,z=center.x-tz*offset,center.z+tx*offset
   return trackSurfacePoint(side,i,x,current.y+0.05,z)
 end
 
@@ -1682,39 +1688,27 @@ local function routeBoundarySamples(route,indices,projectSurface)
     local leftOffset=lerp(left0,left1,t)
     local rightOffset=lerp(right0,right1,t)
 
-    -- Derive the edge normal from neighboring positions on the sampled
-    -- centerline. The analytic derivative can collapse at a seam and its
-    -- fallback direction is unrelated to the local path.
-    local previousSampleIndex=sampleIndex-1
-    local nextSampleIndex=sampleIndex+1
-    if state.loopRoute then
-      if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
-      if nextSampleIndex>#samples then nextSampleIndex=2 end
-    else
-      previousSampleIndex=clamp(previousSampleIndex,1,#samples)
-      nextSampleIndex=clamp(nextSampleIndex,1,#samples)
-    end
-    local beforeSample=samples[previousSampleIndex]
-    local afterSample=samples[nextSampleIndex]
-    local tangentX=afterSample.x-beforeSample.x
-    local tangentZ=afterSample.z-beforeSample.z
+    -- Use the exact analytic tangent of the AI spline for both boundary
+    -- normals. Only a degenerate derivative falls back to adjacent samples.
+    local tangentX,tangentZ=sample.tx or 0.0,sample.tz or 0.0
     if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      local incomingX,incomingZ=sample.x-beforeSample.x,sample.z-beforeSample.z
-      local outgoingX,outgoingZ=afterSample.x-sample.x,afterSample.z-sample.z
-      if incomingX*incomingX+incomingZ*incomingZ
-          >=outgoingX*outgoingX+outgoingZ*outgoingZ then
-        tangentX,tangentZ=incomingX,incomingZ
+      local previousSampleIndex=sampleIndex-1
+      local nextSampleIndex=sampleIndex+1
+      if state.loopRoute then
+        if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
+        if nextSampleIndex>#samples then nextSampleIndex=2 end
       else
-        tangentX,tangentZ=outgoingX,outgoingZ
+        previousSampleIndex=clamp(previousSampleIndex,1,#samples)
+        nextSampleIndex=clamp(nextSampleIndex,1,#samples)
       end
+      local beforeSample=samples[previousSampleIndex]
+      local afterSample=samples[nextSampleIndex]
+      tangentX,tangentZ=afterSample.x-beforeSample.x,afterSample.z-beforeSample.z
     end
     if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
       local nodeA=state.nodes[seg]
       local nodeB=state.nodes[nextIndex]
       tangentX,tangentZ=nodeB.x-nodeA.x,nodeB.z-nodeA.z
-    end
-    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      tangentX,tangentZ=sample.tx or 0,sample.tz or 1
     end
     local tx,tz=normalize2(tangentX,tangentZ)
     local leftX=sample.x-tz*leftOffset
