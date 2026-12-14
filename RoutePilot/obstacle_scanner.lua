@@ -23,10 +23,48 @@ local function raycast(origin,direction,length)
   if not ok or type(distance)~="number" or distance<0 then return nil end
   return {x=point.x,y=point.y,z=point.z,nx=normal.x,ny=normal.y,nz=normal.z}
 end
+
+-- CSP SceneReference raycasting sees actual track meshes, including meshes
+-- marked as physics-only. Unlike physics.raycastTrack(), it also identifies
+-- the mesh that was hit and does not depend on the track collision surface.
+local function sceneRaycast(s,origin,direction,length)
+  if not s.sceneMeshes or not s.hitMeshRef or not render or
+      type(render.createRay)~="function" then return nil end
+  local rayOK,ray=pcall(render.createRay,origin,direction,length)
+  if not rayOK or not ray then return nil end
+  local ok,distance=pcall(function()
+    return s.sceneMeshes:raycast(ray,s.hitMeshRef,nil,nil,nil,-1)
+  end)
+  if not ok or type(distance)~="number" or distance<0 or distance>length then
+    return nil
+  end
+  local name=""
+  pcall(function() name=s.hitMeshRef:name() or "" end)
+  return {
+    x=origin.x+direction.x*distance,
+    y=origin.y+direction.y*distance,
+    z=origin.z+direction.z*distance,
+    nx=0,ny=0,nz=0,distance=distance,
+    source="scene",mesh=name
+  }
+end
+
+local function obstacleRaycast(s,origin,direction,length)
+  local sceneHit=sceneRaycast(s,origin,direction,length)
+  if sceneHit then return sceneHit end
+  local physicsHit=raycast(origin,direction,length)
+  if physicsHit then
+    physicsHit.distance=math.sqrt((physicsHit.x-origin.x)^2+
+      (physicsHit.y-origin.y)^2+(physicsHit.z-origin.z)^2)
+    physicsHit.source="physics"
+  end
+  return physicsHit
+end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
     previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
-    scanIndex=0,total=0,scanX=0,scanZ=0,reason=nil}
+    scanIndex=0,total=0,scanX=0,scanZ=0,reason=nil,sceneMeshes=nil,
+    hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0}
 end
 function Scanner.start(s,bounds,minY,maxY)
   if not bounds or type(bounds.minX)~="number" or type(bounds.maxX)~="number"
@@ -35,8 +73,28 @@ function Scanner.start(s,bounds,minY,maxY)
     s.phase="error"; s.reason="Некорректные границы области сканирования"; return false
   end
   if not physics or not physics.raycastTrack then
-    s.phase="error"; s.reason="physics.raycastTrack недоступен"; return false
+    s.phase="error"; s.reason="physics.raycastTrack недоступен для съёма высоты поверхности"; return false
   end
+  if not ac or type(ac.findMeshes)~="function" or
+      type(ac.emptySceneReference)~="function" or not render or
+      type(render.createRay)~="function" then
+    s.phase="error"; s.reason="CSP SceneReference raycast API недоступен"; return false
+  end
+  local meshOK,sceneMeshes=pcall(ac.findMeshes,"trackRoot:yes")
+  if not meshOK or not sceneMeshes then
+    s.phase="error"; s.reason="Не удалось получить trackRoot meshes через ac.findMeshes"; return false
+  end
+  local meshCount=0
+  local countOK,count=pcall(function() return #sceneMeshes end)
+  if countOK then meshCount=tonumber(count) or 0 end
+  if meshCount<=0 then
+    s.phase="error"; s.reason="ac.findMeshes('trackRoot:yes') не вернул меши трассы"; return false
+  end
+  s.sceneMeshes=sceneMeshes
+  s.hitMeshRef=ac.emptySceneReference()
+  s.sceneMeshCount=meshCount
+  s.sceneRayHits=0
+  s.physicsRayHits=0
   s.bounds={minX=bounds.minX,maxX=bounds.maxX,minZ=bounds.minZ,maxZ=bounds.maxZ}
   s.nx=math.max(2,math.floor((bounds.maxX-bounds.minX)/STEP)+1)
   s.nz=math.max(2,math.floor((bounds.maxZ-bounds.minZ)/STEP)+1)
@@ -164,8 +222,13 @@ local function sampleObstacleCell(s,ix,iz)
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
-      local hit=raycast(origin,vec3(dir.x,0,dir.z),1.8)
-      if hit and math.abs(hit.ny)<=0.42 and
+      local direction=vec3(dir.x,0,dir.z)
+      local hit=obstacleRaycast(s,origin,direction,1.8)
+      if hit and hit.source=="scene" then s.sceneRayHits=s.sceneRayHits+1 end
+      if hit and hit.source=="physics" then s.physicsRayHits=s.physicsRayHits+1 end
+      local verticalFace=hit and
+        (hit.source=="scene" or math.abs(hit.ny)<=0.42)
+      if hit and verticalFace and
           hit.y>=baseY+0.18 and hit.y<=baseY+5.2 then
         addObstacleSample(s,ix,iz,hit,level,baseY)
       end
@@ -327,6 +390,9 @@ function Scanner.update(s,budget)
 end
 function Scanner.results(s)
   return s.walls,s.poles,s.phase,s.progress,s.reason
+end
+function Scanner.stats(s)
+  return s.sceneMeshCount or 0,s.sceneRayHits or 0,s.physicsRayHits or 0
 end
 function Scanner.previewEdges(s)
   return s.previewEdges
