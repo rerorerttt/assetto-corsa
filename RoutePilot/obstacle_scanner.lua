@@ -124,8 +124,8 @@ local function sampleObstacleCell(s,ix,iz)
   s.ground[iz]=s.ground[iz] or {}
   s.ground[iz][ix]=groundY
 
-  -- One low body-height scan plane, four cardinal directions. A seed is
-  -- recorded only for a real vertical physical collider hit.
+  -- One low body-height scan plane, eight directions. A seed is recorded
+  -- only for a real vertical physical collider hit.
   for _,d in ipairs(DIRECTIONS) do
     local origin=vec3(x-d.x*1.25,groundY+0.85,z-d.z*1.25)
     local h=raycast(origin,vec3(d.x,0,d.z),2.5)
@@ -374,9 +374,9 @@ function Scanner.update(s,budget,frameDt)
   s.scanAnimTime=(s.scanAnimTime or 0)+dt
 
   if s.phase=="sweeping" then
-    -- Four cells per frame = at most 16 horizontal physics casts plus the
-    -- shared ground sampler. This is bounded and does not build a giant array.
-    local count=math.min(2,math.max(1,math.floor(tonumber(budget) or 2)))
+    -- One cell per frame = at most eight horizontal casts plus the shared
+    -- ground sampler. This keeps physics work bounded to protect frame rate.
+    local count=1
     local done=0
     while done<count and s.scanIndex<s.total do
       local nextIndex=s.scanIndex+1
