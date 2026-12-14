@@ -198,7 +198,7 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY)
   local c=s.cells[k]
   if not c then
     local x,z=worldAt(s,ix,iz)
-    c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0}
+    c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0,sceneHits=0}
     s.cells[k]=c
     updateCellPreview(s,c)
     -- If this cell closes an edge belonging to an already scanned neighbour,
@@ -209,6 +209,7 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY)
     end
   end
   c.hits=c.hits+1
+  if hit.source=="scene" then c.sceneHits=c.sceneHits+1 end
   c.levels[level]=true
   c.groundY=math.min(c.groundY or groundY,groundY)
 end
@@ -218,7 +219,7 @@ local function sampleObstacleCell(s,ix,iz)
   if not baseY then return end
   -- A broad height spread around a sample indicates a steep natural slope,
   -- embankment or elevated terrain face rather than an isolated wall surface.
-  if localTerrainSpread(s,ix,iz)>1.8 then return end
+  if localTerrainSpread(s,ix,iz)>3.0 then return end
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
@@ -340,7 +341,13 @@ local function classify(s)
     local depth=(maxZ-minZ+1)*STEP
     local maxExtent=math.max(width,depth)
     local levelCount=levelsIn(component)
-    if levelCount>=2 then
+    local hasSceneEvidence=false
+    for _,cell in ipairs(component) do
+      if (cell.sceneHits or 0)>0 then hasSceneEvidence=true; break end
+    end
+    -- Mesh raycasts can identify a real vertical surface from a single
+    -- height band; retain those hits instead of requiring two physics bands.
+    if levelCount>=2 or hasSceneEvidence then
       if maxExtent<=2.5 then
         local side=math.max(0.9,maxExtent)
         local half=side*0.5
