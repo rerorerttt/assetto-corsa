@@ -193,11 +193,10 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
       end
     end
   end
-  -- Search around the car first (a known drivable location), then around
-  -- the map center. This prevents an off-road bounding-box center from
-  -- aborting the whole scan before the balloon has started.
-  enqueueSeedRing(sx,sz,8)
+  -- Start at the map center as designed. If its local area has no usable
+  -- ground, fall back to the player's known drivable position.
   enqueueSeedRing(cx,cz,8)
+  enqueueSeedRing(sx,sz,8)
   s.traceObjects={}; s.traceObjectIndex=1; s.traceState=nil
   s.scanIndex=0; s.progress=0; s.ix=sx; s.iz=sz
   s.scanX,s.scanZ=centerX,centerZ
