@@ -351,7 +351,11 @@ local function validateResumeCandidate(nodes,leftBounds,rightBounds,bridgeIndex)
     local sample=samples[i]
     local previous=samples[math.max(1,i-1)]
     local following=samples[math.min(#samples,i+1)]
-    local tx,tz=normalize(following.x-previous.x,following.z-previous.z)
+    local tx,tz=sample.tx or 0.0,sample.tz or 0.0
+    if tx*tx+tz*tz<1e-8 then
+      tx,tz=following.x-previous.x,following.z-previous.z
+    end
+    tx,tz=normalize(tx,tz)
     local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes,false)
     edgeLeft[i]={x=sample.x-tz*left,y=sample.y,z=sample.z+tx*left}
     edgeRight[i]={x=sample.x-tz*right,y=sample.y,z=sample.z+tx*right}
