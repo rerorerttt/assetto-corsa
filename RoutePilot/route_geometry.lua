@@ -612,11 +612,13 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
   local projectedTarget=Geometry.sample(sourceRoute,projectionS)
   if not projectedTarget then return nil,nil,nil,"RESUME_PROJECTION_MISSING" end
   local target=projectedTarget
+  local hasResumePosition=false
   if resumePosition and type(resumePosition.x)=="number"
       and type(resumePosition.y)=="number" and type(resumePosition.z)=="number" then
     target={x=resumePosition.x,y=resumePosition.y,z=resumePosition.z,
       tx=projectedTarget.tx,tz=projectedTarget.tz,k=projectedTarget.k,
       s=projectedTarget.s,seg=projectedTarget.seg,t=projectedTarget.t}
+    hasResumePosition=true
   end
   local maxSegment=sourceRoute.loop and math.min(#nodes,sourceRoute.nodeCount or #nodes) or #nodes-1
   local targetSegment=clamp(math.floor(target.seg or 1),1,math.max(1,maxSegment))
@@ -629,6 +631,13 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
   local headingVector={x=hx,y=(tonumber(heading and heading.y) or 0.0)/
     math.max(1e-8,headingHorizontal),z=hz}
   local targetLeft,targetRight=sampleOffsets(projectedTarget,leftBounds,rightBounds,sourceRoute.nodeCount or #nodes,sourceRoute.loop)
+  if hasResumePosition then
+    -- Keep the old world-space road edges fixed while the centerline endpoint
+    -- moves from its spline projection to the car's actual recording position.
+    local dx,dz=target.x-projectedTarget.x,target.z-projectedTarget.z
+    local lateral=dx*(-projectedTarget.tz)+dz*projectedTarget.tx
+    targetLeft,targetRight=targetLeft-lateral,targetRight-lateral
+  end
   local attempts,lastReason=0,sourceReason or "NO_SOURCE_DEFECT"
   local maxAttempts=math.min(#nodes,256)
 
