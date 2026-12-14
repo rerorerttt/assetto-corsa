@@ -379,7 +379,7 @@ end
 
 local function startGifPlayer(key)
   local player = getCombatGifPlayer(key)
-  if type(player) ~= "table" then return end
+  if not player or type(player) == "string" then return end
   if type(player.rewind) == "function" then
     pcall(player.rewind, player)
   end
@@ -1659,7 +1659,10 @@ local function drawSquareGif(player, topLeft, bottomRight, alpha)
 
   local imageSource = player
   local width, height = 0, 0
-  if type(player) == "table" then
+  if type(player) == "string" then
+    local sizeOK, size = pcall(ui.imageSize, player)
+    if sizeOK and size then width, height = safe(size.x), safe(size.y) end
+  else
     if type(player.ready) ~= "function" then return false end
     local readyOK, ready = pcall(player.ready, player)
     if not readyOK or not ready then return false end
@@ -1669,11 +1672,6 @@ local function drawSquareGif(player, topLeft, bottomRight, alpha)
         width, height = safe(resolution.x), safe(resolution.y)
       end
     end
-  elseif type(player) == "string" then
-    local sizeOK, size = pcall(ui.imageSize, player)
-    if sizeOK and size then width, height = safe(size.x), safe(size.y) end
-  else
-    return false
   end
 
   local uv1, uv2 = vec2(0, 0), vec2(1, 1)
