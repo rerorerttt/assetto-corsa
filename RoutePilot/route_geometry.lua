@@ -292,7 +292,7 @@ local function pointSegmentDistance(p,a,b)
   local x,z=a.x+dx*t,a.z+dz*t
   local y=a.y+(b.y-a.y)*t
   local ex,ez=p.x-x,p.z-z
-  return ex*ex+ez*ez,p.y-y
+  return ex*ex+ez*ez,math.abs(p.y-y)
 end
 
 local function segmentDistance(a,b,c,d)
@@ -318,10 +318,11 @@ local function segmentDistance(a,b,c,d)
   return best,bestY
 end
 
-local function firstPolylineOverlap(points,averageSpacing)
+local function firstPolylineOverlap(points,averageSpacing,closedRoute)
   if #points<4 then return nil end
   local cellSize=math.max(0.5,(averageSpacing or 1.0)*8.0)
   local buckets,earliest={},nil
+  local totalS=points[#points].s or 0.0
   local function key(x,z) return tostring(x)..":"..tostring(z) end
   for i=2,#points do
     local a,b=points[i-1],points[i]
@@ -335,8 +336,10 @@ local function firstPolylineOverlap(points,averageSpacing)
           seen[j]=true
           local c,d=points[j-1],points[j]
           local arcA,arcB=(a.s+b.s)*0.5,(c.s+d.s)*0.5
+          local arcGap=math.abs(arcA-arcB)
+          if closedRoute and totalS>0 then arcGap=math.min(arcGap,math.max(0,totalS-arcGap)) end
           local width=math.max(0.5,((a.width or 7)+(b.width or 7)+(c.width or 7)+(d.width or 7))*0.25)
-          if math.abs(arcA-arcB)>math.max((averageSpacing or 1.0)*3.0,width*1.25) then
+          if arcGap>math.max((averageSpacing or 1.0)*3.0,width*1.25) then
             local distanceSq,height=segmentDistance(a,b,c,d)
             if distanceSq<=math.max(0.12,width*0.06)^2 and height<=math.max(1.5,width*0.20) then
               local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
@@ -398,9 +401,9 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
     leftPoints[i]={x=sample.x-tz*left,y=sample.y,z=sample.z+tx*left,s=sample.s,seg=sample.seg,width=common.width}
     rightPoints[i]={x=sample.x-tz*right,y=sample.y,z=sample.z+tx*right,s=sample.s,seg=sample.seg,width=common.width}
   end
-  local hit=firstPolylineOverlap(centerPoints,averageSpacing); if hit then mark(hit,"CENTERLINE_LOOP") end
-  hit=firstPolylineOverlap(leftPoints,averageSpacing); if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
-  hit=firstPolylineOverlap(rightPoints,averageSpacing); if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
+  local hit=firstPolylineOverlap(centerPoints,averageSpacing,route.loop); if hit then mark(hit,"CENTERLINE_LOOP") end
+  hit=firstPolylineOverlap(leftPoints,averageSpacing,route.loop); if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
+  hit=firstPolylineOverlap(rightPoints,averageSpacing,route.loop); if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
 
   local target=Geometry.sample(route,maxS)
   local nodeLimit=clamp(target and math.floor(target.seg or 1) or #nodes-1,1,#nodes-1)
