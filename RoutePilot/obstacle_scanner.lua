@@ -381,7 +381,6 @@ function Scanner.update(s,budget)
   end
   s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
   -- A single smooth row-sweep indicator, not the distance-ordered sample cursor.
-  local rowIndex=math.min(s.nz-1,math.floor(s.progress*math.max(1,s.nz)))
   -- Follow the actual distance-ordered scan cursor, as in the original full
   -- sweep UI. Smooth both coordinates independently of raycast batch jumps.
   s.scanLineTargetX=s.scanX or s.bounds.minX
@@ -395,7 +394,7 @@ function Scanner.update(s,budget)
   if s.scanIndex>=s.total then
     if s.phase=="ground" then
       s.phase="sweeping"; s.scanIndex=0; s.progress=0
-      s.scanX,s.scanZ=worldAt(s,1,1)
+      s.scanX,s.scanZ=worldAt(s,s.scanCells[1].ix,s.scanCells[1].iz)
       s.scanLineZ=s.bounds.minZ
       s.scanLineX=s.bounds.minX
       s.scanLineTargetZ=s.bounds.minZ
