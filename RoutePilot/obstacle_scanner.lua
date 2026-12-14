@@ -397,7 +397,7 @@ local function classify(s)
     for _ in pairs(levels) do levelCount=levelCount+1 end
     for _ in pairs(directions) do directionCount=directionCount+1 end
     -- A compact component is a pole only when hits approach it from at
-    -- least three cardinal directions. Short wall fragments remain walls.
+    -- least three distinct scan directions. Short wall fragments remain walls.
     if totalHits>=1 then
       if hitExtent<=1.0 and directionCount>=3 then
         local contours=tracePoleContour(component)
