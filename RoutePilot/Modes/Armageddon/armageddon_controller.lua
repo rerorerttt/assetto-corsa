@@ -89,9 +89,6 @@ local runtime = {
   achievementBanner = nil,
   careerOpen = false,
   careerFocusRank = nil,
-  careerPopup = nil,
-  careerPopupQueue = {},
-  careerNewsSnapshot = {},
   careerDriverByCarIndex = {},
   dialogueCooldownUntil = 0,
   driftTime = 0,
@@ -1747,90 +1744,6 @@ local function drawCareerContract(screen)
   end
 end
 
-local function drawCareerNewsPopup(screen)
-  local popup = runtime.careerPopup
-  if not popup then return end
-  local age = runtime.time - safe(popup.startedAt)
-  if age < 0 then return end
-  if age >= safe(popup.duration, 7.0) then
-    runtime.careerPopup = nil
-    if runtime.careerPopupQueue and #runtime.careerPopupQueue > 0 then
-      runtime.careerPopup = {
-        text = table.remove(runtime.careerPopupQueue, 1),
-        startedAt = runtime.time,
-        duration = 7.0
-      }
-    end
-    return
-  end
-
-  local fadeIn = clamp(age / 0.20, 0, 1)
-  local fadeOut = age > popup.duration - 0.65
-    and clamp((popup.duration - age) / 0.65, 0, 1) or 1
-  local alpha = math.min(fadeIn, fadeOut)
-  local scale = clamp(math.min(screen.x / 1600, screen.y / 900), 0.72, 1.0)
-  local width = math.min(980 * scale, screen.x - 48 * scale)
-  local height = 112 * scale
-  local left = (screen.x - width) * 0.5
-  local top = screen.y * 0.355
-  local min, max = vec2(left, top), vec2(left + width, top + height)
-
-  ui.drawRectFilled(vec2(left - 7 * scale, top + 7 * scale),
-    vec2(left + width + 7 * scale, top + height + 7 * scale),
-    rgbm(0, 0, 0, 0.78 * alpha), 12)
-  ui.drawRectFilled(min, max, rgbm(0.012, 0.025, 0.032, 0.97 * alpha), 10)
-  ui.drawRect(min, max, rgbm(0.98, 0.64, 0.18, 0.98 * alpha), 10, nil, 2.5 * scale)
-  ui.drawRectFilled(vec2(left + 2 * scale, top + 2 * scale),
-    vec2(left + 7 * scale, top + height - 2 * scale),
-    rgbm(1.0, 0.58, 0.12, alpha), 3)
-  ui.dwriteDrawTextClipped("НОВОСТЬ КАРЬЕРЫ",
-    14 * scale,
-    vec2(left + 20 * scale, top + 10 * scale),
-    vec2(left + width - 20 * scale, top + 37 * scale),
-    ui.Alignment.Start, ui.Alignment.Center, false,
-    rgbm(1.0, 0.76, 0.34, alpha))
-  ui.dwriteDrawTextClipped(tostring(popup.text or ""),
-    22 * scale,
-    vec2(left + 20 * scale, top + 39 * scale),
-    vec2(left + width - 20 * scale, top + height - 10 * scale),
-    ui.Alignment.Center, ui.Alignment.Center, true,
-    rgbm(1.0, 1.0, 1.0, alpha))
-end
-
-local function updateCareerNewsPopup()
-  if not runtime.active then return end
-  local ok, view = pcall(Career.getView)
-  if not ok or type(view) ~= "table" or type(view.news) ~= "table" then return end
-  local oldCounts = {}
-  for i = 1, #(runtime.careerNewsSnapshot or {}) do
-    local message = runtime.careerNewsSnapshot[i]
-    oldCounts[message] = (oldCounts[message] or 0) + 1
-  end
-  local fresh = {}
-  for i = 1, #view.news do
-    local message = view.news[i]
-    if oldCounts[message] and oldCounts[message] > 0 then
-      oldCounts[message] = oldCounts[message] - 1
-    else
-      fresh[#fresh + 1] = message
-    end
-  end
-  runtime.careerNewsSnapshot = {}
-  for i = 1, #view.news do
-    runtime.careerNewsSnapshot[i] = view.news[i]
-  end
-  for i = #fresh, 1, -1 do
-    runtime.careerPopupQueue[#runtime.careerPopupQueue + 1] = fresh[i]
-  end
-  if not runtime.careerPopup and #runtime.careerPopupQueue > 0 then
-    runtime.careerPopup = {
-      text = table.remove(runtime.careerPopupQueue, 1),
-      startedAt = runtime.time,
-      duration = 7.0
-    }
-  end
-end
-
 local function drawArmageddonScreenOverlay()
   if not runtime.active then return end
   local uiState = ac.getUI()
@@ -1902,7 +1815,6 @@ local function drawArmageddonScreenOverlay()
         drawCombatDialogue(screen)
       end
     end
-    drawCareerNewsPopup(screen)
     ui.endTransparentWindow()
   end)
   if not ok then pcall(ui.endTransparentWindow) end
@@ -2893,7 +2805,6 @@ local function updateRoundFreeze(sim, dt)
           addRoundHighlight(careerReport.message, 8)
         end
       end
-      updateCareerNewsPopup()
       runtime.careerOpen = false
       round.phase = "summary"
       logEvent("ARMAGEDDON_ROUND_SUMMARY participants=%d elapsed=%.1f",
@@ -3021,7 +2932,6 @@ restartRound = function()
     end
   end
   runtime.time = 0
-  if runtime.careerPopup then runtime.careerPopup.startedAt = 0 end
   runtime.playerProtection = PLAYER_PROTECTION_TIME
   runtime.careerOpen = false
   runtime.pairHitTimes = {}
@@ -3686,12 +3596,6 @@ function Armageddon.start(sim, helpers)
 
   runtime.round.careerContract = Career.getActiveContract()
   local initialCareerView = Career.getView()
-  runtime.careerNewsSnapshot = {}
-  for i = 1, #(initialCareerView.news or {}) do
-    runtime.careerNewsSnapshot[i] = initialCareerView.news[i]
-  end
-  runtime.careerPopup = nil
-  runtime.careerPopupQueue = {}
 
   loadCombatGifPlayers()
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
@@ -3791,7 +3695,6 @@ function Armageddon.update(sim, dt)
   end
 
   updateRoundSurvival()
-  updateCareerNewsPopup()
 end
 
 function Armageddon.stop()
@@ -3849,9 +3752,6 @@ function Armageddon.stop()
   runtime.dialogue = nil
   runtime.achievementBanner = nil
   runtime.careerOpen = false
-  runtime.careerPopup = nil
-  runtime.careerPopupQueue = {}
-  runtime.careerNewsSnapshot = {}
   runtime.careerDriverByCarIndex = {}
   runtime.dialogueCooldownUntil = 0
   runtime.driftTime = 0
