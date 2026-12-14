@@ -2951,9 +2951,12 @@ function windowMain(dt)
         if scanPhase=="ground" or scanPhase=="sweeping" or scanPhase=="tracing" then
           local phaseLabel=scanPhase=="ground" and "Определение рельефа"
             or (scanPhase=="sweeping" and "Поиск опорных точек" or "Обход стен и столбов")
+          local scanCurrent=scanPhase=="tracing"
+            and math.max(0,(boundaryScan.traceObjectIndex or 1)-1)
+            or safeNumber(boundaryScan.scanIndex)
           ui.text(string.format("%s: %d%%  (%d / %d)",
             phaseLabel,math.floor((scanProgress or 0)*100+0.5),
-            safeNumber(boundaryScan.scanIndex),safeNumber(boundaryScan.total)))
+            scanCurrent,safeNumber(boundaryScan.total)))
         elseif scanPhase=="done" then
           ui.text(string.format("Сканирование завершено: стен %d, столбов %d",
             #(scanWalls or {}),#(scanPoles or {})))
