@@ -159,16 +159,20 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   -- Seed the expanding free-space front from a known in-bounds point
   -- occupied by the player first. The geometric map center is only a fallback:
   -- route bounds can be strongly asymmetric and their center may be off-track.
-  local centerX=(bounds.minX+bounds.maxX)*0.5
-  local centerZ=(bounds.minZ+bounds.maxZ)*0.5
-  local seedX=seedPosition and tonumber(seedPosition.x) or centerX
-  local seedZ=seedPosition and tonumber(seedPosition.z) or centerZ
+  -- A scan without the player's world position is invalid: never start
+  -- from the geometric center of route bounds.
+  if not seedPosition or tonumber(seedPosition.x)==nil or tonumber(seedPosition.z)==nil then
+    s.phase="error"
+    s.reason="Не получена позиция машины игрока для начала сканирования"
+    return false
+  end
+  local seedX=tonumber(seedPosition.x)
+  local seedZ=tonumber(seedPosition.z)
   local function gridAt(x,z)
     return clamp(math.floor((x-bounds.minX)/STEP+1.5),1,s.nx),
       clamp(math.floor((z-bounds.minZ)/STEP+1.5),1,s.nz)
   end
   local sx,sz=gridAt(seedX,seedZ)
-  local cx,cz=gridAt(centerX,centerZ)
   s.startPosition={x=seedX,y=reference,z=seedZ}
   s.frontier={}
   s.frontierHead=1
@@ -199,7 +203,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   enqueueSeedRing(sx,sz,8)
   s.traceObjects={}; s.traceObjectIndex=1; s.traceState=nil
   s.scanIndex=0; s.progress=0; s.ix=sx; s.iz=sz
-  s.scanX,s.scanZ=centerX,centerZ
+  s.scanX,s.scanZ=seedX,seedZ
   s.scanAnimTime=0
   s.groundSamples=0; s.groundHits=0; s.sweptCells=0
   s.physicsRayHits=0; s.rayCount=0; s.rejectedHeight=0
