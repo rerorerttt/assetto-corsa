@@ -273,4 +273,312 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
   return best
 end
 
+
+local function sampleOffsets(sample,leftBounds,rightBounds,nodeCount,loopRoute)
+  local seg=clamp(math.floor(sample.seg or 1),1,loopRoute and nodeCount or math.max(1,nodeCount-1))
+  local nextIndex=loopRoute and (seg%nodeCount)+1 or math.min(nodeCount,seg+1)
+  local t=clamp(sample.t or 0,0,1)
+  local l0=tonumber(leftBounds[seg]) or -3.5
+  local l1=tonumber(leftBounds[nextIndex]) or -3.5
+  local r0=tonumber(rightBounds[seg]) or 3.5
+  local r1=tonumber(rightBounds[nextIndex]) or 3.5
+  return l0+(l1-l0)*t,r0+(r1-r0)*t
+end
+
+local function pointSegmentDistance(p,a,b)
+  local dx,dz=b.x-a.x,b.z-a.z
+  local length=dx*dx+dz*dz
+  local t=length>1e-10 and clamp(((p.x-a.x)*dx+(p.z-a.z)*dz)/length,0,1) or 0
+  local x,z=a.x+dx*t,a.z+dz*t
+  local y=a.y+(b.y-a.y)*t
+  local ex,ez=p.x-x,p.z-z
+  return ex*ex+ez*ez,p.y-y
+end
+
+local function segmentDistance(a,b,c,d)
+  local rx,rz=b.x-a.x,b.z-a.z
+  local sx,sz=d.x-c.x,d.z-c.z
+  local den=rx*sz-rz*sx
+  if math.abs(den)>1e-10 then
+    local qx,qz=c.x-a.x,c.z-a.z
+    local t=(qx*sz-qz*sx)/den
+    local u=(qx*rz-qz*rx)/den
+    if t>=0 and t<=1 and u>=0 and u<=1 then
+      return 0,math.abs((a.y+(b.y-a.y)*t)-(c.y+(d.y-c.y)*u))
+    end
+  end
+  local best,bestY=math.huge,math.huge
+  local function take(distanceSq,height)
+    if distanceSq<best then best,bestY=distanceSq,height end
+  end
+  local distanceSq,height=pointSegmentDistance(a,c,d); take(distanceSq,height)
+  distanceSq,height=pointSegmentDistance(b,c,d); take(distanceSq,height)
+  distanceSq,height=pointSegmentDistance(c,a,b); take(distanceSq,height)
+  distanceSq,height=pointSegmentDistance(d,a,b); take(distanceSq,height)
+  return best,bestY
+end
+
+local function firstPolylineOverlap(points,averageSpacing)
+  if #points<4 then return nil end
+  local cellSize=math.max(0.5,(averageSpacing or 1.0)*8.0)
+  local buckets,earliest={},nil
+  local function key(x,z) return tostring(x)..":"..tostring(z) end
+  for i=2,#points do
+    local a,b=points[i-1],points[i]
+    local x0,x1=math.floor(math.min(a.x,b.x)/cellSize),math.floor(math.max(a.x,b.x)/cellSize)
+    local z0,z1=math.floor(math.min(a.z,b.z)/cellSize),math.floor(math.max(a.z,b.z)/cellSize)
+    local seen={}
+    for cx=x0,x1 do for cz=z0,z1 do
+      local bucket=buckets[key(cx,cz)]
+      if bucket then for _,j in ipairs(bucket) do
+        if not seen[j] and i-j>2 then
+          seen[j]=true
+          local c,d=points[j-1],points[j]
+          local arcA,arcB=(a.s+b.s)*0.5,(c.s+d.s)*0.5
+          local width=math.max(0.5,((a.width or 7)+(b.width or 7)+(c.width or 7)+(d.width or 7))*0.25)
+          if math.abs(arcA-arcB)>math.max((averageSpacing or 1.0)*3.0,width*1.25) then
+            local distanceSq,height=segmentDistance(a,b,c,d)
+            if distanceSq<=math.max(0.12,width*0.06)^2 and height<=math.max(1.5,width*0.20) then
+              local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
+              earliest=not earliest and segment or math.min(earliest,segment)
+            end
+          end
+        end
+      end end
+    end end
+    for cx=x0,x1 do for cz=z0,z1 do
+      local k=key(cx,cz)
+      if not buckets[k] then buckets[k]={} end
+      buckets[k][#buckets[k]+1]=i
+    end end
+  end
+  return earliest
+end
+
+local function smoothStep(t) return t*t*(3.0-2.0*t) end
+
+function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
+  if not route or not route.samples or #route.samples<2 then return 1,"GEOMETRY_EMPTY" end
+  local samples=route.samples
+  local lastIndex=1
+  for i=2,#samples do
+    if samples[i-1].s<=maxS+1e-5 then lastIndex=i else break end
+  end
+  lastIndex=clamp(lastIndex,2,#samples)
+  local earliest,reason=nil,nil
+  local function mark(segment,why)
+    segment=clamp(math.floor(segment or 1),1,math.max(1,#nodes-1))
+    if not earliest or segment<earliest then earliest,reason=segment,why end
+  end
+  local centerPoints,leftPoints,rightPoints={},{},{}
+  local spacingTotal,spacingCount=0,0
+  for i=2,lastIndex do
+    local ds=samples[i].s-samples[i-1].s
+    if ds>1e-5 then spacingTotal=spacingTotal+ds; spacingCount=spacingCount+1 end
+  end
+  local averageSpacing=spacingCount>0 and spacingTotal/spacingCount or 1.0
+  for i=1,lastIndex do
+    local sample=samples[i]
+    local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes,route.loop)
+    local width=right-left
+    local segment=math.floor(sample.seg or 1)
+    if width<=0.5 then mark(segment,"WIDTH_INVERTED") end
+    if math.abs(sample.k or 0)*math.max(math.abs(left),math.abs(right))>=0.95 then
+      mark(segment,"BOUNDARY_CURVATURE")
+    end
+    if i>1 then
+      local previous=samples[i-1]
+      if math.abs(angle(previous.tx,previous.tz,sample.tx,sample.tz))>0.30 then
+        mark(math.min(math.floor(previous.seg or segment),segment),"KINK")
+      end
+    end
+    local tx,tz=normalize(sample.tx or 0.0,sample.tz or 0.0)
+    local common={y=sample.y,s=sample.s,seg=sample.seg,width=math.max(0.5,width)}
+    centerPoints[i]={x=sample.x,y=sample.y,z=sample.z,s=sample.s,seg=sample.seg,width=common.width}
+    leftPoints[i]={x=sample.x-tz*left,y=sample.y,z=sample.z+tx*left,s=sample.s,seg=sample.seg,width=common.width}
+    rightPoints[i]={x=sample.x-tz*right,y=sample.y,z=sample.z+tx*right,s=sample.s,seg=sample.seg,width=common.width}
+  end
+  local hit=firstPolylineOverlap(centerPoints,averageSpacing); if hit then mark(hit,"CENTERLINE_LOOP") end
+  hit=firstPolylineOverlap(leftPoints,averageSpacing); if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
+  hit=firstPolylineOverlap(rightPoints,averageSpacing); if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
+
+  local target=Geometry.sample(route,maxS)
+  local nodeLimit=clamp(target and math.floor(target.seg or 1) or #nodes-1,1,#nodes-1)
+  for i=2,nodeLimit do
+    local w0=(tonumber(rightBounds[i-1]) or 3.5)-(tonumber(leftBounds[i-1]) or -3.5)
+    local w1=(tonumber(rightBounds[i]) or 3.5)-(tonumber(leftBounds[i]) or -3.5)
+    local scale=math.max(0.5,math.max(math.abs(w0),math.abs(w1)))
+    if w0<=0.5 or w1<=0.5 or math.abs(w1-w0)>scale*0.25 then mark(i-1,"WIDTH_JUMP") end
+    local c0=((tonumber(rightBounds[i-1]) or 3.5)+(tonumber(leftBounds[i-1]) or -3.5))*0.5
+    local c1=((tonumber(rightBounds[i]) or 3.5)+(tonumber(leftBounds[i]) or -3.5))*0.5
+    if math.abs(c1-c0)>scale*0.20 then mark(i-1,"BOUNDARY_CENTER_JUMP") end
+  end
+  for i=2,nodeLimit do
+    local a,b,c=nodes[i-1],nodes[i],nodes[math.min(#nodes,i+1)]
+    if c then
+      local ax,az=normalize(b.x-a.x,b.z-a.z)
+      local bx,bz=normalize(c.x-b.x,c.z-b.z)
+      if math.abs(angle(ax,az,bx,bz))>0.55 then mark(i-1,"NODE_KINK") end
+    end
+  end
+  return earliest,reason
+end
+
+local function hermitePoint(p0,p1,p2,p3,t)
+  local u=1.0-t
+  return {
+    x=u*u*u*p0.x+3.0*u*u*t*p1.x+3.0*u*t*t*p2.x+t*t*t*p3.x,
+    y=p0.y+(p3.y-p0.y)*smoothStep(t),
+    z=u*u*u*p0.z+3.0*u*u*t*p1.z+3.0*u*t*t*p2.z+t*t*t*p3.z
+  }
+end
+
+local function medianSpacing(nodes,index,recordSpacing)
+  local values={}
+  for i=math.max(2,index-3),index do
+    local a,b=nodes[i-1],nodes[i]
+    local dx,dz=b.x-a.x,b.z-a.z
+    local distance=math.sqrt(dx*dx+dz*dz)
+    if distance>0.05 then values[#values+1]=distance end
+  end
+  table.sort(values)
+  local spacing=#values>0 and values[math.ceil(#values*0.5)] or (tonumber(recordSpacing) or 3.0)
+  if tonumber(recordSpacing) and recordSpacing>0 then spacing=math.min(spacing,recordSpacing) end
+  return math.max(0.25,spacing)
+end
+
+local function appendBridge(candidate,candidateL,candidateR,anchor,target,
+    anchorLeft,anchorRight,targetLeft,targetRight,anchorTangent,heading,spacing,scale)
+  local dx,dz=target.x-anchor.x,target.z-anchor.z
+  local chord=math.sqrt(dx*dx+dz*dz)
+  local handle=chord*scale
+  local p0={x=anchor.x,y=anchor.y,z=anchor.z}
+  local p1={x=anchor.x+anchorTangent.x*handle,y=anchor.y,z=anchor.z+anchorTangent.z*handle}
+  local p2={x=target.x-heading.x*handle,y=target.y,z=target.z-heading.z*handle}
+  local p3={x=target.x,y=target.y,z=target.z}
+  local arcTable={{t=0.0,p=p0,s=0.0}}
+  local total,previous=0.0,p0
+  for i=1,96 do
+    local t=i/96
+    local point=hermitePoint(p0,p1,p2,p3,t)
+    local dx0,dz0=point.x-previous.x,point.z-previous.z
+    total=total+math.sqrt(dx0*dx0+dz0*dz0)
+    arcTable[#arcTable+1]={t=t,p=point,s=total}
+    previous=point
+  end
+  if total<0.05 then return false end
+  local steps=math.min(4096,math.max(2,math.ceil(total/math.max(0.25,spacing*0.5))))
+  local cursor=2
+  for step=1,steps do
+    local wanted=total*step/steps
+    while cursor<#arcTable and arcTable[cursor].s<wanted do cursor=cursor+1 end
+    local before,after=arcTable[cursor-1],arcTable[cursor]
+    local blend=clamp((wanted-before.s)/math.max(1e-8,after.s-before.s),0,1)
+    local t=before.t+(after.t-before.t)*blend
+    local point=step==steps and p3 or hermitePoint(p0,p1,p2,p3,t)
+    local amount=smoothStep(step/steps)
+    local left=anchorLeft+(targetLeft-anchorLeft)*amount
+    local right=anchorRight+(targetRight-anchorRight)*amount
+    local last=candidate[#candidate]
+    local dx0,dz0=point.x-last.x,point.z-last.z
+    if dx0*dx0+dz0*dz0>0.0025 then
+      candidate[#candidate+1]=point
+      candidateL[#candidateL+1]=left
+      candidateR[#candidateR+1]=right
+    else
+      candidate[#candidate]={x=point.x,y=point.y,z=point.z}
+      candidateL[#candidateL],candidateR[#candidateR]=left,right
+    end
+  end
+  return true
+end
+
+function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
+    projectionS,heading,recordSpacing)
+  if not sourceRoute or #nodes<2 then return nil,nil,nil,"SOURCE_GEOMETRY_MISSING" end
+  local target=Geometry.sample(sourceRoute,projectionS)
+  if not target then return nil,nil,nil,"RESUME_PROJECTION_MISSING" end
+  local maxSegment=sourceRoute.loop and math.min(#nodes,sourceRoute.nodeCount or #nodes) or #nodes-1
+  local targetSegment=clamp(math.floor(target.seg or 1),1,math.max(1,maxSegment))
+  local sourceDefect,sourceReason=Geometry.findRouteDefect(
+    nodes,leftBounds,rightBounds,sourceRoute,projectionS)
+  local anchorSegment=sourceDefect and math.min(sourceDefect,targetSegment) or targetSegment
+  local hx,hz=normalize(tonumber(heading and heading.x) or target.tx,
+    tonumber(heading and heading.z) or target.tz)
+  local headingVector={x=hx,z=hz}
+  local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,#nodes,sourceRoute.loop)
+  local attempts,lastReason=0,sourceReason or "NO_SOURCE_DEFECT"
+
+  while anchorSegment>=1 and attempts<=#nodes do
+    attempts=attempts+1
+    local anchor=nodes[anchorSegment]
+    local anchorDistance=Geometry.distanceAt(sourceRoute,anchorSegment,0.0)
+    local anchorSample=anchorDistance and Geometry.sample(sourceRoute,anchorDistance) or nil
+    if not anchorSample then
+      anchorSegment=anchorSegment-1
+    else
+      local tx,tz=normalize(anchorSample.tx,anchorSample.tz)
+      local anchorTangent={x=tx,z=tz}
+      local anchorLeft=tonumber(leftBounds[anchorSegment]) or -3.5
+      local anchorRight=tonumber(rightBounds[anchorSegment]) or 3.5
+      local candidate,candidateL,candidateR={},{},{}
+      for i=1,anchorSegment do
+        local p=nodes[i]
+        candidate[#candidate+1]={x=p.x,y=p.y,z=p.z}
+        candidateL[#candidateL+1]=tonumber(leftBounds[i]) or -3.5
+        candidateR[#candidateR+1]=tonumber(rightBounds[i]) or 3.5
+      end
+      local dx,dz=target.x-anchor.x,target.z-anchor.z
+      local chord=math.sqrt(dx*dx+dz*dz)
+      local spacing=medianSpacing(nodes,anchorSegment,recordSpacing)
+      local valid,moveAnchorTo=false,nil
+
+      if chord<=0.05 then
+        candidate[#candidate]={x=target.x,y=target.y,z=target.z}
+        candidateL[#candidateL],candidateR[#candidateR]=targetLeft,targetRight
+        local route=Geometry.build(candidate,false,8)
+        local defect,why=Geometry.findRouteDefect(candidate,candidateL,candidateR,route,route and route.total or 0)
+        if not defect then valid=true; lastReason="FULL_ROUTE_PASS"
+        else
+          lastReason=why or "REBUILT_ROUTE_DEFECT"
+          if defect<anchorSegment then moveAnchorTo=defect end
+        end
+      else
+        for _,scale in ipairs({0.42,0.32,0.24,0.17,0.11,0.07}) do
+          local trial,trialL,trialR={},{},{}
+          for i=1,#candidate do
+            local p=candidate[i]
+            trial[i]={x=p.x,y=p.y,z=p.z}
+            trialL[i],trialR[i]=candidateL[i],candidateR[i]
+          end
+          if appendBridge(trial,trialL,trialR,anchor,target,anchorLeft,anchorRight,
+              targetLeft,targetRight,anchorTangent,headingVector,spacing,scale) and #trial>=2 then
+            local route=Geometry.build(trial,false,8)
+            local defect,why=Geometry.findRouteDefect(trial,trialL,trialR,route,route and route.total or 0)
+            if not defect then
+              candidate,candidateL,candidateR=trial,trialL,trialR
+              valid=true
+              lastReason="FULL_ROUTE_PASS"
+              break
+            end
+            lastReason=why or "REBUILT_ROUTE_DEFECT"
+            if defect<anchorSegment then moveAnchorTo=defect; break end
+          end
+        end
+      end
+
+      if valid then
+        return candidate,candidateL,candidateR,{
+          anchorS=anchorDistance,anchorSegment=anchorSegment,anchorIndex=anchorSegment,
+          removedNodes=math.max(0,#nodes-anchorSegment),
+          bridgeNodes=math.max(0,#candidate-anchorSegment),checks="FULL_ROUTE_PASS"
+        }
+      end
+      if moveAnchorTo then anchorSegment=math.min(anchorSegment-1,moveAnchorTo)
+      else anchorSegment=anchorSegment-1 end
+    end
+  end
+  return nil,nil,nil,"REBUILD_REJECTED_"..tostring(lastReason)
+end
+
 return Geometry
