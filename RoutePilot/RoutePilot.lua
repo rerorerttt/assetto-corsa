@@ -2775,7 +2775,7 @@ local function drawModuleBannerList(modules, section)
   -- Keep cards at a readable width; the child window provides vertical
   -- scrolling instead of shrinking every card to fit hundreds of modes.
   local widthLimit=math.max(1,availableX-sidePadding*2)
-  local cardWidth=widthLimit end
+  local cardWidth=widthLimit
   local left=start.x+(availableX-cardWidth)*0.5
   local slotTop=start.y+verticalPadding
   local mouse=ui.mouseLocalPos()
