@@ -403,7 +403,7 @@ local function planDriftSpeed(route, progress, bodyEnvelope)
   return clamp(targetSpeed, 8.0, maxSpeed), limitingDistance, limitingCurvature
 end
 
-local scoreStates = {}
+local signedRouteGap\nlocal scoreStates = {}
 local scoreHUDHook = nil
 local scoreHUDX, scoreHUDY = nil, nil
 
@@ -704,7 +704,7 @@ function Drift.setHUDEnabled(enabled)
   return true
 end
 
-local function signedRouteGap(fromS, toS)
+signedRouteGap = function(fromS, toS)
   local gap = toS - fromS
   if activeRoute and activeRoute.loop and activeRoute.total > 0 then
     if gap > activeRoute.total * 0.5 then gap = gap - activeRoute.total end
