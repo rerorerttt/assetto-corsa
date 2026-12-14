@@ -420,9 +420,9 @@ local SCORE_CFG = {
   maxMultiplier = 6.0,
   comboRampSeconds = 7.0,
   comboGrace = 0.75,
-  offTrackGrace = 0.10,
-  offTrackPenalty = 2500,
-  offTrackDrain = 500,
+  offTrackGrace = 0.06,
+  offTrackPenalty = 6500,
+  offTrackDrain = 1800,
   donutPenalty = 4000,
   donutYawThreshold = 1.00,
   donutSlipThreshold = 1.00,
@@ -449,6 +449,7 @@ local function getScoreState(index, car)
     bestCombo = 0, driftTime = 0, penaltyPoints = 0, penalties = 0,
     donuts = 0, offTrackCount = 0, lastEvent = "",
     offTrackTimer = 0, offTrackActive = false, offTrackPenaltyTimer = 0,
+    scoreLossFlash = 0, lastPenaltyAmount = 0,
     donutYaw = 0, donutCooldown = 0, spinoutActive = false,
     previousLookX = nil, previousLookZ = nil, previousSlip = nil,
     previousProgress = nil, invalidTimer = 0, lastSlip = 0,
@@ -466,11 +467,14 @@ local function applyScorePenalty(p, amount, event)
   p.comboTime = 0
   p.invalidTimer = 0
   p.lastEvent = event
+  p.scoreLossFlash = 0.85
+  p.lastPenaltyAmount = amount
 end
 
 local function updateScore(index, car, projection, dt)
   local p = getScoreState(index, car)
   local speed = math.max(0, safe(car.speedMs))
+  p.scoreLossFlash = math.max(0, safe(p.scoreLossFlash) - dt)
   local moveX, moveZ = movementDirection(car)
   local bodyX, bodyZ = normalize(
     safe(car.look and car.look.x), safe(car.look and car.look.z, 1))
@@ -489,17 +493,14 @@ local function updateScore(index, car, projection, dt)
     local sample = Geometry.sample(activeRoute, projection.s) or projection
     local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
     local halfLength = math.max(1.5, safe(car.aabbSize and car.aabbSize.z, 4.5) * 0.5)
-    local bodyToRoute = signedAngle(projection.tx, projection.tz, bodyX, bodyZ)
-    local envelope = halfWidth * math.abs(math.cos(bodyToRoute)) +
-      halfLength * math.abs(math.sin(bodyToRoute)) + 0.25
     sample.seg, sample.t = projection.seg, projection.t
     sample.tx, sample.tz = projection.tx, projection.tz
     local left, right = roadBounds(activeRoute.nodes, activeRoute.leftBounds,
       activeRoute.rightBounds, activeRoute.loopRoute, sample)
-    offTrack = projection.lateral - envelope < left - 0.25 or
-      projection.lateral + envelope > right + 0.25 or
-      projection.distance > math.max(3.5,
-        math.min(4.5, math.max(math.abs(left), math.abs(right)) + 0.5))
+    local outerEdge = projection.lateral < left - 0.50 or
+      projection.lateral > right + 0.50
+    local detachedFromRoute = projection.distance > 4.0
+    offTrack = outerEdge or detachedFromRoute
 
     if p.previousProgress ~= nil and dt > 1e-4 then
       local progressDelta = math.abs(signedRouteGap(p.previousProgress, projection.s))
@@ -549,6 +550,9 @@ local function updateScore(index, car, projection, dt)
         local drain = SCORE_CFG.offTrackDrain * wholeSeconds
         p.total = p.total - drain
         p.penaltyPoints = p.penaltyPoints + drain
+        p.scoreLossFlash = 0.85
+        p.lastPenaltyAmount = drain
+        p.lastEvent = "ШТРАФ ЗА ВЫЛЕТ"
       end
     end
   else
@@ -600,6 +604,7 @@ function Drift.getScoreboard()
       penaltyPoints = math.floor(p.penaltyPoints + 0.5),
       penalties = p.penalties, donuts = p.donuts,
       offTrackCount = p.offTrackCount, lastEvent = p.lastEvent,
+      scoreLossFlash = p.scoreLossFlash, lastPenaltyAmount = p.lastPenaltyAmount,
     }
   end
   table.sort(result, function(a, b)
@@ -643,9 +648,16 @@ local function drawScoreHUD()
     ui.dwriteDrawTextClipped("ВАШ СЧЁТ", 11,
       vec2(18, 38), vec2(130, 55),
       ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.9, 0.86, 0.78, 1))
+    local playerFlash = player and safe(player.scoreLossFlash) > 0
     ui.dwriteDrawTextClipped(string.format("%d", player and math.floor(player.total + 0.5) or 0),
       24, vec2(18, 53), vec2(180, 80),
-      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1, 1, 1, 1))
+      ui.Alignment.Start, ui.Alignment.Center, false,
+      playerFlash and rgbm(1.0, 0.12, 0.10, 1) or rgbm(1, 1, 1, 1))
+    if playerFlash then
+      ui.dwriteDrawTextClipped(string.format("-%d", player.lastPenaltyAmount or 0), 13,
+        vec2(178, 54), vec2(260, 79), ui.Alignment.End, ui.Alignment.Center,
+        false, rgbm(1.0, 0.12, 0.10, 1))
+    end
     ui.dwriteDrawTextClipped(string.format("КОМБО  x%.2f", player and player.combo or 0),
       13, vec2(185, 42), vec2(width - 18, 60),
       ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.78, 0.48, 1))
@@ -679,15 +691,17 @@ local function drawScoreHUD()
         vec2(42, y + 1), vec2(202, y + 19),
         ui.Alignment.Start, ui.Alignment.Center, false,
         item.index == 0 and rgbm(1.0, 0.82, 0.52, 1) or rgbm(0.92, 0.94, 0.97, 1))
+      local rowFlash = safe(item.scoreLossFlash) > 0
       ui.dwriteDrawTextClipped(string.format("%d", item.total), 11,
         vec2(204, y + 1), vec2(274, y + 19),
-        ui.Alignment.End, ui.Alignment.Center, false, rgbm(1, 1, 1, 1))
+        ui.Alignment.End, ui.Alignment.Center, false,
+        rowFlash and rgbm(1.0, 0.12, 0.10, 1) or rgbm(1, 1, 1, 1))
       ui.dwriteDrawTextClipped(string.format("x%.1f", item.combo), 11,
         vec2(278, y + 1), vec2(width - 15, y + 19),
         ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.78, 0.48, 1))
     end
     ui.dwriteDrawTextClipped(
-      "Вылет: -1500  |  Пончик: -2500  |  Разворот: -800",
+      "ВЫЛЕТ: -6500 + -1800/с  |  ПОНЧИК: -4000  |  РАЗВОРОТ: -1500",
       9, vec2(12, height - 19), vec2(width - 12, height - 4),
       ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.82, 0.75, 0.66, 1))
     ui.endTransparentWindow()
@@ -955,7 +969,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     if p.scorePenaltyCount == nil then p.scorePenaltyCount = 0 end
     if scoreState.penalties > p.scorePenaltyCount then
       p.scorePenaltyCount = scoreState.penalties
-      p.penaltyRecoveryTimer = 3.5
+      p.penaltyRecoveryTimer = 5.0
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
       p.stableHold = 0.0
@@ -972,7 +986,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   if scoreState and safe(scoreState.combo, 1.0) >= 2.0 and not scoreSafety then
     botSlideAngle = clamp(botSlideAngle + 0.015, 0.38, 0.76)
   end
-  if scoreSafety then botSlideAngle = math.min(botSlideAngle, 0.32) end
+  if scoreSafety then botSlideAngle = math.min(botSlideAngle, 0.20) end
 
   -- Drift is initiated only for an approaching/active real corner. There is
   -- no straight-line alternating slide: on straights the target returns to 0.
@@ -1311,7 +1325,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- Penalties have a direct control consequence: lower entry speed and reduce
   -- the requested angle until the AI has recovered and stayed on the route.
   if scoreSafety then
-    targetSpeed = math.min(targetSpeed, clamp(speed * 0.78, 8.0, 24.0))
+    targetSpeed = math.min(targetSpeed, clamp(speed * 0.65, 6.0, 18.0))
   end
 
   -- Follow at a speed-dependent gap. The follower may close a large gap
