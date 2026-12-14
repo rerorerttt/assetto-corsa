@@ -1705,14 +1705,6 @@ local function getBoundaryPoint(index,side)
   local previous=state.nodes[boundaryNodeIndex(i-1,count)]
   local current=state.nodes[i]
   local following=state.nodes[boundaryNodeIndex(i+1,count)]
-  -- If the loop closes by duplicating its first point, both copies must use
-  -- the same centered seam tangent or the two boundary endpoints split apart.
-  if state.loopRoute and state.loopClosureOriginalCount==count
-      and flatDist(state.nodes[1],state.nodes[count])<0.08
-      and (i==1 or i==count) then
-    previous=state.nodes[count-1]
-    following=state.nodes[2]
-  end
   local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
   if flatDist(previous,following)<0.001 then
     tx,tz=normalize2(following.x-current.x,following.z-current.z)
