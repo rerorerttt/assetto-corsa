@@ -27,6 +27,11 @@ if not okScanner or type(BoundaryScanner) ~= "table" or
     type(BoundaryScanner.new) ~= "function" or type(BoundaryScanner.update) ~= "function" then
   BoundaryScanner = nil
 end
+local okSurfaceSampler, SurfaceSampler = pcall(require, "surface_sampler")
+if not okSurfaceSampler or type(SurfaceSampler) ~= "table" or
+    type(SurfaceSampler.sample) ~= "function" then
+  SurfaceSampler = nil
+end
 local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
 local armageddonLoadError = nil
 if not okArmageddon then
@@ -1488,22 +1493,8 @@ local function trackSurfacePoint(cacheSide,index,x,referenceY,z)
     return vec3(x,cached.y,z)
   end
 
-  local surfaceY=referenceY+0.05
-  if physics and physics.raycastTrack then
-    local hitPoint=vec3()
-    -- First use a short ray (cheap and avoids accidentally snapping to an
-    -- upper road deck). If the recorded Y is far from the terrain, retry with
-    -- a broad vertical search so hills, banks and deep dips do not vanish.
-    local ok,distance=pcall(physics.raycastTrack,
-      vec3(x,referenceY+2.0,z),vec3(0,-1,0),6.0,hitPoint,false,false)
-    if not ok or type(distance)~="number" or distance<0 then
-      ok,distance=pcall(physics.raycastTrack,
-        vec3(x,referenceY+100.0,z),vec3(0,-1,0),500.0,hitPoint,false,false)
-    end
-    if ok and type(distance)=="number" and distance>=0 then
-      surfaceY=hitPoint.y+0.15
-    end
-  end
+  local sampledY=SurfaceSampler and SurfaceSampler.sample(x,referenceY,z) or nil
+  local surfaceY=(sampledY and sampledY+0.15) or (referenceY+0.05)
   state.surfacePointCache[key]={
     x=x,z=z,referenceY=referenceY,y=surfaceY}
   return vec3(x,surfaceY,z)
@@ -2914,42 +2905,45 @@ function windowMain(dt)
         end
         local phase=boundaryScan.phase
         if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="ground" or phase=="sweeping") then
+          local player=ac.getCar(0)
           local bounds=computeMapBounds()
-          if bounds then
+          -- Without a saved route or boundary lines, scan a local 200 m area.
+          if not bounds and player then
+            bounds={minX=player.position.x-100,maxX=player.position.x+100,
+              minZ=player.position.z-100,maxZ=player.position.z+100}
+          end
+          if bounds and player then
             bounds.minX=bounds.minX-CFG.MAP_PAD
             bounds.maxX=bounds.maxX+CFG.MAP_PAD
             bounds.minZ=bounds.minZ-CFG.MAP_PAD
             bounds.maxZ=bounds.maxZ+CFG.MAP_PAD
-            local minY,maxY=math.huge,-math.huge
+            local minY,maxY=player.position.y,player.position.y
             for i=1,#state.nodes do
               minY=math.min(minY,state.nodes[i].y)
               maxY=math.max(maxY,state.nodes[i].y)
             end
             local scannerRoute=buildScannerRoute()
-            local startOK,started,startError=false,false,nil
-            if scannerRoute then
-              startOK,started,startError=pcall(BoundaryScanner.start,
-                boundaryScan,bounds,minY,maxY,scannerRoute,state.loopRoute)
-            end
+            local startOK,started,startError=pcall(BoundaryScanner.start,
+              boundaryScan,bounds,minY,maxY,scannerRoute,state.loopRoute,player.position)
             if startOK and started then
               state.scannerModeEnabled=true
-              state.status="Сканирование рельефа и препятствий вдоль всей трассы запущено"
-              writeLog("SCANNER_STARTED phase=%s cells=%d routePoints=%d",
-                tostring(boundaryScan.phase),safeNumber(boundaryScan.total),#scannerRoute)
+              state.status="Сканирование поверхности и препятствий запущено"
+              writeLog("SCANNER_STARTED phase=%s cells=%d routePoints=%d seedY=%.2f",
+                tostring(boundaryScan.phase),safeNumber(boundaryScan.total),
+                #(scannerRoute or {}),player.position.y)
             else
               boundaryScan.phase="error"
-              boundaryScan.reason=not scannerRoute and "Нет точек маршрута для сканирования"
-                or (not startOK and ("Ошибка запуска сканера: "..tostring(started)))
+              boundaryScan.reason=(not startOK and ("Ошибка запуска сканера: "..tostring(started)))
                 or boundaryScan.reason or tostring(startError or "Не удалось запустить сканирование")
               state.status=boundaryScan.reason
               writeLog("SCANNER_START_FAILED reason=%s",tostring(boundaryScan.reason))
             end
           else
             boundaryScan.phase="error"
-            boundaryScan.reason="Нет сохранённой геометрии маршрута для определения области карты"
+            boundaryScan.reason="Для запуска сканера требуется доступная позиция автомобиля"
           end
         end
-        ui.text("Сначала определяется поверхность земли по высоте маршрута, затем на уровне автомобиля ищутся стены и столбы вдоль всей трассы.")
+        ui.text("Поверхность определяется общим механизмом съёма высоты по лучам; маршрут и записанные границы не обязательны. Затем ищутся стены и столбы в нижней зоне над землёй.")
         local scanWalls,scanPoles,scanPhase,scanProgress,scanReason=BoundaryScanner.results(boundaryScan)
         if scanPhase=="ground" or scanPhase=="sweeping" then
           local phaseLabel=scanPhase=="ground" and "Определение рельефа" or "Поиск стен и столбов"
