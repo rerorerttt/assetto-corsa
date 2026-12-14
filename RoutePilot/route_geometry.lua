@@ -22,7 +22,7 @@ local function derivative(a,b,c,d,u)
   local u2=u*u
   return 0.5*((-a+c)+2*(2*a-5*b+4*c-d)*u+3*(-a+3*b-3*c+d)*u2)
 end
-function Geometry.build(nodes, loopRoute, subdivisions)
+function Geometry.build(nodes, loopRoute, subdivisions, routeSeam)
   local count=#nodes
   if count < 2 then return nil end
   -- closeLoopGap() preserves the Stable duplicate endpoint in the source
@@ -46,19 +46,40 @@ function Geometry.build(nodes, loopRoute, subdivisions)
     tx,tz=normalize(tx,tz)
     samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,seg=seg,t=t,s=0,k=0}
   end
-  -- All seams use the same single Catmull-Rom route geometry. No
-  -- synthetic connector or transition curve is layered over the route.
+  -- The route is Catmull-Rom except for an optional local resume bridge,
+  -- whose cubic controls match the neighboring segment tangents.
   local segCount=loopRoute and count or count-1
   for seg=1,segCount do
     local p0,p1,p2,p3=nodeAt(seg-1),nodeAt(seg),nodeAt(seg+1),nodeAt(seg+2)
     for j=0,steps do
       if seg==1 and j==0 or j>0 then
         local u=j/steps
-        local x=catmull(p0.x,p1.x,p2.x,p3.x,u)
-        local z=catmull(p0.z,p1.z,p2.z,p3.z,u)
-        local y=catmull(p0.y,p1.y,p2.y,p3.y,u)
-        local tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
-        local tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
+        local seamControls=routeSeam and routeSeam.index==seg and routeSeam.controls
+        local x,z,y,tx,tz
+        if seamControls and seamControls.p0 and seamControls.p1
+            and seamControls.p2 and seamControls.p3 then
+          -- A resumed route replaces only this local segment with a cubic
+          -- Bezier. Its endpoint derivatives are calculated by RoutePilot to
+          -- match the Catmull-Rom segments on either side exactly.
+          local a,b,c,d=seamControls.p0,seamControls.p1,seamControls.p2,seamControls.p3
+          local v=1-u
+          local v2,u2=v*v,u*u
+          local h0=v2*v
+          local h1=3*v2*u
+          local h2=3*v*u2
+          local h3=u2*u
+          x=h0*a.x+h1*b.x+h2*c.x+h3*d.x
+          y=h0*a.y+h1*b.y+h2*c.y+h3*d.y
+          z=h0*a.z+h1*b.z+h2*c.z+h3*d.z
+          tx=3*(v2*(b.x-a.x)+2*v*u*(c.x-b.x)+u2*(d.x-c.x))
+          tz=3*(v2*(b.z-a.z)+2*v*u*(c.z-b.z)+u2*(d.z-c.z))
+        else
+          x=catmull(p0.x,p1.x,p2.x,p3.x,u)
+          z=catmull(p0.z,p1.z,p2.z,p3.z,u)
+          y=catmull(p0.y,p1.y,p2.y,p3.y,u)
+          tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
+          tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
+        end
         append(x,y,z,tx,tz,seg,u)
       end
     end
