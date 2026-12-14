@@ -7,7 +7,7 @@ if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)
   SurfaceSampler=nil
 end
 local STEP = 1.0
--- Three useful car-height bands; the denser six-band sweep multiplied raycasts sixfold.
+-- Cover low posts and full-height roadside walls without returning to a six-band sweep.
 local HEIGHTS = {0.30, 0.90, 1.50, 3.60}
 local DIRECTIONS = {
   {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
@@ -403,8 +403,6 @@ local function classify(s)
     -- Accept repeatable multi-direction physics evidence instead of requiring
     -- two different heights, which was dropping valid structures.
     if levelCount>=2 or totalHits>=2 then
-      local poleContours=traceComponentContour(s,component)
-      local wallContours=traceCellContour(s,component)
       local hitMinX,hitMaxX,hitMinZ,hitMaxZ=math.huge,-math.huge,math.huge,-math.huge
       for _,cell in ipairs(component) do for _,p in ipairs(cell.samples or {}) do
         hitMinX=math.min(hitMinX,p.x); hitMaxX=math.max(hitMaxX,p.x)
@@ -413,10 +411,12 @@ local function classify(s)
       local hitExtent=math.max(hitMaxX-hitMinX,hitMaxZ-hitMinZ)
       if hitExtent<=0.65 then
         -- Pole detection and its proven hit-position outline remain unchanged.
-        for _,path in ipairs(poleContours) do s.poles[#s.poles+1]=path end
+        local contours=traceComponentContour(s,component)
+        for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
       else
         -- Walls use cell-boundary tracing, not a convex hull of scattered hits.
-        for _,path in ipairs(wallContours) do s.walls[#s.walls+1]=path end
+        local contours=traceCellContour(s,component)
+        for _,path in ipairs(contours) do s.walls[#s.walls+1]=path end
       end
     end
   end
