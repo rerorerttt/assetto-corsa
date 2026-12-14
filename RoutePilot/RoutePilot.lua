@@ -2357,6 +2357,7 @@ local function drawScannerMap(q0,q1)
     end
   end
   if phase=="ground" or phase=="sweeping" or phase=="tracing" then
+    -- Keep only the moving sweep bar; do not draw a scanX point marker.
     local z=boundaryScan.scanZ or b.minZ
     ui.drawLine(point(b.minX,z),point(b.maxX,z),rgbm(0.0,0.85,1.0,0.95),2)
     ui.text(string.format("%s: %.0f%%",phase=="tracing" and "Обход физических объектов" or (phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий"),progress*100))
