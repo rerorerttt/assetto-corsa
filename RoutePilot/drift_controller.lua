@@ -976,7 +976,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   elseif not routeTurnActive then
     -- Keep one continuous drift direction on straights. Change direction only
     -- after the measured slip has genuinely collapsed for a sustained period.
-    if math.abs(actualSlip or 0.0) < 0.28 then
+    if math.abs(safe(p.lastMeasuredSlip)) < 0.28 then
       p.lowAngleTimer = (p.lowAngleTimer or 0.0) + dt
     else
       p.lowAngleTimer = 0.0
@@ -1014,6 +1014,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local lateralVelocity = velocityX * (-projection.tz) +
     velocityZ * projection.tx
   local actualSlip = signedAngle(bodyX, bodyZ, moveX, moveZ)
+  p.lastMeasuredSlip = actualSlip
   if math.abs(actualSlip) >= 0.16 and p.rearSpinFiltered >= 0.08 then
     p.slideEstablished = true
   end
@@ -1344,8 +1345,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     clamp((slipMagnitude - 0.58) / 0.42, 0.0, 1.0),
     clamp((p.rearSpinFiltered - 0.42) / 0.48, 0.0, 1.0),
     clamp((math.abs(p.yawRateFiltered or 0.0) - 1.10) / 1.25, 0.0, 1.0))
-  local throttleFloor = 0.42 + (1.0 - spinRisk) * 0.30
-  gas = math.min(gas, throttleFloor)
+  local throttleLimit = 1.0 - spinRisk * 0.55
+  gas = math.min(gas, throttleLimit)
   if speed < 5.0 then gas = 0.82 end
   if speed > 6.0 and gas > 0.85 and
       p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
