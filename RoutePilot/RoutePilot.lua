@@ -1986,10 +1986,17 @@ local function buildOuterCornerArrowGroups(metrics)
         and curvature>=MIN_CORNER_CURVATURE
         and segmentLength>0.05
 
-      if isCorner then
-        if active and active.sign~=sign then
-          finishGroup()
-        end
+      -- Once a qualifying corner has started, keep following its same-sign
+      -- arc through gentler segments. This prevents a single physical turn
+      -- from being split merely because local curvature briefly falls below
+      -- the admission threshold. A meaningful opposite turn closes it.
+      if active and turnMagnitude>=0.001 and active.sign~=sign then
+        finishGroup()
+      end
+      local continuesCorner=active and active.sign==sign
+        and turnMagnitude>=0.001 and segmentLength>0.05
+
+      if isCorner or continuesCorner then
         if not active then
           active={
             sign=sign,
@@ -2012,12 +2019,17 @@ local function buildOuterCornerArrowGroups(metrics)
         active.lastIndex=nextIndex
         active.gapDistance=0.0
         active.endDistance=segmentStartDistance+segmentLength
-        active.totalTurn=active.totalTurn+turnMagnitude
-        active.curveLength=active.curveLength+segmentLength
-        if curvature>active.peakCurvature then
-          active.peakCurvature=curvature
-          active.peakIndex=index
-          active.peakDistance=segmentStartDistance+segmentLength*0.5
+        -- Qualification metrics remain based on the original corner
+        -- threshold. Gentle continuation segments extend the same group and
+        -- receive markers, but do not weaken its minimum-angle/curvature test.
+        if isCorner then
+          active.totalTurn=active.totalTurn+turnMagnitude
+          active.curveLength=active.curveLength+segmentLength
+          if curvature>active.peakCurvature then
+            active.peakCurvature=curvature
+            active.peakIndex=index
+            active.peakDistance=segmentStartDistance+segmentLength*0.5
+          end
         end
 
         -- Choose the boundary by its geometric side, not by the stored
