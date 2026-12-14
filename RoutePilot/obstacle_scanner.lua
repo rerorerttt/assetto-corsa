@@ -362,15 +362,25 @@ end
 local function classify(s)
   s.walls={}; s.poles={}
   for _,component in ipairs(componentList(s)) do
-    local minX,maxX,minZ,maxZ=componentBounds(component)
-    local width=(maxX-minX+1)*STEP
-    local depth=(maxZ-minZ+1)*STEP
-    local maxExtent=math.max(width,depth)
-    local levelCount=levelsIn(component)
+    local hitMinX,hitMaxX,hitMinZ,hitMaxZ=math.huge,-math.huge,math.huge,-math.huge
     local totalHits=0
-    for _,cell in ipairs(component) do totalHits=totalHits+(cell.hits or 0) end
-    if levelCount>=2 or totalHits>=2 then
-      if maxExtent<=1.2 then
+    local levels={}
+    for _,cell in ipairs(component) do
+      totalHits=totalHits+(cell.hits or 0)
+      for level in pairs(cell.levels or {}) do levels[level]=true end
+      for _,p in ipairs(cell.samples or {}) do
+        hitMinX=math.min(hitMinX,p.x); hitMaxX=math.max(hitMaxX,p.x)
+        hitMinZ=math.min(hitMinZ,p.z); hitMaxZ=math.max(hitMaxZ,p.z)
+      end
+    end
+    local hitExtent=math.max(hitMaxX-hitMinX,hitMaxZ-hitMinZ)
+    local levelCount=0
+    for _ in pairs(levels) do levelCount=levelCount+1 end
+    -- Every accepted sample is already a physical collider hit with a
+    -- near-vertical normal. Keep even isolated wall contacts: requiring
+    -- multiple hits was the reason visible wall runs disappeared.
+    if totalHits>=1 and (levelCount>=1 or hitExtent>=0) then
+      if hitExtent<=0.65 then
         local contours=tracePoleContour(component)
         for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
       else
