@@ -100,7 +100,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   s.scanLineX=bounds.minX
   s.scanLineTargetZ=bounds.minZ
   s.scanLineTargetX=bounds.minX
-  s.scanLineClock=(os and os.clock and os.clock()) or 0
+  s.scanLineClock=0
   s.phase="ground"; s.progress=0; s.reason=nil
   return true
 end
@@ -184,7 +184,7 @@ local function localTerrainSpread(s,ix,iz)
   local high=values[math.min(#values,math.ceil(#values*0.80))]
   return high-low
 end
-local function addObstacleSample(s,ix,iz,hit,level,groundY)
+local function addObstacleSample(s,ix,iz,hit,level,groundY,dir)
   if type(s.cells)~="table" then s.cells={} end
   local k=cellKey(ix,iz)
   local c=s.cells[k]
@@ -208,7 +208,7 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY)
   end
   c.hits=(tonumber(c.hits) or 0)+1
   local sampleCount=#samples
-  samples[sampleCount+1]={x=hit.x,z=hit.z}
+  samples[sampleCount+1]={x=hit.x,z=hit.z,nx=hit.nx or 0,nz=hit.nz or 0,dirX=dir.x,dirZ=dir.z}
   levels[level]=true
   c.groundY=math.min(c.groundY or groundY,groundY)
 end
@@ -216,8 +216,8 @@ local function sampleObstacleCell(s,ix,iz)
   local x,z=worldAt(s,ix,iz)
   local baseY=localGround(s,ix,iz)
   if not baseY then return end
-  -- Reject steep terrain faces, which are ground geometry rather than objects.
-  if localTerrainSpread(s,ix,iz)>5.0 then return end
+  -- Do not reject cells merely because nearby ground heights vary: this
+  -- discarded real wall colliders beside embankments and track cuts.
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
@@ -226,7 +226,7 @@ local function sampleObstacleCell(s,ix,iz)
       if hit then
         s.physicsRayHits=s.physicsRayHits+1
         if math.abs(hit.ny)<=0.42 and hit.y>=baseY+0.10 and hit.y<=baseY+5.2 then
-          addObstacleSample(s,ix,iz,hit,level,baseY)
+          addObstacleSample(s,ix,iz,hit,level,baseY,dir)
         end
       end
     end
@@ -271,92 +271,110 @@ local function componentBounds(component)
   local n=#component
   return minX,maxX,minZ,maxZ,cx/n,cz/n,ground/n
 end
-local function traceComponentContour(s,component,componentSet)
-  local edges,adjacency={},{}
-  local function addEdge(ax,az,bx,bz)
-    local edge={a={x=ax,z=az},b={x=bx,z=bz},used=false}
-    edges[#edges+1]=edge
-    local ka,kb=vertexKey(ax,az),vertexKey(bx,bz)
-    adjacency[ka]=adjacency[ka] or {}; adjacency[kb]=adjacency[kb] or {}
-    adjacency[ka][#adjacency[ka]+1]=edge
-    adjacency[kb][#adjacency[kb]+1]=edge
+-- Pole outlines use actual collision contact positions, never scan-cell boxes.
+local function tracePoleContour(component)
+  local unique,points={},{}
+  for _,cell in ipairs(component) do
+    for _,p in ipairs(cell.samples or {}) do
+      local key=string.format("%.2f:%.2f",p.x,p.z)
+      if not unique[key] then unique[key]=true; points[#points+1]={x=p.x,z=p.z} end
+    end
   end
-  for _,c in ipairs(component) do
-    local ix,iz=c.ix,c.iz
-    if not componentSet[cellKey(ix-1,iz)] then addEdge(2*ix-2,2*iz-2,2*ix-2,2*iz) end
-    if not componentSet[cellKey(ix+1,iz)] then addEdge(2*ix,2*iz-2,2*ix,2*iz) end
-    if not componentSet[cellKey(ix,iz-1)] then addEdge(2*ix-2,2*iz-2,2*ix,2*iz-2) end
-    if not componentSet[cellKey(ix,iz+1)] then addEdge(2*ix-2,2*iz,2*ix,2*iz) end
+  if #points<3 then return {} end
+  table.sort(points,function(a,b) if a.x==b.x then return a.z<b.z end return a.x<b.x end)
+  local function cross(o,a,b) return (a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x) end
+  local lower={}
+  for _,p in ipairs(points) do
+    while #lower>=2 and cross(lower[#lower-1],lower[#lower],p)<=0 do lower[#lower]=nil end
+    lower[#lower+1]=p
+  end
+  local upper={}
+  for i=#points,1,-1 do
+    local p=points[i]
+    while #upper>=2 and cross(upper[#upper-1],upper[#upper],p)<=0 do upper[#upper]=nil end
+    upper[#upper+1]=p
+  end
+  lower[#lower]=nil; upper[#upper]=nil
+  for _,p in ipairs(upper) do lower[#lower+1]=p end
+  if #lower<3 then return {} end
+  local ground=0
+  for _,cell in ipairs(component) do ground=ground+(cell.groundY or 0) end
+  ground=ground/math.max(1,#component)
+  local path={}
+  for _,p in ipairs(lower) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+  path[#path+1]={x=path[1].x,y=path[1].y,z=path[1].z}
+  return {path}
+end
+
+-- Wall boundaries are chains of real ray/collider contact points. Separate
+-- ray directions keep opposite faces apart; gaps are never bridged diagonally.
+local function traceWallContours(component)
+  local groups={}
+  for _,cell in ipairs(component) do
+    for _,p in ipairs(cell.samples or {}) do
+      local axis,sign,tangent,normalCoord
+      if math.abs(p.dirX or 0)>0.5 then
+        axis="x"; sign=p.dirX>0 and "p" or "n"; tangent=p.z; normalCoord=p.x
+      else
+        axis="z"; sign=p.dirZ>0 and "p" or "n"; tangent=p.x; normalCoord=p.z
+      end
+      local key=axis..sign
+      groups[key]=groups[key] or {}
+      groups[key][#groups[key]+1]={x=p.x,z=p.z,t=tangent,n=normalCoord}
+    end
   end
   local paths={}
-  local function worldPoint(gx,gz)
-    local half=STEP*0.5
-    local x=s.bounds.minX+(gx-1)*half
-    local z=s.bounds.minZ+(gz-1)*half
-    local ix=clamp(math.floor((x-s.bounds.minX)/STEP+1.5),1,s.nx)
-    local iz=clamp(math.floor((z-s.bounds.minZ)/STEP+1.5),1,s.nz)
-    local row=s.ground[iz]
-    local y=localGround(s,ix,iz) or component[1].groundY
-    return {x=x,y=(y or 0)+0.15,z=z}
-  end
-  for _,first in ipairs(edges) do
-    if not first.used then
-      local path={}
-      local edge=first
-      local start=first.a
-      local current=start
-      local guard=0
-      path[#path+1]=worldPoint(current.x,current.z)
-      while edge and not edge.used and guard<=#edges+1 do
-        guard=guard+1; edge.used=true
-        local nextPoint=(edge.a.x==current.x and edge.a.z==current.z) and edge.b or edge.a
-        current=nextPoint
-        path[#path+1]=worldPoint(current.x,current.z)
-        local list=adjacency[vertexKey(current.x,current.z)]
-        local nextEdge=nil
-        if list then
-          for _,candidate in ipairs(list) do
-            if not candidate.used then nextEdge=candidate; break end
+  local ground=0
+  for _,cell in ipairs(component) do ground=ground+(cell.groundY or 0) end
+  ground=ground/math.max(1,#component)
+  for _,points in pairs(groups) do
+    table.sort(points,function(a,b) if a.t==b.t then return a.n<b.n end return a.t<b.t end)
+    local chain,previous={},nil
+    local function flush()
+      if #chain>=2 then
+        local path={}
+        for _,p in ipairs(chain) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+        local simplified={}
+        if #path>2 then
+          simplified[1]=path[1]
+          for i=2,#path-1 do
+            local a,b,d=simplified[#simplified],path[i],path[i+1]
+            local cross=(b.x-a.x)*(d.z-b.z)-(b.z-a.z)*(d.x-b.x)
+            if math.abs(cross)>0.025 then simplified[#simplified+1]=b end
           end
-        end
-        edge=nextEdge
-        if current.x==start.x and current.z==start.z then break end
+          simplified[#simplified+1]=path[#path]
+        else simplified=path end
+        paths[#paths+1]=simplified
       end
-      if #path>=4 and path[#path].x==path[1].x and path[#path].z==path[1].z then
-        paths[#paths+1]=path
+      chain={}; previous=nil
+    end
+    for _,p in ipairs(points) do
+      local duplicate=previous and math.abs(p.t-previous.t)<0.12 and math.abs(p.n-previous.n)<0.12
+      if not duplicate then
+        if previous and (p.t-previous.t>1.65 or math.abs(p.n-previous.n)>0.9) then flush() end
+        chain[#chain+1]=p; previous=p
       end
     end
+    flush()
   end
   return paths
 end
 local function classify(s)
   s.walls={}; s.poles={}
   for _,component in ipairs(componentList(s)) do
-    local minX,maxX,minZ,maxZ,cx,cz,ground=componentBounds(component)
+    local minX,maxX,minZ,maxZ=componentBounds(component)
     local width=(maxX-minX+1)*STEP
     local depth=(maxZ-minZ+1)*STEP
     local maxExtent=math.max(width,depth)
     local levelCount=levelsIn(component)
-    -- Require evidence at more than one car-height band. A single isolated
-    -- mesh hit is not enough to turn a roof edge or a stray triangle into a wall.
-    -- Keep mesh-backed hits from a single height band as valid evidence:
-    -- thin poles and narrow wall faces are often intersected at only one band.
-    local hasSceneEvidence=false
     local totalHits=0
-    for _,cell in ipairs(component) do
-      if (cell.sceneHits or 0)>0 then hasSceneEvidence=true end
-      totalHits=totalHits+(cell.hits or 0)
-    end
-    -- A thin post or a narrow wall can be hit at only one height band.
-    -- Accept repeatable multi-direction physics evidence instead of requiring
-    -- two different heights, which was dropping valid structures.
-    if levelCount>=2 or hasSceneEvidence or totalHits>=2 then
-      local set={}
-      for _,cell in ipairs(component) do set[cellKey(cell.ix,cell.iz)]=true end
-      local contours=traceComponentContour(s,component,set)
-      if maxExtent<=2.5 then
+    for _,cell in ipairs(component) do totalHits=totalHits+(cell.hits or 0) end
+    if levelCount>=2 or totalHits>=2 then
+      if maxExtent<=1.2 then
+        local contours=tracePoleContour(component)
         for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
       else
+        local contours=traceWallContours(component)
         for _,path in ipairs(contours) do s.walls[#s.walls+1]=path end
       end
     end
@@ -385,10 +403,10 @@ function Scanner.update(s,budget)
   -- sweep UI. Smooth both coordinates independently of raycast batch jumps.
   s.scanLineTargetX=s.scanX or s.bounds.minX
   s.scanLineTargetZ=s.scanZ or s.bounds.minZ
-  local now=(os and os.clock and os.clock()) or s.scanLineClock or 0
-  local elapsed=math.max(0,math.min(0.25,now-(s.scanLineClock or now)))
-  s.scanLineClock=now
-  local blend=1-math.exp(-elapsed*1.35)
+  local dt=(ac and ac.getScriptDeltaT and ac.getScriptDeltaT()) or 0.016
+  dt=math.max(0,math.min(0.1,dt))
+  local elapsed=dt
+  local blend=1-math.exp(-elapsed*0.55)
   s.scanLineX=s.scanLineX+(s.scanLineTargetX-s.scanLineX)*blend
   s.scanLineZ=s.scanLineZ+(s.scanLineTargetZ-s.scanLineZ)*blend
   if s.scanIndex>=s.total then
@@ -399,7 +417,7 @@ function Scanner.update(s,budget)
       s.scanLineX=s.bounds.minX
       s.scanLineTargetZ=s.bounds.minZ
       s.scanLineTargetX=s.bounds.minX
-      s.scanLineClock=(os and os.clock and os.clock()) or 0
+      s.scanLineClock=0
     else
       classify(s)
       s.phase="done"; s.progress=1
