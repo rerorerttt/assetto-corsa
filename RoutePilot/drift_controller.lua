@@ -419,7 +419,7 @@ local SCORE_CFG = {
   baseRate = 120.0,
   maxMultiplier = 5.0,
   comboRampSeconds = 8.0,
-  comboGrace = 0.65,
+  comboGrace = 1.60,
   offTrackGrace = 0.20,
   offTrackPenalty = 1500,
   offTrackDrain = 250,
@@ -436,9 +436,13 @@ local SCORE_CFG = {
 local function getScoreState(index, car)
   local p = scoreStates[index]
   if p then return p end
-  local name = car and car.driverName
-  if type(name) ~= "string" or name == "" then
-    name = index == 0 and "Игрок" or string.format("AI %02d", index)
+  local name = nil
+  if car then
+    local ok, value = pcall(function() return car:driverName() end)
+    if ok and type(value) == "string" and value ~= "" then name = value end
+  end
+  if not name then
+    name = index == 0 and "Игрок" or string.format("Бот %02d", index)
   end
   p = {
     index = index, name = name, total = 0, combo = 0, comboTime = 0,
