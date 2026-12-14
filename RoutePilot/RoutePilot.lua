@@ -2357,8 +2357,10 @@ local function drawScannerMap(q0,q1)
     end
   end
   if phase=="ground" or phase=="sweeping" then
-    local z=boundaryScan.scanLineZ or b.minZ
+    local x=boundaryScan.scanLineX or boundaryScan.scanX or b.minX
+    local z=boundaryScan.scanLineZ or boundaryScan.scanZ or b.minZ
     ui.drawLine(point(b.minX,z),point(b.maxX,z),rgbm(0.0,0.85,1.0,0.95),2)
+    ui.drawCircleFilled(point(x,z),4,rgbm(0.0,0.95,1.0,1),12)
     ui.text(string.format("%s: %.0f%%",phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий",progress*100))
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
