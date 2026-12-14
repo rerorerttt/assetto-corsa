@@ -377,10 +377,15 @@ local function classify(s)
     -- Keep mesh-backed hits from a single height band as valid evidence:
     -- thin poles and narrow wall faces are often intersected at only one band.
     local hasSceneEvidence=false
+    local totalHits=0
     for _,cell in ipairs(component) do
-      if (cell.sceneHits or 0)>0 then hasSceneEvidence=true; break end
+      if (cell.sceneHits or 0)>0 then hasSceneEvidence=true end
+      totalHits=totalHits+(cell.hits or 0)
     end
-    if levelCount>=2 or hasSceneEvidence then
+    -- A thin post or a narrow wall can be hit at only one height band.
+    -- Accept repeatable multi-direction physics evidence instead of requiring
+    -- two different heights, which was dropping valid structures.
+    if levelCount>=2 or hasSceneEvidence or totalHits>=3 then
       local set={}
       for _,cell in ipairs(component) do set[cellKey(cell.ix,cell.iz)]=true end
       local contours=traceComponentContour(s,component,set)
