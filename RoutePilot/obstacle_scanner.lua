@@ -223,7 +223,8 @@ local function beginTrace(o)
   local p=o.seed
   if o.kind=="pole" then return {kind="pole",angle=0,points={},cx=o.centerX,cz=o.centerZ,gy=p.groundY,scanY=p.y} end
   return {kind="wall",seed=p,gy=p.groundY,
-    neg={{x=p.x,y=p.y,z=p.z}},pos={{x=p.x,y=p.y,z=p.z}},
+    neg={{x=p.x,y=p.y,z=p.z,nx=p.nx,nz=p.nz}},
+    pos={{x=p.x,y=p.y,z=p.z,nx=p.nx,nz=p.nz}},
     side=-1,miss=0,step=0,nx=p.nx,nz=p.nz,scanY=p.y,done=false}
 end
 -- Radial probes acquire every side of a post from actual collider contacts.
@@ -271,7 +272,7 @@ local function wallStep(s,o,st)
     -- Only connect adjacent contacts on the same physical face. Large gaps
     -- are left empty rather than bridged by a line floating through space.
     if segmentLength>0.08 and segmentLength<=0.48 and faceDot>=0.65 then
-      path[#path+1]={x=h.x,y=h.y,z=h.z}
+      path[#path+1]={x=h.x,y=h.y,z=h.z,nx=h.nx or st.nx,nz=h.nz or st.nz}
     else
       -- A discontinuity or face switch is not bridged. End this direction
       -- instead of repeatedly probing from the old point or drawing in air.
@@ -296,10 +297,34 @@ local function wallStep(s,o,st)
   end
   return false
 end
+local function pointSegmentDistanceSquared(px,pz,a,b)
+  local dx,dz=b.x-a.x,b.z-a.z
+  local length2=dx*dx+dz*dz
+  local t=length2>0.000001 and clamp(((px-a.x)*dx+(pz-a.z)*dz)/length2,0,1) or 0
+  local qx,qz=a.x+dx*t,a.z+dz*t
+  local ex,ez=px-qx,pz-qz
+  return ex*ex+ez*ez
+end
 local function traceStep(s)
   local o=s.traceObjects[s.traceObjectIndex or 1]
   if not o then s.phase="done"; s.progress=1; return false end
-  if not s.traceState then s.traceState=beginTrace(o) end
+  if not s.traceState then
+    -- Neighboring seed cells on the same physical face are one wall, not
+    -- separate tiny box-like outlines. Skip only near-identical face points.
+    local covered=false
+    for _,path in ipairs(s.walls or {}) do
+      for i=1,#path-1 do
+        local a,b=path[i],path[i+1]
+        local nd=math.abs((o.seed.nx or 0)*(a.nx or 0)+(o.seed.nz or 0)*(a.nz or 0))
+        if nd>=0.85 and pointSegmentDistanceSquared(o.seed.x,o.seed.z,a,b)<=0.16*0.16 then
+          covered=true; break
+        end
+      end
+      if covered then break end
+    end
+    if covered then s.traceObjectIndex=s.traceObjectIndex+1; return true end
+    s.traceState=beginTrace(o)
+  end
   local done
   if o.kind=="pole" then done=poleStep(s,o,s.traceState) else done=wallStep(s,o,s.traceState) end
   if done then s.traceObjectIndex=s.traceObjectIndex+1; s.traceState=nil end
