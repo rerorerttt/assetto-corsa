@@ -107,6 +107,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
 end
 
 local function sampleObstacleCell(s,ix,iz)
+  s.sweptCells=s.sweptCells+1
   local x,z=worldAt(s,ix,iz)
   local referenceY=nearbyGround(s,ix,iz)
   local groundY=SurfaceSampler.sample(x,referenceY,z)
@@ -150,7 +151,6 @@ local function sampleObstacleCell(s,ix,iz)
       end
     end
   end
-  s.sweptCells=s.sweptCells+1
 end
 
 local function componentList(s)
@@ -406,6 +406,10 @@ function Scanner.update(s,budget,frameDt)
   while done<count and s.phase=="tracing" do
     if not traceStep(s) then break end
     done=done+1
+  end
+  if s.phase=="done" then
+    s.progress=1
+    return
   end
   local current=s.traceObjects[s.traceObjectIndex or 1]
   if current then s.scanX,s.scanZ=current.centerX,current.centerZ end
