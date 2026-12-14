@@ -95,7 +95,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   end
   s.seedY=(seedPosition and seedPosition.y) or minY or 0
   s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
-  s.scanX,s.scanZ=worldAt(s,1,1)
+  s.scanX,s.scanZ=worldAt(s,s.scanCells[1].ix,s.scanCells[1].iz)
   s.scanLineZ=bounds.minZ
   s.scanLineX=bounds.minX
   s.scanLineTargetZ=bounds.minZ
@@ -217,7 +217,7 @@ local function sampleObstacleCell(s,ix,iz)
   local baseY=localGround(s,ix,iz)
   if not baseY then return end
   -- Reject steep terrain faces, which are ground geometry rather than objects.
-  if localTerrainSpread(s,ix,iz)>4.0 then return end
+  if localTerrainSpread(s,ix,iz)>5.0 then return end
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
@@ -350,7 +350,7 @@ local function classify(s)
     -- A thin post or a narrow wall can be hit at only one height band.
     -- Accept repeatable multi-direction physics evidence instead of requiring
     -- two different heights, which was dropping valid structures.
-    if levelCount>=2 or hasSceneEvidence or totalHits>=3 then
+    if levelCount>=2 or hasSceneEvidence or totalHits>=2 then
       local set={}
       for _,cell in ipairs(component) do set[cellKey(cell.ix,cell.iz)]=true end
       local contours=traceComponentContour(s,component,set)
