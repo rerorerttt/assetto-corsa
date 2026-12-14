@@ -359,8 +359,10 @@ end
 local function beginTrace(o)
   local p=o.seed
   if o.kind=="pole" then return {kind="pole",angle=0,points={},cx=o.centerX,cz=o.centerZ,gy=p.groundY,scanY=p.y} end
-  return {kind="wall",seed=p,gy=p.groundY,neg={{x=p.x,y=p.groundY+0.08,z=p.z}},
-    pos={{x=p.x,y=p.groundY+0.08,z=p.z}},side=-1,miss=0,step=0,nx=p.nx,nz=p.nz,scanY=p.y,done=false}
+  return {kind="wall",seed=p,gy=p.groundY,
+    neg={{x=p.x,y=p.groundY+0.08,z=p.z,nx=p.nx,nz=p.nz}},
+    pos={{x=p.x,y=p.groundY+0.08,z=p.z,nx=p.nx,nz=p.nz}},
+    side=-1,miss=0,step=0,nx=p.nx,nz=p.nz,scanY=p.y,done=false}
 end
 -- Radial probes acquire every side of a post from actual collider contacts.
 local function poleStep(s,o,st)
