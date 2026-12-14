@@ -370,11 +370,15 @@ local function loadCombatGifPlayers()
     #runtime.portraitAssetKeys, achievementCount, folder)
 end
 
-local function getPortraitAssetKey(speakerIndex)
+local function getPortraitAssetKey()
   local keys = runtime.portraitAssetKeys or {}
   if #keys == 0 then return nil end
-  local index = (math.max(0, math.floor(safe(speakerIndex))) % #keys) + 1
-  return keys[index]
+
+  -- Assign portraits to dialogue events in sequence, not by car index:
+  -- car indices often repeat the same small set of values for recurring speakers.
+  runtime.portraitNextIndex = safe(runtime.portraitNextIndex, 0) + 1
+  if runtime.portraitNextIndex > #keys then runtime.portraitNextIndex = 1 end
+  return keys[runtime.portraitNextIndex]
 end
 
 local function startGifPlayer(key)
@@ -403,7 +407,7 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
 
   local speakerCar = ac.getCar(speakerIndex)
-  local portraitKey = getPortraitAssetKey(speakerIndex)
+  local portraitKey = getPortraitAssetKey()
   runtime.dialogue = {
     speakerIndex = speakerIndex,
     speakerName = getDriverName(speakerIndex, speakerCar),
