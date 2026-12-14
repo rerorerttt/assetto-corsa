@@ -2187,6 +2187,21 @@ local function computeMapBounds()
   if minX==math.huge then return nil end
   return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
 end
+
+-- Pass the recorded road surface and its real left/right offsets to the
+-- scanner. It uses this route as a height reference and scans only a narrow
+-- corridor around the drivable road, including the immediate roadside.
+local function buildScannerRoute()
+  if #state.nodes<2 then return nil end
+  local route={}
+  for i=1,#state.nodes do
+    local node=state.nodes[i]
+    local left,right=boundsAt(i)
+    route[i]={x=node.x,y=node.y,z=node.z,left=left,right=right}
+  end
+  return route
+end
+
 local function drawMapInRect(q0,q1)
   local b=computeMapBounds()
   if not b then return end
@@ -2903,9 +2918,11 @@ function windowMain(dt)
               minY=math.min(minY,state.nodes[i].y)
               maxY=math.max(maxY,state.nodes[i].y)
             end
-            if BoundaryScanner.start(boundaryScan,bounds,minY,maxY) then
+            local scannerRoute=buildScannerRoute()
+            if scannerRoute and BoundaryScanner.start(
+                boundaryScan,bounds,minY,maxY,scannerRoute,state.loopRoute) then
               state.scannerModeEnabled=true
-              state.status="Сканирование области карты запущено"
+              state.status="Сканирование рельефа и препятствий вдоль всей трассы запущено"
             else
               state.status=boundaryScan.reason or "Не удалось запустить сканирование"
             end
@@ -2914,7 +2931,7 @@ function windowMain(dt)
             boundaryScan.reason="Нет сохранённой геометрии маршрута для определения области карты"
           end
         end
-        ui.text("Отдельная карта препятствий. Сканирующая линия проходит всю ширину области; обычная трасса и данные других режимов сюда не выводятся.")
+        ui.text("Сначала определяется поверхность земли по высоте маршрута, затем на уровне автомобиля ищутся стены и столбы вдоль всей трассы.")
         ui.separator()
         local ws=ui.windowSize()
         local mapTop=math.max(CFG.MAP_TOP,ui.getCursorY())
