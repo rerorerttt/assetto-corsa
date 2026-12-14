@@ -2541,6 +2541,15 @@ local function selectMode(modeID)
     return true
   end
 
+  -- A copied built-in folder (Race2, Drift2, Armageddon2, etc.) reuses
+  -- the original built-in runtime. The folder itself remains a separate UI item.
+  local aliasModule=ModeManager.find(MODE_BANNERS,modeID)
+  if aliasModule and aliasModule.aliasOf then
+    local started=selectMode(aliasModule.aliasOf)
+    if started then state.selectedMode=modeID end
+    return started
+  end
+
   if modeID=="Armageddon" then
     stopCustomMode("switch to Armageddon")
     if state.armageddonMode then
@@ -2744,7 +2753,7 @@ local function ensureModuleBannerAssets()
   state.modeBannerAssetsLoaded=true
 end
 
-local function drawModuleBanners(modules, section)
+local function drawModuleBannerList(modules, section)
   if #modules==0 then
     ui.text("Нет подключённых режимов. Добавьте папку в Modes.")
     return
@@ -2752,21 +2761,14 @@ local function drawModuleBanners(modules, section)
   ensureModuleBannerAssets()
   local start=ui.getCursor()
   local availableX=math.max(1,ui.availableSpaceX())
-  local availableY=math.max(1,ui.availableSpaceY())
   local sidePadding=12
   local verticalPadding=8
   local gap=7
-  local inverseAspectSum=0
-  for i=1,#modules do
-    inverseAspectSum=inverseAspectSum+1/math.max(0.1,modules[i].aspect or MODE_BANNER_ASPECT_FALLBACK)
-  end
 
-  -- Every slot is reserved for the largest possible animated banner.
-  -- This keeps edge margins and inter-banner gaps stable during scaling.
+  -- Keep cards at a readable width; the child window provides vertical
+  -- scrolling instead of shrinking every card to fit hundreds of modes.
   local widthLimit=math.max(1,availableX-sidePadding*2)
-  local heightLimit=(availableY-verticalPadding*2-gap*(#modules-1))/math.max(0.1,inverseAspectSum)
-  local cardWidth=math.min(widthLimit,math.max(1,heightLimit))
-  if heightLimit<100 then cardWidth=widthLimit end
+  local cardWidth=widthLimit end
   local left=start.x+(availableX-cardWidth)*0.5
   local slotTop=start.y+verticalPadding
   local mouse=ui.mouseLocalPos()
@@ -2866,6 +2868,13 @@ local function drawModuleBanners(modules, section)
   ui.setCursor(vec2(start.x,contentBottom))
 end
 
+local function drawModuleBanners(modules, section)
+  local width=math.max(1,ui.availableSpaceX())
+  local height=math.max(1,ui.availableSpaceY())
+  ui.childWindow("##mode_scroll_"..section,vec2(width,height),false,ui.WindowFlags.NoBackground,function()
+    drawModuleBannerList(modules,section)
+  end)
+end
 
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
