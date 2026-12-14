@@ -1,6 +1,6 @@
--- Adaptive physical obstacle scanner.
--- Sparse whole-area acquisition followed by object-local physical tracing.
--- No dense terrain grid, no per-cell preview geometry and no render-mesh raycasts.
+-- Adaptive physical wall scanner.
+-- Sparse full-area sampling uses CSP track-mesh raycasts with a physics fallback.
+-- The connected drivable region is bounded by one contour refined to physical contacts.
 local Scanner = {}
 local okSurface, SurfaceSampler = pcall(require, "surface_sampler")
 if not okSurface or type(SurfaceSampler) ~= "table" or type(SurfaceSampler.sample) ~= "function" then
@@ -232,13 +232,18 @@ local function buildInteriorContour(s)
     local row=s.blocked[iz]
     return row and row[ix]==true or false
   end
-  if isBlocked(sx,sz) then
+  local function hasGround(ix,iz)
+    local row=s.ground[iz]
+    return row and type(row[ix])=="number"
+  end
+  if isBlocked(sx,sz) or not hasGround(sx,sz) then
     local found=false
     for radius=1,8 do
       for dz=-radius,radius do
         for dx=-radius,radius do
           local ix,iz=sx+dx,sz+dz
-          if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz and not isBlocked(ix,iz) then
+          if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz
+              and not isBlocked(ix,iz) and hasGround(ix,iz) then
             sx,sz=ix,iz; found=true; break
           end
         end
@@ -247,7 +252,7 @@ local function buildInteriorContour(s)
       if found then break end
     end
     if not found then
-      s.walls={}; s.phase="error"; s.reason="Не найдена свободная стартовая область внутри стен"; return
+      s.walls={}; s.phase="error"; s.reason="Не найдена достоверная свободная стартовая поверхность внутри стен"; return
     end
   end
 
@@ -259,8 +264,10 @@ local function buildInteriorContour(s)
   s.reachable={}
   s.reachable[sz]=s.reachable[sz] or {}; s.reachable[sz][sx]=true
   local touchedBounds=false
+  local unknownSurfaceCells=0
   while head<=#queue do
     local p=queue[head]; head=head+1
+    if not hasGround(p.x,p.z) then unknownSurfaceCells=unknownSurfaceCells+1 end
     if p.x==1 or p.x==s.nx or p.z==1 or p.z==s.nz then touchedBounds=true end
     local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1}}
     for _,n in ipairs(neighbors) do
@@ -274,6 +281,11 @@ local function buildInteriorContour(s)
         end
       end
     end
+  end
+  if unknownSurfaceCells>0 then
+    s.walls={}; s.phase="error"
+    s.reason="Внутри свободной области есть непроверенные участки поверхности: контур не будет построен по догадке"
+    return
   end
   if touchedBounds then
     s.walls={}; s.phase="error"
