@@ -597,8 +597,9 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
     math.max(1e-8,headingHorizontal),z=hz}
   local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,#nodes,sourceRoute.loop)
   local attempts,lastReason=0,sourceReason or "NO_SOURCE_DEFECT"
+  local maxAttempts=math.min(#nodes,256)
 
-  while anchorSegment>=1 and attempts<=#nodes do
+  while anchorSegment>=1 and attempts<maxAttempts do
     attempts=attempts+1
     local anchor=nodes[anchorSegment]
     local anchorDistance=Geometry.distanceAt(sourceRoute,anchorSegment,0.0)
