@@ -28,12 +28,9 @@ local function raycast(origin,direction,length)
   return {x=point.x,y=point.y,z=point.z,nx=normal.x,ny=normal.y,nz=normal.z}
 end
 
--- CSP SceneReference raycasting sees actual track meshes, including meshes
--- marked as physics-only. Unlike physics.raycastTrack(), it also identifies
--- the mesh that was hit and does not depend on the track collision surface.
--- Obstacle detection deliberately uses the physics collision ray only.
--- SceneReference raycasts hit render meshes too, including transparent glass,
--- fences and decorative geometry which are not collision boundaries.
+-- Obstacle detection uses only physics.raycastTrack(): it returns actual
+-- physics-surface hits and cannot mistake transparent render-only meshes for
+-- collision boundaries.
 local function obstacleRaycasts(origin,direction,length)
   local hit=raycast(origin,direction,length)
   if not hit then return nil end
@@ -190,12 +187,6 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY)
     c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0,sceneHits=0}
     s.cells[k]=c
     updateCellPreview(s,c)
-    -- If this cell closes an edge belonging to an already scanned neighbour,
-    -- update that neighbour's edge too.
-    for _,d in ipairs(DIRECTIONS) do
-      local n=s.cells[cellKey(ix+d.x,iz+d.z)]
-      if n then updateCellPreview(s,n) end
-    end
   end
   c.hits=c.hits+1
   c.samples[#c.samples+1]={x=hit.x,z=hit.z}
@@ -261,7 +252,7 @@ local function componentBounds(component)
   local n=#component
   return minX,maxX,minZ,maxZ,cx/n,cz/n,ground/n
 end
-local function traceComponentContour(s,component,componentSet)
+local function traceComponentContour(s,component)
   -- Build the object outline from actual collision hit positions, not from
   -- the centres/edges of the ray-launch grid cells.
   local unique,points={},{}
@@ -308,10 +299,7 @@ end
 local function classify(s)
   s.walls={}; s.poles={}
   for _,component in ipairs(componentList(s)) do
-    local minX,maxX,minZ,maxZ,cx,cz,ground=componentBounds(component)
-    local width=(maxX-minX+1)*STEP
-    local depth=(maxZ-minZ+1)*STEP
-    local maxExtent=math.max(width,depth)
+    local _,_,_,_,_,_,ground=componentBounds(component)
     local levelCount=levelsIn(component)
     -- A component needs repeatable collision evidence, not a render-mesh hit.
     local totalHits=0
@@ -322,9 +310,7 @@ local function classify(s)
     -- Accept repeatable multi-direction physics evidence instead of requiring
     -- two different heights, which was dropping valid structures.
     if levelCount>=2 or totalHits>=2 then
-      local set={}
-      for _,cell in ipairs(component) do set[cellKey(cell.ix,cell.iz)]=true end
-      local contours=traceComponentContour(s,component,set)
+      local contours=traceComponentContour(s,component)
       local hitMinX,hitMaxX,hitMinZ,hitMaxZ=math.huge,-math.huge,math.huge,-math.huge
       for _,cell in ipairs(component) do for _,p in ipairs(cell.samples or {}) do
         hitMinX=math.min(hitMinX,p.x); hitMaxX=math.max(hitMaxX,p.x)
