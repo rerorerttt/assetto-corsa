@@ -2398,6 +2398,11 @@ local function drawScannerMap(q0,q1)
     ui.text(string.format("%s: %.0f%%",phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий",progress*100))
   elseif phase=="done" then
     ui.text(string.format("Сканирование завершено | стен: %d | столбов: %d",#(walls or {}),#(poles or {})))
+    if BoundaryScanner.stats then
+      local meshCount,meshHits,physicsHits=BoundaryScanner.stats(boundaryScan)
+      ui.text(string.format("CSP-меши трассы: %d | попадания в меши: %d | физические попадания: %d",
+        meshCount,meshHits,physicsHits))
+    end
   elseif phase=="error" then ui.text(reason or "Ошибка сканирования")
   else ui.text("Ожидание запуска сканирования") end
 end
