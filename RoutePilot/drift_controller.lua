@@ -131,6 +131,7 @@ function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
   route.weaveWavelength = 0
   activeRoute = route
   cars = {}
+  scoreStates = {}
   heartbeatTimer = 0
   modeElapsed = 0
   return route
@@ -141,9 +142,11 @@ function Drift.getRoute()
 end
 
 function Drift.invalidateRoute()
+  Drift.setHUDEnabled(false)
   Drift.releaseAll()
   activeRoute = nil
   cars = {}
+  scoreStates = {}
 end
 
 local function restoreCarProfile(index, p)
