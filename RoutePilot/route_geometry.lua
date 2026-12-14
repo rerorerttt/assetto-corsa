@@ -393,7 +393,10 @@ local function firstPolylineConflict(route,leftBounds,rightBounds,maxS,
     local distanceSq,height=segmentDistance(a,b,c,d)
     if distanceSq>tolerance*tolerance or height>math.max(1.5,width*0.20) then return end
     local alignment=segmentAlignment(a,b,c,d)
-    local nearPerpendicularContact=distanceSq<=0.0225
+    -- A short at-grade self-crossing is a local loop defect. A distant
+    -- perpendicular crossing can be a legitimate track crossover; preserve
+    -- its recorded branch order as required by the route topology.
+    local nearPerpendicularContact=distanceSq<=0.0225 and gap<=width*8.0
     if not nearPerpendicularContact and alignment<0.65 then return end
     local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
     earliest=not earliest and segment or math.min(earliest,segment)
