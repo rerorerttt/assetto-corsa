@@ -2161,6 +2161,7 @@ end)
 -- MAP: window-local coords (comfy_map pattern). Bigger scale, thick lines,
 -- bounds with a minimum offset so they never merge with the AI line.
 local function computeMapBounds()
+  if #state.nodes<2 then return nil end
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
   for i=1,#state.nodes do
     local nd=state.nodes[i]
