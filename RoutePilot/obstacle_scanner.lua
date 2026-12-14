@@ -105,6 +105,23 @@ local function levelsIn(component)
   local count=0; for _ in pairs(levels) do count=count+1 end
   return count
 end
+local function localTerrainRelief(s,c)
+  local minY,maxY=math.huge,-math.huge
+  local count=0
+  for dz=-2,2 do
+    local row=s.ground[c.iz+dz]
+    if row then
+      for dx=-2,2 do
+        local y=row[c.ix+dx]
+        if y then
+          minY=math.min(minY,y); maxY=math.max(maxY,y); count=count+1
+        end
+      end
+    end
+  end
+  if count<3 then return 0 end
+  return maxY-minY
+end
 local function componentBounds(component)
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
   local cx,cz,ground=0,0,0
@@ -175,28 +192,36 @@ end
 local function classify(s)
   local components=componentList(s)
   for _,component in ipairs(components) do
-    local minX,maxX,minZ,maxZ,cx,cz,ground=componentBounds(component)
-    local width=(maxX-minX+1)*STEP
-    local depth=(maxZ-minZ+1)*STEP
-    local maxExtent=math.max(width,depth)
-    local levelCount=levelsIn(component)
-    if levelCount>=2 and #component>=2 then
-      if maxExtent<=2.5 then
-        local side=math.max(0.9,maxExtent)
-        local half=side*0.5
-        s.poles[#s.poles+1]={
-          {x=cx-half,y=ground+0.15,z=cz-half},
-          {x=cx+half,y=ground+0.15,z=cz-half},
-          {x=cx+half,y=ground+0.15,z=cz+half},
-          {x=cx-half,y=ground+0.15,z=cz+half},
-          {x=cx-half,y=ground+0.15,z=cz-half}
-        }
-      elseif maxExtent>=2.5 then
-        local set={}
-        for _,c in ipairs(component) do set[cellKey(c.ix,c.iz)]=true end
-        local contours=traceComponentContour(s,component,set)
-        for _,path in ipairs(contours) do
-          if #path>=3 then s.walls[#s.walls+1]=path end
+    -- Reject hits embedded in a sharply changing local ground profile: these
+    -- are commonly steep terrain faces, not freestanding wall geometry.
+    local clean={}
+    for _,c in ipairs(component) do
+      if localTerrainRelief(s,c)<=1.8 then clean[#clean+1]=c end
+    end
+    if #clean>0 then
+      local minX,maxX,minZ,maxZ,cx,cz,ground=componentBounds(clean)
+      local width=(maxX-minX+1)*STEP
+      local depth=(maxZ-minZ+1)*STEP
+      local maxExtent=math.max(width,depth)
+      local levelCount=levelsIn(clean)
+      if levelCount>=2 then
+        if maxExtent<=2.5 then
+          local side=math.max(0.9,maxExtent)
+          local half=side*0.5
+          s.poles[#s.poles+1]={
+            {x=cx-half,y=ground+0.15,z=cz-half},
+            {x=cx+half,y=ground+0.15,z=cz-half},
+            {x=cx+half,y=ground+0.15,z=cz+half},
+            {x=cx-half,y=ground+0.15,z=cz+half},
+            {x=cx-half,y=ground+0.15,z=cz-half}
+          }
+        elseif maxExtent>2.5 then
+          local set={}
+          for _,c in ipairs(clean) do set[cellKey(c.ix,c.iz)]=true end
+          local contours=traceComponentContour(s,clean,set)
+          for _,path in ipairs(contours) do
+            if #path>=3 then s.walls[#s.walls+1]=path end
+          end
         end
       end
     end
