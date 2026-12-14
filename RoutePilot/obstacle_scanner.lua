@@ -94,7 +94,7 @@ function Scanner.start(s,bounds,minY,maxY)
   local countOK,count=pcall(function() return #sceneMeshes end)
   if countOK then meshCount=tonumber(count) or 0 end
   if meshCount<=0 then
-    s.phase="error"; s.reason="ac.findMeshes('trackRoot:yes') не вернул меши трассы"; return false
+    s.phase="error"; s.reason="trackRoot:findMeshes('*') не вернул меши трассы"; return false
   end
   s.sceneMeshes=sceneMeshes
   s.hitMeshRef=ac.emptySceneReference()
