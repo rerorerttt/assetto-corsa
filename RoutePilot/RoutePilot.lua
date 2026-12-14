@@ -164,7 +164,10 @@ local function stopDriftMode(reason)
   if not state.driftMode then return end
   state.driftMode=false
   state.selectedMode="Race"
-  if Drift then Drift.releaseAll() end
+  if Drift then
+    if Drift.setHUDEnabled then pcall(Drift.setHUDEnabled,false) end
+    Drift.releaseAll()
+  end
   state.p={}
   state.status=reason or "Drift Mode: остановлен"
   writeLog("DRIFT_MODE_OFF reason=%s",tostring(reason or "user"))
@@ -2560,6 +2563,20 @@ local function selectMode(modeID)
     state.driftPathAttempted=true
   end
   if route then
+    if Drift.setHUDEnabled then
+      local hudOK, hudReason = Drift.setHUDEnabled(true)
+      if not hudOK then
+        state.status="Drift HUD error: "..tostring(hudReason or "не удалось создать интерфейс")
+        writeLog("DRIFT_HUD_ENABLE_FAIL reason=%s",tostring(hudReason))
+        flushLog()
+        return false
+      end
+    else
+      state.status="Drift HUD unavailable"
+      writeLog("DRIFT_HUD_ENABLE_FAIL reason=API_MISSING")
+      flushLog()
+      return false
+    end
     for idx in pairs(state.p) do releaseCar(idx) end
     state.p={}
     state.driftMode=true
@@ -3055,7 +3072,10 @@ end
 if ac.onRelease then
   ac.onRelease(function()
     if Armageddon then pcall(Armageddon.stop) end
-    if Drift then Drift.releaseAll() end
+    if Drift then
+      if Drift.setHUDEnabled then pcall(Drift.setHUDEnabled,false) end
+      Drift.releaseAll()
+    end
     for idx in pairs(state.p) do releaseCar(idx) end
     if ui.unloadImage then
       for i=1,#MODE_BANNERS do
