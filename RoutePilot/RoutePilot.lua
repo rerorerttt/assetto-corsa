@@ -2358,9 +2358,26 @@ local function drawScannerMap(q0,q1)
   end
   if phase=="ground" or phase=="sweeping" or phase=="tracing" then
     local z=boundaryScan.scanZ or b.minZ
-    ui.drawLine(point(b.minX,z),point(b.maxX,z),rgbm(0.0,0.85,1.0,0.95),2)
+    local lineStart=point(b.minX,z)
+    local lineEnd=point(b.maxX,z)
+    local lineWidth=math.max(1,lineEnd.x-lineStart.x)
+    local animTime=tonumber(boundaryScan.scanAnimTime) or 0
+    -- Animated multi-point sweep indicator: a row of independently pulsing
+    -- points travels along the active scan line instead of a single marker.
+    local dotCount=25
+    local travel=(animTime*0.42)%1
+    for i=0,dotCount-1 do
+      local u=i/(dotCount-1)
+      local phaseOffset=(u-travel)%1
+      local pulse=math.max(0,1-math.min(phaseOffset,1-phaseOffset)/0.22)
+      local alpha=0.28+0.72*pulse
+      local radius=1.6+1.5*pulse
+      local p=vec2(lineStart.x+lineWidth*u,lineStart.y)
+      ui.drawCircleFilled(p,radius,rgbm(0.0,0.82+0.16*pulse,1.0,alpha),10)
+    end
     if boundaryScan.scanX then
-      ui.drawCircleFilled(point(boundaryScan.scanX,z),4,rgbm(0.0,0.95,1.0,1),12)
+      local active=point(boundaryScan.scanX,z)
+      ui.drawCircleFilled(active,3.2,rgbm(0.72,1.0,1.0,0.95),12)
     end
     ui.text(string.format("%s: %.0f%%",phase=="tracing" and "Обход физических объектов" or (phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий"),progress*100))
     if BoundaryScanner.stats then
