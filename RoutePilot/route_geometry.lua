@@ -588,7 +588,16 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
       anchorSegment=anchorSegment-1
     else
       local tx,tz=normalize(anchorSample.tx,anchorSample.tz)
-undefined
+      if sourceRoute.loop and anchorSegment==1 and #nodes>1 then
+        tx,tz=normalize(nodes[2].x-nodes[1].x,nodes[2].z-nodes[1].z)
+      end
+      local anchorSlope=anchorSample.ty or 0.0
+      if sourceRoute.loop and anchorSegment==1 and #nodes>1 then
+        local dx0,dz0=nodes[2].x-nodes[1].x,nodes[2].z-nodes[1].z
+        local horizontal=math.sqrt(dx0*dx0+dz0*dz0)
+        anchorSlope=horizontal>1e-8 and (nodes[2].y-nodes[1].y)/horizontal or 0.0
+      end
+      local anchorTangent={x=tx,y=anchorSlope,z=tz}
       local anchorLeft=tonumber(leftBounds[anchorSegment]) or -3.5
       local anchorRight=tonumber(rightBounds[anchorSegment]) or 3.5
       local candidate,candidateL,candidateR={},{},{}
