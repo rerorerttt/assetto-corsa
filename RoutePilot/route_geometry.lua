@@ -653,12 +653,17 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
       if chord<=0.05 then
         candidate[#candidate]={x=target.x,y=target.y,z=target.z}
         candidateL[#candidateL],candidateR[#candidateR]=targetLeft,targetRight
-        local validNow,defect,why=validateCandidate(candidate,candidateL,candidateR)
-        if validNow then valid=true; lastReason="FULL_ROUTE_PASS"
+        if #candidate==1 then
+          valid=true
+          lastReason="START_POINT_ONLY"
         else
+          local validNow,defect,why=validateCandidate(candidate,candidateL,candidateR)
+          if validNow then valid=true; lastReason="FULL_ROUTE_PASS"
+          else
           lastReason=why or "REBUILT_ROUTE_DEFECT"
           sourceReason=sourceReason or why
-          if defect and defect<anchorSegment then moveAnchorTo=defect end
+            if defect and defect<anchorSegment then moveAnchorTo=defect end
+          end
         end
       else
         for _,scale in ipairs({0.42,0.32,0.24,0.17,0.11,0.07}) do
