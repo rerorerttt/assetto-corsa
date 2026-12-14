@@ -337,7 +337,8 @@ function Scanner.update(s,budget,frameDt)
     local blend=1-math.exp(-dt*0.55)
     s.scanLineX=s.scanLineX+(s.scanLineTargetX-s.scanLineX)*blend
     s.scanLineZ=s.scanLineZ+(s.scanLineTargetZ-s.scanLineZ)*blend
-    s.progress=math.min(1,((s.traceObjectIndex or 1)-1)/math.max(1,#(s.traceObjects or {})))
+    s.scanIndex=math.max(0,(s.traceObjectIndex or 1)-1)
+    s.progress=math.min(1,s.scanIndex/math.max(1,#(s.traceObjects or {})))
     return
   end
   local done=0
