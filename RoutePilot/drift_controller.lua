@@ -1292,8 +1292,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- Boundary recovery is a hard priority over drift angle: predict lateral
   -- travel and turn the velocity vector back into the usable vehicle corridor.
   local velocityHeadingCorrection = clamp(
-    -math.atan(0.42 * lateralError + 0.22 * lateralVelocity),
-    -0.68, 0.68)
+    -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
+    -0.48, 0.48)
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
