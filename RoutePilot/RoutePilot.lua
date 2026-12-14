@@ -2347,12 +2347,26 @@ local function drawScannerMap(q0,q1)
     end
   end
   if phase=="ground" or phase=="sweeping" or phase=="tracing" then
-    local z=boundaryScan.scanZ or b.minZ
-    ui.drawLine(point(b.minX,z),point(b.maxX,z),rgbm(0.0,0.85,1.0,0.95),2)
-    if boundaryScan.scanX then
-      ui.drawCircleFilled(point(boundaryScan.scanX,z),4,rgbm(0.0,0.95,1.0,1),12)
+    -- Restore the complete slow, smooth multi-line scanner animation.
+    -- Each of the five lanes moves independently with eased sinusoidal motion.
+    local t=boundaryScan.scanAnimTime or 0
+    local spanZ=math.max(0.1,b.maxZ-b.minZ)
+    local spanX=math.max(0.1,b.maxX-b.minX)
+    for lane=1,5 do
+      local phaseOffset=(lane-1)*1.2566370614
+      local zWave=0.5+0.5*math.sin(t*0.42+phaseOffset)
+      local xWave=0.5+0.5*math.sin(t*0.68+phaseOffset*1.37)
+      local laneZ=b.minZ+zWave*spanZ
+      local x=b.minX+xWave*spanX
+      local alpha=lane==3 and 0.95 or 0.52
+      local width=lane==3 and 2.2 or 1.5
+      local radius=lane==3 and 4.5 or 3.2
+      ui.drawLine(point(b.minX,laneZ),point(b.maxX,laneZ),rgbm(0.0,0.85,1.0,alpha),width)
+      ui.drawCircleFilled(point(x,laneZ),radius,rgbm(0.0,0.95,1.0,alpha),16)
     end
-    ui.text(string.format("%s: %.0f%%",phase=="ground" and "Подготовка поверхности" or (phase=="tracing" and "Обход физических объектов" or "Сканирование препятствий"),progress*100))
+    local phaseLabel=phase=="tracing" and "Обход физических объектов"
+      or (phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий")
+    ui.text(string.format("%s: %.0f%%",phaseLabel,progress*100))
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
         BoundaryScanner.stats(boundaryScan)
