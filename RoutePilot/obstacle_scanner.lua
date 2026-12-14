@@ -384,8 +384,9 @@ function Scanner.update(s,budget,frameDt)
         s.seedFound=true
       s.reachable[p.z]=s.reachable[p.z] or {}
       s.reachable[p.z][p.x]=true
-      local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1},
-        {p.x+1,p.z+1},{p.x-1,p.z+1},{p.x+1,p.z-1},{p.x-1,p.z-1}}
+      -- Cardinal expansion prevents the front leaking diagonally through
+      -- a wall corner between two blocked samples.
+      local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1}}
       for _,n in ipairs(neighbors) do
         local ix,iz=n[1],n[2]
         if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
