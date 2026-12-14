@@ -16,25 +16,30 @@
 --  * Bounds re-record button "Запись границ" works from anywhere (denied
 --    only if the player starts outside the current bounds), smooth joints.
 
-local okLogger, Logger = pcall(require, "logger")
+local okLogger, Logger = pcall(require, "Core.logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
-local okDriver, Driver = pcall(require, "driver")
-if not okDriver or type(Driver) ~= "table" or not Driver.update then Driver = nil end
-local okGeometry, Geometry = pcall(require, "route_geometry")
-if not okGeometry or type(Geometry) ~= "table" or
-    type(Geometry.build) ~= "function" or type(Geometry.project) ~= "function" then
-  Geometry = nil
+local okModeManager, ModeManager = pcall(require, "Core.ModeManager")
+if not okModeManager or type(ModeManager) ~= "table" or type(ModeManager.discover) ~= "function" then
+  error("RoutePilot: Core.ModeManager unavailable: "..tostring(ModeManager))
 end
-local okDrift, Drift = pcall(require, "drift_controller")
+local MODE_BANNERS = ModeManager.discover("Modes")
+local TEST_BLOCKS = ModeManager.discover("Tests")
+local RaceMode = ModeManager.find(MODE_BANNERS, "Race")
+local DriftMode = ModeManager.find(MODE_BANNERS, "Drift")
+local ArmageddonMode = ModeManager.find(MODE_BANNERS, "Armageddon")
+local okDriver, Driver = pcall(function() return RaceMode and RaceMode.controller end)
+if not okDriver or type(Driver) ~= "table" or type(Driver.update) ~= "function" then Driver = nil end
+local okGeometry, Geometry = pcall(require, "Core.route_geometry")
+if not okGeometry or type(Geometry) ~= "table" or type(Geometry.build) ~= "function" or type(Geometry.project) ~= "function" then Geometry = nil end
+local okDrift, Drift = pcall(function() return DriftMode and DriftMode.controller end)
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
-local okArmageddon, Armageddon = pcall(require, "armageddon_controller")
+local okArmageddon, Armageddon = pcall(function() return ArmageddonMode and ArmageddonMode.controller end)
 local armageddonLoadError = nil
 if not okArmageddon then
   armageddonLoadError = tostring(Armageddon)
   Armageddon = nil
-elseif type(Armageddon) ~= "table" or
-    type(Armageddon.start) ~= "function" or type(Armageddon.update) ~= "function" then
-  armageddonLoadError = "armageddon_controller returned an invalid module"
+elseif type(Armageddon) ~= "table" or type(Armageddon.start) ~= "function" or type(Armageddon.update) ~= "function" then
+  armageddonLoadError = (ArmageddonMode and ArmageddonMode.loadError) or "Armageddon mode controller is unavailable or invalid"
   Armageddon = nil
 end
 
@@ -106,7 +111,8 @@ local state = {
   arrowFocusSegment=1, previewFocusSegment=nil, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
-  armageddonMode=false, selectedMode="Race", bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
+  armageddonMode=false, selectedMode="Race", customMode=nil, customModeId=nil,
+  bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
 }
 local logger=nil
 local function invalidateArrowCornerCache()
@@ -134,6 +140,50 @@ end
 local function flushLog()
   if not state.logsEnabled or not logger or not logger.flush then return end
   pcall(logger.flush, logger)
+end
+
+local function buildModeContext()
+  return {
+    getSim=function() return ac.getSim() end,
+    getCar=function(index) return ac.getCar(index) end,
+    getRoute=function() return state.nodes end,
+    getBounds=function() return state.boundsL,state.boundsR end,
+    isLoop=function() return state.loopRoute end,
+    setStatus=function(message) state.status=tostring(message or "") end,
+    log=writeLog,
+  }
+end
+
+local function stopCustomMode(reason)
+  local controller=state.customMode
+  if not controller then return end
+  state.customMode=nil
+  state.customModeId=nil
+  if type(controller.stop)=="function" then
+    local ok,err=pcall(controller.stop,reason or "stopped",buildModeContext())
+    if not ok then writeLog("CUSTOM_MODE_STOP_ERROR err=%s",tostring(err)) end
+  end
+  if state.selectedMode~="Race" then state.selectedMode="Race" end
+end
+
+local function runTestBlock(testID)
+  local test=ModeManager.find(TEST_BLOCKS,testID)
+  if not test or not test.enabled or type(test.run)~="function" then
+    state.status="Тестовый блок недоступен: "..tostring(testID)
+    return false
+  end
+  local ok,result,reason=pcall(test.run,buildModeContext())
+  if not ok then
+    state.status="Ошибка теста "..tostring(test.name)..": "..tostring(result)
+    writeLog("TEST_BLOCK_ERROR id=%s err=%s",tostring(testID),tostring(result))
+    return false
+  end
+  if result==false then
+    state.status="Тест не пройден: "..tostring(reason or test.name)
+    return false
+  end
+  state.status=type(result)=="string" and result or ("Тест выполнен: "..tostring(test.name))
+  return true
 end
 local function setLogsEnabled(enabled)
   enabled=enabled==true
@@ -238,11 +288,21 @@ local function getLineFilePath()
     appDir=ac.getFolder(ac.FolderID.ACApps) or ""
   end
   local tag=string.gsub(getTrackTag(),"[^%w_%-]","_")
+  if appDir~="" then return appDir.."/lua/RoutePilot/Tracks/line_"..tag..".txt" end
+  return "Tracks/line_"..tag..".txt"
+end
+local function getLegacyLineFilePath()
+  local appDir=""
+  if ac.getFolder and ac.FolderID then appDir=ac.getFolder(ac.FolderID.ACApps) or "" end
+  local tag=string.gsub(getTrackTag(),"[^%w_%-]","_")
   if appDir~="" then return appDir.."/lua/RoutePilot/line_"..tag..".txt" end
   return "line_"..tag..".txt"
 end
 local function getBoundsFilePath()
   return string.gsub(getLineFilePath(),"%.txt$","_bounds.txt")
+end
+local function getLegacyBoundsFilePath()
+  return string.gsub(getLegacyLineFilePath(),"%.txt$","_bounds.txt")
 end
 local function serializeNodes(nodes, limit)
   local out={}
@@ -313,6 +373,7 @@ local function loadBounds()
   if n<2 then return false end
   if io and io.open then
     local ok,f=pcall(io.open,getBoundsFilePath(),"r")
+    if not ok or not f then ok,f=pcall(io.open,getLegacyBoundsFilePath(),"r") end
     if ok and f then
       local success,raw=pcall(function()
         local c=f:read("*all"); f:close(); return c
@@ -496,6 +557,7 @@ local function saveLine()
   else state.status="Ошибка сохранения" end
 end
 local function loadLine()
+  stopCustomMode("route reloaded")
   if state.recBounds then finishBoundsRecording() end
   stopArmageddonMode("Armageddon остановлен: маршрут перезагружен")
   stopDriftMode("Drift Mode остановлен: маршрут перезагружен")
@@ -503,6 +565,7 @@ local function loadLine()
   local loaded=nil
   if io and io.open then
     local ok,f=pcall(io.open,getLineFilePath(),"r")
+    if not ok or not f then ok,f=pcall(io.open,getLegacyLineFilePath(),"r") end
     if ok and f then
       local success,raw=pcall(function()
         local c=f:read("*all"); f:close(); return c
@@ -1430,6 +1493,7 @@ function script.update(dt)
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
       if state.recBounds then finishBoundsRecording() end
+      stopCustomMode("track changed")
       stopArmageddonMode("Armageddon остановлен: смена трассы")
       stopDriftMode("Drift Mode остановлен: смена трассы")
       invalidateDriftPath()
@@ -1443,7 +1507,7 @@ function script.update(dt)
     end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode then
+    if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode and not state.customMode then
       trySpawnTeleport(sim,dt)
     end
     -- Open routes are intentionally open: reaching their endpoint must not
@@ -1451,7 +1515,7 @@ function script.update(dt)
     -- Precompute the dedicated drift path once after the track route and
     -- saved boundaries are available. It is ready before the user presses
     -- the Drift Mode button; it is never rebuilt in the control hot loop.
-    if Drift and not state.armageddonMode and #state.nodes>=3 and
+    if Drift and not state.armageddonMode and not state.customMode and #state.nodes>=3 and
         not state.recLine and not state.recBounds and not state.driftPathAttempted and
         not Drift.getRoute() then
       state.driftPathAttempted=true
@@ -1475,7 +1539,7 @@ function script.update(dt)
     if playerAI then
       state.playerTelemetry=nil
     elseif state.logsEnabled and #state.nodes>=2 and not state.recLine and
-        not state.driftMode and not state.armageddonMode and Driver and ensureDriver() then
+        not state.driftMode and not state.armageddonMode and not state.customMode and Driver and ensureDriver() then
       if player and player.isActive and Driver.observePlayer then
         local steerInput=0
         if ac.getControllerSteerValue then
@@ -1493,7 +1557,7 @@ function script.update(dt)
     end
 
     local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
-      not state.driftMode and not state.armageddonMode and Driver and playerAI or false
+      not state.driftMode and not state.armageddonMode and not state.customMode and Driver and playerAI or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
@@ -1503,7 +1567,17 @@ function script.update(dt)
 
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
-    if state.armageddonMode and Armageddon then
+    if state.customMode then
+      local controller=state.customMode
+      if type(controller.update)=="function" then
+        local modeOK,modeError=pcall(controller.update,sim,dt,buildModeContext())
+        if not modeOK then
+          writeLog("CUSTOM_MODE_UPDATE_ERROR id=%s err=%s",tostring(state.customModeId),tostring(modeError))
+          stopCustomMode("update error")
+          state.status="Режим остановлен из-за ошибки"
+        end
+      end
+    elseif state.armageddonMode and Armageddon then
       -- Armageddon owns its own AI and player-death control channels.
       -- Race and Drift controllers are not called while this mode is active.
       Armageddon.update(sim,dt)
@@ -2470,15 +2544,11 @@ local function stateButton(label,size,active)
   return clicked
 end
 
-local MODE_BANNERS = {
-  {id="Race", label="RACE", file="Race.jpg", enabled=true},
-  {id="Drift", label="DRIFT", file="Drift.jpg", enabled=true},
-  {id="Armageddon", label="ARMAGEDDON", file="Armageddon.jpg", enabled=true},
-}
 local MODE_BANNER_ASPECT_FALLBACK = 868/375
 
 local function selectMode(modeID)
   if modeID=="Race" then
+    stopCustomMode("switch to Race")
     stopArmageddonMode("Race Mode: активен")
     stopDriftMode("Race Mode: активен")
     state.selectedMode="Race"
@@ -2489,6 +2559,7 @@ local function selectMode(modeID)
   end
 
   if modeID=="Armageddon" then
+    stopCustomMode("switch to Armageddon")
     if state.armageddonMode then
       state.selectedMode="Armageddon"
       return true
@@ -2537,7 +2608,39 @@ local function selectMode(modeID)
     return false
   end
 
-  if modeID~="Drift" then return false end
+  if modeID~="Drift" then
+    local module=ModeManager.find(MODE_BANNERS,modeID)
+    local controller=module and module.controller
+    if not module or not module.enabled or type(controller)~="table" or
+        type(controller.start)~="function" or type(controller.update)~="function" or type(controller.stop)~="function" then
+      state.status="Модуль не готов: "..tostring(module and module.name or modeID)
+      return false
+    end
+    if state.customModeId==modeID and state.customMode then return true end
+    if state.recLine then state.status="Сначала завершите запись линии"; return false end
+    if state.recBounds then finishBoundsRecording() end
+    stopArmageddonMode("Armageddon остановлен: запуск другого режима")
+    stopDriftMode("Drift Mode остановлен: запуск другого режима")
+    stopCustomMode("switch to another mode")
+    for idx in pairs(state.p) do releaseCar(idx) end
+    state.p={}
+    local modeContext=buildModeContext()
+    local callOK,started,reason=pcall(controller.start,modeContext,ac.getSim())
+    if not callOK then reason=started; started=false end
+    if not started then
+      if type(controller.stop)=="function" then pcall(controller.stop,"start failed",modeContext) end
+      state.status="Ошибка запуска "..tostring(module.name)..": "..tostring(reason or "неизвестная ошибка")
+      writeLog("CUSTOM_MODE_START_FAIL id=%s reason=%s",tostring(modeID),tostring(reason))
+      return false
+    end
+    state.customMode=controller
+    state.customModeId=modeID
+    state.selectedMode=modeID
+    state.status=tostring(module.name)..": активен"
+    writeLog("CUSTOM_MODE_ON id=%s",tostring(modeID))
+    return true
+  end
+  stopCustomMode("switch to Drift")
   stopArmageddonMode("Armageddon остановлен: запуск Drift Mode")
   if state.driftMode then
     state.selectedMode="Drift"
@@ -2594,19 +2697,28 @@ local function selectMode(modeID)
   flushLog()
   return false
 end
-local function ensureModeBannerAssets()
+local function ensureModuleBannerAssets()
   if state.modeBannerAssetsLoaded then return end
   local appRoot=""
-  if ac.getFolder and ac.FolderID and ac.FolderID.ScriptOrigin then
-    local ok,folder=pcall(ac.getFolder,ac.FolderID.ScriptOrigin)
-    if ok and type(folder)=="string" then appRoot=folder end
+  if ac.getFolder and ac.FolderID then
+    if ac.FolderID.ScriptOrigin then
+      local ok,folder=pcall(ac.getFolder,ac.FolderID.ScriptOrigin)
+      if ok and type(folder)=="string" then appRoot=folder end
+    end
+    if appRoot=="" and ac.FolderID.ACApps then
+      local ok,folder=pcall(ac.getFolder,ac.FolderID.ACApps)
+      if ok and type(folder)=="string" then appRoot=folder.."/lua/RoutePilot" end
+    end
   end
-
-  for i=1,#MODE_BANNERS do
-    local banner=MODE_BANNERS[i]
-    local relativePath="Banners/"..banner.file
+  local all={}
+  for i=1,#MODE_BANNERS do all[#all+1]=MODE_BANNERS[i] end
+  for i=1,#TEST_BLOCKS do all[#all+1]=TEST_BLOCKS[i] end
+  for i=1,#all do
+    local banner=all[i]
+    local relativePath=banner.bannerPath
     local imageSource=nil
-    if appRoot~="" and io and io.open and ui.decodeImage then
+    local assetExists=false
+    if relativePath and appRoot~="" and io and io.open then
       local opened,file=pcall(io.open,appRoot.."/"..relativePath,"rb")
       if opened and file then
         local readOK,bytes=pcall(function()
@@ -2615,10 +2727,13 @@ local function ensureModeBannerAssets()
           return data
         end)
         if readOK and type(bytes)=="string" and #bytes>0 then
-          local decodedOK,decoded=pcall(ui.decodeImage,bytes)
-          if decodedOK and decoded then
-            imageSource=decoded
-            banner.decoded=true
+          assetExists=true
+          if ui.decodeImage then
+            local decodedOK,decoded=pcall(ui.decodeImage,bytes)
+            if decodedOK and decoded then
+              imageSource=decoded
+              banner.decoded=true
+            end
           end
         elseif file then
           pcall(function() file:close() end)
@@ -2626,7 +2741,7 @@ local function ensureModeBannerAssets()
       end
     end
 
-    banner.image=imageSource or relativePath
+    banner.image=imageSource or (relativePath and assetExists and relativePath or nil)
     local size=vec2(0,0)
     if ui.imageSize then
       local sizeOK,value=pcall(ui.imageSize,banner.image)
@@ -2648,9 +2763,12 @@ local function ensureModeBannerAssets()
   state.modeBannerAssetsLoaded=true
 end
 
-local function drawModeBanners()
-  ensureModeBannerAssets()
-
+local function drawModuleBanners(modules, section)
+  if #modules==0 then
+    ui.text(section=="Tests" and "Нет тестовых блоков. Добавьте папку в Tests." or "Нет подключённых режимов. Добавьте папку в Modes.")
+    return
+  end
+  ensureModuleBannerAssets()
   local start=ui.getCursor()
   local availableX=math.max(1,ui.availableSpaceX())
   local availableY=math.max(1,ui.availableSpaceY())
@@ -2658,14 +2776,14 @@ local function drawModeBanners()
   local verticalPadding=8
   local gap=7
   local inverseAspectSum=0
-  for i=1,#MODE_BANNERS do
-    inverseAspectSum=inverseAspectSum+1/math.max(0.1,MODE_BANNERS[i].aspect or MODE_BANNER_ASPECT_FALLBACK)
+  for i=1,#modules do
+    inverseAspectSum=inverseAspectSum+1/math.max(0.1,modules[i].aspect or MODE_BANNER_ASPECT_FALLBACK)
   end
 
   -- Every slot is reserved for the largest possible animated banner.
   -- This keeps edge margins and inter-banner gaps stable during scaling.
   local widthLimit=math.max(1,availableX-sidePadding*2)
-  local heightLimit=(availableY-verticalPadding*2-gap*(#MODE_BANNERS-1))/math.max(0.1,inverseAspectSum)
+  local heightLimit=(availableY-verticalPadding*2-gap*(#modules-1))/math.max(0.1,inverseAspectSum)
   local cardWidth=math.min(widthLimit,math.max(1,heightLimit))
   if heightLimit<100 then cardWidth=widthLimit end
   local left=start.x+(availableX-cardWidth)*0.5
@@ -2676,8 +2794,8 @@ local function drawModeBanners()
   local slotTops={}
   local totalSlotsHeight=0
 
-  for i=1,#MODE_BANNERS do
-    local banner=MODE_BANNERS[i]
+  for i=1,#modules do
+    local banner=modules[i]
     local slotHeight=cardWidth/math.max(0.1,banner.aspect or MODE_BANNER_ASPECT_FALLBACK)
     slotHeights[i]=slotHeight
     slotTops[i]=slotTop
@@ -2699,19 +2817,20 @@ local function drawModeBanners()
   local smooth=1-math.exp(-frameDt*12)
   local maximumScale=1.08
 
-  for i=1,#MODE_BANNERS do
-    local banner=MODE_BANNERS[i]
-    local selected=state.selectedMode==banner.id
+  for i=1,#modules do
+    local banner=modules[i]
+    local selected=section=="Modes" and state.selectedMode==banner.id
     local targetScale
     if hoveredIndex then
       targetScale=(hoveredIndex==i) and (1.052+0.028*pulse) or 0.945
     else
       targetScale=selected and 1.035 or 0.955
     end
-    local current=state.bannerScales[banner.id]
+    local scaleKey=section..":"..banner.id
+    local current=state.bannerScales[scaleKey]
     if not current then current=targetScale end
     local scale=current+(targetScale-current)*smooth
-    state.bannerScales[banner.id]=scale
+    state.bannerScales[scaleKey]=scale
 
     local drawWidth=cardWidth*scale/maximumScale
     local drawHeight=drawWidth/math.max(0.1,banner.aspect or MODE_BANNER_ASPECT_FALLBACK)
@@ -2720,7 +2839,7 @@ local function drawModeBanners()
     local y=slotTops[i]+(slotHeight-drawHeight)*0.5
 
     ui.setCursor(vec2(left,slotTops[i]))
-    local clicked=ui.invisibleButton("##mode_banner_"..banner.id,vec2(cardWidth,slotHeight))
+    local clicked=ui.invisibleButton("##module_banner_"..section.."_"..banner.id,vec2(cardWidth,slotHeight))
     local hovered=ui.itemHovered()
     local p1=vec2(x,y)
     local p2=vec2(x+drawWidth,y+drawHeight)
@@ -2735,8 +2854,7 @@ local function drawModeBanners()
     end
 
     ui.drawRectFilled(p1,p2,rgbm(0.025,0.03,0.04,1.0))
-    ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),
-      nil,nil,ui.ImageFit.Fit)
+    if banner.image then ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),nil,nil,ui.ImageFit.Fit) end
 
     if selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
@@ -2748,26 +2866,18 @@ local function drawModeBanners()
     local titleMax=vec2(p2.x-16,p2.y-5)
     local titleSize=math.max(18,math.min(30,drawHeight*0.24))
     if ui.dwriteDrawTextClipped then
-      ui.dwriteDrawTextClipped(banner.label,titleSize,titleMin,titleMax,
+      ui.dwriteDrawTextClipped((banner.label or banner.name),titleSize,titleMin,titleMax,
         ui.Alignment.Start,ui.Alignment.Center,false,rgbm(1,1,1,1))
-      if not banner.enabled then
-        ui.dwriteDrawTextClipped("COMING SOON",14,
-          vec2(p1.x+drawWidth*0.52,p1.y+8),vec2(p2.x-16,p1.y+34),
-          ui.Alignment.End,ui.Alignment.Center,false,rgbm(1,1,1,0.9))
-      end
     else
-      ui.drawTextClipped(banner.label,titleMin,titleMax,rgbm(1,1,1,1),vec2(0,0.5))
-      if not banner.enabled then
-        ui.drawTextClipped("COMING SOON",vec2(p1.x+drawWidth*0.52,p1.y+8),
-          vec2(p2.x-16,p1.y+34),rgbm(1,1,1,0.9),vec2(1,0.5))
-      end
+      ui.drawTextClipped((banner.label or banner.name),titleMin,titleMax,rgbm(1,1,1,1),vec2(0,0.5))
     end
 
     if clicked then
-      if banner.enabled then
-        selectMode(banner.id)
+      if section=="Modes" then
+        if banner.enabled then selectMode(banner.id)
+        else state.status="Модуль не готов: "..tostring(banner.name) end
       else
-        state.status="Armageddon пока недоступен"
+        runTestBlock(banner.id)
       end
     end
 
@@ -2775,15 +2885,22 @@ local function drawModeBanners()
   end
 
   local contentBottom=start.y+verticalPadding+totalSlotsHeight+
-    gap*(#MODE_BANNERS-1)+verticalPadding
+    gap*(#modules-1)+verticalPadding
   ui.setCursor(vec2(start.x,contentBottom))
 end
+
+
+local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
+local function drawTestBlocks() drawModuleBanners(TEST_BLOCKS,"Tests") end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Режимы", function()
         drawModeBanners()
+      end)
+      ui.tabItem("Тесты", function()
+        drawTestBlocks()
       end)
       ui.tabItem("Карта", function()
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
@@ -2804,6 +2921,7 @@ function windowMain(dt)
         local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
         if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
           if not state.recLine then
+            stopCustomMode("route recording")
             stopArmageddonMode("Armageddon остановлен: запись линии")
             stopDriftMode("Drift Mode остановлен: запись линии")
             invalidateDriftPath()
@@ -2982,6 +3100,7 @@ function windowMain(dt)
         if ui.button("Загрузить",vec2(actionWidth,24)) then loadLine() end
         ui.sameLine(0,actionGap)
         if ui.button("Очистить",vec2(actionWidth,24)) then
+          stopCustomMode("route cleared")
           stopArmageddonMode("Armageddon остановлен: маршрут очищен")
           if state.driftMode and Drift then Drift.releaseAll() end
           state.driftMode=false
@@ -3071,6 +3190,7 @@ function windowMain(dt)
 end
 if ac.onRelease then
   ac.onRelease(function()
+    stopCustomMode("application released")
     if Armageddon then pcall(Armageddon.stop) end
     if Drift then
       if Drift.setHUDEnabled then pcall(Drift.setHUDEnabled,false) end
@@ -3080,6 +3200,10 @@ if ac.onRelease then
     if ui.unloadImage then
       for i=1,#MODE_BANNERS do
         local banner=MODE_BANNERS[i]
+        if banner.decoded and banner.image then pcall(ui.unloadImage,banner.image) end
+      end
+      for i=1,#TEST_BLOCKS do
+        local banner=TEST_BLOCKS[i]
         if banner.decoded and banner.image then pcall(ui.unloadImage,banner.image) end
       end
     end

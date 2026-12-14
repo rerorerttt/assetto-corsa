@@ -13,8 +13,8 @@
 --  * Route planned tens of meters ahead (lookahead 14 + 0.8*speed, max 50).
 
 local Driver = {}
-local Geometry = require("route_geometry")
-local RacingLine = require("racing_line")
+local Geometry = require("Modes.Race.route_geometry")
+local RacingLine = require("Modes.Race.racing_line")
 local okVehicleDynamics, VehicleDynamics = pcall(require, "vehicle_dynamics")
 if not okVehicleDynamics or type(VehicleDynamics) ~= "table" or
     type(VehicleDynamics.measure) ~= "function" then

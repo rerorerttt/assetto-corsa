@@ -2,7 +2,7 @@
 -- Isolated drift mode. It owns controls only while enabled; the standard
 -- Driver module remains unchanged and is resumed by the main dispatcher.
 local Drift = {}
-local Geometry = require("route_geometry")
+local Geometry = require("Modes.Drift.route_geometry")
 
 local activeRoute = nil
 local cars = {}
