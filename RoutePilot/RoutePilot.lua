@@ -1379,6 +1379,7 @@ local function updateBoundsRecording(player)
 end
 local function applyWidthPreset(preset)
   if not WIDTH_PRESETS[preset] then return end
+  state.boundarySplineCache=nil
   local oldPreset=state.widthPreset
   state.widthPreset=preset
   uiPreferences.widthPreset=preset
@@ -1693,8 +1694,18 @@ local function routeBoundarySamples(route,indices,projectSurface)
   -- Build each edge as its own Catmull-Rom curve. This uses the same spline
   -- interpolation and (segment,t) parameter as the AI centerline, instead of
   -- normal-offsetting the curved centerline, which can fold on tight bends.
-  local leftNodes=buildBoundaryControlNodes("left",count)
-  local rightNodes=buildBoundaryControlNodes("right",count)
+  local cache=state.boundarySplineCache
+  if not cache or cache.route~=route or cache.count~=count
+      or cache.boundsL~=state.boundsL or cache.boundsR~=state.boundsR
+      or state.recLine or state.recBounds then
+    cache={
+      route=route,count=count,boundsL=state.boundsL,boundsR=state.boundsR,
+      left=buildBoundaryControlNodes("left",count),
+      right=buildBoundaryControlNodes("right",count)
+    }
+    state.boundarySplineCache=cache
+  end
+  local leftNodes,rightNodes=cache.left,cache.right
   local result={}
   for _,sampleIndex in ipairs(indices) do
     local sample=samples[sampleIndex]
