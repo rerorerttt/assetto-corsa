@@ -2398,7 +2398,8 @@ local function drawScannerMap(q0,q1)
         groundHits,groundSamples,sweptCells))
     end
   elseif phase=="done" then
-    ui.text(string.format("Сканирование завершено | стен: %d | столбов: %d",#(walls or {}),#(poles or {})))
+    ui.text((walls and #walls>0) and "Сканирование завершено: замкнутый периметр стен построен"
+      or "Сканирование завершено: физический периметр стен не подтверждён")
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
         BoundaryScanner.stats(boundaryScan)
@@ -2973,7 +2974,7 @@ function windowMain(dt)
             boundaryScan.reason="Для запуска сканера требуется доступная позиция автомобиля"
           end
         end
-        ui.text("Разреженный проход по всей области находит физические опорные точки; затем сканер уточняет контур каждой стены и четыре угла каждого столба.")
+        ui.text("Сканер определяет физические поверхности стен и строит один замкнутый контур свободной площадки. Отдельные контуры столбов не создаются.")
         local scanWalls,scanPoles,scanPhase,scanProgress,scanReason=BoundaryScanner.results(boundaryScan)
         if scanPhase=="ground" or scanPhase=="sweeping" or scanPhase=="tracing" then
           local phaseLabel=scanPhase=="ground" and "Определение рельефа"
@@ -2985,8 +2986,9 @@ function windowMain(dt)
             phaseLabel,math.floor((scanProgress or 0)*100+0.5),
             scanCurrent,safeNumber(boundaryScan.total)))
         elseif scanPhase=="done" then
-          ui.text(string.format("Сканирование завершено: стен %d, столбов %d",
-            #(scanWalls or {}),#(scanPoles or {})))
+          ui.text((scanWalls and #scanWalls>0) and
+            "Сканирование завершено: замкнутый периметр стен построен" or
+            "Сканирование завершено: физический периметр стен не подтверждён")
         elseif scanPhase=="error" then
           ui.text("Сканер: "..tostring(scanReason or "ошибка без описания"))
         else
