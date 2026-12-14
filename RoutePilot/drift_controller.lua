@@ -513,7 +513,7 @@ local function updateScore(index, car, projection, dt)
   local donutCandidate = speed >= SCORE_CFG.donutMinSpeed and
     speed <= SCORE_CFG.donutMaxSpeed and absSlip >= SCORE_CFG.donutSlipThreshold and
     math.abs(yawRate) >= SCORE_CFG.donutYawThreshold and
-    routeProgressRatio <= SCORE_CFG.donutProgressRatio
+    routeProgressRatio <= 0.65
   if donutCandidate then
     p.donutYaw = p.donutYaw + math.abs(yawRate) * dt
   else
