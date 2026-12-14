@@ -2322,7 +2322,7 @@ end
 
 local function drawScannerMap(q0,q1)
   if not boundaryScan or not boundaryScan.bounds then
-    ui.text("Нажмите «Скан границ», чтобы начать независимое сканирование всей области карты.")
+    ui.text("Нажмите «Скан границ», чтобы определить рельеф и препятствия вдоль всей трассы.")
     return
   end
   local b=boundaryScan.bounds
