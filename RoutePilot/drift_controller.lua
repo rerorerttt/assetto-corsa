@@ -700,6 +700,7 @@ function Drift.setHUDEnabled(enabled)
     return true
   end
   if scoreHUDHook then return true end
+  scoreStates = {}
   if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" then
     return false, "CSP не предоставляет постоянную отрисовку HUD"
   end
