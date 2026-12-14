@@ -7,7 +7,7 @@ if not okSurface or type(SurfaceSampler) ~= "table" or type(SurfaceSampler.sampl
   SurfaceSampler = nil
 end
 
-local STEP = 4.0
+local STEP = 2.0
 local TRACE_STEP = 0.55
 local MAX_SEED_HEIGHT = 5.2
 local DIAG=0.7071067812
@@ -128,8 +128,8 @@ local function sampleObstacleCell(s,ix,iz)
   -- One low body-height scan plane, eight directions. A seed is recorded
   -- only for a real vertical physical collider hit.
   for _,d in ipairs(DIRECTIONS) do
-    local origin=vec3(x-d.x*2.0,groundY+0.85,z-d.z*2.0)
-    local h=raycast(origin,vec3(d.x,0,d.z),4.0)
+    local origin=vec3(x-d.x*1.2,groundY+0.85,z-d.z*1.2)
+    local h=raycast(origin,vec3(d.x,0,d.z),2.4)
     s.rayCount=s.rayCount+1
     if h then
       s.physicsRayHits=s.physicsRayHits+1
@@ -290,6 +290,10 @@ local function wallStep(s,o,st)
     if distance<=0.72 and math.abs(h.y-last.y)<=0.85 then
       path[#path+1]={x=h.x,y=h.y,z=h.z,nx=h.nx or st.nx,nz=h.nz or st.nz}
       st.miss=0
+      if #path>=10 and flatDistance(h,path[1])<=0.55 then
+        st.closed=true
+        st.done=true
+      end
       local nx,nz=h.nx or st.nx,h.nz or st.nz
       local l=math.sqrt(nx*nx+nz*nz)
       if l>0.15 then
@@ -315,12 +319,35 @@ local function wallStep(s,o,st)
   if st.steps>=700 then st.done=true end
 
   if st.done then
-    local out={}
-    for i=#st.neg,1,-1 do out[#out+1]=st.neg[i] end
-    for i=2,#st.pos do out[#out+1]=st.pos[i] end
-    local length=0
-    for i=2,#out do length=length+flatDistance(out[i],out[i-1]) end
-    if #out>=3 and length>=0.8 then s.walls[#s.walls+1]=out end
+    if st.closed then
+      -- A short closed trace is a compact object (typically a post/pillar),
+      -- not a wall to be rendered as a circular scribble. Use its measured
+      -- physical hit extents to draw a four-corner outline.
+      local minX,maxX,minZ,maxZ,sumY,n=math.huge,-math.huge,math.huge,-math.huge,0,0
+      for _,pathPoints in ipairs({st.neg,st.pos}) do
+        for _,p in ipairs(pathPoints) do
+          minX=math.min(minX,p.x); maxX=math.max(maxX,p.x)
+          minZ=math.min(minZ,p.z); maxZ=math.max(maxZ,p.z)
+          sumY=sumY+p.y; n=n+1
+        end
+      end
+      local width,depth=maxX-minX,maxZ-minZ
+      if n>0 and width>=0.12 and depth>=0.12 and width<=3.5 and depth<=3.5 then
+        local y=sumY/n
+        s.poles[#s.poles+1]={
+          {x=minX,y=y,z=minZ},{x=maxX,y=y,z=minZ},
+          {x=maxX,y=y,z=maxZ},{x=minX,y=y,z=maxZ},
+          {x=minX,y=y,z=minZ}
+        }
+      end
+    else
+      local out={}
+      for i=#st.neg,1,-1 do out[#out+1]=st.neg[i] end
+      for i=2,#st.pos do out[#out+1]=st.pos[i] end
+      local length=0
+      for i=2,#out do length=length+flatDistance(out[i],out[i-1]) end
+      if #out>=3 and length>=0.8 then s.walls[#s.walls+1]=out end
+    end
     return true
   end
   return false
@@ -377,7 +404,7 @@ function Scanner.update(s,budget,frameDt)
     -- A coarse 4 m sweep avoids the old dense grid. Process a small fixed
     -- batch each frame so a full-area scan finishes promptly without a
     -- single-frame burst of physics casts.
-    local count=8
+    local count=16
     local done=0
     while done<count and s.scanIndex<s.total do
       local nextIndex=s.scanIndex+1
