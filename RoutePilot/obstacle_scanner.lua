@@ -292,7 +292,11 @@ local function wallStep(s,o,st)
   if st.done then
     local out={}; for i=#st.neg,1,-1 do out[#out+1]=st.neg[i] end
     for i=2,#st.pos do out[#out+1]=st.pos[i] end
-    if #out>=2 then s.walls[#s.walls+1]=out end
+    local length=0
+    for i=2,#out do
+      length=length+math.sqrt((out[i].x-out[i-1].x)^2+(out[i].z-out[i-1].z)^2)
+    end
+    if #out>=2 and length>=0.25 then s.walls[#s.walls+1]=out end
     return true
   end
   return false
@@ -334,7 +338,7 @@ function Scanner.update(s,budget,frameDt)
   if s.phase~="ground" and s.phase~="sweeping" and s.phase~="tracing" then return end
   -- Hard cap physical work per frame. The old 48-cell batch could issue
   -- hundreds of physics raycasts in one frame and freeze the simulation.
-  budget=math.min(2,math.max(1,math.floor(budget or 2)))
+  budget=math.min(1,math.max(1,math.floor(budget or 1)))
   local dt=tonumber(frameDt) or 0.016; dt=math.max(0,math.min(0.1,dt))
   s.scanAnimTime=(s.scanAnimTime or 0)+dt
   if s.phase=="tracing" then
