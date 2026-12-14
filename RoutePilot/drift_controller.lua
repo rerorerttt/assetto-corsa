@@ -420,17 +420,17 @@ local SCORE_CFG = {
   maxMultiplier = 6.0,
   comboRampSeconds = 7.0,
   comboGrace = 0.75,
-  offTrackGrace = 0.06,
-  offTrackPenalty = 6500,
-  offTrackDrain = 1800,
-  donutPenalty = 4000,
+  offTrackGrace = 0.20,
+  offTrackPenalty = 600,
+  offTrackDrain = 100,
+  donutPenalty = 650,
   donutYawThreshold = 1.00,
   donutSlipThreshold = 1.00,
   donutProgressRatio = 0.48,
   donutMinSpeed = 2.0,
   donutMaxSpeed = 12.0,
   donutCooldown = 3.0,
-  spinoutPenalty = 1500,
+  spinoutPenalty = 400,
 }
 
 local function getScoreState(index, car)
@@ -468,7 +468,7 @@ local function applyScorePenalty(p, amount, event)
   p.invalidTimer = 0
   p.lastEvent = event
   p.scoreLossFlash = 0.85
-  p.scoreFreezeTimer = 0.85
+  p.scoreFreezeTimer = 0.35
   p.lastPenaltyAmount = amount
 end
 
@@ -557,7 +557,7 @@ local function updateScore(index, car, projection, dt)
         p.total = p.total - drain
         p.penaltyPoints = p.penaltyPoints + drain
         p.scoreLossFlash = 0.85
-        p.scoreFreezeTimer = 0.85
+        p.scoreFreezeTimer = 0.35
         p.lastPenaltyAmount = drain
         p.lastEvent = "ШТРАФ ЗА ВЫЛЕТ"
       end
@@ -709,7 +709,7 @@ local function drawScoreHUD()
         ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.78, 0.48, 1))
     end
     ui.dwriteDrawTextClipped(
-      "ВЫЛЕТ: -6500 + -1800/с  |  ПОНЧИК: -4000  |  РАЗВОРОТ: -1500",
+      "ВЫЛЕТ: -600 + -100/с  |  ПОНЧИК: -650  |  РАЗВОРОТ: -400",
       9, vec2(12, height - 19), vec2(width - 12, height - 4),
       ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.82, 0.75, 0.66, 1))
     ui.endTransparentWindow()
@@ -912,10 +912,17 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
             local gap = signedRouteGap(projection.s, otherProjection.s)
             if gap > 0.5 and gap < 100.0 and gap < leadGap then
               leadGap = gap
+              local otherMoveX, otherMoveZ = movementDirection(other)
+              local otherBodyX, otherBodyZ = normalize(
+                safe(other.look and other.look.x),
+                safe(other.look and other.look.z, 1.0))
+              local otherSlip = signedAngle(otherBodyX, otherBodyZ,
+                otherMoveX, otherMoveZ)
               lead = {
                 index = otherIndex,
                 gap = gap,
                 speed = math.max(0.0, safe(other.speedMs)),
+                slip = otherSlip,
                 lateral = otherProjection.lateral,
                 progress = otherProjection.s,
                 halfWidth = math.max(0.75,
@@ -952,9 +959,26 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local cornerPreview = previewDriftCorner(activeRoute, projection.s, speed)
   local previewIsNear = cornerPreview ~= nil and
     cornerPreview.distance <= clamp(speed * 0.90, 12.0, 32.0)
-  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0060
+  local routeTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0060
+  local tandemActive = lead ~= nil and lead.speed >= 7.0 and
+    math.abs(safe(lead.slip)) >= SCORE_CFG.minAngle and
+    math.abs(safe(lead.slip)) <= SCORE_CFG.maxAngle
+  local driftTurnActive = routeTurnActive or tandemActive
   local driftTurnSign = previewIsNear and cornerPreview.sign or
     (math.abs(routeCurvature) >= 0.0060 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
+  if tandemActive then
+    driftTurnSign = lead.slip >= 0 and 1 or -1
+  elseif not routeTurnActive then
+    -- Only when there is no sliding lead and no real corner, use a long
+    -- 95 m weave to restore a missing drift angle. This avoids short flicks.
+    if p.weaveNextS == nil then p.weaveNextS = projection.s + 95.0 end
+    if signedRouteGap(p.weaveNextS, projection.s) >= 0.0 then
+      p.driftSign = -(p.driftSign == 0 and 1 or p.driftSign)
+      p.weaveNextS = projection.s + 95.0
+    end
+    driftTurnSign = p.driftSign == 0 and 1 or p.driftSign
+    driftTurnActive = true
+  end
   -- Keep a detected corner committed across small curvature/projection gaps.
   if driftTurnActive then
     p.driftTurnLatch = 1.5
@@ -984,10 +1008,12 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     if p.scorePenaltyCount == nil then p.scorePenaltyCount = 0 end
     if scoreState.penalties > p.scorePenaltyCount then
       p.scorePenaltyCount = scoreState.penalties
-      p.penaltyRecoveryTimer = 5.0
+      p.penaltyRecoveryTimer = 1.2
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
       p.stableHold = 0.0
+      p.recoverStartSlide = safe(p.lastTargetSlide,
+        p.driftSign * math.max(0.24, math.abs(actualSlip)))
     end
   end
   p.penaltyRecoveryTimer = math.max(0.0, safe(p.penaltyRecoveryTimer) - dt)
@@ -998,10 +1024,13 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local scoreAngleTarget = SCORE_CFG.targetAngle
   local botSlideAngle = clamp(DRIFT_PROFILE.cornerSlideAngle +
     (scoreAngleTarget - math.abs(actualSlip)) * 0.55, 0.38, 0.76)
+  if tandemActive then
+    botSlideAngle = clamp(math.abs(lead.slip), 0.38, 0.76)
+  end
   if scoreState and safe(scoreState.combo, 1.0) >= 2.0 and not scoreSafety then
     botSlideAngle = clamp(botSlideAngle + 0.015, 0.38, 0.76)
   end
-  if scoreSafety then botSlideAngle = math.min(botSlideAngle, 0.20) end
+  if scoreSafety then botSlideAngle = math.min(botSlideAngle, 0.42) end
 
   -- Drift is initiated only for an approaching/active real corner. There is
   -- no straight-line alternating slide: on straights the target returns to 0.
@@ -1353,7 +1382,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- Penalties have a direct control consequence: lower entry speed and reduce
   -- the requested angle until the AI has recovered and stayed on the route.
   if scoreSafety then
-    targetSpeed = math.min(targetSpeed, clamp(speed * 0.65, 6.0, 18.0))
+    targetSpeed = math.min(targetSpeed, clamp(speed * 0.82, 8.0, 26.0))
   end
 
   -- Follow at a speed-dependent gap. The follower may close a large gap
@@ -1369,8 +1398,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
         targetSpeed = math.min(targetSpeed, queueSpeed)
       end
     else
-      local desiredGap = 8.0 + speed * 0.58
-      local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.72
+      local desiredGap = 9.0 + speed * 0.25
+      local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.58
       targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
       if lead.speed < 0.75 then
         -- Until a legal static-obstacle bypass is established, queue behind it.
