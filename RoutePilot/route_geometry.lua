@@ -466,9 +466,9 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
     local anchor=Geometry.sample(sourceRoute,anchorS)
     if not anchor then break end
     local anchorSeg=clamp(math.floor(anchor.seg or 1),1,sourceRoute.nodeCount or #nodes)
-    local prefixCount=anchorSeg-1
-    if (anchor.t or 0)>=0.999 then prefixCount=anchorSeg end
-    prefixCount=clamp(prefixCount,0,#nodes-1)
+    local prefixCount=anchorSeg
+    if (anchor.t or 0)<=1e-4 then prefixCount=anchorSeg-1 end
+    prefixCount=clamp(prefixCount,0,sourceRoute.loop and #nodes or #nodes-1)
     local anchorLeft,anchorRight=sampleOffsets(anchor,leftBounds,rightBounds,#nodes,sourceRoute.loop)
     local dx,dz=target.x-anchor.x,target.z-anchor.z
     local chord=math.sqrt(dx*dx+dz*dz)
