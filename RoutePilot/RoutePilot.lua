@@ -3072,7 +3072,10 @@ end
 if ac.onRelease then
   ac.onRelease(function()
     if Armageddon then pcall(Armageddon.stop) end
-    if Drift then Drift.releaseAll() end
+    if Drift then
+      if Drift.setHUDEnabled then pcall(Drift.setHUDEnabled,false) end
+      Drift.releaseAll()
+    end
     for idx in pairs(state.p) do releaseCar(idx) end
     if ui.unloadImage then
       for i=1,#MODE_BANNERS do
