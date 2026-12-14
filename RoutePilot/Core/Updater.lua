@@ -1,7 +1,8 @@
 local Updater = {}
 local UPDATE_REPOSITORY = "rerorerttt/assetto-corsa"
 local UPDATE_BRANCH = "Modes_Modular_0.01"
-local UPDATE_TREE_URL = "https://api.github.com/repos/"..UPDATE_REPOSITORY.."/git/trees/"..UPDATE_BRANCH.."?recursive=1"
+local UPDATE_BRANCH_URL = "https://api.github.com/repos/"..UPDATE_REPOSITORY.."/branches/"..UPDATE_BRANCH
+local UPDATE_TREE_ROOT = "https://api.github.com/repos/"..UPDATE_REPOSITORY.."/git/trees/"
 local UPDATE_RAW_ROOT = "https://raw.githubusercontent.com/"..UPDATE_REPOSITORY.."/"..UPDATE_BRANCH.."/"
 local busy = false
 
@@ -57,17 +58,36 @@ function Updater.start(onProgress,onComplete)
     busy=false
     notify(onComplete,success,message)
   end
-  notify(onProgress,"Проверка списка файлов...")
-  web.get(UPDATE_TREE_URL,function(err,response)
-    if err or not response or response.status~=200 then
-      finish(false,"Не удалось получить список обновлений: "..tostring(err or (response and response.status) or "нет ответа"))
-      return
-    end
-    local ok,treeData=pcall(JSON.parse,response.body)
-    if not ok or type(treeData)~="table" or type(treeData.tree)~="table" or treeData.truncated==true then
-      finish(false,"GitHub вернул некорректный или неполный список файлов")
-      return
-    end
+  notify(onProgress,"Проверка списка обновлений...")
+  local function fetchTree(done)
+    web.get(UPDATE_BRANCH_URL,function(branchError,branchResponse)
+      if branchError or not branchResponse or branchResponse.status~=200 then
+        done("Не удалось получить ветку обновлений: "..tostring(branchError or (branchResponse and branchResponse.status) or "нет ответа"))
+        return
+      end
+      local branchOK,branchData=pcall(JSON.parse,branchResponse.body)
+      local treeSHA=branchOK and branchData and branchData.commit and
+        branchData.commit.commit and branchData.commit.commit.tree and branchData.commit.commit.tree.sha
+      if type(treeSHA)~="string" or treeSHA=="" then
+        done("GitHub не вернул идентификатор дерева файлов")
+        return
+      end
+      web.get(UPDATE_TREE_ROOT..treeSHA.."?recursive=1",function(treeError,treeResponse)
+        if treeError or not treeResponse or treeResponse.status~=200 then
+          done("Не удалось получить дерево файлов: "..tostring(treeError or (treeResponse and treeResponse.status) or "нет ответа"))
+          return
+        end
+        local treeOK,treeData=pcall(JSON.parse,treeResponse.body)
+        if not treeOK or type(treeData)~="table" or type(treeData.tree)~="table" or treeData.truncated==true then
+          done("GitHub вернул некорректное или неполное дерево файлов")
+          return
+        end
+        done(nil,treeData)
+      end)
+    end)
+  end
+  fetchTree(function(treeError,treeData)
+    if treeError then finish(false,treeError) return end
     local files={}
     for i=1,#treeData.tree do
       local item=treeData.tree[i]
