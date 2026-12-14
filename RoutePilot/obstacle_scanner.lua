@@ -82,7 +82,7 @@ function Scanner.new()
     phase="idle",progress=0,reason=nil,bounds=nil,
     nx=0,nz=0,ix=1,iz=1,scanIndex=0,total=0,
     scanX=0,scanZ=0,scanAnimTime=0,
-    ground={},cells={},blocked={},reachable={},walls={},poles={},previewEdges={},
+    ground={},cells={},blocked={},reachable={},contacts={},walls={},poles={},previewEdges={},
     traceObjects={},traceObjectIndex=1,traceState=nil,
     groundSamples=0,groundHits=0,sweptCells=0,physicsRayHits=0,
     rayCount=0,rejectedHeight=0,sceneMeshCount=0,sceneRayHits=0,
@@ -155,7 +155,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
     end
   end
 
-  s.ground={}; s.cells={}; s.blocked={}; s.reachable={}; s.walls={}; s.poles={}; s.previewEdges={}
+  s.ground={}; s.cells={}; s.blocked={}; s.reachable={}; s.contacts={}; s.walls={}; s.poles={}; s.previewEdges={}
   s.startPosition=seedPosition
   s.traceObjects={}; s.traceObjectIndex=1; s.traceState=nil
   s.scanIndex=0; s.progress=0; s.ix=1; s.iz=1
@@ -178,6 +178,7 @@ local function sampleObstacleCell(s,ix,iz)
   s.groundSamples=s.groundSamples+1
   s.ground[iz]=s.ground[iz] or {}
   s.blocked[iz]=s.blocked[iz] or {}
+  s.contacts[iz]=s.contacts[iz] or {}
   if not groundY then
     s.ground[iz][ix]=nil
     s.blocked[iz][ix]=true
@@ -190,6 +191,7 @@ local function sampleObstacleCell(s,ix,iz)
   -- directions. Prefer actual track-mesh hits; fall back to physics colliders.
   -- This avoids depending on a single 0.85 m ray passing through a wall face.
   local occupied=false
+  local contacts={}
   for _,height in ipairs(HEIGHTS) do
     for _,d in ipairs(DIRECTIONS) do
       local origin=vec3(x-d.x*1.25,groundY+height,z-d.z*1.25)
@@ -200,12 +202,17 @@ local function sampleObstacleCell(s,ix,iz)
         if verticalFace and h.y>=groundY+0.10 and
             h.y<=groundY+MAX_SEED_HEIGHT then
           occupied=true
+          -- Keep the first (lowest) valid physical contact for each side.
+          if not contacts[d.index] then
+            contacts[d.index]={x=h.x,y=groundY+0.15,z=h.z}
+          end
         else
           s.rejectedHeight=s.rejectedHeight+1
         end
       end
     end
   end
+  s.contacts[iz][ix]=contacts
   s.blocked[iz][ix]=occupied
 end
 
@@ -272,8 +279,8 @@ local function buildInteriorContour(s)
   end
 
   local outgoing={}
-  local function addEdge(x1,z1,x2,z2,y)
-    local e={x1=x1,z1=z1,x2=x2,z2=z2,y=y,used=false}
+  local function addEdge(x1,z1,x2,z2,y,contact)
+    local e={x1=x1,z1=z1,x2=x2,z2=z2,y=y,contact=contact,used=false}
     local key=gridVertexKey(x1,z1)
     outgoing[key]=outgoing[key] or {}
     outgoing[key][#outgoing[key]+1]=e
@@ -289,10 +296,16 @@ local function buildInteriorContour(s)
         if row[ix] then
           local gx,gz=ix-1,iz-1
           local y=(s.ground[iz] and s.ground[iz][ix]) or s.seedY
-          if not free(ix,iz-1) then addEdge(gx,gz,gx+1,gz,y) end
-          if not free(ix+1,iz) then addEdge(gx+1,gz,gx+1,gz+1,y) end
-          if not free(ix,iz+1) then addEdge(gx+1,gz+1,gx,gz+1,y) end
-          if not free(ix-1,iz) then addEdge(gx,gz+1,gx,gz,y) end
+          -- Refine each grid boundary segment with the measured physical
+          -- contact on the obstructed neighbour, facing back into free space.
+          local north=s.contacts[iz-1] and s.contacts[iz-1][ix]
+          local east=s.contacts[iz] and s.contacts[iz][ix+1]
+          local south=s.contacts[iz+1] and s.contacts[iz+1][ix]
+          local west=s.contacts[iz] and s.contacts[iz][ix-1]
+          if not free(ix,iz-1) then addEdge(gx,gz,gx+1,gz,y,north and north[3]) end
+          if not free(ix+1,iz) then addEdge(gx+1,gz,gx+1,gz+1,y,east and east[5]) end
+          if not free(ix,iz+1) then addEdge(gx+1,gz+1,gx,gz+1,y,south and south[7]) end
+          if not free(ix-1,iz) then addEdge(gx,gz+1,gx,gz,y,west and west[1]) end
         end
       end
     end
@@ -311,7 +324,12 @@ local function buildInteriorContour(s)
           edge.used=true; guard=guard+1
           local wx=s.bounds.minX+(edge.x1-0.5)*STEP
           local wz=s.bounds.minZ+(edge.z1-0.5)*STEP
-          path[#path+1]={x=wx,y=edge.y,z=wz}
+          local contact=edge.contact
+          if contact then
+            path[#path+1]={x=contact.x,y=contact.y,z=contact.z}
+          else
+            path[#path+1]={x=wx,y=edge.y,z=wz}
+          end
           local endKey=gridVertexKey(edge.x2,edge.z2)
           if endKey==startKey then closed=true; break end
           local candidates=outgoing[endKey]
