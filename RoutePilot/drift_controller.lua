@@ -983,7 +983,13 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       p.stableHold = 0.0
     end
     local routeStraightEnough = math.abs(routeCurvature) < 0.0080
-    if not inCorner and p.phaseTimer >= DRIFT_PROFILE.holdBeforeFlip and
+    -- A strong scoring combo is an explicit reason to keep the current
+    -- controlled slide longer instead of flipping as soon as the base timer ends.
+    local scoreState = scoreStates[index]
+    local scoreHoldBonus = scoreState and
+      clamp((safe(scoreState.combo, 1.0) - 1.0) * 1.0, 0.0, 4.0) or 0.0
+    local requiredHold = DRIFT_PROFILE.holdBeforeFlip + scoreHoldBonus
+    if not inCorner and p.phaseTimer >= requiredHold and
         p.stableHold >= 0.70 and routeStraightEnough and
         math.abs(projection.lateral) < 0.90 and speed > 8.0 then
       p.driftPhase = "TRANSITION"
