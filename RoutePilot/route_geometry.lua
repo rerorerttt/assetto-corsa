@@ -40,11 +40,11 @@ function Geometry.build(nodes, loopRoute, subdivisions)
     return nodes[clamp(i,1,count)]
   end
   local samples={}
-  local function append(x,y,z,tx,tz,seg,t)
+  local function append(x,y,z,tx,tz,ty,seg,t)
     local prev=samples[#samples]
     if prev and (x-prev.x)^2+(z-prev.z)^2<=1e-10 then return end
     tx,tz=normalize(tx,tz)
-    samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,seg=seg,t=t,s=0,k=0}
+    samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,ty=ty or 0,seg=seg,t=t,s=0,k=0}
   end
   -- All seams use the same single Catmull-Rom route geometry. No
   -- synthetic connector or transition curve is layered over the route.
@@ -59,7 +59,10 @@ function Geometry.build(nodes, loopRoute, subdivisions)
         local y=catmull(p0.y,p1.y,p2.y,p3.y,u)
         local tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
         local tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
-        append(x,y,z,tx,tz,seg,u)
+        local ty=derivative(p0.y,p1.y,p2.y,p3.y,u)
+        local horizontal=math.sqrt(tx*tx+tz*tz)
+        ty=horizontal>1e-8 and ty/horizontal or 0.0
+        append(x,y,z,tx,tz,ty,seg,u)
       end
     end
   end
@@ -70,7 +73,7 @@ function Geometry.build(nodes, loopRoute, subdivisions)
     -- caused by floating-point evaluation of the final spline endpoint.
     local first,last=samples[1],samples[#samples]
     last.x,last.y,last.z=first.x,first.y,first.z
-    last.tx,last.tz=first.tx,first.tz
+    last.tx,last.tz,last.ty=first.tx,first.tz,first.ty
   end
   local total=0
   for i=1,#samples do
@@ -85,7 +88,7 @@ function Geometry.build(nodes, loopRoute, subdivisions)
     local closing=math.sqrt((b.x-a.x)^2+(b.z-a.z)^2)
     if closing>1e-5 then
       total=total+closing
-      samples[#samples+1]={x=b.x,y=b.y,z=b.z,tx=b.tx,tz=b.tz,seg=1,t=0,s=total,k=0}
+      samples[#samples+1]={x=b.x,y=b.y,z=b.z,tx=b.tx,tz=b.tz,ty=b.ty,seg=1,t=0,s=total,k=0}
     end
   end
   if total<1 then return nil end
@@ -142,7 +145,7 @@ function Geometry.sample(route, distance)
   end
   return {
     x=a.x+(b.x-a.x)*t,y=a.y+(b.y-a.y)*t,z=a.z+(b.z-a.z)*t,
-    tx=tx,tz=tz,k=a.k+(b.k-a.k)*t,
+    tx=tx,tz=tz,ty=(a.ty or 0)+((b.ty or 0)-(a.ty or 0))*t,k=a.k+(b.k-a.k)*t,
     s=s,seg=seg,t=segT
   }
 end
@@ -491,7 +494,7 @@ local function hermitePoint(p0,p1,p2,p3,t)
   local u=1.0-t
   return {
     x=u*u*u*p0.x+3.0*u*u*t*p1.x+3.0*u*t*t*p2.x+t*t*t*p3.x,
-    y=p0.y+(p3.y-p0.y)*smoothStep(t),
+    y=u*u*u*p0.y+3.0*u*u*t*p1.y+3.0*u*t*t*p2.y+t*t*t*p3.y,
     z=u*u*u*p0.z+3.0*u*u*t*p1.z+3.0*u*t*t*p2.z+t*t*t*p3.z
   }
 end
@@ -516,8 +519,10 @@ local function appendBridge(candidate,candidateL,candidateR,anchor,target,
   local chord=math.sqrt(dx*dx+dz*dz)
   local handle=chord*scale
   local p0={x=anchor.x,y=anchor.y,z=anchor.z}
-  local p1={x=anchor.x+anchorTangent.x*handle,y=anchor.y,z=anchor.z+anchorTangent.z*handle}
-  local p2={x=target.x-heading.x*handle,y=target.y,z=target.z-heading.z*handle}
+  local p1={x=anchor.x+anchorTangent.x*handle,
+    y=anchor.y+(anchorTangent.y or 0.0)*handle,z=anchor.z+anchorTangent.z*handle}
+  local p2={x=target.x-heading.x*handle,
+    y=target.y-(heading.y or 0.0)*handle,z=target.z-heading.z*handle}
   local p3={x=target.x,y=target.y,z=target.z}
   local arcTable={{t=0.0,p=p0,s=0.0}}
   local total,previous=0.0,p0
@@ -568,7 +573,9 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
   local anchorSegment=sourceDefect and math.min(sourceDefect,targetSegment) or targetSegment
   local hx,hz=normalize(tonumber(heading and heading.x) or target.tx,
     tonumber(heading and heading.z) or target.tz)
-  local headingVector={x=hx,z=hz}
+  local headingHorizontal=math.sqrt(hx*hx+hz*hz)
+  local headingVector={x=hx,y=(tonumber(heading and heading.y) or 0.0)/
+    math.max(1e-8,headingHorizontal),z=hz}
   local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,#nodes,sourceRoute.loop)
   local attempts,lastReason=0,sourceReason or "NO_SOURCE_DEFECT"
 
@@ -581,10 +588,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
       anchorSegment=anchorSegment-1
     else
       local tx,tz=normalize(anchorSample.tx,anchorSample.tz)
-      if sourceRoute.loop and anchorSegment==1 and #nodes>1 then
-        tx,tz=normalize(nodes[2].x-nodes[1].x,nodes[2].z-nodes[1].z)
-      end
-      local anchorTangent={x=tx,z=tz}
+undefined
       local anchorLeft=tonumber(leftBounds[anchorSegment]) or -3.5
       local anchorRight=tonumber(rightBounds[anchorSegment]) or 3.5
       local candidate,candidateL,candidateR={},{},{}
