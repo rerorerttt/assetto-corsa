@@ -2396,12 +2396,23 @@ local function drawScannerMap(q0,q1)
       ui.drawCircleFilled(point(boundaryScan.scanX,z),4,rgbm(0.0,0.95,1.0,1),12)
     end
     ui.text(string.format("%s: %.0f%%",phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий",progress*100))
+    if BoundaryScanner.stats then
+      local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
+        BoundaryScanner.stats(boundaryScan)
+      ui.text(string.format("trackRoot: %d | попадания в меши: %d | физические попадания: %d",
+        meshCount,meshHits,physicsHits))
+      ui.text(string.format("Поверхность: %d/%d попаданий | проверено ячеек: %d",
+        groundHits,groundSamples,sweptCells))
+    end
   elseif phase=="done" then
     ui.text(string.format("Сканирование завершено | стен: %d | столбов: %d",#(walls or {}),#(poles or {})))
     if BoundaryScanner.stats then
-      local meshCount,meshHits,physicsHits=BoundaryScanner.stats(boundaryScan)
-      ui.text(string.format("CSP-меши трассы: %d | попадания в меши: %d | физические попадания: %d",
+      local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
+        BoundaryScanner.stats(boundaryScan)
+      ui.text(string.format("trackRoot: %d | попадания в меши: %d | физические попадания: %d",
         meshCount,meshHits,physicsHits))
+      ui.text(string.format("Поверхность: %d/%d попаданий | проверено ячеек: %d",
+        groundHits,groundSamples,sweptCells))
     end
   elseif phase=="error" then ui.text(reason or "Ошибка сканирования")
   else ui.text("Ожидание запуска сканирования") end
