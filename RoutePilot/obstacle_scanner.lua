@@ -70,7 +70,8 @@ function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
     previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
     scanIndex=0,total=0,scanX=0,scanZ=0,reason=nil,sceneMeshes=nil,
-    hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0}
+    hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0,
+    groundSamples=0,groundHits=0,sweptCells=0}
 end
 function Scanner.start(s,bounds,minY,maxY)
   if not bounds or type(bounds.minX)~="number" or type(bounds.maxX)~="number"
@@ -81,32 +82,35 @@ function Scanner.start(s,bounds,minY,maxY)
   if not physics or not physics.raycastTrack then
     s.phase="error"; s.reason="physics.raycastTrack недоступен для съёма высоты поверхности"; return false
   end
-  if not ac or type(ac.findNodes)~="function" or
-      type(ac.emptySceneReference)~="function" or not render or
-      type(render.createRay)~="function" then
-    s.phase="error"; s.reason="CSP SceneReference raycast API недоступен"; return false
+  -- A node reference can raycast its descendant meshes directly. This is
+  -- the SDK-supported path; do not require a separate child-mesh query to
+  -- succeed before allowing the physics scanner to run.
+  s.sceneMeshes=nil
+  s.hitMeshRef=nil
+  s.sceneMeshCount=0
+  if ac and type(ac.findNodes)=="function" and
+      type(ac.emptySceneReference)=="function" and render and
+      type(render.createRay)=="function" then
+    local rootOK,trackRoot=pcall(ac.findNodes,"trackRoot:yes")
+    if rootOK and trackRoot then
+      local countOK,count=pcall(function() return trackRoot:size() end)
+      if countOK and tonumber(count) and count>0 then
+        local refOK,hitRef=pcall(ac.emptySceneReference)
+        if refOK and hitRef then
+          s.sceneMeshes=trackRoot
+          s.hitMeshRef=hitRef
+          s.sceneMeshCount=tonumber(count) or 0
+        end
+      end
+    end
   end
-  -- trackRoot:yes selects the track root node; collect its descendant meshes
-  -- from that node instead of applying the node-only filter to a mesh query.
-  local rootOK,trackRoot=pcall(ac.findNodes,"trackRoot:yes")
-  if not rootOK or not trackRoot then
-    s.phase="error"; s.reason="Не удалось получить trackRoot через ac.findNodes"; return false
-  end
-  local meshOK,sceneMeshes=pcall(function() return trackRoot:findMeshes("*") end)
-  if not meshOK or not sceneMeshes then
-    s.phase="error"; s.reason="Не удалось получить меши внутри trackRoot"; return false
-  end
-  local meshCount=0
-  local countOK,count=pcall(function() return #sceneMeshes end)
-  if countOK then meshCount=tonumber(count) or 0 end
-  if meshCount<=0 then
-    s.phase="error"; s.reason="trackRoot:findMeshes('*') не вернул меши трассы"; return false
-  end
-  s.sceneMeshes=sceneMeshes
-  s.hitMeshRef=ac.emptySceneReference()
-  s.sceneMeshCount=meshCount
+  -- Scene mesh lookup is optional: physics.raycastTrack remains an active
+  -- fallback, so a missing scene root cannot abort the entire scan.
   s.sceneRayHits=0
   s.physicsRayHits=0
+  s.groundSamples=0
+  s.groundHits=0
+  s.sweptCells=0
   s.bounds={minX=bounds.minX,maxX=bounds.maxX,minZ=bounds.minZ,maxZ=bounds.maxZ}
   s.nx=math.max(2,math.floor((bounds.maxX-bounds.minX)/STEP)+1)
   s.nz=math.max(2,math.floor((bounds.maxZ-bounds.minZ)/STEP)+1)
@@ -127,6 +131,8 @@ end
 local function sampleGround(s,ix,iz)
   local x,z=worldAt(s,ix,iz)
   local hit=raycast(vec3(x,s.scanTop,z),vec3(0,-1,0),1000)
+  s.groundSamples=s.groundSamples+1
+  if hit then s.groundHits=s.groundHits+1 end
   s.ground[iz]=s.ground[iz] or {}
   s.ground[iz][ix]=hit and hit.y or nil
 end
@@ -385,7 +391,10 @@ function Scanner.update(s,budget)
   local done=0
   while done<budget and s.iz<=s.nz do
     if s.phase=="ground" then sampleGround(s,s.ix,s.iz)
-    else sampleObstacleCell(s,s.ix,s.iz) end
+    else
+      sampleObstacleCell(s,s.ix,s.iz)
+      s.sweptCells=s.sweptCells+1
+    end
     s.scanIndex=s.scanIndex+1
     s.ix=s.ix+1
     if s.ix>s.nx then s.ix=1; s.iz=s.iz+1 end
@@ -411,7 +420,8 @@ function Scanner.results(s)
   return s.walls,s.poles,s.phase,s.progress,s.reason
 end
 function Scanner.stats(s)
-  return s.sceneMeshCount or 0,s.sceneRayHits or 0,s.physicsRayHits or 0
+  return s.sceneMeshCount or 0,s.sceneRayHits or 0,s.physicsRayHits or 0,
+    s.groundSamples or 0,s.groundHits or 0,s.sweptCells or 0
 end
 function Scanner.previewEdges(s)
   return s.previewEdges
