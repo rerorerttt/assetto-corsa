@@ -34,8 +34,8 @@ local function ensureFileDirectory(filename)
   return io.dirExists(parent)
 end
 
-local function notify(callback,message)
-  if callback then pcall(callback,message) end
+local function notify(callback,...)
+  if callback then pcall(callback,...) end
 end
 
 function Updater.start(onProgress,onComplete)
