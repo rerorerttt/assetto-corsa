@@ -534,6 +534,31 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
         end
       end
     else
+      if anchorSeg<=1 then
+        local candidate,candidateL,candidateR={},{},{}
+        for i=1,prefixCount do
+          local p=nodes[i]
+          candidate[#candidate+1]={x=p.x,y=p.y,z=p.z}
+          candidateL[#candidateL+1]=tonumber(leftBounds[i]) or -3.5
+          candidateR[#candidateR+1]=tonumber(rightBounds[i]) or 3.5
+        end
+        local last=candidate[#candidate]
+        if not last or math.sqrt((last.x-target.x)^2+(last.z-target.z)^2)>0.05 then
+          candidate[#candidate+1]={x=target.x,y=target.y,z=target.z}
+          candidateL[#candidateL+1]=targetLeft
+          candidateR[#candidateR+1]=targetRight
+        else
+          candidate[#candidate]={x=target.x,y=target.y,z=target.z}
+          candidateL[#candidateL],candidateR[#candidateR]=targetLeft,targetRight
+        end
+        if #candidate>=1 then
+          return candidate,candidateL,candidateR,{
+            anchorS=anchorS,anchorSegment=anchorSeg,anchorIndex=#candidate,
+            removedNodes=math.max(0,#nodes-prefixCount-1),
+            bridgeNodes=0,checks="PASS_SHORT_SPAN"
+          }
+        end
+      end
       lastReason="RESUME_SPAN_TOO_SHORT"
     end
 
