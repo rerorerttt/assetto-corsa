@@ -339,7 +339,7 @@ local function firstPolylineOverlap(points,averageSpacing,closedRoute)
           local arcGap=math.abs(arcA-arcB)
           if closedRoute and totalS>0 then arcGap=math.min(arcGap,math.max(0,totalS-arcGap)) end
           local width=math.max(0.5,((a.width or 7)+(b.width or 7)+(c.width or 7)+(d.width or 7))*0.25)
-          if arcGap>math.max((averageSpacing or 1.0)*3.0,width*1.25) then
+          if arcGap>(averageSpacing or 1.0)*3.0 then
             local distanceSq,height=segmentDistance(a,b,c,d)
             if distanceSq<=math.max(0.12,width*0.06)^2 and height<=math.max(1.5,width*0.20) then
               local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
@@ -407,7 +407,8 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
 
   local target=Geometry.sample(route,maxS)
   local nodeLimit=clamp(target and math.floor(target.seg or 1) or #nodes-1,1,#nodes-1)
-  for i=2,nodeLimit do
+  local widthLimit=clamp(nodeLimit+((target and (target.t or 0)>1e-4) and 1 or 0),2,#nodes)
+  for i=2,widthLimit do
     local w0=(tonumber(rightBounds[i-1]) or 3.5)-(tonumber(leftBounds[i-1]) or -3.5)
     local w1=(tonumber(rightBounds[i]) or 3.5)-(tonumber(leftBounds[i]) or -3.5)
     local scale=math.max(0.5,math.max(math.abs(w0),math.abs(w1)))
@@ -521,6 +522,9 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
       anchorSegment=anchorSegment-1
     else
       local tx,tz=normalize(anchorSample.tx,anchorSample.tz)
+      if sourceRoute.loop and anchorSegment==1 and #nodes>1 then
+        tx,tz=normalize(nodes[2].x-nodes[1].x,nodes[2].z-nodes[1].z)
+      end
       local anchorTangent={x=tx,z=tz}
       local anchorLeft=tonumber(leftBounds[anchorSegment]) or -3.5
       local anchorRight=tonumber(rightBounds[anchorSegment]) or 3.5
@@ -536,15 +540,32 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
       local spacing=medianSpacing(nodes,anchorSegment,recordSpacing)
       local valid,moveAnchorTo=false,nil
 
+      local function validateCandidate(points,lefts,rights)
+        local route=Geometry.build(points,false,8)
+        local defect,why=Geometry.findRouteDefect(points,lefts,rights,route,route and route.total or 0)
+        if defect then return false,defect,why end
+        local startS=Geometry.distanceAt(route,anchorSegment,0.0)
+        local rebuiltStart=startS and Geometry.sample(route,startS) or nil
+        if rebuiltStart and
+            rebuiltStart.tx*anchorSample.tx+rebuiltStart.tz*anchorSample.tz<0.995 then
+          return false,math.max(1,anchorSegment-1),"START_TANGENT_DISCONTINUITY"
+        end
+        local rebuiltEnd=Geometry.sample(route,route.total)
+        if rebuiltEnd and
+            rebuiltEnd.tx*headingVector.x+rebuiltEnd.tz*headingVector.z<0.995 then
+          return false,anchorSegment,"END_TANGENT_DISCONTINUITY"
+        end
+        return true,nil,"FULL_ROUTE_PASS"
+      end
+
       if chord<=0.05 then
         candidate[#candidate]={x=target.x,y=target.y,z=target.z}
         candidateL[#candidateL],candidateR[#candidateR]=targetLeft,targetRight
-        local route=Geometry.build(candidate,false,8)
-        local defect,why=Geometry.findRouteDefect(candidate,candidateL,candidateR,route,route and route.total or 0)
-        if not defect then valid=true; lastReason="FULL_ROUTE_PASS"
+        local validNow,defect,why=validateCandidate(candidate,candidateL,candidateR)
+        if validNow then valid=true; lastReason="FULL_ROUTE_PASS"
         else
           lastReason=why or "REBUILT_ROUTE_DEFECT"
-          if defect<anchorSegment then moveAnchorTo=defect end
+          if defect and defect<anchorSegment then moveAnchorTo=defect end
         end
       else
         for _,scale in ipairs({0.42,0.32,0.24,0.17,0.11,0.07}) do
@@ -556,16 +577,15 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
           end
           if appendBridge(trial,trialL,trialR,anchor,target,anchorLeft,anchorRight,
               targetLeft,targetRight,anchorTangent,headingVector,spacing,scale) and #trial>=2 then
-            local route=Geometry.build(trial,false,8)
-            local defect,why=Geometry.findRouteDefect(trial,trialL,trialR,route,route and route.total or 0)
-            if not defect then
+            local validNow,defect,why=validateCandidate(trial,trialL,trialR)
+            if validNow then
               candidate,candidateL,candidateR=trial,trialL,trialR
               valid=true
               lastReason="FULL_ROUTE_PASS"
               break
             end
             lastReason=why or "REBUILT_ROUTE_DEFECT"
-            if defect<anchorSegment then moveAnchorTo=defect; break end
+            if defect and defect<anchorSegment then moveAnchorTo=defect; break end
           end
         end
       end
