@@ -1725,6 +1725,50 @@ end
 
 
 
+local function catmullRomPoint(p0,p1,p2,p3,t)
+  local t2,t3=t*t,t*t*t
+  local function axis(a,b,c,d)
+    return 0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t2+(-a+3*b-3*c+d)*t3)
+  end
+  return vec3(
+    axis(p0.x,p1.x,p2.x,p3.x),
+    axis(p0.y,p1.y,p2.y,p3.y),
+    axis(p0.z,p1.z,p2.z,p3.z))
+end
+
+local function boundaryTurnAngle(a,b,c)
+  local ax,az=normalize2(b.x-a.x,b.z-a.z)
+  local bx,bz=normalize2(c.x-b.x,c.z-b.z)
+  return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
+end
+
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
+  local p0=getBoundaryPoint(index-1,side)
+  local p1=getBoundaryPoint(index,side)
+  local p2=getBoundaryPoint(nextIndex,side)
+  local p3=getBoundaryPoint(nextIndex+1,side)
+  local angle=math.max(boundaryTurnAngle(p0,p1,p2),
+    boundaryTurnAngle(p1,p2,p3))
+  -- A straight section needs only one quad; subdivisions increase only where
+  -- the local heading changes, keeping tight corners smoothly rounded.
+  local steps=1
+  if cameraDistance<100.0 then
+    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+  end
+  local previous=p1
+  for step=1,steps do
+    local t=step/steps
+    local point=catmullRomPoint(p0,p1,p2,p3,t)
+    -- Endpoint heights already come from the cached terrain projection.
+    -- Interpolate between them instead of raycasting every curve subdivision.
+    point.y=lerp(p1.y,p2.y,t)
+    if step==steps then point=p2 end
+    drawThickBoundaryLine(previous,point,color,width)
+    previous=point
+  end
+end
+
+
 local function routeBoundarySamples(route,indices,projectSurface)
   local samples=route and route.samples
   local count=route and route.nodeCount or #state.nodes
@@ -1809,6 +1853,7 @@ local OUTER_ARROW_HALF_LENGTH=0.80
 local OUTER_ARROW_HALF_HEIGHT=1.10
 local OUTER_ARROW_GROUND_LIFT=1.60
 local OUTER_ARROW_GROUP_GAP=15.0
+local OUTER_ARROW_RENDER_RANGE=220.0
 -- Camera-local visibility radius for boundary geometry (metres).
 
 -- Hide only a farther group whose arrows physically overlap a nearer group
@@ -2188,13 +2233,35 @@ local function makeChevronQuads(marker,width)
   }
 end
 
-local function drawVerticalChevron(marker,color)
+local function drawVerticalChevron(marker,color,cameraPosition)
   local quads=marker.quads
-  if not quads then return end
-  render.quad(quads[1][1],quads[1][2],quads[1][3],quads[1][4],
-    color,nil,true)
-  render.quad(quads[2][1],quads[2][2],quads[2][3],quads[2][4],
-    color,nil,true)
+  local inside=marker.centerPoint
+  if not quads or not inside or not cameraPosition then return end
+
+  -- The SDK exposes no per-quad culling argument for render.quad().
+  -- Select only the face visible from the road interior without changing
+  -- global render state or affecting boundary geometry.
+  for quadIndex=1,2 do
+    local q=quads[quadIndex]
+    local p1,p2,p3,p4=q[1],q[2],q[3],q[4]
+    local ax,ay,az=p2.x-p1.x,p2.y-p1.y,p2.z-p1.z
+    local bx,by,bz=p3.x-p1.x,p3.y-p1.y,p3.z-p1.z
+    local nx,ny,nz=ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx
+    local cx=(p1.x+p2.x+p3.x+p4.x)*0.25
+    local cy=(p1.y+p2.y+p3.y+p4.y)*0.25
+    local cz=(p1.z+p2.z+p3.z+p4.z)*0.25
+    local insideSide=nx*(inside.x-cx)+ny*(inside.y-cy)+nz*(inside.z-cz)
+    local cameraSide=nx*(cameraPosition.x-cx)+ny*(cameraPosition.y-cy)
+      +nz*(cameraPosition.z-cz)
+    if insideSide*cameraSide>0.0 then
+      -- Keep the face winding pointed toward the road interior as well.
+      if insideSide>0.0 then
+        render.quad(p1,p2,p3,p4,color,nil,true)
+      else
+        render.quad(p1,p4,p3,p2,color,nil,true)
+      end
+    end
+  end
 end
 
 -- 3D WORLD LINES.
@@ -2204,9 +2271,6 @@ end
 render.on('main.track.transparent', function()
   local n=#state.nodes
   if n<2 then return end
-  local route=getRouteGeometry()
-  local samples=route and route.samples
-  if not samples or #samples<2 then return end
   local isRec=state.recLine or state.recBounds
   if not (state.showWorldLines or state.showBounds or isRec) then return end
   local ok=pcall(function()
@@ -2216,32 +2280,74 @@ render.on('main.track.transparent', function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
     local YELLOW=rgbm(1.0,0.85,0.0,1)
     local RED=rgbm(0.6,0.05,0.05,1)
-    -- Render the same sampled spline that the AI controller projects onto.
-    -- The complete centerline is connected; only its draw density is bounded.
-    local centerSampleIndices=routeSampleIndices(route,12000)
-    -- Boundary edges share the AI spline's exact sampled segment/t values.
-    local boundarySamples=routeBoundarySamples(route,centerSampleIndices,true)
-    if isRec or state.showWorldLines then
-      for sampleIndex=1,#centerSampleIndices-1 do
-        local i=centerSampleIndices[sampleIndex]
-        local nextSample=centerSampleIndices[sampleIndex+1]
-        local a,b=samples[i],samples[nextSample]
-        local centerA=trackSurfacePoint("center",i,a.x,a.y+0.05,a.z)
-        local centerB=trackSurfacePoint("center",nextSample,b.x,b.y+0.05,b.z)
-        render.debugLine(centerA,centerB,YELLOW)
-      end
-    end
-    if not state.showBounds and (isRec or state.showWorldLines) then
-      for sampleIndex=1,#centerSampleIndices-1 do
-        local a=boundarySamples[centerSampleIndices[sampleIndex]]
-        local b=boundarySamples[centerSampleIndices[sampleIndex+1]]
-        if a and b then
-          render.debugLine(a.left,b.left,RED)
-          render.debugLine(a.right,b.right,RED)
+    -- Always traverse the complete route. Recording changes the route data,
+    -- not the continuity or extent of the rendered line.
+    local count=0
+    local maxSteps=segmentCount()
+    local visibleBoundaryIndices=state.showBounds and {} or nil
+    local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
+    -- With only Большие границы enabled, collect a short route window around
+    -- the camera instead of scanning and measuring every point of the track.
+    local seg=1
+    if visibleBoundaryIndices and not isRec then
+      seg=select(1,findNearestSeg(player.position,1))
+      local seen={}
+      local function addBoundaryIndex(index)
+        if index and index>=1 and index<=n and not seen[index] then
+          seen[index]=true
+          visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
         end
       end
+      local forward=seg
+      local forwardDistance=0.0
+      local visited=0
+      while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(forward)
+        forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
+        forward=nextIndex
+        visited=visited+1
+      end
+      local backward=seg>1 and seg-1 or (state.loopRoute and n or nil)
+      local backwardDistance=0.0
+      visited=0
+      while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(backward)
+        backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
+        backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
+        visited=visited+1
+      end
     end
-
+    local i2=1
+    while (isRec or state.showWorldLines) and count<maxSteps do
+      local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
+      if not nextIndex then break end
+      count=count+1
+      local node=state.nodes[i2]
+      local boundaryVisible=false
+      if (visibleBoundaryIndices and isRec)
+          or (not state.showBounds and (isRec or state.showWorldLines)) then
+        boundaryVisible=flatDist(cameraPosition,node)<OUTER_ARROW_RENDER_RANGE
+      end
+      if visibleBoundaryIndices and isRec and boundaryVisible then
+        visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
+      end
+      if isRec or state.showWorldLines then
+        render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
+      end
+      if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
+        local leftA=getBoundaryPoint(i2,"left")
+        local leftB=getBoundaryPoint(nextIndex,"left")
+        local rightA=getBoundaryPoint(i2,"right")
+        local rightB=getBoundaryPoint(nextIndex,"right")
+        render.debugLine(leftA,leftB,RED)
+        render.debugLine(rightA,rightB,RED)
+      end
+      i2=nextIndex
+    end
     -- The forward preview is visible only while the line recorder is active.
     -- It does not depend on the static line or large-boundary visibility toggles.
     if state.recLine then
@@ -2317,61 +2423,24 @@ render.on('main.track.transparent', function()
           state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
           arrowMetrics)
       end
-      local visibleBoundaryIndices={}
-      local boundarySegment,boundaryT=findNearestSeg(
-        player.position,state.arrowFocusSegment or 1)
-      local function addVisibleBoundary(index)
-        if index>=1 and index<=n then
-          visibleBoundaryIndices[index]=true
-        end
-      end
-      local function collectBoundaryDirection(startIndex,step)
-        local index=startIndex
-        local travelled=0.0
-        local visited=0
-        while travelled<OUTER_ARROW_RENDER_RANGE and visited<segmentCount() do
-          local nextIndex=index+step
-          if state.loopRoute then
-            nextIndex=((nextIndex-1)%n)+1
-          elseif nextIndex<1 or nextIndex>n then
-            break
-          end
-          if index==nextIndex then break end
-          addVisibleBoundary(index)
-          travelled=travelled+flatDist(state.nodes[index],state.nodes[nextIndex])
-          index=nextIndex
-          visited=visited+1
-        end
-      end
-      collectBoundaryDirection(boundarySegment,1)
-      collectBoundaryDirection(boundarySegment,-1)
       local function drawBoundaryPass(color)
-        -- Use exactly the same ordered AI samples as the yellow centerline.
-        -- No separate edge spline is fitted across the resumed seam.
-        for sampleIndex=1,#centerSampleIndices-1 do
-          local currentIndex=centerSampleIndices[sampleIndex]
-          local nextIndex=centerSampleIndices[sampleIndex+1]
-          local currentSample=samples[currentIndex]
-          local nextSample=samples[nextIndex]
-          local currentSegment=clamp(math.floor(currentSample.seg or 1),1,n)
-          local nextSegment=clamp(math.floor(nextSample.seg or currentSegment),1,n)
-          if visibleBoundaryIndices[currentSegment]
-              or visibleBoundaryIndices[nextSegment] then
-            local a=boundarySamples[currentIndex]
-            local b=boundarySamples[nextIndex]
-            if a and b then
-              drawThickBoundaryLine(a.left,b.left,color,0.36)
-              drawThickBoundaryLine(a.right,b.right,color,0.36)
-            end
+        for visibleIndex=1,#visibleBoundaryIndices do
+          local boundaryIndex=visibleBoundaryIndices[visibleIndex]
+          local boundaryNext=boundaryIndex<n and boundaryIndex+1
+            or (state.loopRoute and 1 or nil)
+          if boundaryNext then
+            local boundaryNode=state.nodes[boundaryIndex]
+            local cameraDistance=flatDist(cameraPosition,boundaryNode)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36,cameraDistance)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
           end
         end
-
         -- The arrows are built on the outer edge and remain visible as a
         -- complete group; camera position must not hide them mid-corner.
         for groupIndex=1,#outerCornerGroups do
           local group=outerCornerGroups[groupIndex]
           for arrowIndex=1,#group.markers do
-            drawVerticalChevron(group.markers[arrowIndex],color)
+            drawVerticalChevron(group.markers[arrowIndex],color,cameraPosition)
           end
         end
       end
@@ -2389,11 +2458,10 @@ render.on('main.track.transparent', function()
   if not ok then
     render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
-    writeLog("DRAW3D_ERROR err=%s",tostring(err)); flushLog()
+    writeLog("DRAW3D_ERROR"); flushLog()
   end
 end)
 
--- MAP: centerline and boundaries share the AI route spline; scale formula is unchanged.
 local function computeMapBounds(route,indices,boundarySamples)
   local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
   local samples=route and route.samples
