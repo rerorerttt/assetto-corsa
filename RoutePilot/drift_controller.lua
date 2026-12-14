@@ -1032,7 +1032,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- Close the loop on the score's target angle: if the measured slip is too
   -- small, the AI asks for more angle; if it is too large, it reduces it.
   local scoreAngleTarget = SCORE_CFG.targetAngle
-  local botSlideAngle = clamp(DRIFT_PROFILE.cornerSlideAngle +
+  local baseSlideAngle = (not routeTurnActive and not tandemActive) and
+    DRIFT_PROFILE.straightSlideAngle or DRIFT_PROFILE.cornerSlideAngle
+  local botSlideAngle = clamp(baseSlideAngle +
     (scoreAngleTarget - math.abs(actualSlip)) * 0.55, 0.38, 0.76)
   if tandemActive then
     botSlideAngle = clamp(math.abs(lead.slip), 0.38, 0.76)
@@ -1042,8 +1044,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   end
   if scoreSafety then botSlideAngle = math.min(botSlideAngle, 0.42) end
 
-  -- Drift is initiated only for an approaching/active real corner. There is
-  -- no straight-line alternating slide: on straights the target returns to 0.
+  -- Drift stays active through corners and tandem following. On a straight,
+  -- a long 95 m weave is used only when no lead car supplies a usable slide angle.
   p.phaseTimer = p.phaseTimer + dt
   local targetSlide = 0.0
   if p.driftPhase == "APPROACH" then
