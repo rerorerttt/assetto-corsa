@@ -346,26 +346,49 @@ local function validateResumeCandidate(nodes,leftBounds,rightBounds,bridgeIndex)
     previousWidth,previousCenter,previousS=width,center,sample.s
   end
 
-  -- Check the rebuilt turn against itself and the immediately preceding route
-  -- section. Elevated track crossings are ignored when their vertical levels differ.
+  local edgeLeft,edgeRight={},{}
+  for i=1,#samples do
+    local sample=samples[i]
+    local previous=samples[math.max(1,i-1)]
+    local following=samples[math.min(#samples,i+1)]
+    local tx,tz=normalize(following.x-previous.x,following.z-previous.z)
+    local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes,false)
+    edgeLeft[i]={x=sample.x-tz*left,y=sample.y,z=sample.z+tx*left}
+    edgeRight[i]={x=sample.x-tz*right,y=sample.y,z=sample.z+tx*right}
+  end
+
+  -- Check the entire rebuilt section for centerline and edge self-intersections.
+  -- Also compare it with the local preserved approach; grade-separated crossings
+  -- are ignored, but an at-grade loop in either boundary rejects the candidate.
   local prefixStart=firstBridge
   while prefixStart>1 and samples[firstBridge].s-samples[prefixStart-1].s<35.0 do
     prefixStart=prefixStart-1
   end
+  local function intersectsAtGrade(a,b,c,d)
+    return math.abs((a.y+b.y-c.y-d.y)*0.5)<2.5
+      and segmentCrosses(a,b,c,d)
+  end
   for i=firstBridge+1,#samples do
-    local a,b=samples[i-1],samples[i]
-    local j=math.max(prefixStart,i-2)
-    while j>=prefixStart do
-      if i-j>1 then
-        local c,d=samples[j],samples[j+1]
-        local along=b.s-c.s
-        if along>35.0 then break end
-        local vertical=math.abs((a.y+b.y-c.y-d.y)*0.5)
-        if vertical<2.5 and segmentCrosses(a,b,c,d) then
-          return false,"SELF_INTERSECTION"
-        end
+    local centerA,centerB=samples[i-1],samples[i]
+    local leftA,leftB=edgeLeft[i-1],edgeLeft[i]
+    local rightA,rightB=edgeRight[i-1],edgeRight[i]
+    for j=firstBridge,i-2 do
+      if intersectsAtGrade(centerA,centerB,samples[j],samples[j+1])
+          or intersectsAtGrade(leftA,leftB,edgeLeft[j],edgeLeft[j+1])
+          or intersectsAtGrade(rightA,rightB,edgeRight[j],edgeRight[j+1])
+          or intersectsAtGrade(leftA,leftB,edgeRight[j],edgeRight[j+1])
+          or intersectsAtGrade(rightA,rightB,edgeLeft[j],edgeLeft[j+1]) then
+        return false,"SELF_INTERSECTION"
       end
-      j=j-1
+    end
+    for j=prefixStart,firstBridge-2 do
+      if intersectsAtGrade(centerA,centerB,samples[j],samples[j+1])
+          or intersectsAtGrade(leftA,leftB,edgeLeft[j],edgeLeft[j+1])
+          or intersectsAtGrade(rightA,rightB,edgeRight[j],edgeRight[j+1])
+          or intersectsAtGrade(leftA,leftB,edgeRight[j],edgeRight[j+1])
+          or intersectsAtGrade(rightA,rightB,edgeLeft[j],edgeLeft[j+1]) then
+        return false,"SELF_INTERSECTION"
+      end
     end
   end
   return true,"OK"
