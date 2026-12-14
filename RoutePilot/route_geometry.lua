@@ -322,7 +322,7 @@ local function segmentDistance(a,b,c,d)
 end
 
 local function routeSamplePoint(route,sample,leftBounds,rightBounds,side)
-  local left,right=sampleOffsets(sample,leftBounds,rightBounds,#leftBounds,route.loop)
+  local left,right=sampleOffsets(sample,leftBounds,rightBounds,route.nodeCount or #leftBounds,route.loop)
   local x,y,z=sample.x,sample.y,sample.z
   if side~="center" then
     local tx,tz=normalize(sample.tx or 0.0,sample.tz or 0.0)
@@ -454,7 +454,7 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
 
   for i=1,lastIndex do
     local sample=samples[i]
-    local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes,route.loop)
+    local left,right=sampleOffsets(sample,leftBounds,rightBounds,route.nodeCount or #nodes,route.loop)
     local width=right-left
     local segment=math.floor(sample.seg or 1)
     if width<=0.5 then mark(segment,"WIDTH_INVERTED") end
@@ -595,7 +595,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
   local headingHorizontal=math.sqrt(hx*hx+hz*hz)
   local headingVector={x=hx,y=(tonumber(heading and heading.y) or 0.0)/
     math.max(1e-8,headingHorizontal),z=hz}
-  local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,#nodes,sourceRoute.loop)
+  local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,sourceRoute.nodeCount or #nodes,sourceRoute.loop)
   local attempts,lastReason=0,sourceReason or "NO_SOURCE_DEFECT"
   local maxAttempts=math.min(#nodes,256)
 
