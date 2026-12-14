@@ -61,30 +61,11 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   if not physics or not physics.raycastTrack or not SurfaceSampler then
     s.phase="error"; s.reason="Общий механизм съёма поверхности недоступен"; return false
   end
-  -- A node reference can raycast its descendant meshes directly. This is
-  -- the SDK-supported path; do not require a separate child-mesh query to
-  -- succeed before allowing the physics scanner to run.
+  -- The scanner uses physical track collision raycasts only; render meshes
+  -- are intentionally excluded so transparent/decorative objects cannot pass.
   s.sceneMeshes=nil
   s.hitMeshRef=nil
   s.sceneMeshCount=0
-  if ac and type(ac.findNodes)=="function" and
-      type(ac.emptySceneReference)=="function" and render and
-      type(render.createRay)=="function" then
-    local rootOK,trackRoot=pcall(ac.findNodes,"trackRoot:yes")
-    if rootOK and trackRoot then
-      local countOK,count=pcall(function() return trackRoot:size() end)
-      if countOK and tonumber(count) and count>0 then
-        local refOK,hitRef=pcall(ac.emptySceneReference)
-        if refOK and hitRef then
-          s.sceneMeshes=trackRoot
-          s.hitMeshRef=hitRef
-          s.sceneMeshCount=tonumber(count) or 0
-        end
-      end
-    end
-  end
-  -- Scene mesh lookup is optional: physics.raycastTrack remains an active
-  -- fallback, so a missing scene root cannot abort the entire scan.
   s.sceneRayHits=0
   s.physicsRayHits=0
   s.groundSamples=0
@@ -226,7 +207,7 @@ local function sampleObstacleCell(s,ix,iz)
   local baseY=localGround(s,ix,iz)
   if not baseY then return end
   -- Reject steep terrain faces, which are ground geometry rather than objects.
-  if localTerrainSpread(s,ix,iz)>2.0 then return end
+  if localTerrainSpread(s,ix,iz)>4.0 then return end
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
@@ -332,14 +313,9 @@ local function classify(s)
     local depth=(maxZ-minZ+1)*STEP
     local maxExtent=math.max(width,depth)
     local levelCount=levelsIn(component)
-    -- Require evidence at more than one car-height band. A single isolated
-    -- mesh hit is not enough to turn a roof edge or a stray triangle into a wall.
-    -- Keep mesh-backed hits from a single height band as valid evidence:
-    -- thin poles and narrow wall faces are often intersected at only one band.
-    local hasSceneEvidence=false
+    -- A component needs repeatable collision evidence, not a render-mesh hit.
     local totalHits=0
     for _,cell in ipairs(component) do
-      if (cell.sceneHits or 0)>0 then hasSceneEvidence=true end
       totalHits=totalHits+(cell.hits or 0)
     end
     -- A thin post or a narrow wall can be hit at only one height band.
@@ -355,7 +331,7 @@ local function classify(s)
         hitMinZ=math.min(hitMinZ,p.z); hitMaxZ=math.max(hitMaxZ,p.z)
       end end
       local hitExtent=math.max(hitMaxX-hitMinX,hitMaxZ-hitMinZ)
-      if hitExtent<=1.2 then
+      if hitExtent<=0.65 then
         for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
       else
         for _,path in ipairs(contours) do s.walls[#s.walls+1]=path end
