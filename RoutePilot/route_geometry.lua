@@ -368,7 +368,7 @@ local function firstPolylineConflict(route,leftBounds,rightBounds,maxS,
   local maxTolerance=math.max(0.15,maxWidth*0.12)
   local cellSize=math.max(1.0,maxTolerance*2.0)
   local buckets,earliest={},nil
-  local closedRoute=route.loop and maxS>=route.total-1e-4
+  local closedRoute=route.loop==true
   local function key(x,z) return tostring(x)..":"..tostring(z) end
   local function cellRange(a,b,margin)
     return math.floor((math.min(a.x,b.x)-margin)/cellSize),
@@ -511,7 +511,8 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
   end
   local nodeTurns={}
   for i=2,nodeLimit do
-    local a,b,c=nodes[i-1],nodes[i],nodes[math.min(#nodes,i+1)]
+    local nextIndex=route.loop and (i%maxSegment)+1 or math.min(#nodes,i+1)
+    local a,b,c=nodes[i-1],nodes[i],nodes[nextIndex]
     if c then
       local ax,az=normalize(b.x-a.x,b.z-a.z)
       local bx,bz=normalize(c.x-b.x,c.z-b.z)
