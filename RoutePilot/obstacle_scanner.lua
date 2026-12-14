@@ -130,6 +130,17 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
       s.scanCells[#s.scanCells+1]={ix=ix,iz=iz}
     end
   end
+  -- Start at the player's known ground elevation and expand outward in
+  -- distance order, so each new sample can inherit nearby measured terrain.
+  local seedX=(seedPosition and seedPosition.x) or (bounds.minX+bounds.maxX)*0.5
+  local seedZ=(seedPosition and seedPosition.z) or (bounds.minZ+bounds.maxZ)*0.5
+  table.sort(s.scanCells,function(a,b)
+    local ax,az=worldAt(s,a.ix,a.iz)
+    local bx,bz=worldAt(s,b.ix,b.iz)
+    local da=(ax-seedX)^2+(az-seedZ)^2
+    local db=(bx-seedX)^2+(bz-seedZ)^2
+    return da<db
+  end)
   if #s.scanCells==0 or #s.scanCells>600000 then
     s.phase="error"; s.reason="Область слишком велика для безопасного полного сканирования"; return false
   end
