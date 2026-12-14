@@ -156,35 +156,48 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   end
 
   s.ground={}; s.cells={}; s.blocked={}; s.reachable={}; s.contacts={}; s.walls={}; s.poles={}; s.previewEdges={}
-  -- The balloon starts at the center of the scanned map, not at the car.
+  -- Seed the expanding free-space front from a known in-bounds point
+  -- occupied by the player first. The geometric map center is only a fallback:
+  -- route bounds can be strongly asymmetric and their center may be off-track.
   local centerX=(bounds.minX+bounds.maxX)*0.5
   local centerZ=(bounds.minZ+bounds.maxZ)*0.5
-  local sx=clamp(math.floor((centerX-bounds.minX)/STEP+1.5),1,s.nx)
-  local sz=clamp(math.floor((centerZ-bounds.minZ)/STEP+1.5),1,s.nz)
-  s.startPosition={x=centerX,y=reference,z=centerZ}
+  local seedX=seedPosition and tonumber(seedPosition.x) or centerX
+  local seedZ=seedPosition and tonumber(seedPosition.z) or centerZ
+  local function gridAt(x,z)
+    return clamp(math.floor((x-bounds.minX)/STEP+1.5),1,s.nx),
+      clamp(math.floor((z-bounds.minZ)/STEP+1.5),1,s.nz)
+  end
+  local sx,sz=gridAt(seedX,seedZ)
+  local cx,cz=gridAt(centerX,centerZ)
+  s.startPosition={x=seedX,y=reference,z=seedZ}
   s.frontier={}
   s.frontierHead=1
   s.queued={}
   s.reachable={}
   s.seedFound=false
-  -- Probe a small spiral around the exact map center in case its center lies
-  -- on an island, a building footprint, or a gap in the physical ground.
-  for radius=0,8 do
-    for dz=-radius,radius do
-      for dx=-radius,radius do
-        if radius==0 or math.max(math.abs(dx),math.abs(dz))==radius then
-          local ix,iz=sx+dx,sz+dz
-          if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
-            local key=cellKey(ix,iz)
-            if not s.queued[key] then
-              s.queued[key]=true
-              s.frontier[#s.frontier+1]={x=ix,z=iz,seed=true}
+  local function enqueueSeedRing(ox,oz,radiusLimit)
+    for radius=0,radiusLimit do
+      for dz=-radius,radius do
+        for dx=-radius,radius do
+          if radius==0 or math.max(math.abs(dx),math.abs(dz))==radius then
+            local ix,iz=ox+dx,oz+dz
+            if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
+              local key=cellKey(ix,iz)
+              if not s.queued[key] then
+                s.queued[key]=true
+                s.frontier[#s.frontier+1]={x=ix,z=iz,seed=true}
+              end
             end
           end
         end
       end
     end
   end
+  -- Search around the car first (a known drivable location), then around
+  -- the map center. This prevents an off-road bounding-box center from
+  -- aborting the whole scan before the balloon has started.
+  enqueueSeedRing(sx,sz,8)
+  enqueueSeedRing(cx,cz,8)
   s.traceObjects={}; s.traceObjectIndex=1; s.traceState=nil
   s.scanIndex=0; s.progress=0; s.ix=sx; s.iz=sz
   s.scanX,s.scanZ=centerX,centerZ
@@ -265,7 +278,9 @@ local function buildInteriorContour(s)
   end
   if reachableCount<8 then
     s.walls={}; s.phase="error"
-    s.reason="Надуваемый фронт не нашёл достаточно большой связанной свободной области"
+    s.reason=reachableCount==0
+      and "Не найдена стартовая проезжаемая поверхность: проверьте высоту и физический raycast земли"
+      or "Связанная проезжаемая область слишком мала для замкнутого периметра"
     return
   end
   if touchedBounds then
