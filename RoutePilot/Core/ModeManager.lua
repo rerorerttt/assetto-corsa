@@ -85,6 +85,20 @@ function ModeManager.discover(category)
           break
         end
       end
+
+      -- Also recognize a built-in controller copied with its require paths
+      -- redirected into the new folder (which creates a different Lua table).
+      if not descriptor.aliasOf and descriptor.builtin==true and
+          folder~="Race" and folder~="Drift" and folder~="Armageddon" then
+        local controller=descriptor.controller
+        if type(controller.setup)=="function" and type(controller.prepareTraffic)=="function" then
+          descriptor.aliasOf="Race"
+        elseif type(controller.build)=="function" and type(controller.updateAll)=="function" then
+          descriptor.aliasOf="Drift"
+        elseif type(controller.start)=="function" and type(controller.update)=="function" then
+          descriptor.aliasOf="Armageddon"
+        end
+      end
     end
     descriptor.id=folder
     descriptor.name=folder
