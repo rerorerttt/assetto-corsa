@@ -49,16 +49,22 @@ local function sceneRaycast(s,origin,direction,length)
   }
 end
 
-local function obstacleRaycast(s,origin,direction,length)
+local function obstacleRaycasts(s,origin,direction,length)
+  local hits={}
   local sceneHit=sceneRaycast(s,origin,direction,length)
-  if sceneHit then return sceneHit end
   local physicsHit=raycast(origin,direction,length)
+  if sceneHit then hits[#hits+1]=sceneHit end
   if physicsHit then
     physicsHit.distance=math.sqrt((physicsHit.x-origin.x)^2+
       (physicsHit.y-origin.y)^2+(physicsHit.z-origin.z)^2)
     physicsHit.source="physics"
+    -- Both APIs can hit the same surface. Keep a second hit only when it is
+    -- spatially distinct, so a visual mesh cannot mask a separate collider.
+    if not sceneHit or math.abs(sceneHit.distance-physicsHit.distance)>0.25 then
+      hits[#hits+1]=physicsHit
+    end
   end
-  return physicsHit
+  return hits,sceneHit~=nil,physicsHit~=nil
 end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
@@ -230,14 +236,14 @@ local function sampleObstacleCell(s,ix,iz)
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
       local direction=vec3(dir.x,0,dir.z)
-      local hit=obstacleRaycast(s,origin,direction,1.8)
-      if hit and hit.source=="scene" then s.sceneRayHits=s.sceneRayHits+1 end
-      if hit and hit.source=="physics" then s.physicsRayHits=s.physicsRayHits+1 end
-      local verticalFace=hit and
-        (hit.source=="scene" or math.abs(hit.ny)<=0.42)
-      if hit and verticalFace and
-          hit.y>=baseY+0.18 and hit.y<=baseY+5.2 then
-        addObstacleSample(s,ix,iz,hit,level,baseY)
+      local hits,sceneFound,physicsFound=obstacleRaycasts(s,origin,direction,1.8)
+      if sceneFound then s.sceneRayHits=s.sceneRayHits+1 end
+      if physicsFound then s.physicsRayHits=s.physicsRayHits+1 end
+      for _,hit in ipairs(hits) do
+        local verticalFace=hit.source=="scene" or math.abs(hit.ny)<=0.42
+        if verticalFace and hit.y>=baseY+0.18 and hit.y<=baseY+5.2 then
+          addObstacleSample(s,ix,iz,hit,level,baseY)
+        end
       end
     end
   end
