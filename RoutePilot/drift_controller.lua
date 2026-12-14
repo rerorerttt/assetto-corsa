@@ -403,6 +403,307 @@ local function planDriftSpeed(route, progress, bodyEnvelope)
   return clamp(targetSpeed, 8.0, maxSpeed), limitingDistance, limitingCurvature
 end
 
+local scoreStates = {}
+local scoreHUDHook = nil
+local scoreHUDX, scoreHUDY = nil, nil
+
+local SCORE_CFG = {
+  minSpeed = 7.5,
+  minAngle = 0.18,
+  maxAngle = 1.12,
+  targetAngle = 0.62,
+  baseRate = 120.0,
+  maxMultiplier = 5.0,
+  comboRampSeconds = 8.0,
+  comboGrace = 0.65,
+  offTrackGrace = 0.20,
+  offTrackPenalty = 1500,
+  offTrackDrain = 250,
+  donutPenalty = 2500,
+  donutYawThreshold = 1.30,
+  donutSlipThreshold = 1.05,
+  donutProgressRatio = 0.40,
+  donutMinSpeed = 2.5,
+  donutMaxSpeed = 10.0,
+  donutCooldown = 4.5,
+  spinoutPenalty = 800,
+}
+
+local function getScoreState(index, car)
+  local p = scoreStates[index]
+  if p then return p end
+  local name = car and car.driverName
+  if type(name) ~= "string" or name == "" then
+    name = index == 0 and "Игрок" or string.format("AI %02d", index)
+  end
+  p = {
+    index = index, name = name, total = 0, combo = 0, comboTime = 0,
+    bestCombo = 0, driftTime = 0, penaltyPoints = 0, penalties = 0,
+    donuts = 0, offTrackCount = 0, lastEvent = "",
+    offTrackTimer = 0, offTrackActive = false, offTrackPenaltyTimer = 0,
+    donutYaw = 0, donutCooldown = 0, spinoutActive = false,
+    previousLookX = nil, previousLookZ = nil, previousSlip = nil,
+    previousProgress = nil, invalidTimer = 0, lastSlip = 0,
+  }
+  scoreStates[index] = p
+  return p
+end
+
+local function applyScorePenalty(p, amount, event)
+  amount = math.max(0, safe(amount))
+  p.total = p.total - amount
+  p.penaltyPoints = p.penaltyPoints + amount
+  p.penalties = p.penalties + 1
+  p.combo = 0
+  p.comboTime = 0
+  p.invalidTimer = 0
+  p.lastEvent = event
+end
+
+local function updateScore(index, car, projection, dt)
+  local p = getScoreState(index, car)
+  local speed = math.max(0, safe(car.speedMs))
+  local moveX, moveZ = movementDirection(car)
+  local bodyX, bodyZ = normalize(
+    safe(car.look and car.look.x), safe(car.look and car.look.z, 1))
+  local slip = signedAngle(bodyX, bodyZ, moveX, moveZ)
+  local absSlip = math.abs(slip)
+
+  local yawRate = 0
+  if p.previousLookX ~= nil and dt > 1e-4 then
+    yawRate = signedAngle(p.previousLookX, p.previousLookZ, bodyX, bodyZ) / dt
+  end
+  p.previousLookX, p.previousLookZ = bodyX, bodyZ
+
+  local offTrack = false
+  local routeProgressRatio = 1.0
+  if projection then
+    local sample = Geometry.sample(activeRoute, projection.s) or projection
+    local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
+    local halfLength = math.max(1.5, safe(car.aabbSize and car.aabbSize.z, 4.5) * 0.5)
+    local bodyToRoute = signedAngle(projection.tx, projection.tz, bodyX, bodyZ)
+    local envelope = halfWidth * math.abs(math.cos(bodyToRoute)) +
+      halfLength * math.abs(math.sin(bodyToRoute)) + 0.25
+    sample.seg, sample.t = projection.seg, projection.t
+    sample.tx, sample.tz = projection.tx, projection.tz
+    local left, right = roadBounds(activeRoute.nodes, activeRoute.leftBounds,
+      activeRoute.rightBounds, activeRoute.loopRoute, sample)
+    offTrack = projection.lateral - envelope < left - 0.25 or
+      projection.lateral + envelope > right + 0.25
+
+    if p.previousProgress ~= nil and dt > 1e-4 then
+      local progressDelta = math.abs(signedRouteGap(p.previousProgress, projection.s))
+      routeProgressRatio = progressDelta / math.max(0.1, speed * dt)
+    end
+    p.previousProgress = projection.s
+  else
+    offTrack = true
+  end
+
+  p.donutCooldown = math.max(0, p.donutCooldown - dt)
+  local donutCandidate = speed >= SCORE_CFG.donutMinSpeed and
+    speed <= SCORE_CFG.donutMaxSpeed and absSlip >= SCORE_CFG.donutSlipThreshold and
+    math.abs(yawRate) >= SCORE_CFG.donutYawThreshold and
+    routeProgressRatio <= SCORE_CFG.donutProgressRatio
+  if donutCandidate then
+    p.donutYaw = p.donutYaw + math.abs(yawRate) * dt
+  else
+    p.donutYaw = math.max(0, p.donutYaw - dt * 2.0)
+  end
+  if p.donutYaw >= math.pi * 1.75 and p.donutCooldown <= 0 then
+    applyScorePenalty(p, SCORE_CFG.donutPenalty, "ПОНЧИК")
+    p.donuts = p.donuts + 1
+    p.donutCooldown = SCORE_CFG.donutCooldown
+    p.donutYaw = 0
+  end
+
+  local spinout = speed > 4.0 and absSlip >= 2.0
+  if spinout and not p.spinoutActive then
+    applyScorePenalty(p, SCORE_CFG.spinoutPenalty, "РАЗВОРОТ")
+  end
+  p.spinoutActive = spinout
+
+  if offTrack then
+    p.offTrackTimer = p.offTrackTimer + dt
+    if p.offTrackTimer >= SCORE_CFG.offTrackGrace and not p.offTrackActive then
+      p.offTrackActive = true
+      p.offTrackPenaltyTimer = 0
+      applyScorePenalty(p, SCORE_CFG.offTrackPenalty, "ВЫЛЕТ С ТРАССЫ")
+      p.offTrackCount = p.offTrackCount + 1
+    elseif p.offTrackActive then
+      p.offTrackPenaltyTimer = p.offTrackPenaltyTimer + dt
+      if p.offTrackPenaltyTimer >= 1.0 then
+        local wholeSeconds = math.floor(p.offTrackPenaltyTimer)
+        p.offTrackPenaltyTimer = p.offTrackPenaltyTimer - wholeSeconds
+        local drain = SCORE_CFG.offTrackDrain * wholeSeconds
+        p.total = p.total - drain
+        p.penaltyPoints = p.penaltyPoints + drain
+      end
+    end
+  else
+    p.offTrackTimer = 0
+    p.offTrackActive = false
+    p.offTrackPenaltyTimer = 0
+  end
+
+  local validDrift = not offTrack and not donutCandidate and not spinout and
+    speed >= SCORE_CFG.minSpeed and absSlip >= SCORE_CFG.minAngle and
+    absSlip <= SCORE_CFG.maxAngle and math.abs(yawRate) < 2.8
+  if validDrift then
+    p.comboTime = p.comboTime + dt
+    p.combo = math.min(SCORE_CFG.maxMultiplier,
+      1.0 + p.comboTime / SCORE_CFG.comboRampSeconds)
+    p.bestCombo = math.max(p.bestCombo, p.combo)
+    local angleQuality = clamp(
+      1.0 - math.abs(absSlip - SCORE_CFG.targetAngle) / 0.72, 0.20, 1.0)
+    local speedQuality = clamp(speed / 22.0, 0.55, 1.35)
+    local stability = clamp(1.0 - math.abs(absSlip - safe(p.previousSlip, absSlip)) * 2.6,
+      0.30, 1.0)
+    stability = stability * clamp(1.0 - math.max(0, math.abs(yawRate) - 1.5) * 0.18,
+      0.45, 1.0)
+    local earned = SCORE_CFG.baseRate * angleQuality * speedQuality *
+      stability * p.combo * dt
+    p.total = p.total + earned
+    p.driftTime = p.driftTime + dt
+    p.lastEvent = "КОНТРОЛИРУЕМЫЙ ДРИФТ"
+    p.invalidTimer = 0
+  else
+    p.invalidTimer = p.invalidTimer + dt
+    if p.invalidTimer >= SCORE_CFG.comboGrace then
+      p.combo = 0
+      p.comboTime = 0
+    end
+  end
+  p.previousSlip = absSlip
+  p.lastSlip = absSlip
+end
+
+function Drift.getScoreboard()
+  local result = {}
+  for _, p in pairs(scoreStates) do
+    result[#result + 1] = {
+      index = p.index, name = p.name, total = math.floor(p.total + 0.5),
+      combo = p.combo, bestCombo = p.bestCombo, driftTime = p.driftTime,
+      penaltyPoints = math.floor(p.penaltyPoints + 0.5),
+      penalties = p.penalties, donuts = p.donuts,
+      offTrackCount = p.offTrackCount, lastEvent = p.lastEvent,
+    }
+  end
+  table.sort(result, function(a, b)
+    if a.total ~= b.total then return a.total > b.total end
+    return a.index < b.index
+  end)
+  return result
+end
+
+local function drawScoreHUD()
+  if not scoreHUDHook or not activeRoute then return end
+  local uiState = ac.getUI()
+  local screen = uiState and uiState.windowSize or vec2(1920, 1080)
+  local width, height = 340, 286
+  if scoreHUDX == nil then scoreHUDX = math.max(8, screen.x - width - 24) end
+  if scoreHUDY == nil then scoreHUDY = math.max(8, screen.y * 0.24) end
+  scoreHUDX = clamp(scoreHUDX, 0, math.max(0, screen.x - width))
+  scoreHUDY = clamp(scoreHUDY, 0, math.max(0, screen.y - height))
+
+  local ok = pcall(function()
+    ui.beginTransparentWindow("RoutePilotDriftScoreHUD",
+      vec2(scoreHUDX, scoreHUDY), vec2(width, height), true, true)
+    ui.drawRectFilled(vec2(0, 0), vec2(width, height),
+      rgbm(0.012, 0.018, 0.026, 0.91), 7)
+    ui.drawRect(vec2(0, 0), vec2(width, height),
+      rgbm(0.82, 0.48, 0.16, 0.96), 7, nil, 2)
+    ui.setCursor(vec2(10, 5))
+    ui.invisibleButton("##drift_score_drag", vec2(width - 20, 22))
+    if ui.itemActive() then
+      local delta = ui.mouseDelta()
+      scoreHUDX = clamp(scoreHUDX + safe(delta.x), 0, math.max(0, screen.x - width))
+      scoreHUDY = clamp(scoreHUDY + safe(delta.y), 0, math.max(0, screen.y - height))
+    end
+    ui.dwriteDrawTextClipped("DRIFT  /  SCOREBOARD", 16,
+      vec2(12, 5), vec2(width - 12, 27),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1.0, 0.78, 0.48, 1))
+
+    local player = scoreStates[0]
+    ui.drawRectFilled(vec2(10, 34), vec2(width - 10, 83),
+      rgbm(0.12, 0.085, 0.045, 0.72), 5)
+    ui.dwriteDrawTextClipped("ВАШ СЧЁТ", 11,
+      vec2(18, 38), vec2(130, 55),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.9, 0.86, 0.78, 1))
+    ui.dwriteDrawTextClipped(string.format("%d", player and math.floor(player.total + 0.5) or 0),
+      24, vec2(18, 53), vec2(180, 80),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(1, 1, 1, 1))
+    ui.dwriteDrawTextClipped(string.format("КОМБО  x%.2f", player and player.combo or 0),
+      13, vec2(185, 42), vec2(width - 18, 60),
+      ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.78, 0.48, 1))
+    ui.dwriteDrawTextClipped(string.format("ЛУЧШЕЕ  x%.2f   ШТРАФЫ  %d",
+      player and player.bestCombo or 0, player and player.penaltyPoints or 0),
+      10, vec2(150, 61), vec2(width - 18, 78),
+      ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.82, 0.84, 0.87, 1))
+
+    ui.dwriteDrawTextClipped("МЕСТО   ПИЛОТ                         ОЧКИ       КОМБО",
+      10, vec2(14, 91), vec2(width - 14, 109),
+      ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.65, 0.70, 0.76, 1))
+    ui.drawLine(vec2(12, 111), vec2(width - 12, 111),
+      rgbm(0.62, 0.40, 0.18, 0.75), 1)
+    local board = Drift.getScoreboard()
+    local rows = math.min(7, #board)
+    for row = 1, rows do
+      local item = board[row]
+      local y = 114 + (row - 1) * 22
+      if item.index == 0 then
+        ui.drawRectFilled(vec2(10, y), vec2(width - 10, y + 20),
+          rgbm(0.22, 0.14, 0.055, 0.66), 3)
+      elseif row % 2 == 0 then
+        ui.drawRectFilled(vec2(10, y), vec2(width - 10, y + 20),
+          rgbm(0.08, 0.10, 0.13, 0.48), 3)
+      end
+      local name = string.sub(item.name or "AI", 1, 22)
+      ui.dwriteDrawTextClipped(string.format("%d", row), 11,
+        vec2(16, y + 1), vec2(40, y + 19),
+        ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.78, 0.80, 0.84, 1))
+      ui.dwriteDrawTextClipped(name, 11,
+        vec2(42, y + 1), vec2(202, y + 19),
+        ui.Alignment.Start, ui.Alignment.Center, false,
+        item.index == 0 and rgbm(1.0, 0.82, 0.52, 1) or rgbm(0.92, 0.94, 0.97, 1))
+      ui.dwriteDrawTextClipped(string.format("%d", item.total), 11,
+        vec2(204, y + 1), vec2(274, y + 19),
+        ui.Alignment.End, ui.Alignment.Center, false, rgbm(1, 1, 1, 1))
+      ui.dwriteDrawTextClipped(string.format("x%.1f", item.combo), 11,
+        vec2(278, y + 1), vec2(width - 15, y + 19),
+        ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.78, 0.48, 1))
+    end
+    ui.dwriteDrawTextClipped(
+      "Вылет: -1500  |  Пончик: -2500  |  Разворот: -800",
+      9, vec2(12, height - 19), vec2(width - 12, height - 4),
+      ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.82, 0.75, 0.66, 1))
+    ui.endTransparentWindow()
+  end)
+  if not ok then pcall(ui.endTransparentWindow) end
+end
+
+function Drift.setHUDEnabled(enabled)
+  enabled = enabled == true
+  if not enabled then
+    if scoreHUDHook and scoreHUDHook.dispose then
+      pcall(scoreHUDHook.dispose, scoreHUDHook)
+    end
+    scoreHUDHook = nil
+    return true
+  end
+  if scoreHUDHook then return true end
+  if type(ui) ~= "table" or type(ui.onExclusiveHUD) ~= "function" then
+    return false, "CSP не предоставляет постоянную отрисовку HUD"
+  end
+  local ok, hook = pcall(ui.onExclusiveHUD, function(mode)
+    if mode == "game" then drawScoreHUD() end
+    return false
+  end)
+  if not ok or not hook then return false, tostring(hook or "HUD hook unavailable") end
+  scoreHUDHook = hook
+  return true
+end
+
 local function signedRouteGap(fromS, toS)
   local gap = toS - fromS
   if activeRoute and activeRoute.loop and activeRoute.total > 0 then
@@ -1130,6 +1431,28 @@ function Drift.updateAll(sim, dt, log, recover)
       if log then log("DRIFT_DRIVER_ERROR id=%d err=%s",
         entry.index, tostring(err)) end
       Drift.releaseCar(entry.index)
+    end
+  end
+
+  -- Scoring observes every active car, including the manually driven player.
+  -- It never writes controls and therefore cannot compete with the drift AI.
+  for index = 0, sim.carsCount - 1 do
+    local car = ac.getCar(index)
+    if car and car.isActive then
+      local projection = frameProjections[index]
+      if not projection then
+        local speed = math.max(0, safe(car.speedMs))
+        local moveX, moveZ = movementDirection(car)
+        projection = Geometry.project(activeRoute, car.position,
+          scoreStates[index] and scoreStates[index].previousProgress or nil,
+          {x=moveX, z=moveZ}, speed, frameDt, false)
+      end
+      local scoreOK, scoreError = pcall(updateScore, index, car, projection, frameDt)
+      if not scoreOK and log then
+        log("DRIFT_SCORE_ERROR id=%d err=%s", index, tostring(scoreError))
+      end
+    elseif scoreStates[index] then
+      scoreStates[index] = nil
     end
   end
 
