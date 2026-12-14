@@ -379,7 +379,7 @@ local function classify(s)
     -- Every accepted sample is already a physical collider hit with a
     -- near-vertical normal. Keep even isolated wall contacts: requiring
     -- multiple hits was the reason visible wall runs disappeared.
-    if totalHits>=1 and (levelCount>=1 or hitExtent>=0) then
+    if totalHits>=1 then
       if hitExtent<=0.65 then
         local contours=tracePoleContour(component)
         for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
