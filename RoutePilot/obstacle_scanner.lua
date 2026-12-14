@@ -399,23 +399,30 @@ function Scanner.update(s,budget,frameDt)
       local blockedRow=s.blocked[p.z]
       local isBlocked=blockedRow and blockedRow[p.x]==true
       if hasGround and not isBlocked then
+        -- A seed-ring candidate is only for locating the first drivable
+        -- cell. Discard all other candidates now and restart the queue as a
+        -- real flood fill from this one cell; otherwise its neighbors may
+        -- already be marked queued as seed candidates and never be visited.
         s.seedFound=true
-      s.reachable[p.z]=s.reachable[p.z] or {}
-      s.reachable[p.z][p.x]=true
-      -- Cardinal expansion prevents the front leaking diagonally through
-      -- a wall corner between two blocked samples.
-      local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1}}
-      for _,n in ipairs(neighbors) do
-        local ix,iz=n[1],n[2]
-        if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
-          local key=cellKey(ix,iz)
-          if not s.queued[key] then
-            s.queued[key]=true
-            s.frontier[#s.frontier+1]={x=ix,z=iz}
+        s.frontier={}
+        s.frontierHead=1
+        s.queued={[cellKey(p.x,p.z)]=true}
+        s.reachable[p.z]=s.reachable[p.z] or {}
+        s.reachable[p.z][p.x]=true
+        -- Cardinal expansion prevents the front leaking diagonally through
+        -- a wall corner between two blocked samples.
+        local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1}}
+        for _,n in ipairs(neighbors) do
+          local ix,iz=n[1],n[2]
+          if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
+            local key=cellKey(ix,iz)
+            if not s.queued[key] then
+              s.queued[key]=true
+              s.frontier[#s.frontier+1]={x=ix,z=iz}
+            end
           end
         end
       end
-    end
     end
     done=done+1
   end
@@ -424,7 +431,7 @@ function Scanner.update(s,budget,frameDt)
   if s.frontierHead>#s.frontier then
     if not s.seedFound then
       s.walls={}; s.phase="error"
-      s.reason="В центре карты не найдена доступная поверхность для начала расширения"
+      s.reason="Рядом с машиной игрока не найдена доступная поверхность для начала расширения"
       return
     end
     buildInteriorContour(s)
