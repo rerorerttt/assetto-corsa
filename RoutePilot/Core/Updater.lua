@@ -18,10 +18,19 @@ local function validRelativePath(path)
 end
 
 local function isManagedFile(path)
-  if type(path)~="string" or path:sub(1,10)~="RoutePilot/" then return false end
-  if path:sub(1,17)=="RoutePilot/Tracks/" or path:sub(1,16)=="RoutePilot/Tests/" then return false end
-  if path:sub(1,26)=="RoutePilot/routepilot_trace" or path:match("%.bak$") then return false end
+  if type(path)~="string" or not path:match("^RoutePilot/") then return false end
+  if path:match("^RoutePilot/Tracks/") or path:match("^RoutePilot/Tests/") then return false end
+  if path:match("^RoutePilot/routepilot_trace") or path:match("%.bak$") then return false end
   return true
+end
+
+local function ensureFileDirectory(filename)
+  if not io or type(io.getParentPath)~="function" or type(io.dirExists)~="function" then return false end
+  local parent=io.getParentPath(filename)
+  if type(parent)~="string" or parent=="" then return false end
+  if io.dirExists(parent) then return true end
+  if io.createDir then pcall(io.createDir,parent) end
+  return io.dirExists(parent)
 end
 
 local function notify(callback,message)
@@ -55,15 +64,15 @@ function Updater.start(onProgress,onComplete)
       return
     end
     local ok,treeData=pcall(JSON.parse,response.body)
-    if not ok or type(treeData)~="table" or type(treeData.tree)~="table" then
-      finish(false,"GitHub вернул некорректный список файлов")
+    if not ok or type(treeData)~="table" or type(treeData.tree)~="table" or treeData.truncated==true then
+      finish(false,"GitHub вернул некорректный или неполный список файлов")
       return
     end
     local files={}
     for i=1,#treeData.tree do
       local item=treeData.tree[i]
       if item and item.type=="blob" and isManagedFile(item.path) then
-        local relative=item.path:sub(11)
+        local relative=item.path:sub(12)
         if validRelativePath(relative) then files[#files+1]={path=relative,url=UPDATE_RAW_ROOT..item.path} end
       end
     end
@@ -80,7 +89,7 @@ function Updater.start(onProgress,onComplete)
           local destination=root.."/"..file.path
           local backup=backupPath.."/"..file.path
           if io.fileExists(destination) then
-            if not io.createFileDir(backup) or not io.copyFile(destination,backup,false) then
+            if not ensureFileDirectory(backup) or not io.copyFile(destination,backup,false) then
               finish(false,"Не удалось подготовить резервную копию: "..file.path)
               return
             end
@@ -92,7 +101,7 @@ function Updater.start(onProgress,onComplete)
           local file=files[i]
           local destination=root.."/"..file.path
           local staged=stagePath.."/"..file.path
-          if not io.createFileDir(destination) then
+          if not ensureFileDirectory(destination) then
             for j=#applied,1,-1 do
               local previous=applied[j]
               local target=root.."/"..previous
@@ -128,7 +137,7 @@ function Updater.start(onProgress,onComplete)
           return
         end
         local staged=stagePath.."/"..file.path
-        if not io.createFileDir(staged) or not io.save(staged,downloadResponse.body,true) then
+        if not ensureFileDirectory(staged) or not io.save(staged,downloadResponse.body,true) then
           finish(false,"Не удалось сохранить временный файл: "..file.path)
           return
         end

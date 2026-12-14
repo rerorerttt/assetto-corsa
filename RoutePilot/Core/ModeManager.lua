@@ -43,7 +43,7 @@ local function fallbackFolders(category)
   return {}
 end
 function ModeManager.discover(category)
-  category=category=="Tests" and "Tests" or "Modes"
+  category="Modes"
   local root=appRoot()
   if not root then return {},"ScriptOrigin path is unavailable" end
   local categoryPath=root.."/"..category
@@ -79,8 +79,7 @@ function ModeManager.discover(category)
       type(descriptor.controller.start)=="function" and
       type(descriptor.controller.update)=="function" and
       type(descriptor.controller.stop)=="function"
-    local supported=category=="Tests" and type(descriptor.run)=="function" or
-      category=="Modes" and (descriptor.builtin==true or lifecycle)
+    local supported=descriptor.builtin==true or lifecycle
     descriptor.enabled=descriptor.enabled~=false and supported
     if descriptor.loadError then descriptor.enabled=false end
     descriptor.aspect=tonumber(descriptor.aspect) or (868/375)
