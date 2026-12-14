@@ -421,16 +421,16 @@ local SCORE_CFG = {
   comboRampSeconds = 7.0,
   comboGrace = 0.75,
   offTrackGrace = 0.20,
-  offTrackPenalty = 600,
-  offTrackDrain = 100,
-  donutPenalty = 650,
+  offTrackPenalty = 300,
+  offTrackDrain = 50,
+  donutPenalty = 350,
   donutYawThreshold = 1.00,
   donutSlipThreshold = 1.00,
   donutProgressRatio = 0.48,
   donutMinSpeed = 2.0,
   donutMaxSpeed = 12.0,
   donutCooldown = 3.0,
-  spinoutPenalty = 400,
+  spinoutPenalty = 250,
 }
 
 local function getScoreState(index, car)
@@ -709,7 +709,7 @@ local function drawScoreHUD()
         ui.Alignment.End, ui.Alignment.Center, false, rgbm(1.0, 0.78, 0.48, 1))
     end
     ui.dwriteDrawTextClipped(
-      "ВЫЛЕТ: -600 + -100/с  |  ПОНЧИК: -650  |  РАЗВОРОТ: -400",
+      "ВЫЛЕТ: -300 + -50/с  |  ПОНЧИК: -350  |  РАЗВОРОТ: -250",
       9, vec2(12, height - 19), vec2(width - 12, height - 4),
       ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.82, 0.75, 0.66, 1))
     ui.endTransparentWindow()
@@ -960,25 +960,30 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local previewIsNear = cornerPreview ~= nil and
     cornerPreview.distance <= clamp(speed * 0.90, 12.0, 32.0)
   local routeTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0060
+  local leadSlip = lead and safe(lead.slip) or 0.0
   local tandemActive = lead ~= nil and lead.speed >= 7.0 and
-    math.abs(safe(lead.slip)) >= SCORE_CFG.minAngle and
-    math.abs(safe(lead.slip)) <= SCORE_CFG.maxAngle
+    math.abs(leadSlip) >= 0.30 and math.abs(leadSlip) <= SCORE_CFG.maxAngle
   local driftTurnActive = routeTurnActive or tandemActive
   local driftTurnSign = previewIsNear and cornerPreview.sign or
     (math.abs(routeCurvature) >= 0.0060 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
   if tandemActive then
-    driftTurnSign = lead.slip >= 0 and 1 or -1
+    p.tandemSlipSign = leadSlip >= 0 and 1 or -1
+    p.tandemSlipFiltered = safe(p.tandemSlipFiltered, math.abs(leadSlip))
+    local tandemAlpha = clamp(dt / (0.65 + math.max(0.0, dt)), 0.0, 1.0)
+    p.tandemSlipFiltered = p.tandemSlipFiltered +
+      (math.abs(leadSlip) - p.tandemSlipFiltered) * tandemAlpha
+    driftTurnSign = p.tandemSlipSign
   elseif not routeTurnActive then
-    -- Only when there is no sliding lead and no real corner, use a long
-    -- 95 m weave to restore a missing drift angle. This avoids short flicks.
-    if p.weaveNextS == nil then
-      p.weaveNextS = projection.s + 95.0
-      if activeRoute.loop then p.weaveNextS = p.weaveNextS % activeRoute.total end
+    -- Keep one continuous drift direction on straights. Change direction only
+    -- after the measured slip has genuinely collapsed for a sustained period.
+    if math.abs(actualSlip or 0.0) < 0.28 then
+      p.lowAngleTimer = (p.lowAngleTimer or 0.0) + dt
+    else
+      p.lowAngleTimer = 0.0
     end
-    if signedRouteGap(p.weaveNextS, projection.s) >= 0.0 then
+    if p.lowAngleTimer >= 1.25 and not p.weavePendingSign then
       p.weavePendingSign = -(p.driftSign == 0 and 1 or p.driftSign)
-      p.weaveNextS = projection.s + 95.0
-      if activeRoute.loop then p.weaveNextS = p.weaveNextS % activeRoute.total end
+      p.lowAngleTimer = 0.0
     end
     driftTurnSign = p.weavePendingSign or
       (p.driftSign == 0 and 1 or p.driftSign)
@@ -988,6 +993,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       p.phaseTimer = 0.0
     end
     driftTurnActive = true
+  else
+    p.lowAngleTimer = 0.0
   end
   -- Keep a detected corner committed across small curvature/projection gaps.
   if driftTurnActive then
@@ -1037,7 +1044,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local botSlideAngle = clamp(baseSlideAngle +
     (scoreAngleTarget - math.abs(actualSlip)) * 0.55, 0.38, 0.76)
   if tandemActive then
-    botSlideAngle = clamp(math.abs(lead.slip), 0.38, 0.76)
+    -- Follow the leader's measured drift magnitude with filtering so small
+    -- frame-to-frame changes do not make the follower twitch.
+    botSlideAngle = clamp(safe(p.tandemSlipFiltered, math.abs(lead.slip)), 0.38, 0.72)
   end
   if scoreState and safe(scoreState.combo, 1.0) >= 2.0 and not scoreSafety then
     botSlideAngle = clamp(botSlideAngle + 0.015, 0.38, 0.76)
@@ -1305,10 +1314,17 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- the front wheels must point back toward the velocity vector to catch the
   -- sliding rear axle. The yaw-rate term damps rotation; it is not the whole
   -- steering command.
+  local slipMagnitude = math.abs(actualSlip)
+  local slipSign = actualSlip >= 0.0 and 1.0 or -1.0
   local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
+  -- As yaw and slip approach a spin, add a small early catch rather than
+  -- waiting for the recovery phase to trigger after the car is already lost.
+  local overslip = clamp((slipMagnitude - 0.58) / 0.30, 0.0, 1.0)
+  local yawCatch = clamp((math.abs(p.yawRateFiltered or 0.0) - 0.85) / 1.0, 0.0, 0.55)
+  local proactiveCounter = slipSign * (0.10 * overslip + 0.12 * yawCatch)
   local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
   local requestedSteer = clamp(
-    counterSteer + yawCorrection, -0.82, 0.82)
+    counterSteer + proactiveCounter + yawCorrection, -0.82, 0.82)
   local steerAlpha = clamp(dt / (0.09 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
     (requestedSteer - p.steer) * steerAlpha, -3.2 * dt, 3.2 * dt)
@@ -1322,7 +1338,15 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     (rearSpin - p.rearSpinFiltered) * spinAlpha
   local gas = clamp(1.0 +
     (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.35, 0.72, 1.0)
-  if speed < 5.0 then gas = 1.0 end
+  -- Power-over initiation is preserved, but throttle is progressively lifted
+  -- when rear wheelspin, slip angle or yaw rate says a donut is developing.
+  local spinRisk = math.max(
+    clamp((slipMagnitude - 0.58) / 0.42, 0.0, 1.0),
+    clamp((p.rearSpinFiltered - 0.42) / 0.48, 0.0, 1.0),
+    clamp((math.abs(p.yawRateFiltered or 0.0) - 1.10) / 1.25, 0.0, 1.0))
+  local throttleFloor = 0.42 + (1.0 - spinRisk) * 0.30
+  gas = math.min(gas, throttleFloor)
+  if speed < 5.0 then gas = 0.82 end
   if speed > 6.0 and gas > 0.85 and
       p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
         DRIFT_PROFILE.rearSpinTarget * 0.42 - 0.03 and
