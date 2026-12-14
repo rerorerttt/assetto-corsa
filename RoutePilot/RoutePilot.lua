@@ -2826,7 +2826,6 @@ function windowMain(dt)
                   tostring(hintS),resumeDistance)
                 return
               end
-              local geometryCount=sourceGeometry.nodeCount or #source
               local trimmed,trimmedL,trimmedR,rebuildInfo=
                 Geometry.rebuildResume(source,sourceL,sourceR,sourceGeometry,
                   projection.s,recordingCar.look,CFG.RECORD_DISTANCE)
@@ -2856,7 +2855,8 @@ function windowMain(dt)
               -- off-centre car-position node. Preserve both edge offsets at
               -- the seam and use their actual width as the first recording key.
               state.recordingStartNode=#trimmed
-              state.resumeBoundaryBias=(projectedL+projectedR)*0.5
+              local resumeIndex=#trimmed
+              state.resumeBoundaryBias=(safeNumber(state.boundsL[resumeIndex],-3.5)+safeNumber(state.boundsR[resumeIndex],3.5))*0.5
               state.loaded=false
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}

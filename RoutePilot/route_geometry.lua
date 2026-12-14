@@ -274,9 +274,9 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
 end
 
 
-local function sampleOffsets(sample,leftBounds,rightBounds,nodeCount)
-  local seg=clamp(math.floor(sample.seg or 1),1,math.max(1,nodeCount-1))
-  local nextIndex=math.min(nodeCount,seg+1)
+local function sampleOffsets(sample,leftBounds,rightBounds,nodeCount,loopRoute)
+  local seg=clamp(math.floor(sample.seg or 1),1,loopRoute and nodeCount or math.max(1,nodeCount-1))
+  local nextIndex=loopRoute and (seg%nodeCount)+1 or math.min(nodeCount,seg+1)
   local t=clamp(sample.t or 0,0,1)
   local l0=tonumber(leftBounds[seg]) or -3.5
   local l1=tonumber(leftBounds[nextIndex]) or -3.5
@@ -310,7 +310,7 @@ local function validateResumeCandidate(nodes,leftBounds,rightBounds,bridgeIndex)
   local previousWidth,previousCenter,previousS=nil,nil,nil
   for i=firstBridge,#samples do
     local sample=samples[i]
-    local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes)
+    local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes,false)
     local width=right-left
     local center=(left+right)*0.5
     if width<=0.5 then return false,"WIDTH_INVERTED" end
@@ -383,13 +383,13 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
   for i=targetIndex,2,-1 do
     local current=samples[i]
     local previous=samples[i-1]
-    local left,right=sampleOffsets(current,leftBounds,rightBounds,#nodes)
+    local left,right=sampleOffsets(current,leftBounds,rightBounds,#nodes,sourceRoute.loop)
     local halfWidth=math.max(math.abs(left),math.abs(right))
     local ds=math.max(1e-5,current.s-previous.s)
     local turn=math.abs(angle(previous.tx,previous.tz,current.tx,current.tz))
     accumulatedTurn=accumulatedTurn+turn
     local width0=right-left
-    local prevLeft,prevRight=sampleOffsets(previous,leftBounds,rightBounds,#nodes)
+    local prevLeft,prevRight=sampleOffsets(previous,leftBounds,rightBounds,#nodes,sourceRoute.loop)
     local width1=prevRight-prevLeft
     local widthSlope=math.abs(width0-width1)/ds
     local curvature=math.abs(current.k or 0)
@@ -418,17 +418,17 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
 
   local hx,hz=normalize(tonumber(heading and heading.x) or target.tx,
     tonumber(heading and heading.z) or target.tz)
-  local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,#nodes)
+  local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,#nodes,sourceRoute.loop)
   local anchorS=initialAnchorS
   local lastReason="NO_VALID_REBUILD"
   for anchorAttempt=1,32 do
     local anchor=Geometry.sample(sourceRoute,anchorS)
     if not anchor then break end
-    local anchorSeg=clamp(math.floor(anchor.seg or 1),1,#nodes-1)
+    local anchorSeg=clamp(math.floor(anchor.seg or 1),1,sourceRoute.nodeCount or #nodes)
     local prefixCount=anchorSeg-1
     if (anchor.t or 0)>=0.999 then prefixCount=anchorSeg end
     prefixCount=clamp(prefixCount,0,#nodes-1)
-    local anchorLeft,anchorRight=sampleOffsets(anchor,leftBounds,rightBounds,#nodes)
+    local anchorLeft,anchorRight=sampleOffsets(anchor,leftBounds,rightBounds,#nodes,sourceRoute.loop)
     local dx,dz=target.x-anchor.x,target.z-anchor.z
     local chord=math.sqrt(dx*dx+dz*dz)
     if chord>0.25 then
@@ -477,7 +477,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
             candidateR[#candidateR+1]=r
           else
             candidate[#candidate]={x=x,y=y,z=z}
-            candidateL[#candidateL],candidateR[#candidateL]=l,r
+            candidateL[#candidateL],candidateR[#candidateR]=l,r
           end
         end
         if #candidate>=3 then
