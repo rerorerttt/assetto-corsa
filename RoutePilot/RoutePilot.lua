@@ -1575,10 +1575,13 @@ local function drawScannerBoundaryPass(camera,color)
     BoundaryScanner.previewEdges(boundaryScan) or {}
   local function drawPath(points,pathKey)
     if not points or #points<2 then return end
+    -- Scanner contours already contain measured world-space ground heights.
+    -- Do not snap obstacle outlines back onto the road collision surface:
+    -- that can move wall/pole outlines away from the geometry that was scanned.
     local projected={}
     for i=1,#points do
       local p=points[i]
-      projected[i]=trackSurfacePoint("scanner:"..pathKey,i,p.x,p.y,p.z)
+      projected[i]=vec3(p.x,p.y,p.z)
     end
     local closed=#projected>=4 and flatDist(projected[1],projected[#projected])<0.02
     local count=closed and (#projected-1) or #projected
@@ -1604,8 +1607,9 @@ local function drawScannerBoundaryPass(camera,color)
     for _,edge in pairs(preview) do
       edgeIndex=edgeIndex+1
       local a,b=edge.a,edge.b
-      local pa=trackSurfacePoint("scanner:live",edgeIndex*2,a.x,a.y,a.z)
-      local pb=trackSurfacePoint("scanner:live",edgeIndex*2+1,b.x,b.y,b.z)
+      -- Live edges use the scanner's sampled world-space height as well.
+      local pa=vec3(a.x,a.y,a.z)
+      local pb=vec3(b.x,b.y,b.z)
       drawThickBoundaryLine(pa,pb,color,0.36)
     end
   end
