@@ -321,14 +321,37 @@ local function segmentDistance(a,b,c,d)
   return best,bestY
 end
 
-local function firstPolylineOverlap(points,averageSpacing,closedRoute)
-  if #points<4 then return nil end
+local function routeSamplePoint(route,sample,leftBounds,rightBounds,side)
+  local left,right=sampleOffsets(sample,leftBounds,rightBounds,#leftBounds,route.loop)
+  local x,y,z=sample.x,sample.y,sample.z
+  if side~="center" then
+    local tx,tz=normalize(sample.tx or 0.0,sample.tz or 0.0)
+    local offset=side=="left" and left or right
+    x,z=x-tz*offset,z+tx*offset
+  end
+  return {x=x,y=y,z=z,s=sample.s,seg=sample.seg,width=math.max(0.5,right-left)}
+end
+
+local function routeSampleLimit(route,maxS)
+  local samples=route.samples
+  local lastIndex=1
+  for i=2,#samples do
+    if samples[i-1].s<=maxS+1e-5 then lastIndex=i else break end
+  end
+  return clamp(lastIndex,2,#samples)
+end
+
+local function firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,side)
+  local samples=route.samples
+  local lastIndex=routeSampleLimit(route,maxS)
+  if lastIndex<4 then return nil end
   local cellSize=math.max(0.5,(averageSpacing or 1.0)*8.0)
   local buckets,earliest={},nil
-  local totalS=points[#points].s or 0.0
+  local closedRoute=route.loop and maxS>=route.total-1e-4
   local function key(x,z) return tostring(x)..":"..tostring(z) end
-  for i=2,#points do
-    local a,b=points[i-1],points[i]
+  for i=2,lastIndex do
+    local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,side)
+    local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,side)
     local x0,x1=math.floor(math.min(a.x,b.x)/cellSize),math.floor(math.max(a.x,b.x)/cellSize)
     local z0,z1=math.floor(math.min(a.z,b.z)/cellSize),math.floor(math.max(a.z,b.z)/cellSize)
     local seen={}
@@ -337,11 +360,11 @@ local function firstPolylineOverlap(points,averageSpacing,closedRoute)
       if bucket then for _,j in ipairs(bucket) do
         if not seen[j] and i-j>2 then
           seen[j]=true
-          local c,d=points[j-1],points[j]
-          local arcA,arcB=(a.s+b.s)*0.5,(c.s+d.s)*0.5
-          local arcGap=math.abs(arcA-arcB)
-          if closedRoute and totalS>0 then arcGap=math.min(arcGap,math.max(0,totalS-arcGap)) end
-          local width=math.max(0.5,((a.width or 7)+(b.width or 7)+(c.width or 7)+(d.width or 7))*0.25)
+          local c=routeSamplePoint(route,samples[j-1],leftBounds,rightBounds,side)
+          local d=routeSamplePoint(route,samples[j],leftBounds,rightBounds,side)
+          local arcGap=math.abs((a.s+b.s-c.s-d.s)*0.5)
+          if closedRoute then arcGap=math.min(arcGap,math.max(0,route.total-arcGap)) end
+          local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
           if arcGap>(averageSpacing or 1.0)*3.0 then
             local distanceSq,height=segmentDistance(a,b,c,d)
             if distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
@@ -361,14 +384,18 @@ local function firstPolylineOverlap(points,averageSpacing,closedRoute)
   return earliest
 end
 
-local function firstPolylineCrossing(aPoints,bPoints,averageSpacing,closedRoute)
-  if #aPoints<2 or #bPoints<2 then return nil end
+local function firstPolylineCrossing(route,leftBounds,rightBounds,maxS,
+    averageSpacing,sideA,sideB)
+  local samples=route.samples
+  local lastIndex=routeSampleLimit(route,maxS)
+  if lastIndex<2 then return nil end
   local cellSize=math.max(0.5,(averageSpacing or 1.0)*8.0)
   local buckets,earliest={},nil
-  local totalS=math.max(aPoints[#aPoints].s or 0.0,bPoints[#bPoints].s or 0.0)
+  local closedRoute=route.loop and maxS>=route.total-1e-4
   local function key(x,z) return tostring(x)..":"..tostring(z) end
-  for i=2,#aPoints do
-    local a,b=aPoints[i-1],aPoints[i]
+  for i=2,lastIndex do
+    local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,sideA)
+    local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,sideA)
     local x0,x1=math.floor(math.min(a.x,b.x)/cellSize),math.floor(math.max(a.x,b.x)/cellSize)
     local z0,z1=math.floor(math.min(a.z,b.z)/cellSize),math.floor(math.max(a.z,b.z)/cellSize)
     for cx=x0,x1 do for cz=z0,z1 do
@@ -377,8 +404,9 @@ local function firstPolylineCrossing(aPoints,bPoints,averageSpacing,closedRoute)
       buckets[k][#buckets[k]+1]=i
     end end
   end
-  for i=2,#bPoints do
-    local a,b=bPoints[i-1],bPoints[i]
+  for i=2,lastIndex do
+    local a=routeSamplePoint(route,samples[i-1],leftBounds,rightBounds,sideB)
+    local b=routeSamplePoint(route,samples[i],leftBounds,rightBounds,sideB)
     local x0,x1=math.floor(math.min(a.x,b.x)/cellSize),math.floor(math.max(a.x,b.x)/cellSize)
     local z0,z1=math.floor(math.min(a.z,b.z)/cellSize),math.floor(math.max(a.z,b.z)/cellSize)
     local seen={}
@@ -387,14 +415,14 @@ local function firstPolylineCrossing(aPoints,bPoints,averageSpacing,closedRoute)
       if bucket then for _,j in ipairs(bucket) do
         if not seen[j] then
           seen[j]=true
-          local c,d=aPoints[j-1],aPoints[j]
-          local arcA,arcB=(a.s+b.s)*0.5,(c.s+d.s)*0.5
-          local arcGap=math.abs(arcA-arcB)
-          if closedRoute and totalS>0 then arcGap=math.min(arcGap,math.max(0,totalS-arcGap)) end
-          local width=math.max(0.5,((a.width or 7)+(b.width or 7)+(c.width or 7)+(d.width or 7))*0.25)
+          local c=routeSamplePoint(route,samples[j-1],leftBounds,rightBounds,sideA)
+          local d=routeSamplePoint(route,samples[j],leftBounds,rightBounds,sideA)
+          local arcGap=math.abs((a.s+b.s-c.s-d.s)*0.5)
+          if closedRoute then arcGap=math.min(arcGap,math.max(0,route.total-arcGap)) end
+          local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
           if arcGap>(averageSpacing or 1.0)*3.0 then
             local distanceSq,height=segmentDistance(a,b,c,d)
-            if distanceSq<=math.max(0.12,width*0.06)^2 and height<=math.max(1.5,width*0.20) then
+            if distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
               local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
               earliest=not earliest and segment or math.min(earliest,segment)
             end
@@ -411,23 +439,19 @@ local function smoothStep(t) return t*t*(3.0-2.0*t) end
 function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
   if not route or not route.samples or #route.samples<2 then return 1,"GEOMETRY_EMPTY" end
   local samples=route.samples
-  local lastIndex=1
-  for i=2,#samples do
-    if samples[i-1].s<=maxS+1e-5 then lastIndex=i else break end
-  end
-  lastIndex=clamp(lastIndex,2,#samples)
+  local lastIndex=routeSampleLimit(route,maxS)
   local earliest,reason=nil,nil
   local function mark(segment,why)
     segment=clamp(math.floor(segment or 1),1,math.max(1,#nodes-1))
     if not earliest or segment<earliest then earliest,reason=segment,why end
   end
-  local centerPoints,leftPoints,rightPoints={},{},{}
   local spacingTotal,spacingCount=0,0
   for i=2,lastIndex do
     local ds=samples[i].s-samples[i-1].s
     if ds>1e-5 then spacingTotal=spacingTotal+ds; spacingCount=spacingCount+1 end
   end
   local averageSpacing=spacingCount>0 and spacingTotal/spacingCount or 1.0
+
   for i=1,lastIndex do
     local sample=samples[i]
     local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes,route.loop)
@@ -443,21 +467,16 @@ function Geometry.findRouteDefect(nodes,leftBounds,rightBounds,route,maxS)
         mark(math.min(math.floor(previous.seg or segment),segment),"KINK")
       end
     end
-    local tx,tz=normalize(sample.tx or 0.0,sample.tz or 0.0)
-    local common={y=sample.y,s=sample.s,seg=sample.seg,width=math.max(0.5,width)}
-    centerPoints[i]={x=sample.x,y=sample.y,z=sample.z,s=sample.s,seg=sample.seg,width=common.width}
-    leftPoints[i]={x=sample.x-tz*left,y=sample.y,z=sample.z+tx*left,s=sample.s,seg=sample.seg,width=common.width}
-    rightPoints[i]={x=sample.x-tz*right,y=sample.y,z=sample.z+tx*right,s=sample.s,seg=sample.seg,width=common.width}
   end
-  local hit=firstPolylineOverlap(centerPoints,averageSpacing,route.loop and maxS>=route.total-1e-4); if hit then mark(hit,"CENTERLINE_LOOP") end
-  hit=firstPolylineOverlap(leftPoints,averageSpacing,route.loop and maxS>=route.total-1e-4); if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
-  hit=firstPolylineOverlap(rightPoints,averageSpacing,route.loop and maxS>=route.total-1e-4); if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
-  hit=firstPolylineCrossing(leftPoints,rightPoints,averageSpacing,route.loop and maxS>=route.total-1e-4)
+
+  local hit=firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,"center")
+  if hit then mark(hit,"CENTERLINE_LOOP") end
+  hit=firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,"left")
+  if hit then mark(hit,"LEFT_BOUNDARY_LOOP") end
+  hit=firstPolylineOverlap(route,leftBounds,rightBounds,maxS,averageSpacing,"right")
+  if hit then mark(hit,"RIGHT_BOUNDARY_LOOP") end
+  hit=firstPolylineCrossing(route,leftBounds,rightBounds,maxS,averageSpacing,"left","right")
   if hit then mark(hit,"BOUNDARY_CROSSING") end
-  hit=firstPolylineCrossing(centerPoints,leftPoints,averageSpacing,route.loop and maxS>=route.total-1e-4)
-  if hit then mark(hit,"CENTER_LEFT_CROSSING") end
-  hit=firstPolylineCrossing(centerPoints,rightPoints,averageSpacing,route.loop and maxS>=route.total-1e-4)
-  if hit then mark(hit,"CENTER_RIGHT_CROSSING") end
 
   local target=Geometry.sample(route,maxS)
   local nodeLimit=clamp(target and math.floor(target.seg or 1) or #nodes-1,1,#nodes-1)
