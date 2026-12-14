@@ -10,6 +10,8 @@ end
 local STEP = 1.5
 local TRACE_STEP = 0.55
 local MAX_SEED_HEIGHT = 5.2
+-- Two body-height bands catch low barriers and full-height wall faces.
+local HEIGHTS = {0.45, 1.35}
 local DIAG=0.7071067812
 local DIRECTIONS = {
   {x=1,z=0,dx=1,dz=0,index=1},
@@ -38,6 +40,43 @@ local function flatDistance(a,b)
   return math.sqrt(dx*dx+dz*dz)
 end
 
+-- Reuse the SceneReference raycast path from the earlier full-geometry
+-- scanner. It sees track meshes that are absent from physics.raycastTrack.
+local function sceneRaycast(s,origin,direction,length)
+  if not s.sceneMeshes or not s.hitMeshRef or not render or
+      type(render.createRay)~="function" then return nil end
+  local rayOK,ray=pcall(render.createRay,origin,direction,length)
+  if not rayOK or not ray then return nil end
+  local ok,distance=pcall(function()
+    return s.sceneMeshes:raycast(ray,s.hitMeshRef,nil,nil,nil,-1)
+  end)
+  if not ok or type(distance)~="number" or distance<0 or distance>length then
+    return nil
+  end
+  return {
+    x=origin.x+direction.x*distance,
+    y=origin.y+direction.y*distance,
+    z=origin.z+direction.z*distance,
+    nx=0,ny=0,nz=0,distance=distance,source="scene"
+  }
+end
+
+local function obstacleRaycast(s,origin,direction,length)
+  local sceneHit=sceneRaycast(s,origin,direction,length)
+  if sceneHit then
+    s.sceneRayHits=s.sceneRayHits+1
+    return sceneHit
+  end
+  local hit=raycast(origin,direction,length)
+  if hit then
+    s.physicsRayHits=s.physicsRayHits+1
+    hit.distance=flatDistance(origin,hit)
+    hit.source="physics"
+    return hit
+  end
+  return nil
+end
+
 function Scanner.new()
   return {
     phase="idle",progress=0,reason=nil,bounds=nil,
@@ -46,7 +85,8 @@ function Scanner.new()
     ground={},cells={},blocked={},reachable={},walls={},poles={},previewEdges={},
     traceObjects={},traceObjectIndex=1,traceState=nil,
     groundSamples=0,groundHits=0,sweptCells=0,physicsRayHits=0,
-    rayCount=0,rejectedHeight=0,sceneMeshCount=0,sceneRayHits=0
+    rayCount=0,rejectedHeight=0,sceneMeshCount=0,sceneRayHits=0,
+    sceneMeshes=nil,hitMeshRef=nil
   }
 end
 
@@ -94,6 +134,27 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   if seedPosition and tonumber(seedPosition.y) then reference=seedPosition.y end
   s.seedY=reference
 
+  -- Scene mesh lookup is optional; the physical raycast remains the fallback.
+  s.sceneMeshes=nil
+  s.hitMeshRef=nil
+  s.sceneMeshCount=0
+  if ac and type(ac.findNodes)=="function" and
+      type(ac.emptySceneReference)=="function" and render and
+      type(render.createRay)=="function" then
+    local rootOK,trackRoot=pcall(ac.findNodes,"trackRoot:yes")
+    if rootOK and trackRoot then
+      local countOK,count=pcall(function() return trackRoot:size() end)
+      if countOK and tonumber(count) and count>0 then
+        local refOK,hitRef=pcall(ac.emptySceneReference)
+        if refOK and hitRef then
+          s.sceneMeshes=trackRoot
+          s.hitMeshRef=hitRef
+          s.sceneMeshCount=tonumber(count) or 0
+        end
+      end
+    end
+  end
+
   s.ground={}; s.cells={}; s.blocked={}; s.reachable={}; s.walls={}; s.poles={}; s.previewEdges={}
   s.startPosition=seedPosition
   s.traceObjects={}; s.traceObjectIndex=1; s.traceState=nil
@@ -102,7 +163,7 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   s.scanAnimTime=0
   s.groundSamples=0; s.groundHits=0; s.sweptCells=0
   s.physicsRayHits=0; s.rayCount=0; s.rejectedHeight=0
-  s.sceneMeshCount=0; s.sceneRayHits=0
+  s.sceneRayHits=0
   s.phase="sweeping"; s.reason=nil
   return true
 end
@@ -125,20 +186,23 @@ local function sampleObstacleCell(s,ix,iz)
   s.groundHits=s.groundHits+1
   s.ground[iz][ix]=groundY
 
-  -- A cell is obstacle space only when a horizontal physical ray hits a
-  -- collider above the local ground plane. No object grouping or radial trace.
+  -- Test the same world cell at two independent heights and in all eight
+  -- directions. Prefer actual track-mesh hits; fall back to physics colliders.
+  -- This avoids depending on a single 0.85 m ray passing through a wall face.
   local occupied=false
-  for _,d in ipairs(DIRECTIONS) do
-    local origin=vec3(x-d.x*1.2,groundY+0.85,z-d.z*1.2)
-    local h=raycast(origin,vec3(d.x,0,d.z),2.4)
-    s.rayCount=s.rayCount+1
-    if h then
-      s.physicsRayHits=s.physicsRayHits+1
-      if h.y>=groundY+0.10 and h.y<=groundY+MAX_SEED_HEIGHT
-          and math.abs(h.ny or 0)<=0.45 then
-        occupied=true
-      else
-        s.rejectedHeight=s.rejectedHeight+1
+  for _,height in ipairs(HEIGHTS) do
+    for _,d in ipairs(DIRECTIONS) do
+      local origin=vec3(x-d.x*1.25,groundY+height,z-d.z*1.25)
+      local h=obstacleRaycast(s,origin,vec3(d.x,0,d.z),2.5)
+      s.rayCount=s.rayCount+1
+      if h then
+        local verticalFace=h.source=="scene" or math.abs(h.ny or 0)<=0.45
+        if verticalFace and h.y>=groundY+0.10 and
+            h.y<=groundY+MAX_SEED_HEIGHT then
+          occupied=true
+        else
+          s.rejectedHeight=s.rejectedHeight+1
+        end
       end
     end
   end
