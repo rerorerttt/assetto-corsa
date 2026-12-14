@@ -1540,15 +1540,11 @@ local function boundaryTurnAngle(a,b,c)
   return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
 end
 
-local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
-  local p0=getBoundaryPoint(index-1,side)
-  local p1=getBoundaryPoint(index,side)
-  local p2=getBoundaryPoint(nextIndex,side)
-  local p3=getBoundaryPoint(nextIndex+1,side)
+local function drawSmoothBoundaryPoints(p0,p1,p2,p3,color,width,cameraDistance)
   local angle=math.max(boundaryTurnAngle(p0,p1,p2),
     boundaryTurnAngle(p1,p2,p3))
-  -- A straight section needs only one quad; subdivisions increase only where
-  -- the local heading changes, keeping tight corners smoothly rounded.
+  -- This is the shared ordinary-boundary geometry path: same Catmull-Rom
+  -- subdivision, terrain-projected endpoints and thick quad renderer.
   local steps=1
   if cameraDistance<100.0 then
     steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
@@ -1557,12 +1553,61 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,camera
   for step=1,steps do
     local t=step/steps
     local point=catmullRomPoint(p0,p1,p2,p3,t)
-    -- Endpoint heights already come from the cached terrain projection.
-    -- Interpolate between them instead of raycasting every curve subdivision.
     point.y=lerp(p1.y,p2.y,t)
     if step==steps then point=p2 end
     drawThickBoundaryLine(previous,point,color,width)
     previous=point
+  end
+end
+
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
+  local p0=getBoundaryPoint(index-1,side)
+  local p1=getBoundaryPoint(index,side)
+  local p2=getBoundaryPoint(nextIndex,side)
+  local p3=getBoundaryPoint(nextIndex+1,side)
+  drawSmoothBoundaryPoints(p0,p1,p2,p3,color,width,cameraDistance)
+end
+
+local function drawScannerBoundaryPass(camera,color)
+  if not boundaryScan or not BoundaryScanner then return end
+  local walls,poles=BoundaryScanner.results(boundaryScan)
+  local preview=BoundaryScanner.previewEdges and
+    BoundaryScanner.previewEdges(boundaryScan) or {}
+  local function drawPath(points,pathKey)
+    if not points or #points<2 then return end
+    local projected={}
+    for i=1,#points do
+      local p=points[i]
+      projected[i]=trackSurfacePoint("scanner:"..pathKey,i,p.x,p.y,p.z)
+    end
+    local closed=#projected>=4 and flatDist(projected[1],projected[#projected])<0.02
+    local count=closed and (#projected-1) or #projected
+    local segments=closed and count or (count-1)
+    for i=1,segments do
+      local nextIndex=i<count and i+1 or (closed and 1 or nil)
+      if nextIndex then
+        local previousIndex=closed and (i>1 and i-1 or count) or math.max(1,i-1)
+        local afterIndex=closed and (nextIndex<count and nextIndex+1 or 1)
+          or math.min(count,nextIndex+1)
+        local p0,p1=projected[previousIndex],projected[i]
+        local p2,p3=projected[nextIndex],projected[afterIndex]
+        drawSmoothBoundaryPoints(p0,p1,p2,p3,color,0.36,flatDist(camera,p1))
+      end
+    end
+  end
+  local hasClassified=(walls and #walls>0) or (poles and #poles>0)
+  if boundaryScan.phase=="done" and hasClassified then
+    for i,path in ipairs(walls or {}) do drawPath(path,"wall:"..i) end
+    for i,path in ipairs(poles or {}) do drawPath(path,"pole:"..i) end
+  else
+    local edgeIndex=0
+    for _,edge in pairs(preview) do
+      edgeIndex=edgeIndex+1
+      local a,b=edge.a,edge.b
+      local pa=trackSurfacePoint("scanner:live",edgeIndex*2,a.x,a.y,a.z)
+      local pb=trackSurfacePoint("scanner:live",edgeIndex*2+1,b.x,b.y,b.z)
+      drawThickBoundaryLine(pa,pb,color,0.36)
+    end
   end
 end
 
@@ -1967,7 +2012,31 @@ end
 -- recording and finished states; camera-local culling applies only to
 -- expensive boundary geometry and arrow groups.
 render.on('main.track.transparent', function()
-  if state.scannerModeEnabled then return end
+  if state.scannerModeEnabled then
+    local ok,err=pcall(function()
+      -- Scanner contours enter the exact same world-render pass and state as
+      -- ordinary route boundaries; no second render callback or big-boundary
+      -- renderer is involved.
+      render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+      render.setBlendMode(render.BlendMode.BlendAdd)
+      local player=ac.getCar(0)
+      local camera=ac.getCameraPosition and ac.getCameraPosition() or
+        (player and player.position) or vec3()
+      local glow=clamp(state.boundsGlow,0.0,100.0)*0.01
+      local color=rgbm(state.boundsColor.r,state.boundsColor.g,
+        state.boundsColor.b,math.max(0.18,glow))
+      drawScannerBoundaryPass(camera,color)
+      render.setBlendMode(render.BlendMode.AlphaBlend)
+      render.setDepthMode(render.DepthMode.Normal)
+    end)
+    if not ok then
+      render.setBlendMode(render.BlendMode.AlphaBlend)
+      render.setDepthMode(render.DepthMode.Normal)
+      writeLog("SCANNER_DRAW_ERROR err=%s",tostring(err))
+      flushLog()
+    end
+    return
+  end
   local n=#state.nodes
   if n<2 then return end
   local isRec=state.recLine or state.recBounds
@@ -2118,92 +2187,6 @@ render.on('main.track.transparent', function()
     render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
     writeLog("DRAW3D_ERROR"); flushLog()
-  end
-end)
-
--- Scanner contours use the same thick world-space boundary quad and terrain
--- projection as the regular RoutePilot boundaries. The normal route renderer
--- is suppressed while this independent mode is active.
-render.on('main.track.transparent', function()
-  if not state.scannerModeEnabled or not boundaryScan or
-      (boundaryScan.phase~="ground" and boundaryScan.phase~="sweeping" and
-       boundaryScan.phase~="done") then return end
-  local walls,poles=BoundaryScanner.results(boundaryScan)
-  local preview=BoundaryScanner.previewEdges and
-    BoundaryScanner.previewEdges(boundaryScan) or {}
-  if (not walls or #walls==0) and (not poles or #poles==0) and
-      not next(preview) then return end
-  local ok=pcall(function()
-    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
-    local camera=ac.getCameraPosition and ac.getCameraPosition() or
-      (ac.getCar(0) and ac.getCar(0).position) or vec3()
-    local effectiveGlow=clamp(state.boundsGlow,0.0,100.0)*0.01
-    local color=rgbm(state.boundsColor.r,state.boundsColor.g,state.boundsColor.b,
-      math.max(0.18,effectiveGlow))
-    local function drawScannerPath(points,pathKey)
-      if not points or #points<2 then return end
-      local projected={}
-      for i=1,#points do
-        local p=points[i]
-        projected[i]=trackSurfacePoint("scanner:"..pathKey,i,p.x,p.y,p.z)
-      end
-      local closed=#projected>=4 and
-        flatDist(projected[1],projected[#projected])<0.02
-      local uniqueCount=closed and (#projected-1) or #projected
-      local segmentCount=closed and uniqueCount or (uniqueCount-1)
-      for i=1,segmentCount do
-        local nextIndex=i<uniqueCount and i+1 or (closed and 1 or nil)
-        if nextIndex then
-          local previousIndex=closed and (i>1 and i-1 or uniqueCount) or math.max(1,i-1)
-          local afterIndex=closed and (nextIndex<uniqueCount and nextIndex+1 or 1)
-            or math.min(uniqueCount,nextIndex+1)
-          local p0=projected[previousIndex]
-          local p1=projected[i]
-          local p2=projected[nextIndex]
-          local p3=projected[afterIndex]
-          local angle=math.max(boundaryTurnAngle(p0,p1,p2),
-            boundaryTurnAngle(p1,p2,p3))
-          local distance=flatDist(camera,p1)
-          local steps=1
-          if distance<100 then
-            steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
-          end
-          local previous=p1
-          for step=1,steps do
-            local t=step/steps
-            local point=catmullRomPoint(p0,p1,p2,p3,t)
-            point.y=lerp(p1.y,p2.y,t)
-            if step==steps then point=p2 end
-            drawThickBoundaryLine(previous,point,color,0.36)
-            previous=point
-          end
-        end
-      end
-    end
-    render.setBlendMode(render.BlendMode.BlendAdd)
-    local hasClassified=(walls and #walls>0) or (poles and #poles>0)
-    if boundaryScan.phase=="done" and hasClassified then
-      for i,path in ipairs(walls or {}) do drawScannerPath(path,"wall:"..i) end
-      for i,path in ipairs(poles or {}) do drawScannerPath(path,"pole:"..i) end
-    else
-      -- Draw the currently detected outer contours during the sweep; retain
-      -- the same outline if final classification has no accepted component.
-      local edgeIndex=0
-      for _,edge in pairs(preview) do
-        edgeIndex=edgeIndex+1
-        local a,b=edge.a,edge.b
-        local pa=trackSurfacePoint("scanner:live",edgeIndex*2,a.x,a.y,a.z)
-        local pb=trackSurfacePoint("scanner:live",edgeIndex*2+1,b.x,b.y,b.z)
-        drawThickBoundaryLine(pa,pb,color,0.36)
-      end
-    end
-    render.setBlendMode(render.BlendMode.AlphaBlend)
-    render.setDepthMode(render.DepthMode.Normal)
-  end)
-  if not ok then
-    render.setBlendMode(render.BlendMode.AlphaBlend)
-    render.setDepthMode(render.DepthMode.Normal)
-    writeLog("SCANNER_DRAW_ERROR"); flushLog()
   end
 end)
 
