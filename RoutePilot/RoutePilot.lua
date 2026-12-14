@@ -2357,37 +2357,23 @@ local function drawScannerMap(q0,q1)
     end
   end
   if phase=="ground" or phase=="sweeping" or phase=="tracing" then
-    -- Restore the real scan-progress row and moving sample point from
-    -- Race_0.10-Scanner-Startup-Progress. Keep it separate from the
-    -- independent decorative sweep and its left-to-right light beam.
-    local scanZ=boundaryScan.scanZ or b.minZ
-    ui.drawLine(point(b.minX,scanZ),point(b.maxX,scanZ),
-      rgbm(0.0,0.85,1.0,0.95),2)
-    if boundaryScan.scanX then
-      ui.drawCircleFilled(point(boundaryScan.scanX,scanZ),4,
-        rgbm(0.0,0.95,1.0,1),12)
-    end
-
-    -- Scan row moves visually from screen top to screen bottom.
-    -- Map screen Y grows with world Z, therefore world Z must increase.
-    -- Keep this animation clock independent from physical scan progress.
+    -- One thin scan line and one soft left-to-right light beam.
     local animTime=tonumber(boundaryScan.scanAnimTime) or 0
     local visualPhase=(animTime*0.10)%1
     local visualZ=b.minZ+(b.maxZ-b.minZ)*visualPhase
     local lineStart=point(b.minX,visualZ)
     local lineEnd=point(b.maxX,visualZ)
-    ui.drawLine(lineStart,lineEnd,rgbm(0.0,0.62,0.78,0.72),2.0)
-    -- Wide luminous beam travels independently from left to right.
+    ui.drawLine(lineStart,lineEnd,rgbm(0.0,0.62,0.78,0.72),1.0)
     local sliderPhase=(animTime*0.22)%1
     local sliderX=b.minX+(b.maxX-b.minX)*sliderPhase
     local sliderCenter=point(sliderX,visualZ)
-    local sliderHalfWidth=math.max(18.0,(lineEnd.x-lineStart.x)*0.035)
-    ui.drawLine(vec2(sliderCenter.x-sliderHalfWidth,sliderCenter.y),
-      vec2(sliderCenter.x+sliderHalfWidth,sliderCenter.y),
-      rgbm(0.08,0.88,1.0,1.0),7.0)
-    ui.drawLine(vec2(sliderCenter.x-sliderHalfWidth*0.72,sliderCenter.y),
-      vec2(sliderCenter.x+sliderHalfWidth*0.72,sliderCenter.y),
-      rgbm(0.72,1.0,1.0,1.0),3.0)
+    local beamLength=math.max(22.0,(lineEnd.x-lineStart.x)*0.045)
+    local beamA=vec2(sliderCenter.x-beamLength,sliderCenter.y)
+    local beamB=vec2(sliderCenter.x+beamLength,sliderCenter.y)
+    -- Overlapping translucent strokes create a feathered glow, not a block.
+    ui.drawLine(beamA,beamB,rgbm(0.0,0.72,0.92,0.16),9.0)
+    ui.drawLine(beamA,beamB,rgbm(0.12,0.88,1.0,0.42),4.0)
+    ui.drawLine(beamA,beamB,rgbm(0.78,1.0,1.0,0.95),1.2)
     ui.text(string.format("%s: %.0f%%",phase=="tracing" and "Обход физических объектов" or (phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий"),progress*100))
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
