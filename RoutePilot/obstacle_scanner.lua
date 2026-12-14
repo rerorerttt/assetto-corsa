@@ -169,8 +169,11 @@ local function sampleObstacleCell(s,ix,iz)
     s.rayCount=(s.rayCount or 0)+1
     if h then
       s.physicsRayHits=s.physicsRayHits+1
-      if h.y>=gy+0.10 and h.y<=gy+5.2 then addObstacleSample(s,ix,iz,h,gy,d)
-      else s.rejectedHeight=(s.rejectedHeight or 0)+1 end
+      if h.y>=gy+0.10 and h.y<=gy+5.2 and math.abs(h.ny or 0)<=0.45 then
+        addObstacleSample(s,ix,iz,h,gy,d)
+      else
+        s.rejectedHeight=(s.rejectedHeight or 0)+1
+      end
     end
   end
 end
@@ -212,7 +215,9 @@ local function prepareTraceObjects(s)
   s.traceObjectIndex=1; s.traceState=nil; s.walls={}; s.poles={}
 end
 local function validTraceHit(h,gy,nx,nz)
-  return h and h.y>=gy+0.10 and h.y<=gy+5.2 and math.abs((h.nx or 0)*nx+(h.nz or 0)*nz)>=0.30
+  return h and h.y>=gy+0.10 and h.y<=gy+5.2
+    and math.abs(h.ny or 0)<=0.45
+    and math.abs((h.nx or 0)*nx+(h.nz or 0)*nz)>=0.30
 end
 local function beginTrace(o)
   local p=o.seed
@@ -245,7 +250,9 @@ local function poleStep(s,o,st)
   local r=math.max(1.0,math.min(2.0,o.extent+0.9))
   local h=obstacleRaycasts(vec3(st.cx+dx*r,st.scanY,st.cz+dz*r),vec3(-dx,0,-dz),r*2)
   s.rayCount=(s.rayCount or 0)+1
-  if validTraceHit(h,st.gy,dx,dz) then st.points[#st.points+1]={x=h.x,z=h.z,angle=st.angle} end
+  if validTraceHit(h,st.gy,dx,dz) then
+    st.points[#st.points+1]={x=h.x,y=h.y,z=h.z,angle=st.angle}
+  end
   st.angle=st.angle+10
   return false
 end
@@ -265,6 +272,14 @@ local function wallStep(s,o,st)
     -- are left empty rather than bridged by a line floating through space.
     if segmentLength>0.08 and segmentLength<=0.48 and faceDot>=0.65 then
       path[#path+1]={x=h.x,y=h.y,z=h.z}
+    else
+      -- A discontinuity or face switch is not bridged. End this direction
+      -- instead of repeatedly probing from the old point or drawing in air.
+      if st.side<0 then
+        st.side=1; st.miss=0; st.nx,st.nz=o.seed.nx,o.seed.nz
+      else
+        st.done=true
+      end
     end
     local nx,nz=h.nx or st.nx,h.nz or st.nz; local l=math.sqrt(nx*nx+nz*nz)
     if l>0.15 then nx,nz=nx/l,nz/l; if nx*st.nx+nz*st.nz<0 then nx,nz=-nx,-nz end; st.nx,st.nz=nx,nz end
