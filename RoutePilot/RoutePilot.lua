@@ -2846,6 +2846,9 @@ function windowMain(dt)
               state.resumeBoundaryBias=(safeNumber(state.boundsL[resumeIndex],-3.5)+
                 safeNumber(state.boundsR[resumeIndex],3.5))*0.5
               state.loaded=false
+              writeLog("RESUME_TURN_REBUILT reason=%s anchor_seg=%d removed_nodes=%d bridge_nodes=%d checks=%s",
+                tostring(rebuildInfo.reason),rebuildInfo.anchorSegment,rebuildInfo.removedNodes,
+                rebuildInfo.bridgeNodes,rebuildInfo.checks)
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
               state.loopClosureOriginalBounds=nil
