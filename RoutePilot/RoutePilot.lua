@@ -2698,24 +2698,11 @@ local function selectMode(modeID)
 end
 local modeBannerAssetCache={}
 local function ensureModuleBannerAssets()
-  local appRoot=""
-  if ac.getFolder and ac.FolderID then
-    if ac.FolderID.ScriptOrigin then
-      local ok,folder=pcall(ac.getFolder,ac.FolderID.ScriptOrigin)
-      if ok and type(folder)=="string" then appRoot=folder end
-    end
-    if appRoot=="" and ac.FolderID.ACApps then
-      local ok,folder=pcall(ac.getFolder,ac.FolderID.ACApps)
-      if ok and type(folder)=="string" then appRoot=folder.."/lua/RoutePilot" end
-    end
-  end
-
   -- Process each descriptor independently: newly discovered mode folders
   -- must not be blocked by a one-time global "all assets loaded" flag.
   for i=1,#MODE_BANNERS do
     local banner=MODE_BANNERS[i]
     if not banner.assetsLoaded then
-      local relativePath=banner.bannerPath
       -- Use the exact folder path discovered by ModeManager. Rebuilding it
       -- from the display/category name can break filesystem access for
       -- non-ASCII folder names on some Windows/CSP path configurations.
@@ -2738,7 +2725,7 @@ local function ensureModuleBannerAssets()
                 local decodedOK,decoded=pcall(ui.decodeImage,bytes)
                 if decodedOK and decoded then imageSource=decoded end
               end
-              local image=imageSource or bannerFilePath
+              local image=imageSource
               local size=vec2(0,0)
               if image and ui.imageSize then
                 local sizeOK,value=pcall(ui.imageSize,image)
@@ -2765,7 +2752,7 @@ local function ensureModuleBannerAssets()
       end
 
       if cacheEntry then
-        banner.image=cacheEntry.image
+        banner.image=cacheEntry.image or bannerFilePath
         banner.aspect=cacheEntry.aspect
         banner.decoded=cacheEntry.decoded
       else
