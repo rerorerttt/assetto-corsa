@@ -384,8 +384,11 @@ local function firstPolylineConflict(route,leftBounds,rightBounds,maxS,
   local function testPair(i,j,a,b,c,d,samePolyline)
     if samePolyline and i-j<=2 then return end
     local gap=arcSeparation(a,b,c,d)
-    if gap<=math.max(0.5,(averageSpacing or 1.0)*3.0) then return end
     local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
+    -- Nearby spline samples naturally approach one another on every bend.
+    -- Ignore only this local neighborhood; its size follows the actual road
+    -- width and sample spacing rather than a fixed trim distance.
+    if gap<=math.max((averageSpacing or 1.0)*4.0,width*0.5) then return end
     local tolerance=math.max(0.15,width*0.12)
     local distanceSq,height=segmentDistance(a,b,c,d)
     if distanceSq>tolerance*tolerance or height>math.max(1.5,width*0.20) then return end
