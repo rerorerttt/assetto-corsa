@@ -303,11 +303,22 @@ local function validateResumeCandidate(nodes,leftBounds,rightBounds,bridgeIndex)
   local samples=route.samples
   local firstBridge=nil
   for i=1,#samples do
-    if samples[i].seg>=bridgeIndex then firstBridge=i break end
+    if (samples[i].seg==bridgeIndex-1 and (samples[i].t or 0)>=0.999)
+        or samples[i].seg>=bridgeIndex then
+      firstBridge=i
+      break
+    end
   end
   if not firstBridge then return false,"BRIDGE_MISSING" end
 
   local previousWidth,previousCenter,previousS=nil,nil,nil
+  if firstBridge>1 then
+    local previous=samples[firstBridge-1]
+    local left,right=sampleOffsets(previous,leftBounds,rightBounds,#nodes,false)
+    previousWidth=right-left
+    previousCenter=(left+right)*0.5
+    previousS=previous.s
+  end
   for i=firstBridge,#samples do
     local sample=samples[i]
     local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes,false)
