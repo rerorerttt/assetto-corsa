@@ -273,4 +273,235 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
   return best
 end
 
+
+local function sampleOffsets(sample,leftBounds,rightBounds,nodeCount)
+  local seg=clamp(math.floor(sample.seg or 1),1,math.max(1,nodeCount-1))
+  local nextIndex=math.min(nodeCount,seg+1)
+  local t=clamp(sample.t or 0,0,1)
+  local l0=tonumber(leftBounds[seg]) or -3.5
+  local l1=tonumber(leftBounds[nextIndex]) or -3.5
+  local r0=tonumber(rightBounds[seg]) or 3.5
+  local r1=tonumber(rightBounds[nextIndex]) or 3.5
+  return l0+(l1-l0)*t,r0+(r1-r0)*t
+end
+
+local function segmentCrosses(a,b,c,d)
+  local function cross(ax,az,bx,bz) return ax*bz-az*bx end
+  local abx,abz=b.x-a.x,b.z-a.z
+  local cdx,cdz=d.x-c.x,d.z-c.z
+  local den=cross(abx,abz,cdx,cdz)
+  if math.abs(den)<1e-8 then return false end
+  local acx,acz=c.x-a.x,c.z-a.z
+  local t=cross(acx,acz,cdx,cdz)/den
+  local u=cross(acx,acz,abx,abz)/den
+  return t>0.015 and t<0.985 and u>0.015 and u<0.985
+end
+
+local function validateResumeCandidate(nodes,leftBounds,rightBounds,bridgeIndex)
+  local route=Geometry.build(nodes,false,8)
+  if not route or #route.samples<2 then return false,"GEOMETRY_EMPTY" end
+  local samples=route.samples
+  local firstBridge=nil
+  for i=1,#samples do
+    if samples[i].seg>=bridgeIndex then firstBridge=i break end
+  end
+  if not firstBridge then return false,"BRIDGE_MISSING" end
+
+  local previousWidth,previousCenter,previousS=nil,nil,nil
+  for i=firstBridge,#samples do
+    local sample=samples[i]
+    local left,right=sampleOffsets(sample,leftBounds,rightBounds,#nodes)
+    local width=right-left
+    local center=(left+right)*0.5
+    if width<=0.5 then return false,"WIDTH_INVERTED" end
+    local halfWidth=math.max(math.abs(left),math.abs(right))
+    if math.abs(sample.k or 0)*halfWidth>=0.88 then
+      return false,"BOUNDARY_CURVATURE"
+    end
+    if previousWidth~=nil then
+      local ds=math.max(1e-5,sample.s-previousS)
+      local widthSlope=math.abs(width-previousWidth)/ds
+      local centerSlope=math.abs(center-previousCenter)/ds
+      if widthSlope>0.75 or centerSlope>0.75 then
+        return false,"WIDTH_JUMP"
+      end
+      local before=samples[i-1]
+      local turn=math.abs(angle(before.tx,before.tz,sample.tx,sample.tz))
+      if turn>0.30 then return false,"KINK" end
+      if before.tx*sample.tx+before.tz*sample.tz<0.15 then
+        return false,"DIRECTION_REVERSAL"
+      end
+    end
+    previousWidth,previousCenter,previousS=width,center,sample.s
+  end
+
+  -- Check the rebuilt turn against itself and the immediately preceding route
+  -- section. Elevated track crossings are ignored when their vertical levels differ.
+  local prefixStart=firstBridge
+  while prefixStart>1 and samples[firstBridge].s-samples[prefixStart-1].s<35.0 do
+    prefixStart=prefixStart-1
+  end
+  for i=firstBridge+1,#samples do
+    local a,b=samples[i-1],samples[i]
+    local j=math.max(prefixStart,i-2)
+    while j>=prefixStart do
+      if i-j>1 then
+        local c,d=samples[j],samples[j+1]
+        local along=b.s-c.s
+        if along>35.0 then break end
+        local vertical=math.abs((a.y+b.y-c.y-d.y)*0.5)
+        if vertical<2.5 and segmentCrosses(a,b,c,d) then
+          return false,"SELF_INTERSECTION"
+        end
+      end
+      j=j-1
+    end
+  end
+  return true,"OK"
+end
+
+-- Rebuild the complete approach turn at the resume point. The cut starts at
+-- the first clean point before the current curved/defective section, not at a
+-- fixed distance from the car. A new Hermite-shaped route is sampled into
+-- ordinary route nodes, so AI, map and both boundaries consume one curve.
+function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
+    projectionS,heading,recordSpacing)
+  if not sourceRoute or #nodes<2 then return nil,nil,nil,"SOURCE_GEOMETRY_MISSING" end
+  local samples=sourceRoute.samples
+  local target=Geometry.sample(sourceRoute,projectionS)
+  if not target then return nil,nil,nil,"RESUME_PROJECTION_MISSING" end
+
+  local lo,hi=1,#samples
+  while lo<hi do
+    local mid=math.floor((lo+hi)*0.5)
+    if samples[mid].s<projectionS then lo=mid+1 else hi=mid end
+  end
+  local targetIndex=clamp(lo,2,#samples)
+  local foundTurn=false
+  local anchorSampleIndex=nil
+  local accumulatedTurn=0.0
+  for i=targetIndex,2,-1 do
+    local current=samples[i]
+    local previous=samples[i-1]
+    local left,right=sampleOffsets(current,leftBounds,rightBounds,#nodes)
+    local halfWidth=math.max(math.abs(left),math.abs(right))
+    local ds=math.max(1e-5,current.s-previous.s)
+    local turn=math.abs(angle(previous.tx,previous.tz,current.tx,current.tz))
+    accumulatedTurn=accumulatedTurn+turn
+    local width0=right-left
+    local prevLeft,prevRight=sampleOffsets(previous,leftBounds,rightBounds,#nodes)
+    local width1=prevRight-prevLeft
+    local widthSlope=math.abs(width0-width1)/ds
+    local curvature=math.abs(current.k or 0)
+    local edgeRisk=curvature*halfWidth
+    local curved=curvature>0.0025 or turn>0.025
+    local defective=edgeRisk>=0.88 or turn>0.30 or widthSlope>0.75
+      or previous.tx*current.tx+previous.tz*current.tz<0.15
+      or accumulatedTurn>math.pi*1.75
+    if curved or defective then
+      foundTurn=true
+      anchorSampleIndex=nil
+    elseif foundTurn then
+      anchorSampleIndex=i
+      break
+    end
+  end
+
+  local initialAnchorS
+  if anchorSampleIndex then
+    initialAnchorS=samples[anchorSampleIndex].s
+  elseif foundTurn then
+    initialAnchorS=0.0
+  else
+    initialAnchorS=Geometry.distanceAt(sourceRoute,target.seg,0.0) or 0.0
+  end
+
+  local hx,hz=normalize(tonumber(heading and heading.x) or target.tx,
+    tonumber(heading and heading.z) or target.tz)
+  local targetLeft,targetRight=sampleOffsets(target,leftBounds,rightBounds,#nodes)
+  local anchorS=initialAnchorS
+  local lastReason="NO_VALID_REBUILD"
+  for anchorAttempt=1,32 do
+    local anchor=Geometry.sample(sourceRoute,anchorS)
+    if not anchor then break end
+    local anchorSeg=clamp(math.floor(anchor.seg or 1),1,#nodes-1)
+    local prefixCount=anchorSeg-1
+    if (anchor.t or 0)>=0.999 then prefixCount=anchorSeg end
+    prefixCount=clamp(prefixCount,0,#nodes-1)
+    local anchorLeft,anchorRight=sampleOffsets(anchor,leftBounds,rightBounds,#nodes)
+    local dx,dz=target.x-anchor.x,target.z-anchor.z
+    local chord=math.sqrt(dx*dx+dz*dz)
+    if chord>0.25 then
+      local steps=math.max(2,math.ceil(chord/math.max(0.75,(recordSpacing or 3.0)*0.5)))
+      for _,handleScale in ipairs({0.45,0.32,0.22,0.14,0.08}) do
+        local handle=math.max(0.15,chord*handleScale)
+        local p0x,p0y,p0z=anchor.x,anchor.y,anchor.z
+        local p1x,p1y,p1z=p0x+anchor.tx*handle,p0y,p0z+anchor.tz*handle
+        local p2x,p2y,p2z=target.x-hx*handle,target.y,target.z-hz*handle
+        local p3x,p3y,p3z=target.x,target.y,target.z
+        local candidate,candidateL,candidateR={},{},{}
+        for i=1,prefixCount do
+          local p=nodes[i]
+          candidate[#candidate+1]={x=p.x,y=p.y,z=p.z}
+          candidateL[#candidateL+1]=tonumber(leftBounds[i]) or -3.5
+          candidateR[#candidateR+1]=tonumber(rightBounds[i]) or 3.5
+        end
+        if #candidate==0 or math.sqrt(
+            (candidate[#candidate].x-p0x)^2+
+            (candidate[#candidate].z-p0z)^2)>0.05 then
+          candidate[#candidate+1]={x=p0x,y=p0y,z=p0z}
+          candidateL[#candidateL+1]=anchorLeft
+          candidateR[#candidateR+1]=anchorRight
+        else
+          candidate[#candidate]={x=p0x,y=p0y,z=p0z}
+          candidateL[#candidateL],candidateR[#candidateL]=anchorLeft,anchorRight
+        end
+        local bridgeIndex=#candidate
+        for step=1,steps do
+          local t=step/steps
+          local u=1-t
+          local h00=u*u*u
+          local h10=3*u*u*t
+          local h11=3*u*t*t
+          local h01=t*t*t
+          local x=h00*p0x+h10*p1x+h11*p2x+h01*p3x
+          local y=p0y+(p3y-p0y)*(t*t*(3-2*t))
+          local z=h00*p0z+h10*p1z+h11*p2z+h01*p3z
+          local blend=t*t*(3-2*t)
+          local l=anchorLeft+(targetLeft-anchorLeft)*blend
+          local r=anchorRight+(targetRight-anchorRight)*blend
+          local last=candidate[#candidate]
+          if not last or math.sqrt((x-last.x)^2+(z-last.z)^2)>0.05 then
+            candidate[#candidate+1]={x=x,y=y,z=z}
+            candidateL[#candidateL+1]=l
+            candidateR[#candidateR+1]=r
+          else
+            candidate[#candidate]={x=x,y=y,z=z}
+            candidateL[#candidateL],candidateR[#candidateL]=l,r
+          end
+        end
+        if #candidate>=3 then
+          local valid,reason=validateResumeCandidate(candidate,candidateL,candidateR,bridgeIndex)
+          if valid then
+            return candidate,candidateL,candidateR,{
+              anchorS=anchorS,anchorSegment=anchorSeg,anchorIndex=bridgeIndex,
+              removedNodes=math.max(0,#nodes-prefixCount-1),
+              bridgeNodes=#candidate-bridgeIndex,checks="PASS"
+            }
+          end
+          lastReason=reason
+        end
+      end
+    else
+      lastReason="RESUME_SPAN_TOO_SHORT"
+    end
+
+    if anchorSeg<=1 then break end
+    local previousAnchorS=Geometry.distanceAt(sourceRoute,anchorSeg-1,0.0)
+    if not previousAnchorS or previousAnchorS>=anchorS-0.01 then break end
+    anchorS=previousAnchorS
+  end
+  return nil,nil,nil,"REBUILD_REJECTED_"..tostring(lastReason)
+end
+
 return Geometry
