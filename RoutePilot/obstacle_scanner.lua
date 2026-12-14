@@ -293,6 +293,7 @@ local function prepareTraceObjects(s)
   end
 
   -- One wall seed per roughly 1.5 m of detected physical boundary. Unlike
+  local wallSeeds={}
   -- connected-component classification, this cannot let one nearby post or
   -- junction consume an entire wall and leave its other stretches unvisited.
   local wallSeedBuckets={}
