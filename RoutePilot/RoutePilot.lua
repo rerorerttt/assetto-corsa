@@ -2826,6 +2826,7 @@ function windowMain(dt)
             if state.recBounds then finishBoundsRecording() end
             local recordingCar=ac.getCar(0)
             local oldCount=#state.nodes
+            state.resumeJoin=nil
             if oldCount>=2 and recordingCar then
               -- Resume from the nearest saved segment. Keep the route prefix up
               -- to the player and discard everything ahead of that point.
