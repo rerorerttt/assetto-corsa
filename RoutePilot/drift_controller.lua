@@ -952,7 +952,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- A new penalty immediately switches the AI into a safer recovery profile.
   local scoreState = scoreStates[index]
   if scoreState then
-    if p.scorePenaltyCount == nil then p.scorePenaltyCount = scoreState.penalties end
+    if p.scorePenaltyCount == nil then p.scorePenaltyCount = 0 end
     if scoreState.penalties > p.scorePenaltyCount then
       p.scorePenaltyCount = scoreState.penalties
       p.penaltyRecoveryTimer = 3.5
