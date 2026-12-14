@@ -1292,7 +1292,7 @@ function script.update(dt)
     local sim=ac.getSim()
     if not sim then return end
     local player=ac.getCar(0)
-    if boundaryScan and BoundaryScanner then BoundaryScanner.update(boundaryScan,60) end
+    if boundaryScan and BoundaryScanner then BoundaryScanner.update(boundaryScan,24) end
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
       if BoundaryScanner then boundaryScan=BoundaryScanner.new() end
