@@ -2898,7 +2898,7 @@ function windowMain(dt)
                 else
                   trimmed[#trimmed]=anchor
                   trimmedL[#trimmedL]=anchorL
-                  trimmedR[#trimmedL]=anchorR
+                  trimmedR[#trimmedR]=anchorR
                 end
                 local anchorIndex=#trimmed
                 trimmed[#trimmed+1]=projected
@@ -2923,7 +2923,7 @@ function windowMain(dt)
                 else
                   trimmed[#trimmed]=projected
                   trimmedL[#trimmedL]=projectedL
-                  trimmedR[#trimmedL]=projectedR
+                  trimmedR[#trimmedR]=projectedR
                 end
                 state.resumeJoin=nil
                 writeLog("RESUME_SPLINE_PROJECT_FALLBACK seg=%d t=%.5f distance=%.3f",
