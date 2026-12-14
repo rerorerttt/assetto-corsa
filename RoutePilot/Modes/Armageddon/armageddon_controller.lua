@@ -1201,7 +1201,7 @@ local function drawRoundResults(screen)
   local careerWidth = math.min(420 * scale * buttonScale, panelWidth - 64 * scale)
   local careerHeight = 62 * scale * buttonScale
   local careerX = panelX + (panelWidth - careerWidth) * 0.5
-  local careerY = panelY + panelHeight - 112 * scale
+  local careerY = panelY + panelHeight - 142 * scale
   local glow = (7 + pulse * 10) * scale
 
   ui.drawRectFilled(
@@ -1227,12 +1227,29 @@ local function drawRoundResults(screen)
     runtime.careerFocusRank = Career.getView().playerRank
   end
 
-  local continueWidth = math.min(220 * scale, panelWidth - 64 * scale)
-  ui.setCursor(vec2(panelX + (panelWidth - continueWidth) * 0.5,
-    panelY + panelHeight - 42 * scale))
-  if ui.button("ПРОДОЛЖИТЬ", vec2(continueWidth, 30 * scale)) and restartRound then
-    restartRound()
-  end
+  local continueWidth = math.min(250 * scale, panelWidth - 64 * scale)
+  local continueHeight = 38 * scale
+  local continueX = panelX + (panelWidth - continueWidth) * 0.5
+  local continueY = panelY + panelHeight - 48 * scale
+  ui.drawRectFilled(
+    vec2(continueX - 3 * scale, continueY + 2 * scale),
+    vec2(continueX + continueWidth + 3 * scale, continueY + continueHeight + 4 * scale),
+    rgbm(0, 0, 0, 0.72), 8 * scale)
+  ui.drawRectFilled(
+    vec2(continueX, continueY),
+    vec2(continueX + continueWidth, continueY + continueHeight),
+    rgbm(0.12, 0.18, 0.13, 0.98), 7 * scale)
+  ui.drawRect(
+    vec2(continueX, continueY),
+    vec2(continueX + continueWidth, continueY + continueHeight),
+    rgbm(0.72, 0.56, 0.27, 0.95), 7 * scale, nil, 1.5 * scale)
+  ui.setCursor(vec2(continueX, continueY))
+  ui.pushStyleColor(ui.StyleColor.Button, rgbm(0.12, 0.18, 0.13, 0.98))
+  ui.pushStyleColor(ui.StyleColor.ButtonHovered, rgbm(0.22, 0.32, 0.21, 1.0))
+  ui.pushStyleColor(ui.StyleColor.ButtonActive, rgbm(0.07, 0.12, 0.08, 1.0))
+  local continueClicked = ui.button("ПРОДОЛЖИТЬ", vec2(continueWidth, continueHeight))
+  ui.popStyleColor(3)
+  if continueClicked and restartRound then restartRound() end
 end
 
 local function drawCareerScreen(screen)
@@ -3512,12 +3529,13 @@ function Armageddon.start(sim, helpers)
     })
     if flameOK then runtime.fireEmitter = emitter end
 
-    -- Player fire is separate and substantially smaller; bot flames keep their original appearance.
+    -- Player fire stays compact enough not to cover the view, but is bright
+    -- and dense enough to remain visible from the chase camera.
     local playerFlameOK, playerEmitter = pcall(ac.Particles.Flame, {
-      color = rgbm(1.0, 0.42, 0.08, 0.68),
-      size = 0.62,
-      temperatureMultiplier = 0.82,
-      flameIntensity = 0.72
+      color = rgbm(1.0, 0.42, 0.08, 0.90),
+      size = 1.25,
+      temperatureMultiplier = 1.02,
+      flameIntensity = 1.28
     })
     if playerFlameOK then runtime.playerFireEmitter = playerEmitter end
 
@@ -3625,20 +3643,21 @@ local function emitFireForCar(carIndex, car, carState, dt)
   if not emitter or not carState or not carState.fireActive or
       not car or not car.isActive or not car.position then return end
   carState.fireAccum = safe(carState.fireAccum) + dt
-  local emissionInterval = carIndex == 0 and 0.24 or 0.085
+  local emissionInterval = carIndex == 0 and 0.12 or 0.085
   if carState.fireAccum < emissionInterval then return end
   carState.fireAccum = 0
 
   local fx, fz = normalize2(car.look and car.look.x or 0, car.look and car.look.z or 1)
+  local rearOffset = carIndex == 0 and 1.15 or 0.62
   local position = vec3(
-    car.position.x + fx * 0.62,
-    car.position.y + math.max(0.55, safe(car.aabbCenter and car.aabbCenter.y) + 0.25),
-    car.position.z + fz * 0.62)
+    car.position.x - fx * rearOffset,
+    car.position.y + math.max(0.55, safe(car.aabbCenter and car.aabbCenter.y) + 0.18),
+    car.position.z - fz * rearOffset)
   local velocity = car.velocity or vec3(0, 0, 0)
   -- Blow the flame backward relative to the car's actual movement.
   -- Keep the upward lift while reversing only the horizontal velocity.
   local flameVelocity = vec3(-safe(velocity.x), safe(velocity.y) + 1.25, -safe(velocity.z))
-  local particleCount = carIndex == 0 and 1 or 4
+  local particleCount = carIndex == 0 and 2 or 4
   pcall(emitter.emit, emitter, position, flameVelocity, particleCount)
 end
 
