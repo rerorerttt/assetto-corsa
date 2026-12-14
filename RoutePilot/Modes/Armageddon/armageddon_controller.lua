@@ -3533,11 +3533,16 @@ function Armageddon.start(sim, helpers)
     -- A broader particle with reduced intensity keeps it short and wide.
     local playerFlameOK, playerEmitter = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.42, 0.08, 0.90),
-      size = 2.25,
+      size = 3.8,
       temperatureMultiplier = 0.98,
-      flameIntensity = 0.90
+      flameIntensity = 0.72
     })
-    if playerFlameOK then runtime.playerFireEmitter = playerEmitter end
+    if playerFlameOK then
+      -- Detach the emitter from car-space orientation/velocity. Its position is
+      -- supplied in world coordinates below, so the plume must remain world-up.
+      playerEmitter.carIndex = -1
+      runtime.playerFireEmitter = playerEmitter
+    end
 
     local burstFlameOK, burstFlame = pcall(ac.Particles.Flame, {
       color = rgbm(1.0, 0.62, 0.16, 1.0),
@@ -3661,8 +3666,8 @@ local function emitFireForCar(carIndex, car, carState, dt)
       car.position.y + hoodHeight,
       car.position.z + fz * hoodForward)
     -- Emit in world-up direction: vehicle speed and direction do not tilt the flame.
-    flameVelocity = vec3(0, 0.62, 0)
-    particleCount = 6
+    flameVelocity = vec3(0, 0.85, 0)
+    particleCount = 11
   else
     local rearOffset = 0.62
     position = vec3(
