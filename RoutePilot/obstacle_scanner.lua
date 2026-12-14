@@ -1,16 +1,21 @@
 -- Independent swept-line obstacle scanner.
--- The scan advances one complete X row at a time across the full map width.
--- Vertical ground samples establish a local terrain reference; horizontal
--- multi-height rays detect vertical obstacle faces relative to that reference.
+-- Pass 1 samples the terrain. Pass 2 sweeps horizontal rays through the
+-- complete area at fixed heights above the local terrain and traces vertical
+-- surfaces. Detected cell edges are exposed immediately as a live preview.
 local Scanner = {}
-local STEP = 1.25
-local HEIGHTS = {0.35, 0.9, 1.8, 3.2}
+local STEP = 1.0
+local HEIGHTS = {0.25, 0.55, 0.95, 1.5, 2.2, 3.1, 4.2}
 local DIRECTIONS = {
   {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
 }
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function cellKey(ix,iz) return tostring(ix)..":"..tostring(iz) end
 local function vertexKey(x,z) return tostring(x)..":"..tostring(z) end
+local function edgeKey(ax,az,bx,bz)
+  local a,b=vertexKey(ax,az),vertexKey(bx,bz)
+  if a<b then return a.."|"..b end
+  return b.."|"..a
+end
 local function raycast(origin,direction,length)
   if not physics or not physics.raycastTrack then return nil end
   local point,normal=vec3(),vec3()
@@ -20,12 +25,14 @@ local function raycast(origin,direction,length)
 end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
-    bounds=nil,nx=0,nz=0,ix=1,iz=1,scanIndex=0,total=0,
-    scanX=0,scanZ=0,reason=nil}
+    previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
+    scanIndex=0,total=0,scanX=0,scanZ=0,reason=nil}
 end
 function Scanner.start(s,bounds,minY,maxY)
-  if not bounds or not bounds.minX or not bounds.minZ then
-    s.phase="error"; s.reason="Нет границ области для сканирования"; return false
+  if not bounds or type(bounds.minX)~="number" or type(bounds.maxX)~="number"
+      or type(bounds.minZ)~="number" or type(bounds.maxZ)~="number"
+      or bounds.maxX<=bounds.minX or bounds.maxZ<=bounds.minZ then
+    s.phase="error"; s.reason="Некорректные границы области сканирования"; return false
   end
   if not physics or not physics.raycastTrack then
     s.phase="error"; s.reason="physics.raycastTrack недоступен"; return false
@@ -38,13 +45,78 @@ function Scanner.start(s,bounds,minY,maxY)
   end
   s.scanTop=math.max(maxY or minY or 0,minY or 0)+200
   s.ground={}; s.cells={}; s.walls={}; s.poles={}
+  s.previewEdges={}; s.previewEdgeCount=0
   s.ix=1; s.iz=1; s.scanIndex=0; s.total=s.nx*s.nz
   s.scanX=s.bounds.minX; s.scanZ=s.bounds.minZ
-  s.phase="sweeping"; s.progress=0; s.reason=nil
+  s.phase="ground"; s.progress=0; s.reason=nil
   return true
 end
 local function worldAt(s,ix,iz)
   return s.bounds.minX+(ix-1)*STEP,s.bounds.minZ+(iz-1)*STEP
+end
+local function sampleGround(s,ix,iz)
+  local x,z=worldAt(s,ix,iz)
+  local hit=raycast(vec3(x,s.scanTop,z),vec3(0,-1,0),1000)
+  s.ground[iz]=s.ground[iz] or {}
+  s.ground[iz][ix]=hit and hit.y or nil
+end
+local function localGround(s,ix,iz)
+  -- A wall or pole can occlude the vertical ground ray directly beneath it.
+  -- Use the surrounding ring and its median instead of treating an obstacle
+  -- top as the terrain height for the horizontal scan.
+  local values={}
+  for radius=1,4 do
+    for dz=-radius,radius do
+      for dx=-radius,radius do
+        if math.max(math.abs(dx),math.abs(dz))==radius then
+          local row=s.ground[iz+dz]
+          local y=row and row[ix+dx]
+          if y then values[#values+1]=y end
+        end
+      end
+    end
+    if #values>=8 then break end
+  end
+  if #values==0 then
+    local row=s.ground[iz]
+    return row and row[ix] or nil
+  end
+  table.sort(values)
+  return values[math.floor((#values+1)*0.5)]
+end
+local function setPreviewEdge(s,ax,az,bx,bz,y,visible)
+  local key=edgeKey(ax,az,bx,bz)
+  if visible then
+    if not s.previewEdges[key] then
+      local half=STEP*0.5
+      s.previewEdges[key]={
+        a={x=s.bounds.minX+(ax-1)*half,y=y+0.12,z=s.bounds.minZ+(az-1)*half},
+        b={x=s.bounds.minX+(bx-1)*half,y=y+0.12,z=s.bounds.minZ+(bz-1)*half}}
+      s.previewEdgeCount=s.previewEdgeCount+1
+    end
+  elseif s.previewEdges[key] then
+    s.previewEdges[key]=nil
+    s.previewEdgeCount=math.max(0,s.previewEdgeCount-1)
+  end
+end
+local function updateCellPreview(s,c)
+  local ix,iz=c.ix,c.iz
+  local x0,z0=2*ix-2,2*iz-2
+  local x1,z1=x0+2,z0+2
+  local function neighbor(dx,dz) return s.cells[cellKey(ix+dx,iz+dz)] end
+  setPreviewEdge(s,x0,z0,x0,z1,c.groundY,not neighbor(-1,0))
+  setPreviewEdge(s,x1,z0,x1,z1,c.groundY,not neighbor(1,0))
+  setPreviewEdge(s,x0,z0,x1,z0,c.groundY,not neighbor(0,-1))
+  setPreviewEdge(s,x0,z1,x1,z1,c.groundY,not neighbor(0,1))
+  -- A newly found neighbour removes the previously exposed shared edge.
+  local left=neighbor(-1,0)
+  if left then setPreviewEdge(s,x0,z0,x0,z1,c.groundY,false) end
+  local right=neighbor(1,0)
+  if right then setPreviewEdge(s,x1,z0,x1,z1,c.groundY,false) end
+  local back=neighbor(0,-1)
+  if back then setPreviewEdge(s,x0,z0,x1,z0,c.groundY,false) end
+  local front=neighbor(0,1)
+  if front then setPreviewEdge(s,x0,z1,x1,z1,c.groundY,false) end
 end
 local function addObstacleSample(s,ix,iz,hit,level,groundY)
   local k=cellKey(ix,iz)
@@ -53,24 +125,28 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY)
     local x,z=worldAt(s,ix,iz)
     c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0}
     s.cells[k]=c
+    updateCellPreview(s,c)
+    -- If this cell closes an edge belonging to an already scanned neighbour,
+    -- update that neighbour's edge too.
+    for _,d in ipairs(DIRECTIONS) do
+      local n=s.cells[cellKey(ix+d.x,iz+d.z)]
+      if n then updateCellPreview(s,n) end
+    end
   end
   c.hits=c.hits+1
   c.levels[level]=true
   c.groundY=math.min(c.groundY or groundY,groundY)
 end
-local function sampleCell(s,ix,iz)
+local function sampleObstacleCell(s,ix,iz)
   local x,z=worldAt(s,ix,iz)
-  local groundHit=raycast(vec3(x,s.scanTop,z),vec3(0,-1,0),1000)
-  s.ground[iz]=s.ground[iz] or {}
-  s.ground[iz][ix]=groundHit and groundHit.y or nil
-  if not groundHit then return end
-  local baseY=groundHit.y
+  local baseY=localGround(s,ix,iz)
+  if not baseY then return end
   for level,height in ipairs(HEIGHTS) do
     for _,dir in ipairs(DIRECTIONS) do
-      local origin=vec3(x-dir.x*0.58,baseY+height,z-dir.z*0.58)
-      local hit=raycast(origin,vec3(dir.x,0,dir.z),1.16)
-      if hit and math.abs(hit.ny)<=0.34 and
-          hit.y>=baseY+0.12 and hit.y<=baseY+4.6 then
+      local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
+      local hit=raycast(origin,vec3(dir.x,0,dir.z),1.8)
+      if hit and math.abs(hit.ny)<=0.42 and
+          hit.y>=baseY+0.18 and hit.y<=baseY+5.2 then
         addObstacleSample(s,ix,iz,hit,level,baseY)
       end
     end
@@ -84,15 +160,15 @@ local function componentList(s)
       local component={}; local head=1
       while head<=#queue do
         local c=queue[head]; head=head+1; component[#component+1]=c
-        for dz=-1,1 do for dx=-1,1 do
-          if dx~=0 or dz~=0 then
-            local nk=cellKey(c.ix+dx,c.iz+dz)
-            local n=s.cells[nk]
-            if n and not visited[nk] then
-              visited[nk]=true; queue[#queue+1]=n
-            end
+        -- Four-connected components avoid diagonal-touching objects creating
+        -- ambiguous contour junctions and self-crossing outlines.
+        for _,d in ipairs(DIRECTIONS) do
+          local nk=cellKey(c.ix+d.x,c.iz+d.z)
+          local n=s.cells[nk]
+          if n and not visited[nk] then
+            visited[nk]=true; queue[#queue+1]=n
           end
-        end end
+        end
       end
       components[#components+1]=component
     end
@@ -105,26 +181,8 @@ local function levelsIn(component)
   local count=0; for _ in pairs(levels) do count=count+1 end
   return count
 end
-local function localTerrainRelief(s,c)
-  local minY,maxY=math.huge,-math.huge
-  local count=0
-  for dz=-2,2 do
-    local row=s.ground[c.iz+dz]
-    if row then
-      for dx=-2,2 do
-        local y=row[c.ix+dx]
-        if y then
-          minY=math.min(minY,y); maxY=math.max(maxY,y); count=count+1
-        end
-      end
-    end
-  end
-  if count<3 then return 0 end
-  return maxY-minY
-end
 local function componentBounds(component)
-  local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
-  local cx,cz,ground=0,0,0
+  local minX,maxX,minZ,maxZ,cx,cz,ground=math.huge,-math.huge,math.huge,-math.huge,0,0,0
   for _,c in ipairs(component) do
     minX=math.min(minX,c.ix); maxX=math.max(maxX,c.ix)
     minZ=math.min(minZ,c.iz); maxZ=math.max(maxZ,c.iz)
@@ -145,20 +203,20 @@ local function traceComponentContour(s,component,componentSet)
   end
   for _,c in ipairs(component) do
     local ix,iz=c.ix,c.iz
-    if not componentSet[cellKey(ix-1,iz)] then addEdge(2*ix-3,2*iz-3,2*ix-3,2*iz-1) end
-    if not componentSet[cellKey(ix+1,iz)] then addEdge(2*ix-1,2*iz-3,2*ix-1,2*iz-1) end
-    if not componentSet[cellKey(ix,iz-1)] then addEdge(2*ix-3,2*iz-3,2*ix-1,2*iz-3) end
-    if not componentSet[cellKey(ix,iz+1)] then addEdge(2*ix-3,2*iz-1,2*ix-1,2*iz-1) end
+    if not componentSet[cellKey(ix-1,iz)] then addEdge(2*ix-2,2*iz-2,2*ix-2,2*iz) end
+    if not componentSet[cellKey(ix+1,iz)] then addEdge(2*ix,2*iz-2,2*ix,2*iz) end
+    if not componentSet[cellKey(ix,iz-1)] then addEdge(2*ix-2,2*iz-2,2*ix,2*iz-2) end
+    if not componentSet[cellKey(ix,iz+1)] then addEdge(2*ix-2,2*iz,2*ix,2*iz) end
   end
   local paths={}
   local function worldPoint(gx,gz)
-    local x=s.bounds.minX+(gx-1)*STEP*0.5
-    local z=s.bounds.minZ+(gz-1)*STEP*0.5
+    local half=STEP*0.5
+    local x=s.bounds.minX+(gx-1)*half
+    local z=s.bounds.minZ+(gz-1)*half
     local ix=clamp(math.floor((x-s.bounds.minX)/STEP+1.5),1,s.nx)
     local iz=clamp(math.floor((z-s.bounds.minZ)/STEP+1.5),1,s.nz)
     local row=s.ground[iz]
-    local y=row and row[ix] or nil
-    if not y then y=component[1].groundY end
+    local y=row and row[ix] or component[1].groundY
     return {x=x,y=(y or 0)+0.15,z=z}
   end
   for _,first in ipairs(edges) do
@@ -184,55 +242,48 @@ local function traceComponentContour(s,component,componentSet)
         edge=nextEdge
         if current.x==start.x and current.z==start.z then break end
       end
-      if #path>=3 then paths[#paths+1]=path end
+      if #path>=4 and path[#path].x==path[1].x and path[#path].z==path[1].z then
+        paths[#paths+1]=path
+      end
     end
   end
   return paths
 end
 local function classify(s)
-  local components=componentList(s)
-  for _,component in ipairs(components) do
-    -- Reject hits embedded in a sharply changing local ground profile: these
-    -- are commonly steep terrain faces, not freestanding wall geometry.
-    local clean={}
-    for _,c in ipairs(component) do
-      if localTerrainRelief(s,c)<=1.8 then clean[#clean+1]=c end
-    end
-    if #clean>0 then
-      local minX,maxX,minZ,maxZ,cx,cz,ground=componentBounds(clean)
-      local width=(maxX-minX+1)*STEP
-      local depth=(maxZ-minZ+1)*STEP
-      local maxExtent=math.max(width,depth)
-      local levelCount=levelsIn(clean)
-      if levelCount>=2 then
-        if maxExtent<=2.5 then
-          local side=math.max(0.9,maxExtent)
-          local half=side*0.5
-          s.poles[#s.poles+1]={
-            {x=cx-half,y=ground+0.15,z=cz-half},
-            {x=cx+half,y=ground+0.15,z=cz-half},
-            {x=cx+half,y=ground+0.15,z=cz+half},
-            {x=cx-half,y=ground+0.15,z=cz+half},
-            {x=cx-half,y=ground+0.15,z=cz-half}
-          }
-        elseif maxExtent>2.5 then
-          local set={}
-          for _,c in ipairs(clean) do set[cellKey(c.ix,c.iz)]=true end
-          local contours=traceComponentContour(s,clean,set)
-          for _,path in ipairs(contours) do
-            if #path>=3 then s.walls[#s.walls+1]=path end
-          end
+  s.walls={}; s.poles={}
+  for _,component in ipairs(componentList(s)) do
+    local minX,maxX,minZ,maxZ,cx,cz,ground=componentBounds(component)
+    local width=(maxX-minX+1)*STEP
+    local depth=(maxZ-minZ+1)*STEP
+    local maxExtent=math.max(width,depth)
+    local levelCount=levelsIn(component)
+    if levelCount>=2 then
+      if maxExtent<=2.5 then
+        local side=math.max(0.9,maxExtent)
+        local half=side*0.5
+        s.poles[#s.poles+1]={
+          {x=cx-half,y=ground+0.15,z=cz-half},
+          {x=cx+half,y=ground+0.15,z=cz-half},
+          {x=cx+half,y=ground+0.15,z=cz+half},
+          {x=cx-half,y=ground+0.15,z=cz+half},
+          {x=cx-half,y=ground+0.15,z=cz-half}}
+      else
+        local set={}
+        for _,c in ipairs(component) do set[cellKey(c.ix,c.iz)]=true end
+        for _,path in ipairs(traceComponentContour(s,component,set)) do
+          s.walls[#s.walls+1]=path
         end
       end
     end
   end
 end
 function Scanner.update(s,budget)
-  if s.phase~="sweeping" then return end
+  if s.phase~="ground" and s.phase~="sweeping" then return end
   budget=math.max(1,math.floor(budget or 60))
   local done=0
   while done<budget and s.iz<=s.nz do
-    sampleCell(s,s.ix,s.iz)
+    if s.phase=="ground" then sampleGround(s,s.ix,s.iz)
+    else sampleObstacleCell(s,s.ix,s.iz) end
     s.scanIndex=s.scanIndex+1
     s.ix=s.ix+1
     if s.ix>s.nx then s.ix=1; s.iz=s.iz+1 end
@@ -242,13 +293,22 @@ function Scanner.update(s,budget)
     end
     done=done+1
   end
-  s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
+  local passTotal=s.total
+  s.progress=math.min(1,s.scanIndex/math.max(1,passTotal))
   if s.iz>s.nz then
-    classify(s)
-    s.phase="done"; s.progress=1
+    if s.phase=="ground" then
+      s.phase="sweeping"; s.ix=1; s.iz=1; s.scanIndex=0; s.progress=0
+      s.scanX=s.bounds.minX; s.scanZ=s.bounds.minZ
+    else
+      classify(s)
+      s.phase="done"; s.progress=1
+    end
   end
 end
 function Scanner.results(s)
   return s.walls,s.poles,s.phase,s.progress,s.reason
+end
+function Scanner.previewEdges(s)
+  return s.previewEdges
 end
 return Scanner
