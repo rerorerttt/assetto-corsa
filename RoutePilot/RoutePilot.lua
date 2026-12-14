@@ -1298,7 +1298,7 @@ function script.update(dt)
     if not sim then return end
     local player=ac.getCar(0)
     if boundaryScan and BoundaryScanner then
-      local scanOK,scanError=pcall(BoundaryScanner.update,boundaryScan,24)
+      local scanOK,scanError=pcall(BoundaryScanner.update,boundaryScan,48)
       if not scanOK then
         boundaryScan.phase="error"
         boundaryScan.reason="Ошибка обновления сканера: "..tostring(scanError)
