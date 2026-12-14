@@ -247,7 +247,7 @@ local function prepareTraceObjects(s)
   end)
 
   local poleCandidates={}
-  local seenPole={}
+  local poleBuckets={}
   for _,cell in ipairs(cells) do
     local samples={}
     local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
@@ -279,11 +279,25 @@ local function prepareTraceObjects(s)
     if n>=5 and width>=0.18 and height>=0.18
         and math.max(width,height)<=1.45 and binCount>=2 then
       local cx,cz=sx/n,sz/n
-      local key=cellKey(math.floor(cx/1.0),math.floor(cz/1.0))
-      if not seenPole[key] then
-        seenPole[key]=true
+      local bx,bz=math.floor(cx/0.5),math.floor(cz/0.5)
+      local duplicate=false
+      for dz=-1,1 do for dx=-1,1 do
+        local bucket=poleBuckets[cellKey(bx+dx,bz+dz)]
+        if bucket then
+          for _,prior in ipairs(bucket) do
+            local ddx,ddz=cx-prior.cx,cz-prior.cz
+            if ddx*ddx+ddz*ddz<0.35*0.35 then duplicate=true; break end
+          end
+        end
+        if duplicate then break end
+      end if duplicate then break end end
+      if not duplicate then
         local half=math.max(width,height)*0.5
-        poleCandidates[#poleCandidates+1]={cx=cx,cz=cz,half=half,gy=cell.groundY or s.seedY}
+        local pole={cx=cx,cz=cz,half=half,gy=cell.groundY or s.seedY}
+        poleCandidates[#poleCandidates+1]=pole
+        local key=cellKey(bx,bz)
+        poleBuckets[key]=poleBuckets[key] or {}
+        poleBuckets[key][#poleBuckets[key]+1]=pole
       end
     end
   end
