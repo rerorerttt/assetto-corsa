@@ -374,7 +374,18 @@ local function traceWallContours(component)
     table.sort(points,function(a,b) if a.t==b.t then return a.n<b.n end return a.t<b.t end)
     local chain,previous={},nil
     local function flush()
-      if #chain>=2 then
+      if #chain==1 then
+        -- Preserve an isolated confirmed wall contact as a short tangent
+        -- segment instead of silently dropping that wall fragment.
+        local p=chain[1]
+        local x=p.x-(p.dirX or 0)*0.20
+        local z=p.z-(p.dirZ or 0)*0.20
+        if math.abs(p.dirX or 0)>0.5 then
+          paths[#paths+1]={{x=x,y=ground+0.08,z=z-0.25},{x=x,y=ground+0.08,z=z+0.25}}
+        else
+          paths[#paths+1]={{x=x-0.25,y=ground+0.08,z=z},{x=x+0.25,y=ground+0.08,z=z}}
+        end
+      elseif #chain>=2 then
         local path={}
         for _,p in ipairs(chain) do
           path[#path+1]={x=p.x-(p.dirX or 0)*0.20,y=ground+0.08,z=p.z-(p.dirZ or 0)*0.20}
@@ -409,23 +420,24 @@ local function classify(s)
   for _,component in ipairs(componentList(s)) do
     local hitMinX,hitMaxX,hitMinZ,hitMaxZ=math.huge,-math.huge,math.huge,-math.huge
     local totalHits=0
-    local levels={}
+    local levels,directions={},{}
     for _,cell in ipairs(component) do
       totalHits=totalHits+(cell.hits or 0)
       for level in pairs(cell.levels or {}) do levels[level]=true end
       for _,p in ipairs(cell.samples or {}) do
         hitMinX=math.min(hitMinX,p.x); hitMaxX=math.max(hitMaxX,p.x)
         hitMinZ=math.min(hitMinZ,p.z); hitMaxZ=math.max(hitMaxZ,p.z)
+        directions[tostring(p.dirX or 0)..":"..tostring(p.dirZ or 0)]=true
       end
     end
     local hitExtent=math.max(hitMaxX-hitMinX,hitMaxZ-hitMinZ)
-    local levelCount=0
+    local levelCount,directionCount=0,0
     for _ in pairs(levels) do levelCount=levelCount+1 end
-    -- Every accepted sample is already a physical collider hit with a
-    -- near-vertical normal. Keep even isolated wall contacts: requiring
-    -- multiple hits was the reason visible wall runs disappeared.
+    for _ in pairs(directions) do directionCount=directionCount+1 end
+    -- A compact component is a pole only when hits approach it from at
+    -- least three cardinal directions. Short wall fragments remain walls.
     if totalHits>=1 then
-      if hitExtent<=0.65 then
+      if hitExtent<=1.0 and directionCount>=3 then
         local contours=tracePoleContour(component)
         for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
       else
