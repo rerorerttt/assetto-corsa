@@ -199,7 +199,10 @@ local function prepareTraceObjects(s)
     for _,c in ipairs(comp) do for _,p in ipairs(c.samples or {}) do
       minX=math.min(minX,p.x); maxX=math.max(maxX,p.x); minZ=math.min(minZ,p.z); maxZ=math.max(maxZ,p.z)
       sx=sx+p.x; sz=sz+p.z; sy=sy+(p.groundY or c.groundY or 0); nx=nx+p.nx; nz=nz+p.nz; n=n+1
-      dirs[p.dirIndex or 0]=true
+      -- Classify posts by actual collider-normal directions, not by the
+      -- directions of the probe rays. A short straight wall remains a wall.
+      local normalQuadrant=(p.nx>=0 and 1 or 0)+(p.nz>=0 and 2 or 0)
+      dirs[normalQuadrant]=true
       if not best or math.abs(p.nx)+math.abs(p.nz)>math.abs(best.nx)+math.abs(best.nz) then best=p end
     end end
     local dc=0; for _ in pairs(dirs) do dc=dc+1 end
