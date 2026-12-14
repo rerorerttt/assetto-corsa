@@ -1967,7 +1967,6 @@ end
 -- recording and finished states; camera-local culling applies only to
 -- expensive boundary geometry and arrow groups.
 render.on('main.track.transparent', function()
-  if state.scannerModeEnabled then return end
   local n=#state.nodes
   if n<2 then return end
   local isRec=state.recLine or state.recBounds
@@ -2121,9 +2120,9 @@ render.on('main.track.transparent', function()
   end
 end)
 
--- Scanner contours use the same thick world-space boundary quad and terrain
--- projection as the regular RoutePilot boundaries. The normal route renderer
--- is suppressed while this independent mode is active.
+-- Scanner contours use the same thin red debug-line renderer as regular boundaries.
+-- Keep this callback independent so scanner rendering does not depend on route nodes
+-- or on the regular boundary visibility toggles.
 render.on('main.track.transparent', function()
   if not state.scannerModeEnabled or not boundaryScan or
       (boundaryScan.phase~="ground" and boundaryScan.phase~="sweeping" and
@@ -2131,77 +2130,31 @@ render.on('main.track.transparent', function()
   local walls,poles=BoundaryScanner.results(boundaryScan)
   local preview=BoundaryScanner.previewEdges and
     BoundaryScanner.previewEdges(boundaryScan) or {}
-  if (not walls or #walls==0) and (not poles or #poles==0) and
-      not next(preview) then return end
+  local hasClassified=(walls and #walls>0) or (poles and #poles>0)
+  if not hasClassified and not next(preview) then return end
   local ok=pcall(function()
     render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
-    local camera=ac.getCameraPosition and ac.getCameraPosition() or
-      (ac.getCar(0) and ac.getCar(0).position) or vec3()
-    local effectiveGlow=clamp(state.boundsGlow,0.0,100.0)*0.01
-    local color=rgbm(state.boundsColor.r,state.boundsColor.g,state.boundsColor.b,
-      math.max(0.18,effectiveGlow))
-    local function drawScannerPath(points,pathKey)
+    local RED=rgbm(0.6,0.05,0.05,1)
+    local function drawScannerPath(points)
       if not points or #points<2 then return end
-      local projected={}
-      for i=1,#points do
-        local p=points[i]
-        projected[i]=trackSurfacePoint("scanner:"..pathKey,i,p.x,p.y,p.z)
-      end
-      local closed=#projected>=4 and
-        flatDist(projected[1],projected[#projected])<0.02
-      local uniqueCount=closed and (#projected-1) or #projected
-      local segmentCount=closed and uniqueCount or (uniqueCount-1)
-      for i=1,segmentCount do
-        local nextIndex=i<uniqueCount and i+1 or (closed and 1 or nil)
-        if nextIndex then
-          local previousIndex=closed and (i>1 and i-1 or uniqueCount) or math.max(1,i-1)
-          local afterIndex=closed and (nextIndex<uniqueCount and nextIndex+1 or 1)
-            or math.min(uniqueCount,nextIndex+1)
-          local p0=projected[previousIndex]
-          local p1=projected[i]
-          local p2=projected[nextIndex]
-          local p3=projected[afterIndex]
-          local angle=math.max(boundaryTurnAngle(p0,p1,p2),
-            boundaryTurnAngle(p1,p2,p3))
-          local distance=flatDist(camera,p1)
-          local steps=1
-          if distance<100 then
-            steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
-          end
-          local previous=p1
-          for step=1,steps do
-            local t=step/steps
-            local point=catmullRomPoint(p0,p1,p2,p3,t)
-            point.y=lerp(p1.y,p2.y,t)
-            if step==steps then point=p2 end
-            drawThickBoundaryLine(previous,point,color,0.36)
-            previous=point
-          end
-        end
+      for i=1,#points-1 do
+        local a,b=points[i],points[i+1]
+        render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),RED)
       end
     end
-    render.setBlendMode(render.BlendMode.BlendAdd)
-    local hasClassified=(walls and #walls>0) or (poles and #poles>0)
     if boundaryScan.phase=="done" and hasClassified then
-      for i,path in ipairs(walls or {}) do drawScannerPath(path,"wall:"..i) end
-      for i,path in ipairs(poles or {}) do drawScannerPath(path,"pole:"..i) end
+      for _,path in ipairs(walls or {}) do drawScannerPath(path) end
+      for _,path in ipairs(poles or {}) do drawScannerPath(path) end
     else
-      -- Draw the currently detected outer contours during the sweep; retain
-      -- the same outline if final classification has no accepted component.
-      local edgeIndex=0
+      -- Live contours are supplied as world-space edge endpoints by the scanner.
       for _,edge in pairs(preview) do
-        edgeIndex=edgeIndex+1
         local a,b=edge.a,edge.b
-        local pa=trackSurfacePoint("scanner:live",edgeIndex*2,a.x,a.y,a.z)
-        local pb=trackSurfacePoint("scanner:live",edgeIndex*2+1,b.x,b.y,b.z)
-        drawThickBoundaryLine(pa,pb,color,0.36)
+        render.debugLine(vec3(a.x,a.y,a.z),vec3(b.x,b.y,b.z),RED)
       end
     end
-    render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
   end)
   if not ok then
-    render.setBlendMode(render.BlendMode.AlphaBlend)
     render.setDepthMode(render.DepthMode.Normal)
     writeLog("SCANNER_DRAW_ERROR"); flushLog()
   end
