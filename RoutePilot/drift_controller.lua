@@ -1401,11 +1401,14 @@ function Drift.updateAll(sim, dt, log, recover)
     local car = ac.getCar(index)
     if car and car.isActive then
       local p = cars[index]
+      local scoreState = scoreStates[index]
+      local progressHint = p and p.progress or
+        (scoreState and scoreState.previousProgress or nil)
       local speed = math.max(0.0, safe(car.speedMs))
       local moveX, moveZ = movementDirection(car)
       local projection = Geometry.project(activeRoute, car.position,
-        p and p.progress or nil, {x=moveX, z=moveZ}, speed, frameDt,
-        p ~= nil and p.progress ~= nil)
+        progressHint, {x=moveX, z=moveZ}, speed, frameDt,
+        progressHint ~= nil)
       if not projection and p and p.progress ~= nil then
         projection = Geometry.project(activeRoute, car.position, nil,
           {x=moveX, z=moveZ}, speed, frameDt, false)
