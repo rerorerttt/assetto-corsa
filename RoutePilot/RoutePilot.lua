@@ -2346,8 +2346,8 @@ local function drawScannerMap(q0,q1)
       ui.drawLine(point(edge.a.x,edge.a.z),point(edge.b.x,edge.b.z),red,2.5)
     end
   end
-  if phase=="ground" or phase=="sweeping" then
-    -- Restore the multi-line / multi-dot scanner animation: each lane sweeps
+  if phase=="ground" or phase=="sweeping" or phase=="tracing" then
+    -- Preserve the five smooth, independently moving scan lines and dots: each lane sweeps
     -- independently, but sine easing removes the old frame-to-frame jumps.
     local t=boundaryScan.scanAnimTime or 0
     local spanZ=math.max(0.1,b.maxZ-b.minZ)
@@ -2364,7 +2364,7 @@ local function drawScannerMap(q0,q1)
       ui.drawLine(point(b.minX,laneZ),point(b.maxX,laneZ),rgbm(0.0,0.85,1.0,alpha),width)
       ui.drawCircleFilled(point(x,laneZ),radius,rgbm(0.0,0.95,1.0,alpha),16)
     end
-    ui.text(string.format("%s: %.0f%%",phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий",progress*100))
+    ui.text(string.format("%s: %.0f%%",phase=="tracing" and "Обход физических объектов" or "Поиск физических объектов",progress*100))
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
         BoundaryScanner.stats(boundaryScan)
@@ -2907,7 +2907,7 @@ function windowMain(dt)
           state.scannerModeEnabled=not state.scannerModeEnabled
         end
         local phase=boundaryScan.phase
-        if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="ground" or phase=="sweeping") then
+        if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="ground" or phase=="sweeping" or phase=="tracing") then
           local player=ac.getCar(0)
           local bounds=computeMapBounds()
           -- Without a saved route or boundary lines, scan a local 200 m area.
@@ -2946,7 +2946,7 @@ function windowMain(dt)
             boundaryScan.reason="Для запуска сканера требуется доступная позиция автомобиля"
           end
         end
-        ui.text("Два прохода: сначала поиск опорных точек объектов по всей карте, затем обход каждой стены и периметра каждого столба по физическим коллизиям.")
+        ui.text("Разреженный проход по всей области находит физические опорные точки; затем сканер уточняет контур каждой стены и четыре угла каждого столба.")
         local scanWalls,scanPoles,scanPhase,scanProgress,scanReason=BoundaryScanner.results(boundaryScan)
         if scanPhase=="ground" or scanPhase=="sweeping" or scanPhase=="tracing" then
           local phaseLabel=scanPhase=="ground" and "Определение рельефа"
