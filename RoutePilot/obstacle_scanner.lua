@@ -7,8 +7,6 @@ if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)
   SurfaceSampler=nil
 end
 local STEP = 0.5
--- Cover low posts and full-height roadside walls without returning to a six-band sweep.
-local HEIGHTS = {0.30, 0.85, 1.8, 3.6}
 -- Eight evenly distributed horizontal casts. dx/dz are grid-neighbour
 -- offsets; x/z are normalized world-space ray directions.
 local DIRECTIONS = {
@@ -257,9 +255,9 @@ local function validTraceHit(h,gy,nx,nz)
 end
 local function beginTrace(o)
   local p=o.seed
-  if o.kind=="pole" then return {kind="pole",angle=0,points={},cx=o.centerX,cz=o.centerZ,gy=p.groundY} end
+  if o.kind=="pole" then return {kind="pole",angle=0,points={},cx=o.centerX,cz=o.centerZ,gy=p.groundY,scanY=p.y} end
   return {kind="wall",seed=p,gy=p.groundY,neg={{x=p.x,y=p.groundY+0.08,z=p.z}},
-    pos={{x=p.x,y=p.groundY+0.08,z=p.z}},side=-1,miss=0,step=0,nx=p.nx,nz=p.nz,done=false}
+    pos={{x=p.x,y=p.groundY+0.08,z=p.z}},side=-1,miss=0,step=0,nx=p.nx,nz=p.nz,scanY=p.y,done=false}
 end
 -- Radial probes acquire every side of a post from actual collider contacts.
 local function poleStep(s,o,st)
@@ -283,7 +281,7 @@ local function poleStep(s,o,st)
   end
   local a=math.rad(st.angle); local dx,dz=math.cos(a),math.sin(a)
   local r=math.max(1.0,math.min(2.0,o.extent+0.9))
-  local h=obstacleRaycasts(vec3(st.cx+dx*r,st.gy+0.85,st.cz+dz*r),vec3(-dx,0,-dz),r*2)
+  local h=obstacleRaycasts(vec3(st.cx+dx*r,st.scanY,st.cz+dz*r),vec3(-dx,0,-dz),r*2)
   s.rayCount=(s.rayCount or 0)+1
   if validTraceHit(h,st.gy,dx,dz) then st.points[#st.points+1]={x=h.x,z=h.z,angle=st.angle} end
   st.angle=st.angle+10
@@ -295,7 +293,7 @@ local function wallStep(s,o,st)
   local path=st.side<0 and st.neg or st.pos; local last=path[#path]
   local tx,tz=-st.nz*st.side,st.nx*st.side
   local x,z=last.x+tx*0.35,last.z+tz*0.35
-  local h=obstacleRaycasts(vec3(x+st.nx*1.25,st.gy+0.85,z+st.nz*1.25),vec3(-st.nx,0,-st.nz),2.5)
+  local h=obstacleRaycasts(vec3(x+st.nx*1.25,st.scanY,z+st.nz*1.25),vec3(-st.nx,0,-st.nz),2.5)
   s.rayCount=(s.rayCount or 0)+1
   if validTraceHit(h,st.gy,st.nx,st.nz) then
     st.miss=0
