@@ -4,7 +4,7 @@
 -- surfaces. Detected cell edges are exposed immediately as a live preview.
 local Scanner = {}
 local STEP = 1.0
-local HEIGHTS = {0.25, 0.55, 0.95, 1.5, 2.2, 3.1, 4.2}
+local HEIGHTS = {0.30, 0.85, 1.8, 3.6}
 local DIRECTIONS = {
   {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
 }
@@ -216,7 +216,7 @@ local function traceComponentContour(s,component,componentSet)
     local ix=clamp(math.floor((x-s.bounds.minX)/STEP+1.5),1,s.nx)
     local iz=clamp(math.floor((z-s.bounds.minZ)/STEP+1.5),1,s.nz)
     local row=s.ground[iz]
-    local y=row and row[ix] or component[1].groundY
+    local y=localGround(s,ix,iz) or component[1].groundY
     return {x=x,y=(y or 0)+0.15,z=z}
   end
   for _,first in ipairs(edges) do
