@@ -46,8 +46,8 @@ function Geometry.build(nodes, loopRoute, subdivisions, routeSeam)
     tx,tz=normalize(tx,tz)
     samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,seg=seg,t=t,s=0,k=0}
   end
-  -- All seams use the same single Catmull-Rom route geometry. No
-  -- synthetic connector or transition curve is layered over the route.
+  -- The route is Catmull-Rom except for an optional local resume bridge,
+  -- whose cubic controls match the neighboring segment tangents.
   local segCount=loopRoute and count or count-1
   for seg=1,segCount do
     local p0,p1,p2,p3=nodeAt(seg-1),nodeAt(seg),nodeAt(seg+1),nodeAt(seg+2)
