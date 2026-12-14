@@ -1646,8 +1646,9 @@ local function getBoundaryPoint(index,side)
   if route and Geometry then
     local geometryCount=route.nodeCount or count
     local segment=state.loopRoute and math.min(i,geometryCount) or math.min(i,count-1)
-    local parameter=(not state.loopRoute and i==count) or
-      (state.loopRoute and i>geometryCount) and 1.0 or 0.0
+    local parameter=0.0
+    if (not state.loopRoute and i==count) or
+        (state.loopRoute and i>geometryCount) then parameter=1.0 end
     local distance=Geometry.distanceAt(route,segment,parameter)
     local sample=distance and Geometry.sample(route,distance) or nil
     if sample then
