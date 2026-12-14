@@ -175,7 +175,11 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
         if radius==0 or math.max(math.abs(dx),math.abs(dz))==radius then
           local ix,iz=sx+dx,sz+dz
           if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
-            s.frontier[#s.frontier+1]={x=ix,z=iz,seed=true}
+            local key=cellKey(ix,iz)
+            if not s.queued[key] then
+              s.queued[key]=true
+              s.frontier[#s.frontier+1]={x=ix,z=iz,seed=true}
+            end
           end
         end
       end
@@ -367,16 +371,17 @@ function Scanner.update(s,budget,frameDt)
   while done<count and s.frontierHead<=#s.frontier do
     local p=s.frontier[s.frontierHead]
     s.frontierHead=s.frontierHead+1
-    s.scanIndex=s.scanIndex+1
-    s.ix,s.iz=p.x,p.z
-    s.scanX,s.scanZ=worldAt(s,p.x,p.z)
-    sampleObstacleCell(s,p.x,p.z)
-    local groundRow=s.ground[p.z]
-    local hasGround=groundRow and type(groundRow[p.x])=="number"
-    local blockedRow=s.blocked[p.z]
-    local isBlocked=blockedRow and blockedRow[p.x]==true
-    if hasGround and not isBlocked then
-      s.seedFound=true
+    if not (s.seedFound and p.seed) then
+      s.scanIndex=s.scanIndex+1
+      s.ix,s.iz=p.x,p.z
+      s.scanX,s.scanZ=worldAt(s,p.x,p.z)
+      sampleObstacleCell(s,p.x,p.z)
+      local groundRow=s.ground[p.z]
+      local hasGround=groundRow and type(groundRow[p.x])=="number"
+      local blockedRow=s.blocked[p.z]
+      local isBlocked=blockedRow and blockedRow[p.x]==true
+      if hasGround and not isBlocked then
+        s.seedFound=true
       s.reachable[p.z]=s.reachable[p.z] or {}
       s.reachable[p.z][p.x]=true
       local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1},
@@ -391,6 +396,7 @@ function Scanner.update(s,budget,frameDt)
           end
         end
       end
+    end
     end
     done=done+1
   end
