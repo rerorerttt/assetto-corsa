@@ -2360,11 +2360,23 @@ local function drawScannerMap(q0,q1)
     -- Visual scan slider moves smoothly from the top to the bottom of the map.
     -- Its clock is time-based and deliberately independent from physics scan progress.
     local animTime=tonumber(boundaryScan.scanAnimTime) or 0
+    -- The scan row sweeps top-to-bottom at a fixed clock rate.
     local visualPhase=(animTime*0.10)%1
-    local visualZ=b.minZ+(b.maxZ-b.minZ)*visualPhase
+    local visualZ=b.maxZ-(b.maxZ-b.minZ)*visualPhase
     local lineStart=point(b.minX,visualZ)
     local lineEnd=point(b.maxX,visualZ)
-    ui.drawLine(lineStart,lineEnd,rgbm(0.0,0.86,1.0,0.95),2.5)
+    ui.drawLine(lineStart,lineEnd,rgbm(0.0,0.62,0.78,0.72),2.0)
+    -- Independent luminous slider travels left-to-right on that row.
+    local sliderPhase=(animTime*0.22)%1
+    local sliderX=b.minX+(b.maxX-b.minX)*sliderPhase
+    local sliderCenter=point(sliderX,visualZ)
+    local sliderHalfWidth=math.max(3.0,(lineEnd.x-lineStart.x)*0.012)
+    ui.drawLine(vec2(sliderCenter.x-sliderHalfWidth,sliderCenter.y),
+      vec2(sliderCenter.x+sliderHalfWidth,sliderCenter.y),
+      rgbm(0.18,0.94,1.0,1.0),5.0)
+    ui.drawLine(vec2(sliderCenter.x-sliderHalfWidth*0.55,sliderCenter.y),
+      vec2(sliderCenter.x+sliderHalfWidth*0.55,sliderCenter.y),
+      rgbm(0.72,1.0,1.0,1.0),2.0)
     ui.text(string.format("%s: %.0f%%",phase=="tracing" and "Обход физических объектов" or (phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий"),progress*100))
     if BoundaryScanner.stats then
       local meshCount,meshHits,physicsHits,groundSamples,groundHits,sweptCells=
