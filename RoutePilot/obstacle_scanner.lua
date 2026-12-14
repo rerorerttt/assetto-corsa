@@ -182,13 +182,17 @@ end
 local function addObstacleSample(s,ix,iz,hit,level,groundY)
   local k=cellKey(ix,iz)
   local c=s.cells[k]
-  if not c then
+  if type(c)~="table" then
     local x,z=worldAt(s,ix,iz)
     c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0,sceneHits=0,samples={}}
     s.cells[k]=c
     updateCellPreview(s,c)
   end
-  c.hits=c.hits+1
+  -- Repair cells created by an older scanner instance or partially retained
+  -- state before appending. The cell may exist while samples is absent.
+  if type(c.samples)~="table" then c.samples={} end
+  if type(c.levels)~="table" then c.levels={} end
+  c.hits=(tonumber(c.hits) or 0)+1
   c.samples[#c.samples+1]={x=hit.x,z=hit.z}
   c.levels[level]=true
   c.groundY=math.min(c.groundY or groundY,groundY)
