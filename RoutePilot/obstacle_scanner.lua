@@ -228,27 +228,113 @@ local function componentList(s)
   return all
 end
 local function prepareTraceObjects(s)
-  s.traceObjects={}
-  for _,comp in ipairs(componentList(s)) do
+  -- Do not collapse an entire connected wall network into one object/seed.
+  -- Build compact local neighborhoods for posts, and independent wall seeds
+  -- along the whole scanned area. Every wall seed is later walked in both
+  -- directions; duplicate seeds on an already represented wall are suppressed.
+  local cells={}
+  for _,cell in pairs(s.cells) do cells[#cells+1]=cell end
+  table.sort(cells,function(a,b)
+    if a.iz==b.iz then return a.ix<b.ix end
+    return a.iz<b.iz
+  end)
+
+  local poleCandidates={}
+  local seenPole={}
+  for _,cell in ipairs(cells) do
+    local samples={}
     local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
-    local sx,sz,sy,nx,nz,n=0,0,0,0,0,0; local dirs,best={},nil
-    for _,c in ipairs(comp) do for _,p in ipairs(c.samples or {}) do
-      minX=math.min(minX,p.x); maxX=math.max(maxX,p.x); minZ=math.min(minZ,p.z); maxZ=math.max(maxZ,p.z)
-      sx=sx+p.x; sz=sz+p.z; sy=sy+(p.groundY or c.groundY or 0); nx=nx+p.nx; nz=nz+p.nz; n=n+1
-      dirs[p.dirIndex or 0]=true
-      if not best or math.abs(p.nx)+math.abs(p.nz)>math.abs(best.nx)+math.abs(best.nz) then best=p end
-    end end
-    local dc=0; for _ in pairs(dirs) do dc=dc+1 end
-    if n>0 and best then
-      local ex=math.max(maxX-minX,maxZ-minZ); local ax,az=best.nx,best.nz; local l=math.sqrt(ax*ax+az*az)
-      if l<0.15 then ax,az=nx,nz; l=math.sqrt(ax*ax+az*az) end
-      if l<0.001 then ax,az=1,0 else ax,az=ax/l,az/l end
-      s.traceObjects[#s.traceObjects+1]={kind=(ex<=1.0 and dc>=3) and "pole" or "wall",
-        seed={x=best.x,y=best.y,z=best.z,nx=ax,ny=best.ny or 0,nz=az,groundY=best.groundY or sy/n},
-        centerX=sx/n,centerZ=sz/n,extent=ex}
+    local normalBins={}
+    for dz=-2,2 do
+      for dx=-2,2 do
+        local neighbor=s.cells[cellKey(cell.ix+dx,cell.iz+dz)]
+        if neighbor then
+          for _,p in ipairs(neighbor.samples or {}) do
+            local ddx,ddz=p.x-cell.x,p.z-cell.z
+            if ddx*ddx+ddz*ddz<=1.05*1.05 then
+              samples[#samples+1]=p
+              minX=math.min(minX,p.x); maxX=math.max(maxX,p.x)
+              minZ=math.min(minZ,p.z); maxZ=math.max(maxZ,p.z)
+              local a=math.atan2(p.nz or 0,p.nx or 0)
+              local bin=math.floor((a+math.pi)*4/math.pi)%8
+              normalBins[bin]=true
+            end
+          end
+        end
+      end
+    end
+    local binCount=0; for _ in pairs(normalBins) do binCount=binCount+1 end
+    local sx,sz,n=0,0,0
+    for _,p in ipairs(samples) do sx=sx+p.x; sz=sz+p.z; n=n+1 end
+    local width,height=maxX-minX,maxZ-minZ
+    -- A post must have contacts on several differently-facing sides and a
+    -- compact footprint. A straight wall face cannot satisfy this test.
+    if n>=5 and width>=0.18 and height>=0.18
+        and math.max(width,height)<=1.45 and binCount>=3 then
+      local cx,cz=sx/n,sz/n
+      local key=cellKey(math.floor(cx/1.0),math.floor(cz/1.0))
+      if not seenPole[key] then
+        seenPole[key]=true
+        local half=math.max(width,height)*0.5
+        poleCandidates[#poleCandidates+1]={cx=cx,cz=cz,half=half,gy=cell.groundY or s.seedY}
+      end
     end
   end
-  s.traceObjectIndex=1; s.traceState=nil; s.walls={}; s.poles={}
+
+  s.poles={}
+  for _,o in ipairs(poleCandidates) do
+    local h=o.half
+    local y=o.gy+0.08
+    s.poles[#s.poles+1]={
+      {x=o.cx-h,y=y,z=o.cz-h},{x=o.cx+h,y=y,z=o.cz-h},
+      {x=o.cx+h,y=y,z=o.cz+h},{x=o.cx-h,y=y,z=o.cz+h},
+      {x=o.cx-h,y=y,z=o.cz-h}
+    }
+  end
+
+  -- One wall seed per roughly 1.5 m of detected physical boundary. Unlike
+  -- connected-component classification, this cannot let one nearby post or
+  -- junction consume an entire wall and leave its other stretches unvisited.
+  local wallSeeds={}
+  for _,cell in ipairs(cells) do
+    local best=nil
+    for _,p in ipairs(cell.samples or {}) do
+      if not best or math.abs(p.nx)+math.abs(p.nz)>
+          math.abs(best.nx)+math.abs(best.nz) then best=p end
+    end
+    if best then
+      local keep=true
+      for _,seed in ipairs(wallSeeds) do
+        local dx,dz=best.x-seed.x,best.z-seed.z
+        if dx*dx+dz*dz<1.5*1.5 then keep=false; break end
+      end
+      -- Do not start a wall walk from the middle of a post.
+      if keep then
+        local nearPole=false
+        for _,pole in ipairs(poleCandidates) do
+          local dx,dz=best.x-pole.cx,best.z-pole.cz
+          if math.abs(dx)<=pole.half+0.45 and math.abs(dz)<=pole.half+0.45 then
+            nearPole=true; break
+          end
+        end
+        if not nearPole then wallSeeds[#wallSeeds+1]=best end
+      end
+    end
+  end
+
+  s.traceObjects={}
+  for _,p in ipairs(wallSeeds) do
+    local ax,az=p.nx or 0,p.nz or 0
+    local l=math.sqrt(ax*ax+az*az)
+    if l<0.15 then ax,az=1,0 else ax,az=ax/l,az/l end
+    s.traceObjects[#s.traceObjects+1]={
+      kind="wall",
+      seed={x=p.x,y=p.y,z=p.z,nx=ax,ny=p.ny or 0,nz=az,
+        groundY=p.groundY or s.seedY},
+      centerX=p.x,centerZ=p.z,extent=0
+    }
+  end
+  s.traceObjectIndex=1; s.traceState=nil; s.walls={}
 end
 local function validTraceHit(h,gy,nx,nz)
   return h and h.y>=gy+0.10 and h.y<=gy+5.2 and math.abs((h.nx or 0)*nx+(h.nz or 0)*nz)>=0.30
