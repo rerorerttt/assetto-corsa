@@ -110,6 +110,10 @@ local function sampleObstacleCell(s,ix,iz)
   local x,z=worldAt(s,ix,iz)
   local referenceY=nearbyGround(s,ix,iz)
   local groundY=SurfaceSampler.sample(x,referenceY,z)
+  -- If this cell is on a noticeably higher/lower terrace than the previous
+  -- sample, retry the same shared sampler around the local height datum.
+  if not groundY then groundY=SurfaceSampler.sample(x,referenceY+8.0,z) end
+  if not groundY then groundY=SurfaceSampler.sample(x,referenceY-8.0,z) end
   s.groundSamples=s.groundSamples+1
   if not groundY then
     s.ground[iz]=s.ground[iz] or {}
@@ -372,7 +376,7 @@ function Scanner.update(s,budget,frameDt)
   if s.phase=="sweeping" then
     -- Four cells per frame = at most 16 horizontal physics casts plus the
     -- shared ground sampler. This is bounded and does not build a giant array.
-    local count=math.min(3,math.max(1,math.floor(tonumber(budget) or 3)))
+    local count=math.min(2,math.max(1,math.floor(tonumber(budget) or 2)))
     local done=0
     while done<count and s.scanIndex<s.total do
       local nextIndex=s.scanIndex+1
