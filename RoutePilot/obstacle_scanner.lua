@@ -6,9 +6,9 @@ local okSurface,SurfaceSampler=pcall(require,"surface_sampler")
 if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)~="function" then
   SurfaceSampler=nil
 end
-local STEP = 0.5
--- Only car-height surfaces are candidates; roof-level bands are excluded.
-local HEIGHTS = {0.15, 0.35, 0.60, 0.90, 1.30, 1.70}
+local STEP = 1.0
+-- Three useful car-height bands; the denser six-band sweep multiplied raycasts sixfold.
+local HEIGHTS = {0.30, 0.90, 1.50}
 local DIRECTIONS = {
   {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
 }
@@ -31,44 +31,15 @@ end
 -- CSP SceneReference raycasting sees actual track meshes, including meshes
 -- marked as physics-only. Unlike physics.raycastTrack(), it also identifies
 -- the mesh that was hit and does not depend on the track collision surface.
-local function sceneRaycast(s,origin,direction,length)
-  if not s.sceneMeshes or not s.hitMeshRef or not render or
-      type(render.createRay)~="function" then return nil end
-  local rayOK,ray=pcall(render.createRay,origin,direction,length)
-  if not rayOK or not ray then return nil end
-  local ok,distance=pcall(function()
-    return s.sceneMeshes:raycast(ray,s.hitMeshRef,nil,nil,nil,-1)
-  end)
-  if not ok or type(distance)~="number" or distance<0 or distance>length then
-    return nil
-  end
-  local name=""
-  pcall(function() name=s.hitMeshRef:name() or "" end)
-  return {
-    x=origin.x+direction.x*distance,
-    y=origin.y+direction.y*distance,
-    z=origin.z+direction.z*distance,
-    nx=0,ny=0,nz=0,distance=distance,
-    source="scene",mesh=name
-  }
-end
-
-local function obstacleRaycasts(s,origin,direction,length)
-  local hits={}
-  local sceneHit=sceneRaycast(s,origin,direction,length)
-  local physicsHit=raycast(origin,direction,length)
-  if sceneHit then hits[#hits+1]=sceneHit end
-  if physicsHit then
-    physicsHit.distance=math.sqrt((physicsHit.x-origin.x)^2+
-      (physicsHit.y-origin.y)^2+(physicsHit.z-origin.z)^2)
-    physicsHit.source="physics"
-    -- Both APIs can hit the same surface. Keep a second hit only when it is
-    -- spatially distinct, so a visual mesh cannot mask a separate collider.
-    if not sceneHit or math.abs(sceneHit.distance-physicsHit.distance)>0.25 then
-      hits[#hits+1]=physicsHit
-    end
-  end
-  return hits,sceneHit~=nil,physicsHit~=nil
+-- Obstacle detection deliberately uses the physics collision ray only.
+-- SceneReference raycasts hit render meshes too, including transparent glass,
+-- fences and decorative geometry which are not collision boundaries.
+local function obstacleRaycasts(origin,direction,length)
+  local hit=raycast(origin,direction,length)
+  if not hit then return nil end
+  hit.distance=math.sqrt((hit.x-origin.x)^2+
+    (hit.y-origin.y)^2+(hit.z-origin.z)^2)
+  return hit
 end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
@@ -207,39 +178,11 @@ local function localGround(s,ix,iz)
   table.sort(values)
   return values[math.floor((#values+1)*0.5)]
 end
-local function setPreviewEdge(s,ax,az,bx,bz,y,visible)
-  local key=edgeKey(ax,az,bx,bz)
-  if visible then
-    if not s.previewEdges[key] then
-      local half=STEP*0.5
-      s.previewEdges[key]={
-        a={x=s.bounds.minX+(ax-1)*half,y=y+0.12,z=s.bounds.minZ+(az-1)*half},
-        b={x=s.bounds.minX+(bx-1)*half,y=y+0.12,z=s.bounds.minZ+(bz-1)*half}}
-      s.previewEdgeCount=s.previewEdgeCount+1
-    end
-  elseif s.previewEdges[key] then
-    s.previewEdges[key]=nil
-    s.previewEdgeCount=math.max(0,s.previewEdgeCount-1)
-  end
-end
+-- Per-cell preview edges produced thousands of tiny square segments and
+-- forced the transparent render callback to redraw them every frame.
+-- Final geometry is rendered once as merged object contours after scanning.
 local function updateCellPreview(s,c)
-  local ix,iz=c.ix,c.iz
-  local x0,z0=2*ix-2,2*iz-2
-  local x1,z1=x0+2,z0+2
-  local function neighbor(dx,dz) return s.cells[cellKey(ix+dx,iz+dz)] end
-  setPreviewEdge(s,x0,z0,x0,z1,c.groundY,not neighbor(-1,0))
-  setPreviewEdge(s,x1,z0,x1,z1,c.groundY,not neighbor(1,0))
-  setPreviewEdge(s,x0,z0,x1,z0,c.groundY,not neighbor(0,-1))
-  setPreviewEdge(s,x0,z1,x1,z1,c.groundY,not neighbor(0,1))
-  -- A newly found neighbour removes the previously exposed shared edge.
-  local left=neighbor(-1,0)
-  if left then setPreviewEdge(s,x0,z0,x0,z1,c.groundY,false) end
-  local right=neighbor(1,0)
-  if right then setPreviewEdge(s,x1,z0,x1,z1,c.groundY,false) end
-  local back=neighbor(0,-1)
-  if back then setPreviewEdge(s,x0,z0,x1,z0,c.groundY,false) end
-  local front=neighbor(0,1)
-  if front then setPreviewEdge(s,x0,z1,x1,z1,c.groundY,false) end
+  return
 end
 local function localTerrainSpread(s,ix,iz)
   local values={}
@@ -274,7 +217,7 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY)
     end
   end
   c.hits=c.hits+1
-  if hit.source=="scene" then c.sceneHits=c.sceneHits+1 end
+  c.samples[#c.samples+1]={x=hit.x,z=hit.z}
   c.levels[level]=true
   c.groundY=math.min(c.groundY or groundY,groundY)
 end
@@ -288,12 +231,10 @@ local function sampleObstacleCell(s,ix,iz)
     for _,dir in ipairs(DIRECTIONS) do
       local origin=vec3(x-dir.x*0.9,baseY+height,z-dir.z*0.9)
       local direction=vec3(dir.x,0,dir.z)
-      local hits,sceneFound,physicsFound=obstacleRaycasts(s,origin,direction,1.8)
-      if sceneFound then s.sceneRayHits=s.sceneRayHits+1 end
-      if physicsFound then s.physicsRayHits=s.physicsRayHits+1 end
-      for _,hit in ipairs(hits) do
-        local verticalFace=hit.source=="scene" or math.abs(hit.ny)<=0.42
-        if verticalFace and hit.y>=baseY+0.10 and hit.y<=baseY+2.0 then
+      local hit=obstacleRaycasts(origin,direction,1.8)
+      if hit then
+        s.physicsRayHits=s.physicsRayHits+1
+        if math.abs(hit.ny)<=0.42 and hit.y>=baseY+0.10 and hit.y<=baseY+2.0 then
           addObstacleSample(s,ix,iz,hit,level,baseY)
         end
       end
@@ -340,62 +281,48 @@ local function componentBounds(component)
   return minX,maxX,minZ,maxZ,cx/n,cz/n,ground/n
 end
 local function traceComponentContour(s,component,componentSet)
-  local edges,adjacency={},{}
-  local function addEdge(ax,az,bx,bz)
-    local edge={a={x=ax,z=az},b={x=bx,z=bz},used=false}
-    edges[#edges+1]=edge
-    local ka,kb=vertexKey(ax,az),vertexKey(bx,bz)
-    adjacency[ka]=adjacency[ka] or {}; adjacency[kb]=adjacency[kb] or {}
-    adjacency[ka][#adjacency[ka]+1]=edge
-    adjacency[kb][#adjacency[kb]+1]=edge
-  end
-  for _,c in ipairs(component) do
-    local ix,iz=c.ix,c.iz
-    if not componentSet[cellKey(ix-1,iz)] then addEdge(2*ix-2,2*iz-2,2*ix-2,2*iz) end
-    if not componentSet[cellKey(ix+1,iz)] then addEdge(2*ix,2*iz-2,2*ix,2*iz) end
-    if not componentSet[cellKey(ix,iz-1)] then addEdge(2*ix-2,2*iz-2,2*ix,2*iz-2) end
-    if not componentSet[cellKey(ix,iz+1)] then addEdge(2*ix-2,2*iz,2*ix,2*iz) end
-  end
-  local paths={}
-  local function worldPoint(gx,gz)
-    local half=STEP*0.5
-    local x=s.bounds.minX+(gx-1)*half
-    local z=s.bounds.minZ+(gz-1)*half
-    local ix=clamp(math.floor((x-s.bounds.minX)/STEP+1.5),1,s.nx)
-    local iz=clamp(math.floor((z-s.bounds.minZ)/STEP+1.5),1,s.nz)
-    local row=s.ground[iz]
-    local y=localGround(s,ix,iz) or component[1].groundY
-    return {x=x,y=(y or 0)+0.15,z=z}
-  end
-  for _,first in ipairs(edges) do
-    if not first.used then
-      local path={}
-      local edge=first
-      local start=first.a
-      local current=start
-      local guard=0
-      path[#path+1]=worldPoint(current.x,current.z)
-      while edge and not edge.used and guard<=#edges+1 do
-        guard=guard+1; edge.used=true
-        local nextPoint=(edge.a.x==current.x and edge.a.z==current.z) and edge.b or edge.a
-        current=nextPoint
-        path[#path+1]=worldPoint(current.x,current.z)
-        local list=adjacency[vertexKey(current.x,current.z)]
-        local nextEdge=nil
-        if list then
-          for _,candidate in ipairs(list) do
-            if not candidate.used then nextEdge=candidate; break end
-          end
-        end
-        edge=nextEdge
-        if current.x==start.x and current.z==start.z then break end
-      end
-      if #path>=4 and path[#path].x==path[1].x and path[#path].z==path[1].z then
-        paths[#paths+1]=path
-      end
+  -- Build the object outline from actual collision hit positions, not from
+  -- the centres/edges of the ray-launch grid cells.
+  local unique,points={},{}
+  for _,cell in ipairs(component) do
+    for _,p in ipairs(cell.samples or {}) do
+      local key=string.format("%.2f:%.2f",p.x,p.z)
+      if not unique[key] then unique[key]=true; points[#points+1]={x=p.x,z=p.z} end
     end
   end
-  return paths
+  if #points<2 then return {} end
+  table.sort(points,function(a,b)
+    if a.x==b.x then return a.z<b.z end
+    return a.x<b.x
+  end)
+  local function cross(o,a,b)
+    return (a.x-o.x)*(b.z-o.z)-(a.z-o.z)*(b.x-o.x)
+  end
+  local lower={}
+  for _,p in ipairs(points) do
+    while #lower>=2 and cross(lower[#lower-1],lower[#lower],p)<=0 do
+      lower[#lower]=nil
+    end
+    lower[#lower+1]=p
+  end
+  local upper={}
+  for i=#points,1,-1 do
+    local p=points[i]
+    while #upper>=2 and cross(upper[#upper-1],upper[#upper],p)<=0 do
+      upper[#upper]=nil
+    end
+    upper[#upper+1]=p
+  end
+  lower[#lower]=nil; upper[#upper]=nil
+  for _,p in ipairs(upper) do lower[#lower+1]=p end
+  if #lower<2 then return {} end
+  local ground=0
+  for _,cell in ipairs(component) do ground=ground+(cell.groundY or 0) end
+  ground=ground/math.max(1,#component)
+  local path={}
+  for _,p in ipairs(lower) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+  if #path>=3 then path[#path+1]={x=path[1].x,y=path[1].y,z=path[1].z} end
+  return {path}
 end
 local function classify(s)
   s.walls={}; s.poles={}
@@ -418,11 +345,17 @@ local function classify(s)
     -- A thin post or a narrow wall can be hit at only one height band.
     -- Accept repeatable multi-direction physics evidence instead of requiring
     -- two different heights, which was dropping valid structures.
-    if levelCount>=2 or hasSceneEvidence or totalHits>=3 then
+    if levelCount>=2 or totalHits>=2 then
       local set={}
       for _,cell in ipairs(component) do set[cellKey(cell.ix,cell.iz)]=true end
       local contours=traceComponentContour(s,component,set)
-      if maxExtent<=2.5 then
+      local hitMinX,hitMaxX,hitMinZ,hitMaxZ=math.huge,-math.huge,math.huge,-math.huge
+      for _,cell in ipairs(component) do for _,p in ipairs(cell.samples or {}) do
+        hitMinX=math.min(hitMinX,p.x); hitMaxX=math.max(hitMaxX,p.x)
+        hitMinZ=math.min(hitMinZ,p.z); hitMaxZ=math.max(hitMaxZ,p.z)
+      end end
+      local hitExtent=math.max(hitMaxX-hitMinX,hitMaxZ-hitMinZ)
+      if hitExtent<=1.2 then
         for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
       else
         for _,path in ipairs(contours) do s.walls[#s.walls+1]=path end
