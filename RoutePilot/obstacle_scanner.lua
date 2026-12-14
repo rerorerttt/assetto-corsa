@@ -156,10 +156,34 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   end
 
   s.ground={}; s.cells={}; s.blocked={}; s.reachable={}; s.contacts={}; s.walls={}; s.poles={}; s.previewEdges={}
-  s.startPosition=seedPosition
+  -- The balloon starts at the center of the scanned map, not at the car.
+  local centerX=(bounds.minX+bounds.maxX)*0.5
+  local centerZ=(bounds.minZ+bounds.maxZ)*0.5
+  local sx=clamp(math.floor((centerX-bounds.minX)/STEP+1.5),1,s.nx)
+  local sz=clamp(math.floor((centerZ-bounds.minZ)/STEP+1.5),1,s.nz)
+  s.startPosition={x=centerX,y=reference,z=centerZ}
+  s.frontier={}
+  s.frontierHead=1
+  s.queued={}
+  s.reachable={}
+  s.seedFound=false
+  -- Probe a small spiral around the exact map center in case its center lies
+  -- on an island, a building footprint, or a gap in the physical ground.
+  for radius=0,8 do
+    for dz=-radius,radius do
+      for dx=-radius,radius do
+        if radius==0 or math.max(math.abs(dx),math.abs(dz))==radius then
+          local ix,iz=sx+dx,sz+dz
+          if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
+            s.frontier[#s.frontier+1]={x=ix,z=iz,seed=true}
+          end
+        end
+      end
+    end
+  end
   s.traceObjects={}; s.traceObjectIndex=1; s.traceState=nil
-  s.scanIndex=0; s.progress=0; s.ix=1; s.iz=1
-  s.scanX,s.scanZ=worldAt(s,1,1)
+  s.scanIndex=0; s.progress=0; s.ix=sx; s.iz=sz
+  s.scanX,s.scanZ=centerX,centerZ
   s.scanAnimTime=0
   s.groundSamples=0; s.groundHits=0; s.sweptCells=0
   s.physicsRayHits=0; s.rayCount=0; s.rejectedHeight=0
@@ -224,75 +248,31 @@ local function gridVertexKey(x,z)
 end
 
 local function buildInteriorContour(s)
-  local px=s.startPosition and s.startPosition.x or ((s.bounds.minX+s.bounds.maxX)*0.5)
-  local pz=s.startPosition and s.startPosition.z or ((s.bounds.minZ+s.bounds.maxZ)*0.5)
-  local sx=clamp(math.floor((px-s.bounds.minX)/STEP+1.5),1,s.nx)
-  local sz=clamp(math.floor((pz-s.bounds.minZ)/STEP+1.5),1,s.nz)
-  local function isBlocked(ix,iz)
-    local row=s.blocked[iz]
-    return row and row[ix]==true or false
-  end
-  local function hasGround(ix,iz)
-    local row=s.ground[iz]
-    return row and type(row[ix])=="number"
-  end
-  if isBlocked(sx,sz) or not hasGround(sx,sz) then
-    local found=false
-    for radius=1,8 do
-      for dz=-radius,radius do
-        for dx=-radius,radius do
-          local ix,iz=sx+dx,sz+dz
-          if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz
-              and not isBlocked(ix,iz) and hasGround(ix,iz) then
-            sx,sz=ix,iz; found=true; break
-          end
-        end
-        if found then break end
-      end
-      if found then break end
-    end
-    if not found then
-      s.walls={}; s.phase="error"; s.reason="Не найдена достоверная свободная стартовая поверхность внутри стен"; return
-    end
-  end
-
-  -- Flood-fill only the free space connected to the player's starting point.
-  -- This excludes disconnected exterior terrain and isolated posts from the
-  -- main perimeter extraction.
-  local queue={{x=sx,z=sz}}
-  local head=1
-  s.reachable={}
-  s.reachable[sz]=s.reachable[sz] or {}; s.reachable[sz][sx]=true
+  local reachable=s.reachable or {}
   local touchedBounds=false
-  local unknownSurfaceCells=0
-  while head<=#queue do
-    local p=queue[head]; head=head+1
-    if not hasGround(p.x,p.z) then unknownSurfaceCells=unknownSurfaceCells+1 end
-    if p.x==1 or p.x==s.nx or p.z==1 or p.z==s.nz then touchedBounds=true end
-    local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1}}
-    for _,n in ipairs(neighbors) do
-      local ix,iz=n[1],n[2]
-      if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz and not isBlocked(ix,iz) then
-        local row=s.reachable[iz]
-        if not row or not row[ix] then
-          s.reachable[iz]=row or {}
-          s.reachable[iz][ix]=true
-          queue[#queue+1]={x=ix,z=iz}
-        end
+  local reachableCount=0
+  for iz,row in pairs(reachable) do
+    for ix,isFree in pairs(row) do
+      if isFree then
+        reachableCount=reachableCount+1
+        if ix==1 or ix==s.nx or iz==1 or iz==s.nz then touchedBounds=true end
       end
     end
   end
-  if unknownSurfaceCells>0 then
+  if reachableCount<8 then
     s.walls={}; s.phase="error"
-    s.reason="Внутри свободной области есть непроверенные участки поверхности: контур не будет построен по догадке"
+    s.reason="Надуваемый фронт не нашёл достаточно большой связанной свободной области"
     return
   end
   if touchedBounds then
     s.walls={}; s.phase="error"
-    s.reason="Свободная область выходит за пределы сканирования: замкнутый периметр стен не подтверждён"
+    s.reason="Фронт свободного пространства достиг края сканирования: периметр стен не замкнут"
     return
   end
 
+  -- Extract the inside-facing edge of the balloon's final contact envelope.
+  -- Edges are emitted only where the expanding free-space front meets a
+  -- blocked or unvisited cell; disconnected exterior regions are excluded.
   local outgoing={}
   local function addEdge(x1,z1,x2,z2,y,contact)
     local e={x1=x1,z1=z1,x2=x2,z2=z2,y=y,contact=contact,used=false}
@@ -301,27 +281,22 @@ local function buildInteriorContour(s)
     outgoing[key][#outgoing[key]+1]=e
   end
   local function free(ix,iz)
-    local row=s.reachable[iz]
+    local row=reachable[iz]
     return row and row[ix]==true
   end
-  for iz=1,s.nz do
-    local row=s.reachable[iz]
-    if row then
-      for ix=1,s.nx do
-        if row[ix] then
-          local gx,gz=ix-1,iz-1
-          local y=(s.ground[iz] and s.ground[iz][ix]) or s.seedY
-          -- Refine each grid boundary segment with the measured physical
-          -- contact on the obstructed neighbour, facing back into free space.
-          local north=s.contacts[iz-1] and s.contacts[iz-1][ix]
-          local east=s.contacts[iz] and s.contacts[iz][ix+1]
-          local south=s.contacts[iz+1] and s.contacts[iz+1][ix]
-          local west=s.contacts[iz] and s.contacts[iz][ix-1]
-          if not free(ix,iz-1) then addEdge(gx,gz,gx+1,gz,y,north and north[3]) end
-          if not free(ix+1,iz) then addEdge(gx+1,gz,gx+1,gz+1,y,east and east[5]) end
-          if not free(ix,iz+1) then addEdge(gx+1,gz+1,gx,gz+1,y,south and south[7]) end
-          if not free(ix-1,iz) then addEdge(gx,gz+1,gx,gz,y,west and west[1]) end
-        end
+  for iz,row in pairs(reachable) do
+    for ix,isFree in pairs(row) do
+      if isFree then
+        local gx,gz=ix-1,iz-1
+        local y=(s.ground[iz] and s.ground[iz][ix]) or s.seedY
+        local north=s.contacts[iz-1] and s.contacts[iz-1][ix]
+        local east=s.contacts[iz] and s.contacts[iz][ix+1]
+        local south=s.contacts[iz+1] and s.contacts[iz+1][ix]
+        local west=s.contacts[iz] and s.contacts[iz][ix-1]
+        if not free(ix,iz-1) then addEdge(gx,gz,gx+1,gz,y,north and north[3]) end
+        if not free(ix+1,iz) then addEdge(gx+1,gz,gx+1,gz+1,y,east and east[5]) end
+        if not free(ix,iz+1) then addEdge(gx+1,gz+1,gx,gz+1,y,south and south[7]) end
+        if not free(ix-1,iz) then addEdge(gx,gz+1,gx,gz,y,west and west[1]) end
       end
     end
   end
@@ -358,17 +333,12 @@ local function buildInteriorContour(s)
         end
         if closed and #path>=8 then
           local area=0
-          local minGX,minGZ,maxGX,maxGZ=math.huge,math.huge,-math.huge,-math.huge
           for i,p in ipairs(path) do
             local q=path[i%#path+1]
             area=area+p.x*q.z-q.x*p.z
-            local gx=(p.x-s.bounds.minX)/STEP+0.5
-            local gz=(p.z-s.bounds.minZ)/STEP+0.5
-            minGX=math.min(minGX,gx); maxGX=math.max(maxGX,gx)
-            minGZ=math.min(minGZ,gz); maxGZ=math.max(maxGZ,gz)
           end
           area=math.abs(area)*0.5
-          if minGX>0.5 and minGZ>0.5 and maxGX<s.nx+0.5 and maxGZ<s.nz+0.5 and area>bestArea then
+          if area>bestArea then
             path[#path+1]={x=path[1].x,y=path[1].y,z=path[1].z}
             best,bestArea=path,area
           end
@@ -378,7 +348,7 @@ local function buildInteriorContour(s)
   end
   if not best then
     s.walls={}; s.phase="error"
-    s.reason="Не удалось построить замкнутый физический контур стен"
+    s.reason="Не удалось замкнуть контактный контур расширяющегося фронта"
     return
   end
   s.walls={best}
@@ -392,22 +362,46 @@ function Scanner.update(s,budget,frameDt)
   local dt=tonumber(frameDt) or 0.016
   dt=math.max(0,math.min(0.1,dt))
   s.scanAnimTime=(s.scanAnimTime or 0)+dt
-  local count=16
+  local count=12
   local done=0
-  while done<count and s.scanIndex<s.total do
-    local nextIndex=s.scanIndex+1
-    local ix=((nextIndex-1)%s.nx)+1
-    local iz=math.floor((nextIndex-1)/s.nx)+1
-    sampleObstacleCell(s,ix,iz)
-    s.scanIndex=nextIndex
-    local following=math.min(s.scanIndex+1,s.total)
-    local fx=((following-1)%s.nx)+1
-    local fz=math.floor((following-1)/s.nx)+1
-    s.scanX,s.scanZ=worldAt(s,fx,fz)
+  while done<count and s.frontierHead<=#s.frontier do
+    local p=s.frontier[s.frontierHead]
+    s.frontierHead=s.frontierHead+1
+    s.scanIndex=s.scanIndex+1
+    s.ix,s.iz=p.x,p.z
+    s.scanX,s.scanZ=worldAt(s,p.x,p.z)
+    sampleObstacleCell(s,p.x,p.z)
+    local groundRow=s.ground[p.z]
+    local hasGround=groundRow and type(groundRow[p.x])=="number"
+    local blockedRow=s.blocked[p.z]
+    local isBlocked=blockedRow and blockedRow[p.x]==true
+    if hasGround and not isBlocked then
+      s.seedFound=true
+      s.reachable[p.z]=s.reachable[p.z] or {}
+      s.reachable[p.z][p.x]=true
+      local neighbors={{p.x+1,p.z},{p.x-1,p.z},{p.x,p.z+1},{p.x,p.z-1},
+        {p.x+1,p.z+1},{p.x-1,p.z+1},{p.x+1,p.z-1},{p.x-1,p.z-1}}
+      for _,n in ipairs(neighbors) do
+        local ix,iz=n[1],n[2]
+        if ix>=1 and ix<=s.nx and iz>=1 and iz<=s.nz then
+          local key=cellKey(ix,iz)
+          if not s.queued[key] then
+            s.queued[key]=true
+            s.frontier[#s.frontier+1]={x=ix,z=iz}
+          end
+        end
+      end
+    end
     done=done+1
   end
-  s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
-  if s.scanIndex>=s.total then
+  s.total=math.max(s.total or 1,s.scanIndex+(#s.frontier-s.frontierHead+1))
+  s.progress=math.min(0.99,s.scanIndex/math.max(1,s.nx*s.nz))
+  if s.frontierHead>#s.frontier then
+    if not s.seedFound then
+      s.walls={}; s.phase="error"
+      s.reason="В центре карты не найдена доступная поверхность для начала расширения"
+      return
+    end
     buildInteriorContour(s)
   end
 end
