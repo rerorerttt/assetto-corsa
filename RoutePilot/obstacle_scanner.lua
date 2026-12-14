@@ -6,7 +6,7 @@ local okSurface,SurfaceSampler=pcall(require,"surface_sampler")
 if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)~="function" then
   SurfaceSampler=nil
 end
-local STEP = 0.5
+local STEP = 0.5 -- Keep sub-meter seed spacing for narrow posts and wall edges.
 -- Eight evenly distributed horizontal casts. dx/dz are grid-neighbour
 -- offsets; x/z are normalized world-space ray directions.
 local DIRECTIONS = {
@@ -81,29 +81,16 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   s.nz=math.max(2,math.floor((bounds.maxZ-bounds.minZ)/STEP)+1)
   s.ground={}; s.cells={}; s.walls={}; s.poles={}
   s.previewEdges={}; s.previewEdgeCount=0
-  s.scanCells={}
-  for iz=1,s.nz do
-    for ix=1,s.nx do
-      s.scanCells[#s.scanCells+1]={ix=ix,iz=iz}
-    end
-  end
-  -- Start at the player's known ground elevation and expand outward in
-  -- distance order, so each new sample can inherit nearby measured terrain.
-  local seedX=(seedPosition and seedPosition.x) or (bounds.minX+bounds.maxX)*0.5
-  local seedZ=(seedPosition and seedPosition.z) or (bounds.minZ+bounds.maxZ)*0.5
-  table.sort(s.scanCells,function(a,b)
-    local ax,az=worldAt(s,a.ix,a.iz)
-    local bx,bz=worldAt(s,b.ix,b.iz)
-    local da=(ax-seedX)^2+(az-seedZ)^2
-    local db=(bx-seedX)^2+(bz-seedZ)^2
-    return da<db
-  end)
-  if #s.scanCells==0 or #s.scanCells>600000 then
+  -- Do not allocate and sort hundreds of thousands of per-cell tables at
+  -- scan start. Grid coordinates are derived from scanIndex on demand.
+  s.scanCells=nil
+  s.total=s.nx*s.nz
+  if s.total==0 or s.total>600000 then
     s.phase="error"; s.reason="Область слишком велика для безопасного полного сканирования"; return false
   end
   s.seedY=(seedPosition and seedPosition.y) or minY or 0
   s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
-  s.scanX,s.scanZ=worldAt(s,s.scanCells[1].ix,s.scanCells[1].iz)
+  s.scanX,s.scanZ=worldAt(s,1,1)
   s.scanLineZ=bounds.minZ
   s.scanLineX=bounds.minX
   s.scanLineTargetZ=bounds.minZ
@@ -114,22 +101,16 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   return true
 end
 local function groundReference(s,ix,iz)
-  local values={}
-  for radius=1,6 do
-    for dz=-radius,radius do
-      for dx=-radius,radius do
-        if math.max(math.abs(dx),math.abs(dz))==radius then
-          local row=s.ground[iz+dz]
-          local y=row and row[ix+dx]
-          if y then values[#values+1]=y end
-        end
-      end
-    end
-    if #values>=5 then break end
-  end
-  if #values==0 then return s.seedY end
-  table.sort(values)
-  return values[math.floor((#values+1)*0.5)]
+  -- A single already measured neighbor is enough to track gradual terrain
+  -- changes without sorting rings of samples for every grid cell.
+  local row=s.ground[iz]
+  local y=row and row[ix-1]
+  if y then return y end
+  row=s.ground[iz-1]
+  y=row and row[ix]
+  if y then return y end
+  y=row and row[ix-1]
+  return y or s.seedY
 end
 local function sampleGround(s,cell)
   local x,z=worldAt(s,cell.ix,cell.iz)
@@ -147,28 +128,8 @@ local function sampleGround(s,cell)
   end
 end
 local function localGround(s,ix,iz)
-  -- A wall or pole can occlude the vertical ground ray directly beneath it.
-  -- Use the surrounding ring and its median instead of treating an obstacle
-  -- top as the terrain height for the horizontal scan.
-  local values={}
-  for radius=1,4 do
-    for dz=-radius,radius do
-      for dx=-radius,radius do
-        if math.max(math.abs(dx),math.abs(dz))==radius then
-          local row=s.ground[iz+dz]
-          local y=row and row[ix+dx]
-          if y then values[#values+1]=y end
-        end
-      end
-    end
-    if #values>=8 then break end
-  end
-  if #values==0 then
-    local row=s.ground[iz]
-    return row and row[ix] or nil
-  end
-  table.sort(values)
-  return values[math.floor((#values+1)*0.5)]
+  local row=s.ground[iz]
+  return row and row[ix] or nil
 end
 -- Per-cell preview edges produced thousands of tiny square segments and
 -- forced the transparent render callback to redraw them every frame.
@@ -256,8 +217,9 @@ end
 local function beginTrace(o)
   local p=o.seed
   if o.kind=="pole" then return {kind="pole",angle=0,points={},cx=o.centerX,cz=o.centerZ,gy=p.groundY,scanY=p.y} end
-  return {kind="wall",seed=p,gy=p.groundY,neg={{x=p.x,y=p.groundY+0.08,z=p.z}},
-    pos={{x=p.x,y=p.groundY+0.08,z=p.z}},side=-1,miss=0,step=0,nx=p.nx,nz=p.nz,scanY=p.y,done=false}
+  return {kind="wall",seed=p,gy=p.groundY,
+    neg={{x=p.x,y=p.y,z=p.z}},pos={{x=p.x,y=p.y,z=p.z}},
+    side=-1,miss=0,step=0,nx=p.nx,nz=p.nz,scanY=p.y,done=false}
 end
 -- Radial probes acquire every side of a post from actual collider contacts.
 local function poleStep(s,o,st)
@@ -272,7 +234,7 @@ local function poleStep(s,o,st)
       end
       if maxGap<=30 then
         local path={}
-        for _,p in ipairs(st.points) do path[#path+1]={x=p.x,y=st.gy+0.08,z=p.z} end
+        for _,p in ipairs(st.points) do path[#path+1]={x=p.x,y=p.y,z=p.z} end
         local p=path[1]; path[#path+1]={x=p.x,y=p.y,z=p.z}
         s.poles[#s.poles+1]=path
       end
@@ -297,7 +259,7 @@ local function wallStep(s,o,st)
   s.rayCount=(s.rayCount or 0)+1
   if validTraceHit(h,st.gy,st.nx,st.nz) then
     st.miss=0
-    if math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)>0.08 then path[#path+1]={x=h.x,y=st.gy+0.08,z=h.z} end
+    if math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)>0.08 then path[#path+1]={x=h.x,y=h.y,z=h.z} end
     local nx,nz=h.nx or st.nx,h.nz or st.nz; local l=math.sqrt(nx*nx+nz*nz)
     if l>0.15 then nx,nz=nx/l,nz/l; if nx*st.nx+nz*st.nz<0 then nx,nz=-nx,-nz end; st.nx,st.nz=nx,nz end
   else
@@ -324,7 +286,9 @@ local function traceStep(s)
 end
 function Scanner.update(s,budget,frameDt)
   if s.phase~="ground" and s.phase~="sweeping" and s.phase~="tracing" then return end
-  budget=math.max(1,math.floor(budget or 60))
+  -- Hard cap physical work per frame. The old 48-cell batch could issue
+  -- hundreds of physics raycasts in one frame and freeze the simulation.
+  budget=math.min(2,math.max(1,math.floor(budget or 2)))
   local dt=tonumber(frameDt) or 0.016; dt=math.max(0,math.min(0.1,dt))
   s.scanAnimTime=(s.scanAnimTime or 0)+dt
   if s.phase=="tracing" then
@@ -341,12 +305,16 @@ function Scanner.update(s,budget,frameDt)
   end
   local done=0
   while done<budget and s.scanIndex<s.total do
-    local cell=s.scanCells[s.scanIndex+1]
-    if s.phase=="ground" then sampleGround(s,cell)
-    else sampleObstacleCell(s,cell.ix,cell.iz); s.sweptCells=s.sweptCells+1 end
+    local nextIndex=s.scanIndex+1
+    local ix=((nextIndex-1)%s.nx)+1
+    local iz=math.floor((nextIndex-1)/s.nx)+1
+    if s.phase=="ground" then sampleGround(s,{ix=ix,iz=iz})
+    else sampleObstacleCell(s,ix,iz); s.sweptCells=s.sweptCells+1 end
     s.scanIndex=s.scanIndex+1
-    local nextCell=s.scanCells[math.min(s.scanIndex+1,s.total)]
-    if nextCell then s.scanX,s.scanZ=worldAt(s,nextCell.ix,nextCell.iz) end
+    local nextIndex=math.min(s.scanIndex+1,s.total)
+    local nextIX=((nextIndex-1)%s.nx)+1
+    local nextIZ=math.floor((nextIndex-1)/s.nx)+1
+    s.scanX,s.scanZ=worldAt(s,nextIX,nextIZ)
     done=done+1
   end
   s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
@@ -357,7 +325,7 @@ function Scanner.update(s,budget,frameDt)
   if s.scanIndex>=s.total then
     if s.phase=="ground" then
       s.phase="sweeping"; s.scanIndex=0; s.progress=0
-      s.scanX,s.scanZ=worldAt(s,s.scanCells[1].ix,s.scanCells[1].iz)
+      s.scanX,s.scanZ=worldAt(s,1,1)
       s.scanLineZ=s.bounds.minZ; s.scanLineX=s.bounds.minX
       s.scanLineTargetZ=s.bounds.minZ; s.scanLineTargetX=s.bounds.minX; s.scanLineClock=0
     else
