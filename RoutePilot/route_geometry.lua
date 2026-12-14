@@ -113,6 +113,32 @@ function Geometry.build(nodes, loopRoute, subdivisions)
   return {samples=samples,total=total,loop=loopRoute==true,nodeCount=count,
     steps=steps}
 end
+-- Evaluate an arbitrary control-node curve with the exact same Catmull-Rom
+-- segment parameterization as the AI centerline. Boundary curves use this
+-- instead of offsetting the already-curved centerline.
+function Geometry.evaluate(nodes, loopRoute, segment, t)
+  local count=#nodes
+  if count<2 then return nil end
+  if loopRoute and count>3 then
+    local first,last=nodes[1],nodes[count]
+    local dx,dz=first.x-last.x,first.z-last.z
+    if dx*dx+dz*dz<0.0064 then count=count-1 end
+  end
+  local segCount=loopRoute and count or count-1
+  local seg=clamp(math.floor(segment or 1),1,segCount)
+  local u=clamp(t or 0,0,1)
+  local function nodeAt(i)
+    if loopRoute then return nodes[((i-1)%count)+1] end
+    return nodes[clamp(i,1,count)]
+  end
+  local p0,p1,p2,p3=nodeAt(seg-1),nodeAt(seg),nodeAt(seg+1),nodeAt(seg+2)
+  return {
+    x=catmull(p0.x,p1.x,p2.x,p3.x,u),
+    y=catmull(p0.y,p1.y,p2.y,p3.y,u),
+    z=catmull(p0.z,p1.z,p2.z,p3.z,u)
+  }
+end
+
 function Geometry.sample(route, distance)
   if not route then return nil end
   local total=route.total
