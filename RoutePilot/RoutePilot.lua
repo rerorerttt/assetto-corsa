@@ -1569,48 +1569,19 @@ local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,camera
 end
 
 local function drawScannerBoundaryPass(camera,color)
-  if not boundaryScan or not BoundaryScanner then return end
-  local walls,poles=BoundaryScanner.results(boundaryScan)
-  local preview=BoundaryScanner.previewEdges and
-    BoundaryScanner.previewEdges(boundaryScan) or {}
-  local function drawPath(points,pathKey)
-    if not points or #points<2 then return end
-    -- Scanner contours already contain measured world-space ground heights.
-    -- Do not snap obstacle outlines back onto the road collision surface:
-    -- that can move wall/pole outlines away from the geometry that was scanned.
-    local projected={}
-    for i=1,#points do
-      local p=points[i]
-      projected[i]=vec3(p.x,p.y,p.z)
-    end
-    local closed=#projected>=4 and flatDist(projected[1],projected[#projected])<0.02
-    local count=closed and (#projected-1) or #projected
-    local segments=closed and count or (count-1)
-    for i=1,segments do
-      local nextIndex=i<count and i+1 or (closed and 1 or nil)
-      if nextIndex then
-        local previousIndex=closed and (i>1 and i-1 or count) or math.max(1,i-1)
-        local afterIndex=closed and (nextIndex<count and nextIndex+1 or 1)
-          or math.min(count,nextIndex+1)
-        local p0,p1=projected[previousIndex],projected[i]
-        local p2,p3=projected[nextIndex],projected[afterIndex]
-        drawSmoothBoundaryPoints(p0,p1,p2,p3,color,0.36,flatDist(camera,p1))
-      end
-    end
-  end
-  local hasClassified=(walls and #walls>0) or (poles and #poles>0)
-  if boundaryScan.phase=="done" and hasClassified then
-    for i,path in ipairs(walls or {}) do drawPath(path,"wall:"..i) end
-    for i,path in ipairs(poles or {}) do drawPath(path,"pole:"..i) end
-  else
-    local edgeIndex=0
-    for _,edge in pairs(preview) do
-      edgeIndex=edgeIndex+1
-      local a,b=edge.a,edge.b
-      -- Live edges use the scanner's sampled world-space height as well.
-      local pa=vec3(a.x,a.y,a.z)
-      local pb=vec3(b.x,b.y,b.z)
-      drawThickBoundaryLine(pa,pb,color,0.36)
+  -- Draw the actual RoutePilot track boundaries in scanner mode. This is the
+  -- same geometry path used by the normal boundary renderer: getBoundaryPoint,
+  -- track-surface projection, Catmull-Rom smoothing and 0.36 m quad strips.
+  -- Deliberately do not invoke the big-boundary or arrow renderers here.
+  local count=#state.nodes
+  local segments=segmentCount()
+  if count<2 or segments<1 then return end
+  for index=1,segments do
+    local nextIndex=index<count and index+1 or (state.loopRoute and 1 or nil)
+    if nextIndex then
+      local cameraDistance=flatDist(camera,state.nodes[index])
+      drawSmoothBoundarySegment(index,nextIndex,"left",color,0.36,cameraDistance)
+      drawSmoothBoundarySegment(index,nextIndex,"right",color,0.36,cameraDistance)
     end
   end
 end
