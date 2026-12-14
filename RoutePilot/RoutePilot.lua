@@ -1298,7 +1298,7 @@ function script.update(dt)
     if not sim then return end
     local player=ac.getCar(0)
     if boundaryScan and BoundaryScanner then
-      local scanOK,scanError=pcall(BoundaryScanner.update,boundaryScan,48)
+      local scanOK,scanError=pcall(BoundaryScanner.update,boundaryScan,48,dt)
       if not scanOK then
         boundaryScan.phase="error"
         boundaryScan.reason="Ошибка обновления сканера: "..tostring(scanError)
@@ -2357,14 +2357,21 @@ local function drawScannerMap(q0,q1)
     end
   end
   if phase=="ground" or phase=="sweeping" then
-    local x=boundaryScan.scanLineX or boundaryScan.scanX or b.minX
-    local z=boundaryScan.scanLineZ or boundaryScan.scanZ or b.minZ
-    -- Three synchronized scan sweeps with gently offset tracks and points.
-    for lane=-1,1 do
-      local laneZ=math.max(b.minZ,math.min(b.maxZ,z+lane*2.2))
-      local alpha=lane==0 and 0.95 or 0.48
-      local radius=lane==0 and 4 or 3
-      ui.drawLine(point(b.minX,laneZ),point(b.maxX,laneZ),rgbm(0.0,0.85,1.0,alpha),lane==0 and 2 or 1.5)
+    -- Restore the multi-line / multi-dot scanner animation: each lane sweeps
+    -- independently, but sine easing removes the old frame-to-frame jumps.
+    local t=boundaryScan.scanAnimTime or 0
+    local spanZ=math.max(0.1,b.maxZ-b.minZ)
+    local spanX=math.max(0.1,b.maxX-b.minX)
+    for lane=1,5 do
+      local phaseOffset=(lane-1)*1.2566370614
+      local zWave=0.5+0.5*math.sin(t*0.42+phaseOffset)
+      local xWave=0.5+0.5*math.sin(t*0.68+phaseOffset*1.37)
+      local laneZ=b.minZ+zWave*spanZ
+      local x=b.minX+xWave*spanX
+      local alpha=lane==3 and 0.95 or 0.52
+      local width=lane==3 and 2.2 or 1.5
+      local radius=lane==3 and 4.5 or 3.2
+      ui.drawLine(point(b.minX,laneZ),point(b.maxX,laneZ),rgbm(0.0,0.85,1.0,alpha),width)
       ui.drawCircleFilled(point(x,laneZ),radius,rgbm(0.0,0.95,1.0,alpha),16)
     end
     ui.text(string.format("%s: %.0f%%",phase=="ground" and "Подготовка поверхности" or "Сканирование препятствий",progress*100))
