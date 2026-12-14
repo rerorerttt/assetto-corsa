@@ -1639,25 +1639,31 @@ end
 local function getBoundaryPoint(index,side)
   local count=#state.nodes
   local i=boundaryNodeIndex(index,count)
-  local previous=state.nodes[boundaryNodeIndex(i-1,count)]
   local current=state.nodes[i]
-  local following=state.nodes[boundaryNodeIndex(i+1,count)]
-  -- If the loop closes by duplicating its first point, both copies must use
-  -- the same centered seam tangent or the two boundary endpoints split apart.
-  if state.loopRoute and state.loopClosureOriginalCount==count
-      and flatDist(state.nodes[1],state.nodes[count])<0.08
-      and (i==1 or i==count) then
-    previous=state.nodes[count-1]
-    following=state.nodes[2]
+  local route=getRouteGeometry()
+  local center=current
+  local tx,tz=0.0,0.0
+  if route and Geometry then
+    local geometryCount=route.nodeCount or count
+    local segment=state.loopRoute and math.min(i,geometryCount) or math.min(i,count-1)
+    local parameter=0.0
+    if (not state.loopRoute and i==count) or
+        (state.loopRoute and i>geometryCount) then parameter=1.0 end
+    local distance=Geometry.distanceAt(route,segment,parameter)
+    local sample=distance and Geometry.sample(route,distance) or nil
+    if sample then center=sample; tx,tz=sample.tx or 0.0,sample.tz or 0.0 end
   end
-  local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
-  if flatDist(previous,following)<0.001 then
-    tx,tz=normalize2(following.x-current.x,following.z-current.z)
+  if tx*tx+tz*tz<1e-8 then
+    local previous=state.nodes[boundaryNodeIndex(i-1,count)]
+    local following=state.nodes[boundaryNodeIndex(i+1,count)]
+    tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+  else
+    tx,tz=normalize2(tx,tz)
   end
   local left,right=boundsAt(i)
   local offset=side=="left" and left or right
-  local x,z=current.x-tz*offset,current.z+tx*offset
-  return trackSurfacePoint(side,i,x,current.y+0.05,z)
+  local x,z=center.x-tz*offset,center.z+tx*offset
+  return trackSurfacePoint(side,i,x,center.y+0.05,z)
 end
 
 
@@ -1682,39 +1688,26 @@ local function routeBoundarySamples(route,indices,projectSurface)
     local leftOffset=lerp(left0,left1,t)
     local rightOffset=lerp(right0,right1,t)
 
-    -- Derive the edge normal from neighboring positions on the sampled
-    -- centerline. The analytic derivative can collapse at a seam and its
-    -- fallback direction is unrelated to the local path.
-    local previousSampleIndex=sampleIndex-1
-    local nextSampleIndex=sampleIndex+1
-    if state.loopRoute then
-      if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
-      if nextSampleIndex>#samples then nextSampleIndex=2 end
-    else
-      previousSampleIndex=clamp(previousSampleIndex,1,#samples)
-      nextSampleIndex=clamp(nextSampleIndex,1,#samples)
-    end
-    local beforeSample=samples[previousSampleIndex]
-    local afterSample=samples[nextSampleIndex]
-    local tangentX=afterSample.x-beforeSample.x
-    local tangentZ=afterSample.z-beforeSample.z
+    -- Use the analytic AI spline tangent for the centerline and both edges.
+    local tangentX,tangentZ=sample.tx or 0.0,sample.tz or 0.0
     if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      local incomingX,incomingZ=sample.x-beforeSample.x,sample.z-beforeSample.z
-      local outgoingX,outgoingZ=afterSample.x-sample.x,afterSample.z-sample.z
-      if incomingX*incomingX+incomingZ*incomingZ
-          >=outgoingX*outgoingX+outgoingZ*outgoingZ then
-        tangentX,tangentZ=incomingX,incomingZ
+      local previousSampleIndex=sampleIndex-1
+      local nextSampleIndex=sampleIndex+1
+      if state.loopRoute then
+        if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
+        if nextSampleIndex>#samples then nextSampleIndex=2 end
       else
-        tangentX,tangentZ=outgoingX,outgoingZ
+        previousSampleIndex=clamp(previousSampleIndex,1,#samples)
+        nextSampleIndex=clamp(nextSampleIndex,1,#samples)
       end
+      local beforeSample=samples[previousSampleIndex]
+      local afterSample=samples[nextSampleIndex]
+      tangentX,tangentZ=afterSample.x-beforeSample.x,afterSample.z-beforeSample.z
     end
     if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
       local nodeA=state.nodes[seg]
       local nodeB=state.nodes[nextIndex]
       tangentX,tangentZ=nodeB.x-nodeA.x,nodeB.z-nodeA.z
-    end
-    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
-      tangentX,tangentZ=sample.tx or 0,sample.tz or 1
     end
     local tx,tz=normalize2(tangentX,tangentZ)
     local leftX=sample.x-tz*leftOffset
@@ -2826,35 +2819,21 @@ function windowMain(dt)
                   tostring(hintS),resumeDistance)
                 return
               end
-              local geometryCount=sourceGeometry.nodeCount or #source
-              local nextIndex=seg<geometryCount and seg+1 or
-                (state.loopRoute and 1 or math.min(seg+1,#source))
-              local projected=vec3(seamSample.x,seamSample.y,seamSample.z)
-              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
-                safeNumber(sourceL[nextIndex],-3.5),t)
-              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
-                safeNumber(sourceR[nextIndex],3.5),t)
-              local trimmed,trimmedL,trimmedR={},{},{}
-              for i=1,seg do
-                trimmed[#trimmed+1]=source[i]
-                trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
-                trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
+              local trimmed,trimmedL,trimmedR,rebuildInfo=
+                Geometry.rebuildResume(source,sourceL,sourceR,sourceGeometry,
+                  projection.s,recordingCar.look,CFG.RECORD_DISTANCE,
+                  vec3(recordingCar.position.x,recordingCar.position.y+0.1,recordingCar.position.z))
+              if not trimmed then
+                state.recLine=false
+                state.status="Продолжение записи: участок не удалось перестроить без дефектов ("..
+                  tostring(rebuildInfo)..")"
+                writeLog("RESUME_REBUILD_REJECT reason=%s",tostring(rebuildInfo))
+                return
               end
-              -- Do not leave a tiny final chord at the splice: the recorder's
-              -- next sample is at RECORD_DISTANCE, so the incoming chord must
-              -- not collapse to a fraction of that length.
-              local minSeamSpacing=math.max(0.75,CFG.RECORD_DISTANCE*0.5)
-              if flatDist(trimmed[#trimmed],projected)>minSeamSpacing then
-                trimmed[#trimmed+1]=projected
-                trimmedL[#trimmedL+1]=projectedL
-                trimmedR[#trimmedR+1]=projectedR
-              else
-                trimmed[#trimmed]=projected
-                trimmedL[#trimmedL]=projectedL
-                trimmedR[#trimmedR]=projectedR
+              for i=1,#trimmed do
+                local point=trimmed[i]
+                trimmed[i]=vec3(point.x,point.y,point.z)
               end
-              writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s spacing_min=%.2f",
-                seg,t,resumeDistance,tostring(hintS),minSeamSpacing)
               state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
               state.routeSeam=nil
               state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
@@ -2863,12 +2842,14 @@ function windowMain(dt)
                 state.recordDistance=state.recordDistance+
                   flatDist(trimmed[i-1],trimmed[i])
               end
-              -- Continue from the exact route projection, not from an extra
-              -- off-centre car-position node. Preserve both edge offsets at
-              -- the seam and use their actual width as the first recording key.
               state.recordingStartNode=#trimmed
-              state.resumeBoundaryBias=(projectedL+projectedR)*0.5
+              local resumeIndex=#trimmed
+              state.resumeBoundaryBias=(safeNumber(state.boundsL[resumeIndex],-3.5)+
+                safeNumber(state.boundsR[resumeIndex],3.5))*0.5
               state.loaded=false
+              writeLog("RESUME_TURN_REBUILT reason=%s anchor_seg=%d removed_nodes=%d bridge_nodes=%d checks=%s",
+                tostring(rebuildInfo.reason),rebuildInfo.anchorSegment,rebuildInfo.removedNodes,
+                rebuildInfo.bridgeNodes,rebuildInfo.checks)
             else
               state.nodes={}; state.boundsL={}; state.boundsR={}
               state.loopClosureOriginalBounds=nil
