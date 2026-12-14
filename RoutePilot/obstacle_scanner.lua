@@ -8,7 +8,7 @@ if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)
 end
 local STEP = 1.0
 -- Three useful car-height bands; the denser six-band sweep multiplied raycasts sixfold.
-local HEIGHTS = {0.30, 0.90, 1.50}
+local HEIGHTS = {0.30, 0.90, 1.50, 3.60}
 local DIRECTIONS = {
   {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
 }
@@ -41,7 +41,7 @@ end
 function Scanner.new()
   return {phase="idle",progress=0,ground={},cells={},walls={},poles={},
     previewEdges={},previewEdgeCount=0,bounds=nil,nx=0,nz=0,ix=1,iz=1,
-    scanIndex=0,total=0,scanX=0,scanZ=0,scanLineZ=0,scanCells={},reason=nil,sceneMeshes=nil,
+    scanIndex=0,total=0,scanX=0,scanZ=0,scanLineZ=0,scanLineTargetZ=0,scanLineClock=0,scanCells={},reason=nil,sceneMeshes=nil,
     hitMeshRef=nil,sceneMeshCount=0,sceneRayHits=0,physicsRayHits=0,
     groundSamples=0,groundHits=0,sweptCells=0,seedY=0}
 end
@@ -97,6 +97,8 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
   s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
   s.scanX,s.scanZ=worldAt(s,1,1)
   s.scanLineZ=bounds.minZ
+  s.scanLineTargetZ=bounds.minZ
+  s.scanLineClock=(os and os.clock and os.clock()) or 0
   s.phase="ground"; s.progress=0; s.reason=nil
   return true
 end
@@ -311,6 +313,82 @@ local function traceComponentContour(s,component)
   if #path>=3 then path[#path+1]={x=path[1].x,y=path[1].y,z=path[1].z} end
   return {path}
 end
+-- Trace the occupied scan cells as exact grid-edge contours. Unlike a
+-- convex hull this preserves separate wall runs and concave corners, and
+-- never draws a diagonal shortcut across empty map space.
+local function traceCellContour(s,component)
+  local componentSet={}
+  for _,cell in ipairs(component) do
+    componentSet[cellKey(cell.ix,cell.iz)]=true
+  end
+  local edges,adjacency={},{}
+  local function addEdge(ax,az,bx,bz)
+    local edge={a={x=ax,z=az},b={x=bx,z=bz},used=false}
+    edges[#edges+1]=edge
+    local ka,kb=vertexKey(ax,az),vertexKey(bx,bz)
+    adjacency[ka]=adjacency[ka] or {}
+    adjacency[kb]=adjacency[kb] or {}
+    adjacency[ka][#adjacency[ka]+1]=edge
+    adjacency[kb][#adjacency[kb]+1]=edge
+  end
+  for _,cell in ipairs(component) do
+    local ix,iz=cell.ix,cell.iz
+    if not componentSet[cellKey(ix-1,iz)] then addEdge(2*ix-2,2*iz-2,2*ix-2,2*iz) end
+    if not componentSet[cellKey(ix+1,iz)] then addEdge(2*ix,2*iz-2,2*ix,2*iz) end
+    if not componentSet[cellKey(ix,iz-1)] then addEdge(2*ix-2,2*iz-2,2*ix,2*iz-2) end
+    if not componentSet[cellKey(ix,iz+1)] then addEdge(2*ix-2,2*iz,2*ix,2*iz) end
+  end
+  local paths={}
+  local function worldPoint(gx,gz)
+    local half=STEP*0.5
+    local x=s.bounds.minX+(gx-1)*half
+    local z=s.bounds.minZ+(gz-1)*half
+    local ix=clamp(math.floor((x-s.bounds.minX)/STEP+1.5),1,s.nx)
+    local iz=clamp(math.floor((z-s.bounds.minZ)/STEP+1.5),1,s.nz)
+    local y=localGround(s,ix,iz) or component[1].groundY or 0
+    return {x=x,y=y+0.08,z=z}
+  end
+  for _,first in ipairs(edges) do
+    if not first.used then
+      local path={}
+      local edge=first
+      local start=first.a
+      local current=start
+      local guard=0
+      path[1]=worldPoint(current.x,current.z)
+      while edge and not edge.used and guard<=#edges+1 do
+        guard=guard+1
+        edge.used=true
+        local nextPoint=(edge.a.x==current.x and edge.a.z==current.z) and edge.b or edge.a
+        current=nextPoint
+        path[#path+1]=worldPoint(current.x,current.z)
+        local list=adjacency[vertexKey(current.x,current.z)]
+        local nextEdge=nil
+        if list then
+          for _,candidate in ipairs(list) do
+            if not candidate.used then nextEdge=candidate; break end
+          end
+        end
+        edge=nextEdge
+        if current.x==start.x and current.z==start.z then break end
+      end
+      if #path>=4 and path[#path].x==path[1].x and path[#path].z==path[1].z then
+        -- Remove collinear grid vertices so long wall faces render as calm,
+        -- straight runs rather than a dense chain of tiny segments.
+        local simplified={path[1]}
+        for i=2,#path-1 do
+          local a=simplified[#simplified]
+          local b,d=path[i],path[i+1]
+          local cross=(b.x-a.x)*(d.z-b.z)-(b.z-a.z)*(d.x-b.x)
+          if math.abs(cross)>0.001 then simplified[#simplified+1]=b end
+        end
+        simplified[#simplified+1]=path[#path]
+        paths[#paths+1]=simplified
+      end
+    end
+  end
+  return paths
+end
 local function classify(s)
   s.walls={}; s.poles={}
   for _,component in ipairs(componentList(s)) do
@@ -325,7 +403,8 @@ local function classify(s)
     -- Accept repeatable multi-direction physics evidence instead of requiring
     -- two different heights, which was dropping valid structures.
     if levelCount>=2 or totalHits>=2 then
-      local contours=traceComponentContour(s,component)
+      local poleContours=traceComponentContour(s,component)
+      local wallContours=traceCellContour(s,component)
       local hitMinX,hitMaxX,hitMinZ,hitMaxZ=math.huge,-math.huge,math.huge,-math.huge
       for _,cell in ipairs(component) do for _,p in ipairs(cell.samples or {}) do
         hitMinX=math.min(hitMinX,p.x); hitMaxX=math.max(hitMaxX,p.x)
@@ -333,9 +412,11 @@ local function classify(s)
       end end
       local hitExtent=math.max(hitMaxX-hitMinX,hitMaxZ-hitMinZ)
       if hitExtent<=0.65 then
-        for _,path in ipairs(contours) do s.poles[#s.poles+1]=path end
+        -- Pole detection and its proven hit-position outline remain unchanged.
+        for _,path in ipairs(poleContours) do s.poles[#s.poles+1]=path end
       else
-        for _,path in ipairs(contours) do s.walls[#s.walls+1]=path end
+        -- Walls use cell-boundary tracing, not a convex hull of scattered hits.
+        for _,path in ipairs(wallContours) do s.walls[#s.walls+1]=path end
       end
     end
   end
@@ -360,12 +441,20 @@ function Scanner.update(s,budget)
   s.progress=math.min(1,s.scanIndex/math.max(1,s.total))
   -- A single smooth row-sweep indicator, not the distance-ordered sample cursor.
   local rowIndex=math.min(s.nz-1,math.floor(s.progress*math.max(1,s.nz)))
-  s.scanLineZ=s.bounds.minZ+rowIndex*STEP
+  s.scanLineTargetZ=s.bounds.minZ+rowIndex*STEP
+  local now=(os and os.clock and os.clock()) or s.scanLineClock or 0
+  local elapsed=math.max(0,math.min(0.25,now-(s.scanLineClock or now)))
+  s.scanLineClock=now
+  -- Ease the UI sweep independently from the raycast batch rate.
+  local blend=1-math.exp(-elapsed*0.85)
+  s.scanLineZ=s.scanLineZ+(s.scanLineTargetZ-s.scanLineZ)*blend
   if s.scanIndex>=s.total then
     if s.phase=="ground" then
       s.phase="sweeping"; s.scanIndex=0; s.progress=0
       s.scanX,s.scanZ=worldAt(s,1,1)
       s.scanLineZ=s.bounds.minZ
+      s.scanLineTargetZ=s.bounds.minZ
+      s.scanLineClock=(os and os.clock and os.clock()) or 0
     else
       classify(s)
       s.phase="done"; s.progress=1
