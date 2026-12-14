@@ -102,6 +102,8 @@ function Scanner.start(s,bounds,minY,maxY,route,loopRoute,seedPosition)
     s.phase="error"; s.reason="Область слишком велика для безопасного полного сканирования"; return false
   end
   s.seedY=(seedPosition and seedPosition.y) or minY or 0
+  local mapDX,mapDZ=bounds.maxX-bounds.minX,bounds.maxZ-bounds.minZ
+  s.maxWallSteps=math.ceil(math.sqrt(mapDX*mapDX+mapDZ*mapDZ)/0.35)+8
   s.ix=1; s.iz=1; s.scanIndex=0; s.total=#s.scanCells
   s.scanX,s.scanZ=worldAt(s,s.scanCells[1].ix,s.scanCells[1].iz)
   s.scanLineZ=bounds.minZ
@@ -397,18 +399,24 @@ local function wallStep(s,o,st)
   local path=st.side<0 and st.neg or st.pos; local last=path[#path]
   local tx,tz=-st.nz*st.side,st.nx*st.side
   local x,z=last.x+tx*0.35,last.z+tz*0.35
-  local h=obstacleRaycasts(vec3(x+st.nx*1.25,st.scanY,z+st.nz*1.25),vec3(-st.nx,0,-st.nz),2.5)
+  -- Re-sample terrain as the walk advances so sloped walls are followed at
+  -- a constant height above local ground rather than at the seed's elevation.
+  local gy=SurfaceSampler.sample(x,st.gy,z) or st.gy
+  local scanOffset=math.max(0.20,st.seed.y-(st.seed.groundY or st.gy))
+  local scanY=gy+scanOffset
+  local h=obstacleRaycasts(vec3(x+st.nx*1.25,scanY,z+st.nz*1.25),vec3(-st.nx,0,-st.nz),2.5)
   s.rayCount=(s.rayCount or 0)+1
-  if validTraceHit(h,st.gy,st.nx,st.nz) then
+  if validTraceHit(h,gy,st.nx,st.nz) then
     st.miss=0
-    if math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)>0.08 then path[#path+1]={x=h.x,y=st.gy+0.08,z=h.z} end
+    st.gy=gy
+    if math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)>0.08 then path[#path+1]={x=h.x,y=gy+0.08,z=h.z} end
     local nx,nz=h.nx or st.nx,h.nz or st.nz; local l=math.sqrt(nx*nx+nz*nz)
     if l>0.15 then nx,nz=nx/l,nz/l; if nx*st.nx+nz*st.nz<0 then nx,nz=-nx,-nz end; st.nx,st.nz=nx,nz end
   else
     st.miss=st.miss+1
-    if st.miss>=3 then if st.side<0 then st.side=1; st.miss=0; st.nx,st.nz=o.seed.nx,o.seed.nz else st.done=true end end
+    if st.miss>=5 then if st.side<0 then st.side=1; st.miss=0; st.nx,st.nz=o.seed.nx,o.seed.nz else st.done=true end end
   end
-  st.step=st.step+1; if st.step>=900 then st.done=true end
+  st.step=st.step+1; if st.step>=(s.maxWallSteps or 10000) then st.done=true end
   if st.done then
     local out={}; for i=#st.neg,1,-1 do out[#out+1]=st.neg[i] end
     for i=2,#st.pos do out[#out+1]=st.pos[i] end
