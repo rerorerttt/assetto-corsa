@@ -1294,6 +1294,7 @@ function script.update(dt)
     if boundaryScan and BoundaryScanner then BoundaryScanner.update(boundaryScan,1200) end
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
+      if BoundaryScanner then boundaryScan=BoundaryScanner.new() end
       if state.recBounds then finishBoundsRecording() end
       stopArmageddonMode("Armageddon остановлен: смена трассы")
       stopDriftMode("Drift Mode остановлен: смена трассы")
