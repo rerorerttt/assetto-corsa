@@ -2905,14 +2905,15 @@ function windowMain(dt)
         if stateButton("Скан границ",vec2(ui.availableSpaceX(),30),phase=="ground" or phase=="sweeping" or phase=="tracing") then
           local player=ac.getCar(0)
           local bounds=computeMapBounds()
-          -- Scan the complete playable area around the recorded route, not only
-          -- the road corridor. Without a route, use a 400 m square around the car.
+          local hasRouteBounds=bounds~=nil
+          -- Scan the route area plus 100 m around it. Without a route, scan a
+          -- 400 m square around the car because no track-wide bounds are available.
           if not bounds and player then
             bounds={minX=player.position.x-200,maxX=player.position.x+200,
               minZ=player.position.z-200,maxZ=player.position.z+200}
           end
           if bounds and player then
-            local worldMargin=100.0
+            local worldMargin=hasRouteBounds and 100.0 or 0.0
             bounds.minX=bounds.minX-CFG.MAP_PAD-worldMargin
             bounds.maxX=bounds.maxX+CFG.MAP_PAD+worldMargin
             bounds.minZ=bounds.minZ-CFG.MAP_PAD-worldMargin
