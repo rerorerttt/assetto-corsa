@@ -308,11 +308,8 @@ local function tracePoleContour(component)
   for _,p in ipairs(upper) do lower[#lower+1]=p end
   if #lower<3 then return {} end
   local expanded=lower
-  local ground=0
-  for _,cell in ipairs(component) do ground=ground+(cell.groundY or 0) end
-  ground=ground/math.max(1,#component)
   local path={}
-  for _,p in ipairs(expanded) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+  for _,p in ipairs(expanded) do path[#path+1]={x=p.x,y=(p.groundY or 0)+0.08,z=p.z} end
   path[#path+1]={x=path[1].x,y=path[1].y,z=path[1].z}
   return {path}
 end
@@ -330,7 +327,7 @@ local function traceWallContours(component)
       local key=tostring(p.dirIndex or 1)
       groups[key]=groups[key] or {}
       groups[key][#groups[key]+1]={x=p.x,z=p.z,t=tangent,n=normalCoord,
-        tangentX=tangentX,tangentZ=tangentZ}
+        tangentX=tangentX,tangentZ=tangentZ,groundY=cell.groundY}
     end
   end
   local paths={}
@@ -347,12 +344,12 @@ local function traceWallContours(component)
       if #chain==1 then
         local p=chain[1]
         paths[#paths+1]={
-          {x=p.x-p.tangentX*0.25,y=ground+0.08,z=p.z-p.tangentZ*0.25},
-          {x=p.x+p.tangentX*0.25,y=ground+0.08,z=p.z+p.tangentZ*0.25}
+          {x=p.x-p.tangentX*0.25,y=(p.groundY or 0)+0.08,z=p.z-p.tangentZ*0.25},
+          {x=p.x+p.tangentX*0.25,y=(p.groundY or 0)+0.08,z=p.z+p.tangentZ*0.25}
         }
       elseif #chain>=2 then
         local path={}
-        for _,p in ipairs(chain) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+        for _,p in ipairs(chain) do path[#path+1]={x=p.x,y=(p.groundY or 0)+0.08,z=p.z} end
         local simplified={path[1]}
         for i=2,#path-1 do
           local a,b,d=simplified[#simplified],path[i],path[i+1]
