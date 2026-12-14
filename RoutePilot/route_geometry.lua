@@ -429,7 +429,8 @@ local function firstPolylineCrossing(route,leftBounds,rightBounds,maxS,
           local width=math.max(0.5,(a.width+b.width+c.width+d.width)*0.25)
           if arcGap>(averageSpacing or 1.0)*3.0 then
             local distanceSq,height=segmentDistance(a,b,c,d)
-            if distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
+            if segmentAlignment(a,b,c,d)>=0.65 and
+                distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
               local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
               earliest=not earliest and segment or math.min(earliest,segment)
             end
