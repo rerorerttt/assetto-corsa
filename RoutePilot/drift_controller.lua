@@ -6,6 +6,7 @@ local Geometry = require("route_geometry")
 
 local activeRoute = nil
 local cars = {}
+local scoreStates = {}
 local heartbeatTimer = 0
 local modeElapsed = 0
 
