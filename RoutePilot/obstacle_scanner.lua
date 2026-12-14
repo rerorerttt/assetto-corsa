@@ -318,26 +318,23 @@ local function prepareTraceObjects(s)
         if bucket then
           for _,seed in ipairs(bucket) do
             local ddx,ddz=best.x-seed.x,best.z-seed.z
-            if ddx*ddx+ddz*ddz<1.5*1.5 then keep=false; break end
+            local dot=math.abs((best.nx or 0)*(seed.nx or 0)+(best.nz or 0)*(seed.nz or 0))
+            local normalGap=math.abs(ddx*(seed.nx or 0)+ddz*(seed.nz or 0))
+            local tangentGap=math.abs(-ddx*(seed.nz or 0)+ddz*(seed.nx or 0))
+            if dot>=0.80 and normalGap<0.25 and tangentGap<1.5 then
+              keep=false; break
+            end
           end
         end
         if not keep then break end
       end if not keep then break end end
-      -- Do not start a wall walk from the middle of a post.
+      -- Keep seeds beside posts too: a wall may meet a post, and its short
+      -- remaining stretch must still receive its own physical walk.
       if keep then
-        local nearPole=false
-        for _,pole in ipairs(poleCandidates) do
-          local dx,dz=best.x-pole.cx,best.z-pole.cz
-          if math.abs(dx)<=pole.half+0.45 and math.abs(dz)<=pole.half+0.45 then
-            nearPole=true; break
-          end
-        end
-        if not nearPole then
-          wallSeeds[#wallSeeds+1]=best
-          local key=cellKey(bx,bz)
-          wallSeedBuckets[key]=wallSeedBuckets[key] or {}
-          wallSeedBuckets[key][#wallSeedBuckets[key]+1]=best
-        end
+        wallSeeds[#wallSeeds+1]=best
+        local key=cellKey(bx,bz)
+        wallSeedBuckets[key]=wallSeedBuckets[key] or {}
+        wallSeedBuckets[key][#wallSeedBuckets[key]+1]=best
       end
     end
   end
@@ -409,7 +406,7 @@ local function wallStep(s,o,st)
   if validTraceHit(h,gy,st.nx,st.nz) then
     st.miss=0
     st.gy=gy
-    if math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)>0.08 then path[#path+1]={x=h.x,y=gy+0.08,z=h.z} end
+    if math.sqrt((h.x-last.x)^2+(h.z-last.z)^2)>0.08 then path[#path+1]={x=h.x,y=gy+0.08,z=h.z,nx=st.nx,nz=st.nz} end
     local nx,nz=h.nx or st.nx,h.nz or st.nz; local l=math.sqrt(nx*nx+nz*nz)
     if l>0.15 then nx,nz=nx/l,nz/l; if nx*st.nx+nz*st.nz<0 then nx,nz=-nx,-nz end; st.nx,st.nz=nx,nz end
   else
@@ -425,18 +422,28 @@ local function wallStep(s,o,st)
   end
   return false
 end
+local function pointSegmentDistanceSquared(px,pz,a,b)
+  local dx,dz=b.x-a.x,b.z-a.z
+  local length2=dx*dx+dz*dz
+  local t=length2>0.000001 and clamp(((px-a.x)*dx+(pz-a.z)*dz)/length2,0,1) or 0
+  local qx,qz=a.x+dx*t,a.z+dz*t
+  local ex,ez=px-qx,pz-qz
+  return ex*ex+ez*ez
+end
 local function traceStep(s)
   local o=s.traceObjects[s.traceObjectIndex or 1]
   if not o then s.phase="done"; s.progress=1; return false end
   if not s.traceState then
-    -- A completed walk already covers the same physical wall. Skip later
-    -- seeds lying on that exact traced polyline instead of ray-walking it
-    -- hundreds of times from neighboring grid cells.
+    -- Skip only seeds lying on an already traced physical line. A nearby
+    -- parallel wall remains independent and cannot be swallowed by proximity.
     local covered=false
     for _,path in ipairs(s.walls or {}) do
-      for i=1,#path do
-        local dx,dz=o.seed.x-path[i].x,o.seed.z-path[i].z
-        if dx*dx+dz*dz<=0.28*0.28 then covered=true; break end
+      for i=1,#path-1 do
+        local a,b=path[i],path[i+1]
+        local normalDot=math.abs((o.seed.nx or 0)*(a.nx or 0)+(o.seed.nz or 0)*(a.nz or 0))
+        if normalDot>=0.80 and pointSegmentDistanceSquared(o.seed.x,o.seed.z,a,b)<=0.12*0.12 then
+          covered=true; break
+        end
       end
       if covered then break end
     end
