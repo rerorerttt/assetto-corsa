@@ -1289,9 +1289,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- A small desired velocity-heading correction brings the velocity vector
   -- back toward the corridor centre. The correction grows before the car
   -- reaches a boundary, and is clamped so it cannot create a snap turn.
+  -- Boundary recovery is a hard priority over drift angle: predict lateral
+  -- travel and turn the velocity vector back into the usable vehicle corridor.
   local velocityHeadingCorrection = clamp(
-    -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
-    -0.48, 0.48)
+    -math.atan(0.42 * lateralError + 0.22 * lateralVelocity),
+    -0.68, 0.68)
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
@@ -1322,10 +1324,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- waiting for the recovery phase to trigger after the car is already lost.
   local overslip = clamp((slipMagnitude - 0.58) / 0.30, 0.0, 1.0)
   local yawCatch = clamp((math.abs(p.yawRateFiltered or 0.0) - 0.85) / 1.0, 0.0, 0.55)
-  local proactiveCounter = slipSign * (0.10 * overslip + 0.12 * yawCatch)
   local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
   local requestedSteer = clamp(
-    counterSteer + proactiveCounter + yawCorrection, -0.82, 0.82)
+    counterSteer + yawCorrection, -0.82, 0.82)
   local steerAlpha = clamp(dt / (0.09 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
     (requestedSteer - p.steer) * steerAlpha, -3.2 * dt, 3.2 * dt)
@@ -1374,6 +1375,15 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     p.phaseTimer = 0.0
     targetSlide = p.driftSign * botSlideAngle
   end
+  -- Never initiate or sustain a drift maneuver when the predicted vehicle
+  -- envelope is close to a route edge. The corridor guard overrides scoring.
+  local corridorWarning = math.max(1.25, speed * 0.16)
+  if edgeRoom < corridorWarning then
+    p.driftPhase = "RECOVER"
+    p.phaseTimer = 0.0
+    targetSlide = 0.0
+    p.weavePendingSign = nil
+  end
   if edgeRoom < 0.35 or math.abs(actualSlip) > 0.82 or
       (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 2.20) then
     if p.driftPhase ~= "RECOVER" then
@@ -1420,6 +1430,10 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- the requested angle until the AI has recovered and stayed on the route.
   if scoreSafety then
     targetSpeed = math.min(targetSpeed, clamp(speed * 0.82, 8.0, 26.0))
+  end
+  if edgeRoom < math.max(0.75, speed * 0.10) then
+    targetSpeed = math.min(targetSpeed, math.max(5.0, speed * 0.68))
+    gas = math.min(gas, 0.55)
   end
 
   -- Follow at a speed-dependent gap. The follower may close a large gap
