@@ -184,7 +184,7 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY)
   local c=s.cells[k]
   if not c then
     local x,z=worldAt(s,ix,iz)
-    c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0,sceneHits=0}
+    c={ix=ix,iz=iz,x=x,z=z,groundY=groundY,levels={},hits=0,sceneHits=0,samples={}}
     s.cells[k]=c
     updateCellPreview(s,c)
   end
