@@ -1,6 +1,6 @@
--- Full-area swept-line obstacle scanner.
--- The entire route bounding area is sampled; no narrow route corridor is
--- allowed to discard roadside poles, walls or other track structures.
+-- Two-pass full-area obstacle scanner.
+-- Pass one locates object seeds across the map; pass two traces each wall or pole
+-- directly against physics collision surfaces. No route corridor is required.
 local Scanner = {}
 local okSurface,SurfaceSampler=pcall(require,"surface_sampler")
 if not okSurface or type(SurfaceSampler)~="table" or type(SurfaceSampler.sample)~="function" then
