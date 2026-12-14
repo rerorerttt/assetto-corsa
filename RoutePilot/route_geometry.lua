@@ -344,7 +344,7 @@ local function firstPolylineOverlap(points,averageSpacing,closedRoute)
           local width=math.max(0.5,((a.width or 7)+(b.width or 7)+(c.width or 7)+(d.width or 7))*0.25)
           if arcGap>(averageSpacing or 1.0)*3.0 then
             local distanceSq,height=segmentDistance(a,b,c,d)
-            if distanceSq<=math.max(0.12,width*0.06)^2 and height<=math.max(1.5,width*0.20) then
+            if distanceSq<=math.max(0.15,width*0.12)^2 and height<=math.max(1.5,width*0.20) then
               local segment=math.min(math.floor(a.seg or i-1),math.floor(c.seg or j-1))
               earliest=not earliest and segment or math.min(earliest,segment)
             end
@@ -535,7 +535,7 @@ local function appendBridge(candidate,candidateL,candidateR,anchor,target,
     previous=point
   end
   if total<0.05 then return false end
-  local steps=math.min(4096,math.max(2,math.ceil(total/math.max(0.25,spacing*0.5))))
+  local steps=math.min(4096,math.max(2,math.ceil(total/math.max(0.25,spacing))))
   local cursor=2
   for step=1,steps do
     local wanted=total*step/steps
