@@ -75,14 +75,20 @@ function Scanner.start(s,bounds,minY,maxY)
   if not physics or not physics.raycastTrack then
     s.phase="error"; s.reason="physics.raycastTrack недоступен для съёма высоты поверхности"; return false
   end
-  if not ac or type(ac.findMeshes)~="function" or
+  if not ac or type(ac.findNodes)~="function" or
       type(ac.emptySceneReference)~="function" or not render or
       type(render.createRay)~="function" then
     s.phase="error"; s.reason="CSP SceneReference raycast API недоступен"; return false
   end
-  local meshOK,sceneMeshes=pcall(ac.findMeshes,"trackRoot:yes")
+  -- trackRoot:yes selects the track root node; collect its descendant meshes
+  -- from that node instead of applying the node-only filter to a mesh query.
+  local rootOK,trackRoot=pcall(ac.findNodes,"trackRoot:yes")
+  if not rootOK or not trackRoot then
+    s.phase="error"; s.reason="Не удалось получить trackRoot через ac.findNodes"; return false
+  end
+  local meshOK,sceneMeshes=pcall(function() return trackRoot:findMeshes("*") end)
   if not meshOK or not sceneMeshes then
-    s.phase="error"; s.reason="Не удалось получить trackRoot meshes через ac.findMeshes"; return false
+    s.phase="error"; s.reason="Не удалось получить меши внутри trackRoot"; return false
   end
   local meshCount=0
   local countOK,count=pcall(function() return #sceneMeshes end)
