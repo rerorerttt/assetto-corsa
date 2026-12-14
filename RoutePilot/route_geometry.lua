@@ -637,6 +637,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
         if validNow then valid=true; lastReason="FULL_ROUTE_PASS"
         else
           lastReason=why or "REBUILT_ROUTE_DEFECT"
+          sourceReason=sourceReason or why
           if defect and defect<anchorSegment then moveAnchorTo=defect end
         end
       else
@@ -657,6 +658,7 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
               break
             end
             lastReason=why or "REBUILT_ROUTE_DEFECT"
+            sourceReason=sourceReason or why
             if defect and defect<anchorSegment then moveAnchorTo=defect; break end
           end
         end
@@ -666,7 +668,8 @@ function Geometry.rebuildResume(nodes,leftBounds,rightBounds,sourceRoute,
         return candidate,candidateL,candidateR,{
           anchorS=anchorDistance,anchorSegment=anchorSegment,anchorIndex=anchorSegment,
           removedNodes=math.max(0,#nodes-anchorSegment),
-          bridgeNodes=math.max(0,#candidate-anchorSegment),checks="FULL_ROUTE_PASS"
+          bridgeNodes=math.max(0,#candidate-anchorSegment),
+          reason=sourceReason or "TAIL_TRIM",checks="FULL_ROUTE_PASS"
         }
       end
       if moveAnchorTo then anchorSegment=math.min(anchorSegment-1,moveAnchorTo)
