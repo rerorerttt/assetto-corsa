@@ -2709,44 +2709,38 @@ local function ensureModuleBannerAssets()
       local bannerFilePath=(type(banner.path)=="string" and banner.path~="")
         and (banner.path.."/"..tostring(banner.banner or "banner.jpg")) or nil
       local cacheEntry=nil
-      if bannerFilePath and io and io.open then
-        local opened,file=pcall(io.open,bannerFilePath,"rb")
-        if opened and file then
-          local readOK,bytes=pcall(function()
-            local data=file:read("*all")
-            file:close()
-            return data
-          end)
-          if readOK and type(bytes)=="string" and #bytes>0 then
-            cacheEntry=modeBannerAssetCache[bytes]
-            if not cacheEntry then
-              local imageSource=nil
-              if ui.decodeImage then
-                local decodedOK,decoded=pcall(ui.decodeImage,bytes)
-                if decodedOK and decoded then imageSource=decoded end
-              end
-              local image=imageSource
-              local size=vec2(0,0)
-              if image and ui.imageSize then
+      -- CSP's io.load() uses its native path handling. Standard Lua io.open()
+      -- can fail on UTF-8 folder names on Windows even when scanDir/loadfile
+      -- have already discovered and loaded the mode successfully.
+      if bannerFilePath and io and type(io.load)=="function" then
+        local readOK,bytes=pcall(io.load,bannerFilePath)
+        if readOK and type(bytes)=="string" and #bytes>0 then
+          cacheEntry=modeBannerAssetCache[bytes]
+          if not cacheEntry then
+            local imageSource=nil
+            if ui.decodeImage then
+              local decodedOK,decoded=pcall(ui.decodeImage,bytes)
+              if decodedOK and decoded then imageSource=decoded end
+            end
+            local image=imageSource
+            local size=vec2(0,0)
+            if image and ui.imageSize then
+              local sizeOK,value=pcall(ui.imageSize,image)
+              if sizeOK and value then size=value end
+            end
+            if (not size.x or size.x<=1 or not size.y or size.y<=1) and image and ui.isImageReady then
+              pcall(ui.isImageReady,image)
+              if ui.imageSize then
                 local sizeOK,value=pcall(ui.imageSize,image)
                 if sizeOK and value then size=value end
               end
-              if (not size.x or size.x<=1 or not size.y or size.y<=1) and image and ui.isImageReady then
-                pcall(ui.isImageReady,image)
-                if ui.imageSize then
-                  local sizeOK,value=pcall(ui.imageSize,image)
-                  if sizeOK and value then size=value end
-                end
-              end
-              local aspect=(size.x and size.x>1 and size.y and size.y>1)
-                and (size.x/size.y) or MODE_BANNER_ASPECT_FALLBACK
-              cacheEntry={image=image,aspect=aspect,decoded=imageSource~=nil}
-              -- Exact file bytes are the cache key, so only truly identical
-              -- banners share one decoded image resource.
-              modeBannerAssetCache[bytes]=cacheEntry
             end
-          elseif file then
-            pcall(function() file:close() end)
+            local aspect=(size.x and size.x>1 and size.y and size.y>1)
+              and (size.x/size.y) or MODE_BANNER_ASPECT_FALLBACK
+            cacheEntry={image=image,aspect=aspect,decoded=imageSource~=nil}
+            -- Exact file bytes are the cache key, so only truly identical
+            -- banners share one decoded image resource.
+            modeBannerAssetCache[bytes]=cacheEntry
           end
         end
       end
