@@ -955,6 +955,13 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0060
   local driftTurnSign = previewIsNear and cornerPreview.sign or
     (math.abs(routeCurvature) >= 0.0060 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
+  -- Keep a detected corner committed across small curvature/projection gaps.
+  if driftTurnActive then
+    p.driftTurnLatch = 1.5
+  else
+    p.driftTurnLatch = math.max(0.0, safe(p.driftTurnLatch) - dt)
+    driftTurnActive = p.driftTurnLatch > 0.0
+  end
 
   local bodyX = safe(car.look and car.look.x)
   local bodyZ = safe(car.look and car.look.z, 1.0)
@@ -1010,7 +1017,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     if not driftTurnActive or scoreSafety then
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      targetSlide = 0.0
+      p.recoverStartSlide = safe(p.lastTargetSlide,
+        p.driftSign * math.max(0.24, math.abs(actualSlip)))
+      targetSlide = p.recoverStartSlide
     else
       local t = clamp(p.phaseTimer / DRIFT_PROFILE.initiateDuration, 0.0, 1.0)
       local eased = t * t * (3.0 - 2.0 * t)
@@ -1053,7 +1062,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     if t >= 1.0 then
       p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      targetSlide = 0.0
+      p.recoverStartSlide = safe(p.lastTargetSlide,
+        p.driftSign * botSlideAngle)
+      targetSlide = p.recoverStartSlide
     end
   else -- RECOVER
     if driftTurnActive and not scoreSafety then
