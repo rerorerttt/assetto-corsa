@@ -23,7 +23,7 @@ local DRIFT_PROFILE = {
   rearGripMax = 0.48,
   slideAngleMax = 0.74,
   straightSlideAngle = 0.56,
-  cornerSlideAngle = 0.66,
+  cornerSlideAngle = 0.58,
   lateralAccelLimit = 5.2,
   brakingDecel = 6.5,
   planningDistance = 220.0,
@@ -343,10 +343,10 @@ end
 -- request the single handbrake initiation pulse.
 local function previewDriftCorner(route, progress, currentSpeed)
   local step, horizon = 2.5, 120.0
-  local threshold = 0.0025
+  local threshold = 0.0055
   local runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
   local function finishRun()
-    if runStart ~= nil and peakK >= threshold and runLength >= 8.0 then
+    if runStart ~= nil and peakK >= 0.0065 and runLength >= 10.0 then
       local targetSpeed = clamp(math.sqrt(DRIFT_PROFILE.lateralAccelLimit / peakK), 9.0, 52.0)
       return { distance = runStart, length = runLength, peakK = peakK,
         sign = peakSign, targetSpeed = targetSpeed }
@@ -498,7 +498,8 @@ local function updateScore(index, car, projection, dt)
       activeRoute.rightBounds, activeRoute.loopRoute, sample)
     offTrack = projection.lateral - envelope < left - 0.25 or
       projection.lateral + envelope > right + 0.25 or
-      projection.distance > math.max(4.0, halfLength + halfWidth)
+      projection.distance > math.max(3.5,
+        math.min(4.5, math.max(math.abs(left), math.abs(right)) + 0.5))
 
     if p.previousProgress ~= nil and dt > 1e-4 then
       local progressDelta = math.abs(signedRouteGap(p.previousProgress, projection.s))
@@ -927,10 +928,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local routeCurvature = safe(routeAhead.k)
 
   local cornerPreview = previewDriftCorner(activeRoute, projection.s, speed)
-  local previewIsNear = cornerPreview ~= nil and cornerPreview.distance <= 65.0
-  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0080
+  local previewIsNear = cornerPreview ~= nil and
+    cornerPreview.distance <= clamp(speed * 0.90, 12.0, 32.0)
+  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0060
   local driftTurnSign = previewIsNear and cornerPreview.sign or
-    (math.abs(routeCurvature) >= 0.0080 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
+    (math.abs(routeCurvature) >= 0.0060 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
 
   local bodyX = safe(car.look and car.look.x)
   local bodyZ = safe(car.look and car.look.z, 1.0)
@@ -946,86 +948,104 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     p.slideEstablished = true
   end
 
-  -- Drift initiation and transitions are state-driven, not timer-only.
-  -- A flip is permitted only after a stable hold, with speed and road room;
-  -- loss of control sends the car into a recovery phase instead of a donut.
+  -- The scoring result is part of the controller's objective, not just HUD data.
+  -- A new penalty immediately switches the AI into a safer recovery profile.
+  local scoreState = scoreStates[index]
+  if scoreState then
+    if p.scorePenaltyCount == nil then p.scorePenaltyCount = scoreState.penalties end
+    if scoreState.penalties > p.scorePenaltyCount then
+      p.scorePenaltyCount = scoreState.penalties
+      p.penaltyRecoveryTimer = 3.5
+      p.driftPhase = "RECOVER"
+      p.phaseTimer = 0.0
+      p.stableHold = 0.0
+    end
+  end
+  p.penaltyRecoveryTimer = math.max(0.0, safe(p.penaltyRecoveryTimer) - dt)
+  local scoreSafety = p.penaltyRecoveryTimer > 0.0 or
+    (scoreState and scoreState.offTrackActive == true)
+  -- Close the loop on the score's target angle: if the measured slip is too
+  -- small, the AI asks for more angle; if it is too large, it reduces it.
+  local scoreAngleTarget = SCORE_CFG.targetAngle
+  local botSlideAngle = clamp(DRIFT_PROFILE.cornerSlideAngle +
+    (scoreAngleTarget - math.abs(actualSlip)) * 0.55, 0.38, 0.76)
+  if scoreState and safe(scoreState.combo, 1.0) >= 2.0 and not scoreSafety then
+    botSlideAngle = clamp(botSlideAngle + 0.015, 0.38, 0.76)
+  end
+  if scoreSafety then botSlideAngle = math.min(botSlideAngle, 0.32) end
+
+  -- Drift is initiated only for an approaching/active real corner. There is
+  -- no straight-line alternating slide: on straights the target returns to 0.
   p.phaseTimer = p.phaseTimer + dt
   local targetSlide = 0.0
   if p.driftPhase == "APPROACH" then
-    targetSlide = 0.0
-    if speed >= 6.0 then
+    if speed >= 6.0 and driftTurnActive and not scoreSafety then
       p.driftPhase = "INITIATE"
       p.phaseTimer = 0.0
-      if driftTurnActive then
-        p.driftSign = driftTurnSign
-      elseif p.driftSign == 0 then
-        p.driftSign = 1
-      end
+      p.driftSign = driftTurnSign
     end
   elseif p.driftPhase == "INITIATE" then
-    local t = clamp(p.phaseTimer / DRIFT_PROFILE.initiateDuration, 0.0, 1.0)
-    local eased = t * t * (3.0 - 2.0 * t)
-    local cornerSign = driftTurnActive and driftTurnSign or p.driftSign
-    local slideAngle = driftTurnActive and
-      DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle
-    targetSlide = cornerSign * slideAngle * eased
-    if t >= 1.0 then
-      p.driftPhase = "HOLD"
+    if not driftTurnActive or scoreSafety then
+      p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      p.stableHold = 0.0
+      targetSlide = 0.0
+    else
+      local t = clamp(p.phaseTimer / DRIFT_PROFILE.initiateDuration, 0.0, 1.0)
+      local eased = t * t * (3.0 - 2.0 * t)
+      p.driftSign = driftTurnSign
+      targetSlide = driftTurnSign * botSlideAngle * eased
+      if t >= 1.0 then
+        p.driftPhase = "HOLD"
+        p.phaseTimer = 0.0
+        p.stableHold = 0.0
+      end
     end
   elseif p.driftPhase == "HOLD" then
-    local inCorner = driftTurnActive
-    local cornerSign = driftTurnSign
-    if inCorner then p.driftSign = cornerSign end
-    targetSlide = (inCorner and cornerSign or p.driftSign) *
-      (inCorner and DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle)
-    local yawMagnitude = math.abs(p.yawRateFiltered or 0.0)
-    if speed > 8.0 and math.abs(actualSlip - targetSlide) < 0.13 and
-        yawMagnitude < 1.15 then
-      p.stableHold = p.stableHold + dt
-    else
-      p.stableHold = 0.0
-    end
-    local routeStraightEnough = math.abs(routeCurvature) < 0.0080
-    -- A strong scoring combo is an explicit reason to keep the current
-    -- controlled slide longer instead of flipping as soon as the base timer ends.
-    local scoreState = scoreStates[index]
-    local scoreHoldBonus = scoreState and
-      clamp((safe(scoreState.combo, 1.0) - 1.0) * 1.0, 0.0, 4.0) or 0.0
-    local requiredHold = DRIFT_PROFILE.holdBeforeFlip + scoreHoldBonus
-    if not inCorner and p.phaseTimer >= requiredHold and
-        p.stableHold >= 0.70 and routeStraightEnough and
-        math.abs(projection.lateral) < 0.90 and speed > 8.0 then
-      p.driftPhase = "TRANSITION"
+    if not driftTurnActive or scoreSafety then
+      p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
       p.stableHold = 0.0
+      targetSlide = 0.0
+    else
+      p.driftSign = driftTurnSign
+      targetSlide = driftTurnSign * botSlideAngle
+      local yawMagnitude = math.abs(p.yawRateFiltered or 0.0)
+      if speed > 8.0 and math.abs(actualSlip - targetSlide) < 0.16 and
+          yawMagnitude < 1.15 then
+        p.stableHold = p.stableHold + dt
+      else
+        p.stableHold = 0.0
+      end
+      -- A live combo keeps the AI committed to the current corner drift.
+      -- It is not allowed to flip direction on a straight just to keep sliding.
+      if scoreState and scoreState.combo >= 2.0 then
+        p.phaseTimer = math.min(p.phaseTimer, DRIFT_PROFILE.holdBeforeFlip)
+      end
     end
   elseif p.driftPhase == "TRANSITION" then
     local t = clamp(p.phaseTimer / DRIFT_PROFILE.transitionDuration, 0.0, 1.0)
     local eased = t * t * (3.0 - 2.0 * t)
-    targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle * (1.0 - 2.0 * eased)
+    targetSlide = p.driftSign * botSlideAngle * (1.0 - eased)
     if t >= 1.0 then
-      p.driftSign = -p.driftSign
-      p.driftPhase = "HOLD"
+      p.driftPhase = "RECOVER"
       p.phaseTimer = 0.0
-      p.stableHold = 0.0
-      targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
+      targetSlide = 0.0
     end
   else -- RECOVER
-    -- Keep a small, curvature-aligned drift target while recovering in a bend.
-    -- Snapping targetSlide to zero created a large slideRate impulse that
-    -- fought the countersteer precisely when the car was near the boundary.
-    if driftTurnActive then
-      targetSlide = driftTurnSign * 0.30
+    if driftTurnActive and not scoreSafety then
+      targetSlide = driftTurnSign * 0.24
     else
-      targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
+      targetSlide = 0.0
     end
     if math.abs(actualSlip) < 0.12 and
         math.abs(p.yawRateFiltered or 0.0) < 0.40 and speed > 5.0 then
-      p.driftPhase = "INITIATE"
+      if driftTurnActive and not scoreSafety then
+        p.driftPhase = "INITIATE"
+        p.driftSign = driftTurnSign
+      else
+        p.driftPhase = "APPROACH"
+      end
       p.phaseTimer = 0.0
-      p.driftSign = actualSlip >= 0 and 1 or -1
     end
   end
 
@@ -1254,7 +1274,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       if driftTurnActive then
         targetSlide = driftTurnSign * 0.30
       else
-        targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
+        targetSlide = 0.0
       end
     end
   end
@@ -1288,6 +1308,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   p.handbrakePulseTimer = math.max(0.0, (p.handbrakePulseTimer or 0.0) - dt)
   local targetSpeed, speedLimitDistance, speedLimitCurvature =
     planDriftSpeed(activeRoute, projection.s, bodyEnvelope)
+  -- Penalties have a direct control consequence: lower entry speed and reduce
+  -- the requested angle until the AI has recovered and stayed on the route.
+  if scoreSafety then
+    targetSpeed = math.min(targetSpeed, clamp(speed * 0.78, 8.0, 24.0))
+  end
 
   -- Follow at a speed-dependent gap. The follower may close a large gap
   -- smoothly, but cannot draw alongside or pass a moving leader.
