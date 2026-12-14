@@ -9,8 +9,17 @@ end
 local STEP = 0.5
 -- Cover low posts and full-height roadside walls without returning to a six-band sweep.
 local HEIGHTS = {0.30, 0.85, 1.8, 3.6}
+-- Eight evenly distributed horizontal casts. dx/dz are grid-neighbour
+-- offsets; x/z are normalized world-space ray directions.
 local DIRECTIONS = {
-  {x=1,z=0}, {x=-1,z=0}, {x=0,z=1}, {x=0,z=-1}
+  {x=1,z=0,dx=1,dz=0,index=1},
+  {x=0.7071067812,z=0.7071067812,dx=1,dz=1,index=2},
+  {x=0,z=1,dx=0,dz=1,index=3},
+  {x=-0.7071067812,z=0.7071067812,dx=-1,dz=1,index=4},
+  {x=-1,z=0,dx=-1,dz=0,index=5},
+  {x=-0.7071067812,z=-0.7071067812,dx=-1,dz=-1,index=6},
+  {x=0,z=-1,dx=0,dz=-1,index=7},
+  {x=0.7071067812,z=-0.7071067812,dx=1,dz=-1,index=8}
 }
 local function clamp(v,a,b) return math.max(a,math.min(b,v)) end
 local function cellKey(ix,iz) return tostring(ix)..":"..tostring(iz) end
@@ -209,7 +218,7 @@ local function addObstacleSample(s,ix,iz,hit,level,groundY,dir)
   end
   c.hits=(tonumber(c.hits) or 0)+1
   local sampleCount=#samples
-  samples[sampleCount+1]={x=hit.x,z=hit.z,nx=hit.nx or 0,nz=hit.nz or 0,dirX=dir.x,dirZ=dir.z}
+  samples[sampleCount+1]={x=hit.x,z=hit.z,nx=hit.nx or 0,nz=hit.nz or 0,dirX=dir.x,dirZ=dir.z,dirIndex=dir.index}
   levels[level]=true
   c.groundY=math.min(c.groundY or groundY,groundY)
 end
@@ -244,7 +253,7 @@ local function componentList(s)
         -- Four-connected components avoid diagonal-touching objects creating
         -- ambiguous contour junctions and self-crossing outlines.
         for _,d in ipairs(DIRECTIONS) do
-          local nk=cellKey(c.ix+d.x,c.iz+d.z)
+          local nk=cellKey(c.ix+d.dx,c.iz+d.dz)
           local n=s.cells[nk]
           if n and not visited[nk] then
             visited[nk]=true; queue[#queue+1]=n
@@ -272,47 +281,6 @@ local function componentBounds(component)
   local n=#component
   return minX,maxX,minZ,maxZ,cx/n,cz/n,ground/n
 end
--- Expand collision-derived outlines by 20 cm so the red render remains visible
--- just outside the physical surface. This never changes the stored hit samples.
-local function offsetConvexPolygon(points,distance)
-  local n=#points
-  if n<3 then return points end
-  local area=0
-  for i=1,n do
-    local a,b=points[i],points[i%n+1]
-    area=area+a.x*b.z-b.x*a.z
-  end
-  local orientation=area>=0 and 1 or -1
-  local result={}
-  for i=1,n do
-    local prev=points[(i-2)%n+1]
-    local curr=points[i]
-    local nextp=points[i%n+1]
-    local e1x,e1z=curr.x-prev.x,curr.z-prev.z
-    local e2x,e2z=nextp.x-curr.x,nextp.z-curr.z
-    local l1=math.sqrt(e1x*e1x+e1z*e1z)
-    local l2=math.sqrt(e2x*e2x+e2z*e2z)
-    if l1>1e-6 and l2>1e-6 then
-      local n1x,n1z=orientation*e1z/l1,-orientation*e1x/l1
-      local n2x,n2z=orientation*e2z/l2,-orientation*e2x/l2
-      local mx,mz=n1x+n2x,n1z+n2z
-      local ml=math.sqrt(mx*mx+mz*mz)
-      if ml>1e-6 then
-        mx,mz=mx/ml,mz/ml
-        local dot=mx*n1x+mz*n1z
-        local scale=distance/math.max(0.35,dot)
-        scale=math.min(scale,distance*2.5)
-        result[#result+1]={x=curr.x+mx*scale,z=curr.z+mz*scale}
-      else
-        result[#result+1]={x=curr.x+n1x*distance,z=curr.z+n1z*distance}
-      end
-    else
-      result[#result+1]={x=curr.x,z=curr.z}
-    end
-  end
-  return result
-end
-
 -- Pole outlines use actual collision contact positions, never scan-cell boxes.
 local function tracePoleContour(component)
   local unique,points={},{}
@@ -339,7 +307,7 @@ local function tracePoleContour(component)
   lower[#lower]=nil; upper[#upper]=nil
   for _,p in ipairs(upper) do lower[#lower+1]=p end
   if #lower<3 then return {} end
-  local expanded=offsetConvexPolygon(lower,0.20)
+  local expanded=lower
   local ground=0
   for _,cell in ipairs(component) do ground=ground+(cell.groundY or 0) end
   ground=ground/math.max(1,#component)
@@ -355,15 +323,14 @@ local function traceWallContours(component)
   local groups={}
   for _,cell in ipairs(component) do
     for _,p in ipairs(cell.samples or {}) do
-      local axis,sign,tangent,normalCoord
-      if math.abs(p.dirX or 0)>0.5 then
-        axis="x"; sign=p.dirX>0 and "p" or "n"; tangent=p.z; normalCoord=p.x
-      else
-        axis="z"; sign=p.dirZ>0 and "p" or "n"; tangent=p.x; normalCoord=p.z
-      end
-      local key=axis..sign
+      local dir=DIRECTIONS[p.dirIndex or 1]
+      local tangentX,tangentZ=-dir.z,dir.x
+      local tangent=p.x*tangentX+p.z*tangentZ
+      local normalCoord=p.x*dir.x+p.z*dir.z
+      local key=tostring(p.dirIndex or 1)
       groups[key]=groups[key] or {}
-      groups[key][#groups[key]+1]={x=p.x,z=p.z,t=tangent,n=normalCoord,dirX=p.dirX or 0,dirZ=p.dirZ or 0}
+      groups[key][#groups[key]+1]={x=p.x,z=p.z,t=tangent,n=normalCoord,
+        tangentX=tangentX,tangentZ=tangentZ}
     end
   end
   local paths={}
@@ -371,44 +338,39 @@ local function traceWallContours(component)
   for _,cell in ipairs(component) do ground=ground+(cell.groundY or 0) end
   ground=ground/math.max(1,#component)
   for _,points in pairs(groups) do
-    table.sort(points,function(a,b) if a.t==b.t then return a.n<b.n end return a.t<b.t end)
+    table.sort(points,function(a,b)
+      if a.t==b.t then return a.n<b.n end
+      return a.t<b.t
+    end)
     local chain,previous={},nil
     local function flush()
       if #chain==1 then
-        -- Preserve an isolated confirmed wall contact as a short tangent
-        -- segment instead of silently dropping that wall fragment.
         local p=chain[1]
-        local x=p.x-(p.dirX or 0)*0.20
-        local z=p.z-(p.dirZ or 0)*0.20
-        if math.abs(p.dirX or 0)>0.5 then
-          paths[#paths+1]={{x=x,y=ground+0.08,z=z-0.25},{x=x,y=ground+0.08,z=z+0.25}}
-        else
-          paths[#paths+1]={{x=x-0.25,y=ground+0.08,z=z},{x=x+0.25,y=ground+0.08,z=z}}
-        end
+        paths[#paths+1]={
+          {x=p.x-p.tangentX*0.25,y=ground+0.08,z=p.z-p.tangentZ*0.25},
+          {x=p.x+p.tangentX*0.25,y=ground+0.08,z=p.z+p.tangentZ*0.25}
+        }
       elseif #chain>=2 then
         local path={}
-        for _,p in ipairs(chain) do
-          path[#path+1]={x=p.x-(p.dirX or 0)*0.20,y=ground+0.08,z=p.z-(p.dirZ or 0)*0.20}
+        for _,p in ipairs(chain) do path[#path+1]={x=p.x,y=ground+0.08,z=p.z} end
+        local simplified={path[1]}
+        for i=2,#path-1 do
+          local a,b,d=simplified[#simplified],path[i],path[i+1]
+          local cross=(b.x-a.x)*(d.z-b.z)-(b.z-a.z)*(d.x-b.x)
+          if math.abs(cross)>0.025 then simplified[#simplified+1]=b end
         end
-        local simplified={}
-        if #path>2 then
-          simplified[1]=path[1]
-          for i=2,#path-1 do
-            local a,b,d=simplified[#simplified],path[i],path[i+1]
-            local cross=(b.x-a.x)*(d.z-b.z)-(b.z-a.z)*(d.x-b.x)
-            if math.abs(cross)>0.025 then simplified[#simplified+1]=b end
-          end
-          simplified[#simplified+1]=path[#path]
-        else simplified=path end
+        simplified[#simplified+1]=path[#path]
         paths[#paths+1]=simplified
       end
       chain={}; previous=nil
     end
     for _,p in ipairs(points) do
-      local duplicate=previous and math.abs(p.t-previous.t)<0.12 and math.abs(p.n-previous.n)<0.12
+      local duplicate=previous and math.abs(p.t-previous.t)<0.12
+        and math.abs(p.n-previous.n)<0.12
       if not duplicate then
         if previous and (p.t-previous.t>0.90 or math.abs(p.n-previous.n)>0.9) then flush() end
-        chain[#chain+1]=p; previous=p
+        chain[#chain+1]=p
+        previous=p
       end
     end
     flush()
@@ -427,7 +389,7 @@ local function classify(s)
       for _,p in ipairs(cell.samples or {}) do
         hitMinX=math.min(hitMinX,p.x); hitMaxX=math.max(hitMaxX,p.x)
         hitMinZ=math.min(hitMinZ,p.z); hitMaxZ=math.max(hitMaxZ,p.z)
-        directions[tostring(p.dirX or 0)..":"..tostring(p.dirZ or 0)]=true
+        directions[tostring(p.dirIndex or 0)]=true
       end
     end
     local hitExtent=math.max(hitMaxX-hitMinX,hitMaxZ-hitMinZ)
