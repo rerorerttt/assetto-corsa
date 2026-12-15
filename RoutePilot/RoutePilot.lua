@@ -1453,13 +1453,13 @@ local function finishRouteSplice(endpoint)
     appendSpliceSourceRange(splice,newNodes,newL,newR,0,startAnchorS)
     appendSpliceBezier(newNodes,newL,newR,startAnchor,first,
       startAnchor.tx,startAnchor.tz,startTangentX,startTangentZ,
-      startL,startR,recordedL[1],recordedR[1])
+      startAnchorL,startAnchorR,recordedL[1],recordedR[1])
     for i=2,#recordedNodes-1 do
       appendSplicePoint(newNodes,newL,newR,recordedNodes[i],recordedL[i],recordedR[i])
     end
     appendSpliceBezier(newNodes,newL,newR,lastRecorded,endAnchor,
       endTangentX,endTangentZ,endAnchor.tx,endAnchor.tz,
-      recordedL[#recordedL],recordedR[#recordedR],endL,endR)
+      recordedL[#recordedL],recordedR[#recordedR],endAnchorL,endAnchorR)
     appendSpliceSourceRange(splice,newNodes,newL,newR,endAnchorS,total)
     state.loopRoute=false
   end
