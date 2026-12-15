@@ -96,6 +96,7 @@ local state = {
   boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
   loopClosureOriginalBounds=nil,
   routeSeam=nil, routeMetricSeam=nil, resumeJoin=nil,
+  routeSplice=nil,
   showWorldLines=uiPreferences.showWorldLines==true,
   showBounds=uiPreferences.showBounds~=false,
   spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
@@ -1329,31 +1330,169 @@ local function updateResumeJoin()
   state.resumeJoin=nil
 end
 
+
+local function routeSpliceBoundsAt(splice,sample)
+  local count=splice.geometry.nodeCount or #splice.nodes
+  local index=clamp(sample.seg or 1,1,count)
+  local nextIndex=index<count and index+1 or (splice.loop and 1 or count)
+  local t=clamp(sample.t or 0,0,1)
+  return lerp(safeNumber(splice.left[index],-3.5),
+      safeNumber(splice.left[nextIndex],-3.5),t),
+    lerp(safeNumber(splice.right[index],3.5),
+      safeNumber(splice.right[nextIndex],3.5),t)
+end
+local function appendSplicePoint(nodes,left,right,point,l,r)
+  local last=nodes[#nodes]
+  if last and flatDist(last,point)<0.12 then
+    nodes[#nodes]=vec3(point.x,point.y,point.z)
+    left[#left],right[#right]=l,r
+    return
+  end
+  nodes[#nodes+1]=vec3(point.x,point.y,point.z)
+  left[#left+1],right[#right+1]=l,r
+end
+local function appendSpliceSourceRange(splice,nodes,left,right,fromS,toS)
+  local total=splice.geometry.total
+  if splice.loop and toS<fromS then toS=toS+total end
+  local span=math.max(0,toS-fromS)
+  local steps=math.max(1,math.ceil(span/3.0))
+  for step=0,steps do
+    local s=fromS+span*step/steps
+    local sample=Geometry.sample(splice.geometry,s)
+    if sample then
+      local l,r=routeSpliceBoundsAt(splice,sample)
+      appendSplicePoint(nodes,left,right,
+        vec3(sample.x,sample.y,sample.z),l,r)
+    end
+  end
+end
+local function appendSpliceBezier(nodes,left,right,p0,p3,t0x,t0z,t1x,t1z,l0,r0,l1,r1)
+  local dx,dz=p3.x-p0.x,p3.z-p0.z
+  local gap=math.sqrt(dx*dx+dz*dz)
+  if gap<0.15 then
+    appendSplicePoint(nodes,left,right,p3,l1,r1)
+    return
+  end
+  t0x,t0z=normalize2(t0x,t0z)
+  t1x,t1z=normalize2(t1x,t1z)
+  local handle=math.min(8.0,math.max(0.75,gap*0.42))
+  local p1={x=p0.x+t0x*handle,y=p0.y+(p3.y-p0.y)*0.25,z=p0.z+t0z*handle}
+  local p2={x=p3.x-t1x*handle,y=p0.y+(p3.y-p0.y)*0.75,z=p3.z-t1z*handle}
+  local steps=math.max(3,math.ceil(gap/1.5))
+  for i=1,steps do
+    local t=i/steps
+    local v=1-t
+    local x=v*v*v*p0.x+3*v*v*t*p1.x+3*v*t*t*p2.x+t*t*t*p3.x
+    local y=v*v*v*p0.y+3*v*v*t*p1.y+3*v*t*t*p2.y+t*t*t*p3.y
+    local z=v*v*v*p0.z+3*v*v*t*p1.z+3*v*t*t*p2.z+t*t*t*p3.z
+    appendSplicePoint(nodes,left,right,vec3(x,y,z),
+      lerp(l0,l1,t),lerp(r0,r1,t))
+  end
+end
+local function finishRouteSplice(endpoint)
+  local splice=state.routeSplice
+  if not splice or not splice.geometry or #state.nodes<3 then return false end
+  local projection=Geometry.project(splice.geometry,endpoint,nil,
+    ac.getCar(0) and ac.getCar(0).look or nil,0,0,false)
+  if not projection then return false end
+  local startS=splice.startS
+  local endS=projection.s
+  local total=splice.geometry.total
+  local forward=endS-startS
+  if splice.loop then
+    if forward<0 then forward=forward+total end
+    if forward>total*0.5 then forward=forward-total end
+    if forward<0 then endS=endS+total end
+  elseif endS<=startS+30.0 then
+    return false
+  end
+  local recordedNodes,recordedL,recordedR=state.nodes,state.boundsL,state.boundsR
+  local endPoint=vec3(projection.x,projection.y,projection.z)
+  local last=recordedNodes[#recordedNodes]
+  if flatDist(last,endPoint)>0.12 then
+    recordedNodes[#recordedNodes+1]=endPoint
+    local width=widthFromKeys(state.recordDistance+flatDist(last,endPoint),state.lineWidthKeys)
+    recordedL[#recordedL+1]=-width*0.5
+    recordedR[#recordedR+1]=width*0.5
+  else
+    recordedNodes[#recordedNodes]=endPoint
+  end
+  local sourceEnd=Geometry.sample(splice.geometry,endS)
+  local sourceStart=Geometry.sample(splice.geometry,startS)
+  if not sourceEnd or not sourceStart then return false end
+  local endL,endR=routeSpliceBoundsAt(splice,sourceEnd)
+  local startL,startR=routeSpliceBoundsAt(splice,sourceStart)
+  local newNodes,newL,newR={},{},{}
+  local first=recordedNodes[1]
+  local second=recordedNodes[math.min(2,#recordedNodes)]
+  local penultimate=recordedNodes[math.max(1,#recordedNodes-1)]
+  local lastRecorded=recordedNodes[#recordedNodes]
+  local startTangentX,startTangentZ=second.x-first.x,second.z-first.z
+  local endTangentX,endTangentZ=lastRecorded.x-penultimate.x,lastRecorded.z-penultimate.z
+  local blend=8.0
+  local startAnchorS=splice.loop and (startS-blend) or math.max(0,startS-blend)
+  local endAnchorS=splice.loop and (endS+blend) or math.min(total,endS+blend)
+  local startAnchor=Geometry.sample(splice.geometry,startAnchorS)
+  local endAnchor=Geometry.sample(splice.geometry,endAnchorS)
+  if splice.loop then
+    appendSplicePoint(newNodes,newL,newR,first,recordedL[1],recordedR[1])
+    for i=2,#recordedNodes-1 do
+      appendSplicePoint(newNodes,newL,newR,recordedNodes[i],recordedL[i],recordedR[i])
+    end
+    appendSpliceBezier(newNodes,newL,newR,lastRecorded,endAnchor,
+      endTangentX,endTangentZ,endAnchor.tx,endAnchor.tz,
+      recordedL[#recordedL],recordedR[#recordedR],endL,endR)
+    appendSpliceSourceRange(splice,newNodes,newL,newR,endAnchorS,startAnchorS+total)
+    appendSpliceBezier(newNodes,newL,newR,startAnchor,first,
+      startAnchor.tx,startAnchor.tz,startTangentX,startTangentZ,
+      startL,startR,recordedL[1],recordedR[1])
+    state.loopRoute=true
+  else
+    appendSpliceSourceRange(splice,newNodes,newL,newR,0,startAnchorS)
+    appendSpliceBezier(newNodes,newL,newR,startAnchor,first,
+      startAnchor.tx,startAnchor.tz,startTangentX,startTangentZ,
+      startL,startR,recordedL[1],recordedR[1])
+    for i=2,#recordedNodes-1 do
+      appendSplicePoint(newNodes,newL,newR,recordedNodes[i],recordedL[i],recordedR[i])
+    end
+    appendSpliceBezier(newNodes,newL,newR,lastRecorded,endAnchor,
+      endTangentX,endTangentZ,endAnchor.tx,endAnchor.tz,
+      recordedL[#recordedL],recordedR[#recordedR],endL,endR)
+    appendSpliceSourceRange(splice,newNodes,newL,newR,endAnchorS,total)
+    state.loopRoute=false
+  end
+  if #newNodes<3 then return false end
+  state.nodes,state.boundsL,state.boundsR=newNodes,newL,newR
+  state.routeSplice=nil
+  state.recLine=false
+  state.loaded=true
+  state.loopClosureOriginalCount=nil
+  state.routeSeam=nil
+  state.resumeJoin=nil
+  state.boundarySeamOffsets,state.boundarySeamRightOffsets={},{}
+  state.boundarySeamPending=nil
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=nil
+  state.endRouteMetrics=nil
+  state.endRouteMetricCount=nil
+  state.arrowRouteMetrics=nil
+  state.arrowProgress=nil
+  state.surfacePointCache={}
+  state.recordingStartNode=1
+  state.recordDistance=0
+  state.status="Линия и границы плавно перестроены и закольцованы"
+  saveLoopPreference()
+  invalidateDriftPath()
+  saveLine()
+  return true
+end
+
 local function addPoint(pos)
   if #state.nodes>=CFG.MAX_ROUTE_POINTS then state.recLine=false; state.status="Достигнут лимит точек"; return end
   local distance=0.0
   if #state.nodes>0 then
     distance=flatDist(state.nodes[#state.nodes],pos)
-    local first=state.nodes[1]
-    local gap=flatDist(first,pos)
-    if #state.nodes>=math.floor(CFG.LOOP_CLOSE_MIN_LENGTH/CFG.RECORD_DISTANCE)
-        and state.recordDistance>=CFG.LOOP_CLOSE_MIN_LENGTH
-        and gap<=CFG.LOOP_CLOSE_RADIUS then
-      if distance>=0.25 then
-        state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
-        local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
-        local bias=safeNumber(state.resumeBoundaryBias,0.0)
-        state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
-      end
-      state.loopRoute=true
-      state.recLine=false
-      closeLoopGap()
-      state.loaded=#state.nodes>=3
-      saveLoopPreference()
-      saveLine()
-      state.status="Трасса автоматически замкнута и сохранена"
-      return
-    end
     if distance<CFG.RECORD_DISTANCE then return end
     state.recordDistance=state.recordDistance+distance
   end
@@ -1361,10 +1500,23 @@ local function addPoint(pos)
   state.routeGeometry=nil
   state.routeMetricCount=nil
   state.routeMetricSeam=state.routeSeam
-  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  state.arrowRouteMetrics=nil
+  state.arrowProgress=nil
   local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
   local bias=safeNumber(state.resumeBoundaryBias,0.0)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+  if state.routeSplice and state.recordDistance>=CFG.LOOP_CLOSE_MIN_LENGTH then
+    local splice=state.routeSplice
+    local projection=Geometry.project(splice.geometry,pos,nil,
+      ac.getCar(0) and ac.getCar(0).look or nil,0,0,false)
+    if projection and projection.distance<=12.0 then
+      local progress=projection.s-splice.startS
+      if splice.loop and progress<0 then progress=progress+splice.geometry.total end
+      if progress>=30.0 and (not splice.loop or progress<=splice.geometry.total-30.0) then
+        if finishRouteSplice(pos) then return end
+      end
+    end
+  end
   updateResumeJoin()
 end
 local function startBoundsRecording(player)
@@ -2827,158 +2979,81 @@ function windowMain(dt)
             local recordingCar=ac.getCar(0)
             local oldCount=#state.nodes
             state.resumeJoin=nil
+            state.routeSplice=nil
+            state.loopClosureOriginalCount=nil
+            state.routeSeam=nil
+            state.boundarySeamOffsets={}
+            state.boundarySeamRightOffsets={}
+            state.boundarySeamPending=nil
+            state.recordDistance=0.0
             if oldCount>=2 and recordingCar then
-              -- Resume from the nearest saved segment. Keep the route prefix up
-              -- to the player and discard everything ahead of that point.
               restoreLoopSource()
-              -- First identify the correct route branch from the source nodes,
-              -- then refine the resume point against the exact spline used by AI,
-              -- map and boundary rendering.
-              local hintSeg,hintT=findResumeSegment(
-                recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
-              local source=state.nodes
-              local sourceL,sourceR=state.boundsL,state.boundsR
-              local sourceGeometry=getRouteGeometry()
-              local hintS=sourceGeometry and
-                Geometry.distanceAt(sourceGeometry,hintSeg,hintT) or nil
-              local projection=hintS and Geometry.project(
-                sourceGeometry,recordingCar.position,hintS,
-                recordingCar.look,0,0,true) or nil
-              local seamSample=projection and
-                Geometry.sample(sourceGeometry,projection.s) or nil
-              local seg=seamSample and seamSample.seg or nil
-              local t=seamSample and seamSample.t or nil
-              local resumeDistance=projection and projection.distance or math.huge
-              if not seamSample or not seg or not t or resumeDistance>2.5 then
+              local sourceNodes={}
+              local sourceL,sourceR={},{}
+              for i=1,#state.nodes do
+                sourceNodes[i]=state.nodes[i]
+                sourceL[i]=safeNumber(state.boundsL[i],-3.5)
+                sourceR[i]=safeNumber(state.boundsR[i],3.5)
+              end
+              local sourceGeometry=Geometry.build(sourceNodes,state.loopRoute,8,state.routeSeam)
+              local projection=sourceGeometry and Geometry.project(sourceGeometry,
+                recordingCar.position,nil,recordingCar.look,0,0,false) or nil
+              if not projection then
                 state.recLine=false
-                state.status=string.format(
-                  "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
-                writeLog("RESUME_SPLINE_REJECT raw_hint=%s spline_distance=%.3f",
-                  tostring(hintS),resumeDistance)
+                state.status="Не удалось определить место начала записи на исходной трассе"
                 return
               end
-              local geometryCount=sourceGeometry.nodeCount or #source
-              local nextIndex=seg<geometryCount and seg+1 or
-                (state.loopRoute and 1 or math.min(seg+1,#source))
-              local projected=vec3(seamSample.x,seamSample.y,seamSample.z)
-              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
-                safeNumber(sourceL[nextIndex],-3.5),t)
-              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
-                safeNumber(sourceR[nextIndex],3.5),t)
-
-              -- Remove the old local approach to the resume point. Keep the
-              -- route prefix, then replace the last 8 metres with one cubic
-              -- transition matched to both adjacent Catmull-Rom tangents.
-              local anchorS=math.max(0.0,projection.s-8.0)
-              local anchorSample=Geometry.sample(sourceGeometry,anchorS)
-              if not anchorSample then
-                state.recLine=false
-                state.status="Продолжение записи: не удалось построить точку стыка"
-                return
-              end
-              local trimmed,trimmedL,trimmedR={},{},{}
-              local useCubicJoin=anchorSample and anchorSample.seg>=2
-              if useCubicJoin then
-                local anchorSeg=anchorSample.seg
-                local anchorNext=anchorSeg<geometryCount and anchorSeg+1 or
-                  (state.loopRoute and 1 or math.min(anchorSeg+1,#source))
-                local anchorL=lerp(safeNumber(sourceL[anchorSeg],-3.5),
-                  safeNumber(sourceL[anchorNext],-3.5),anchorSample.t or 0)
-                local anchorR=lerp(safeNumber(sourceR[anchorSeg],3.5),
-                  safeNumber(sourceR[anchorNext],3.5),anchorSample.t or 0)
-                for i=1,anchorSeg do
-                  trimmed[#trimmed+1]=source[i]
-                  trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
-                  trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
-                end
-                local anchor=vec3(anchorSample.x,anchorSample.y,anchorSample.z)
-                if flatDist(trimmed[#trimmed],anchor)>0.05 then
-                  trimmed[#trimmed+1]=anchor
-                  trimmedL[#trimmedL+1]=anchorL
-                  trimmedR[#trimmedR+1]=anchorR
-                else
-                  trimmed[#trimmed]=anchor
-                  trimmedL[#trimmedL]=anchorL
-                  trimmedR[#trimmedR]=anchorR
-                end
-                local anchorIndex=#trimmed
-                trimmed[#trimmed+1]=projected
-                trimmedL[#trimmedL+1]=projectedL
-                trimmedR[#trimmedR+1]=projectedR
-                local seamIndex=#trimmed
-                state.resumeJoin={anchorIndex=anchorIndex,seamIndex=seamIndex}
-                writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s trim_m=%.2f anchor_seg=%d",
-                  seg,t,resumeDistance,tostring(hintS),projection.s-anchorS,anchorSeg)
-              else
-                -- Near the route start there is not enough incoming geometry
-                -- for a two-sided bridge; preserve the valid prefix unchanged.
-                for i=1,seg do
-                  trimmed[#trimmed+1]=source[i]
-                  trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
-                  trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
-                end
-                if flatDist(trimmed[#trimmed],projected)>0.75 then
-                  trimmed[#trimmed+1]=projected
-                  trimmedL[#trimmedL+1]=projectedL
-                  trimmedR[#trimmedR+1]=projectedR
-                else
-                  trimmed[#trimmed]=projected
-                  trimmedL[#trimmedL]=projectedL
-                  trimmedR[#trimmedR]=projectedR
-                end
-                state.resumeJoin=nil
-                writeLog("RESUME_SPLINE_PROJECT_FALLBACK seg=%d t=%.5f distance=%.3f",
-                  seg,t,resumeDistance)
-              end
-              state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
-              state.routeSeam=nil
-              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
-              state.recordDistance=0.0
-              for i=2,#trimmed do
-                state.recordDistance=state.recordDistance+
-                  flatDist(trimmed[i-1],trimmed[i])
-              end
-              -- Continue from the exact route projection, not from an extra
-              -- off-centre car-position node. Preserve both edge offsets at
-              -- the seam and use their actual width as the first recording key.
-              state.recordingStartNode=#trimmed
-              state.resumeBoundaryBias=(projectedL+projectedR)*0.5
+              local splice={nodes=sourceNodes,left=sourceL,right=sourceR,
+                geometry=sourceGeometry,loop=state.loopRoute,startS=projection.s}
+              local left,right=routeSpliceBoundsAt(splice,projection)
+              local startPoint=vec3(projection.x,projection.y,projection.z)
+              state.routeSplice=splice
+              state.nodes={startPoint}
+              state.boundsL={left}
+              state.boundsR={right}
+              state.recordingStartNode=1
+              state.resumeBoundaryBias=(left+right)*0.5
+              state.lineWidthKeys={{s=0.0,width=math.max(0.5,right-left)}}
               state.loaded=false
             else
-              state.nodes={}; state.boundsL={}; state.boundsR={}
-              state.resumeJoin=nil
-              state.loopClosureOriginalBounds=nil
-              state.previewFocusSegment=nil
-              state.routeSeam=nil
-              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
-              state.recordDistance=0.0
-              if recordingCar then addPoint(recordingCar.position) end
-            end
-            state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
-            state.playerTelemetry=nil; state.routeGeometry=nil
-            state.routeMetricCount=nil; state.routeMetricSeam=state.routeSeam
-            state.endRouteMetrics=nil; state.endRouteMetricCount=nil
-            state.arrowRouteMetrics=nil; state.arrowProgress=nil
-            state.loaded=false; state.recBounds=false; state.boundsEdit=nil
-            state.loopRoute=false
-            saveLoopPreference()
-            if oldCount>=2 and recordingCar then
-              local seamIndex=state.recordingStartNode or #state.nodes
-              local seamWidth=math.max(0.5,
-                safeNumber(state.boundsR[seamIndex],3.5)-
-                safeNumber(state.boundsL[seamIndex],-3.5))
-              state.lineWidthKeys={{s=state.recordDistance,width=seamWidth}}
-            else
+              state.nodes={}
+              state.boundsL={}
+              state.boundsR={}
               state.recordingStartNode=1
               state.resumeBoundaryBias=0.0
-              state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
+              state.lineWidthKeys={{s=0.0,width=WIDTH_PRESETS[state.widthPreset]}}
+              if recordingCar then addPoint(recordingCar.position) end
             end
-            state.status="Запись линии продолжается от текущего положения..."
+            state.surfacePointCache={}
+            state.loopClosureOriginalCount=nil
+            state.p={}
+            state.arrowFocusSegment=1
+            state.playerTelemetry=nil
+            state.routeGeometry=nil
+            state.routeMetricCount=nil
+            state.routeMetricSeam=nil
+            state.endRouteMetrics=nil
+            state.endRouteMetricCount=nil
+            state.arrowRouteMetrics=nil
+            state.arrowProgress=nil
+            state.loaded=false
+            state.recBounds=false
+            state.boundsEdit=nil
+            state.loopRoute=false
+            saveLoopPreference()
+            state.status="Запись начата от текущего места. Возврат к трассе автоматически соединит и перестроит маршрут."
           else
-            -- Stopping the recorder does not imply a loop: only returning
-            -- near the start closes it. Use the explicit Save action for open routes.
-            state.loaded=#state.nodes>=3
-            state.status="Запись остановлена. Нажмите «Сохранить» для открытой трассы"
+            if state.routeSplice and recordingCar then
+              if not finishRouteSplice(state.nodes[#state.nodes]) then
+                state.recLine=false
+                state.routeSplice=nil
+                state.loaded=#state.nodes>=3
+                state.status="Запись остановлена без соединения: конец линии не удалось безопасно состыковать"
+              end
+            else
+              state.loaded=#state.nodes>=3
+              state.status="Запись остановлена. Нажмите «Сохранить» для открытой трассы"
+            end
             invalidateDriftPath()
           end
         end
