@@ -1410,20 +1410,16 @@ local function finishRouteSplice(endpoint)
     return false
   end
   local recordedNodes,recordedL,recordedR=state.nodes,state.boundsL,state.boundsR
-  local endPoint=vec3(projection.x,projection.y,projection.z)
   local last=recordedNodes[#recordedNodes]
-  if flatDist(last,endPoint)>0.12 then
-    recordedNodes[#recordedNodes+1]=endPoint
-    local width=widthFromKeys(state.recordDistance+flatDist(last,endPoint),state.lineWidthKeys)
-    recordedL[#recordedL+1]=-width*0.5
-    recordedR[#recordedR+1]=width*0.5
-  else
-    recordedNodes[#recordedNodes]=endPoint
+  if flatDist(last,endpoint)>0.5 then
+    recordedNodes[#recordedNodes+1]=vec3(endpoint.x,endpoint.y+0.1,endpoint.z)
+    local width=widthFromKeys(state.recordDistance+flatDist(last,endpoint),state.lineWidthKeys)
+    local bias=safeNumber(state.resumeBoundaryBias,0.0)
+    recordedL[#recordedL+1]=bias-width*0.5
+    recordedR[#recordedR+1]=bias+width*0.5
   end
-  local sourceEnd=Geometry.sample(splice.geometry,endS)
   local sourceStart=Geometry.sample(splice.geometry,startS)
-  if not sourceEnd or not sourceStart then return false end
-  local endL,endR=routeSpliceBoundsAt(splice,sourceEnd)
+  if not sourceStart then return false end
   local startL,startR=routeSpliceBoundsAt(splice,sourceStart)
   local newNodes,newL,newR={},{},{}
   local first=recordedNodes[1]
@@ -1437,6 +1433,9 @@ local function finishRouteSplice(endpoint)
   local endAnchorS=splice.loop and (endS+blend) or math.min(total,endS+blend)
   local startAnchor=Geometry.sample(splice.geometry,startAnchorS)
   local endAnchor=Geometry.sample(splice.geometry,endAnchorS)
+  if not startAnchor or not endAnchor then return false end
+  local startAnchorL,startAnchorR=routeSpliceBoundsAt(splice,startAnchor)
+  local endAnchorL,endAnchorR=routeSpliceBoundsAt(splice,endAnchor)
   if splice.loop then
     appendSplicePoint(newNodes,newL,newR,first,recordedL[1],recordedR[1])
     for i=2,#recordedNodes-1 do
@@ -1444,11 +1443,11 @@ local function finishRouteSplice(endpoint)
     end
     appendSpliceBezier(newNodes,newL,newR,lastRecorded,endAnchor,
       endTangentX,endTangentZ,endAnchor.tx,endAnchor.tz,
-      recordedL[#recordedL],recordedR[#recordedR],endL,endR)
+      recordedL[#recordedL],recordedR[#recordedR],endAnchorL,endAnchorR)
     appendSpliceSourceRange(splice,newNodes,newL,newR,endAnchorS,startAnchorS+total)
     appendSpliceBezier(newNodes,newL,newR,startAnchor,first,
       startAnchor.tx,startAnchor.tz,startTangentX,startTangentZ,
-      startL,startR,recordedL[1],recordedR[1])
+      startAnchorL,startAnchorR,recordedL[1],recordedR[1])
     state.loopRoute=true
   else
     appendSpliceSourceRange(splice,newNodes,newL,newR,0,startAnchorS)
