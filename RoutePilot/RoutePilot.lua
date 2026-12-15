@@ -1507,13 +1507,17 @@ local function addPoint(pos)
   state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
   if state.routeSplice and state.recordDistance>=CFG.LOOP_CLOSE_MIN_LENGTH then
     local splice=state.routeSplice
-    local projection=Geometry.project(splice.geometry,pos,nil,
-      ac.getCar(0) and ac.getCar(0).look or nil,0,0,false)
-    if projection and projection.distance<=12.0 then
-      local progress=projection.s-splice.startS
-      if splice.loop and progress<0 then progress=progress+splice.geometry.total end
-      if progress>=30.0 and (not splice.loop or progress<=splice.geometry.total-30.0) then
-        if finishRouteSplice(pos) then return end
+    if state.recordDistance-(splice.lastCheckDistance or 0)>=12.0 then
+      splice.lastCheckDistance=state.recordDistance
+      local car=ac.getCar(0)
+      local projection=Geometry.project(splice.geometry,pos,nil,
+        car and car.look or nil,0,0,false)
+      if projection and projection.distance<=15.0 then
+        local progress=projection.s-splice.startS
+        if splice.loop and progress<0 then progress=progress+splice.geometry.total end
+        if progress>=30.0 and (not splice.loop or progress<=splice.geometry.total-30.0) then
+          if finishRouteSplice(pos) then return end
+        end
       end
     end
   end
@@ -3044,11 +3048,17 @@ function windowMain(dt)
             state.status="Запись начата от текущего места. Возврат к трассе автоматически соединит и перестроит маршрут."
           else
             if state.routeSplice and recordingCar then
-              if not finishRouteSplice(state.nodes[#state.nodes]) then
-                state.recLine=false
+              if not finishRouteSplice(recordingCar.position) then
+                local splice=state.routeSplice
+                state.nodes,state.boundsL,state.boundsR=splice.nodes,splice.left,splice.right
+                state.loopRoute=splice.loop
                 state.routeSplice=nil
+                state.recLine=false
                 state.loaded=#state.nodes>=3
-                state.status="Запись остановлена без соединения: конец линии не удалось безопасно состыковать"
+                state.routeGeometry=nil
+                state.routeMetricCount=nil
+                state.routeMetricSeam=nil
+                state.status="Стык не найден: исходная трасса восстановлена без изменений"
               end
             else
               state.loaded=#state.nodes>=3
