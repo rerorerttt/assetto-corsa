@@ -3064,9 +3064,9 @@ function windowMain(dt)
             state.status="Запись начата от текущего места. Возврат к трассе автоматически соединит и перестроит маршрут."
           else
             local stoppingCar=ac.getCar(0)
-            if state.routeSplice and stoppingCar then
-              if not finishRouteSplice(stoppingCar.position) then
-                local splice=state.routeSplice
+            if state.routeSplice then
+              local splice=state.routeSplice
+              if not stoppingCar or not finishRouteSplice(stoppingCar.position) then
                 state.nodes,state.boundsL,state.boundsR=splice.nodes,splice.left,splice.right
                 state.loopRoute=splice.loop
                 state.routeSeam=splice.routeSeam
