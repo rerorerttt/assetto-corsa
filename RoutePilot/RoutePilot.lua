@@ -2988,14 +2988,13 @@ function windowMain(dt)
             local oldCount=#state.nodes
             state.resumeJoin=nil
             state.routeSplice=nil
-            state.loopClosureOriginalCount=nil
-            state.routeSeam=nil
-            state.boundarySeamOffsets={}
-            state.boundarySeamRightOffsets={}
-            state.boundarySeamPending=nil
             state.recordDistance=0.0
             if oldCount>=2 and recordingCar then
               restoreLoopSource()
+              local sourceRouteSeam=state.routeSeam
+              local sourceBoundarySeamOffsets=state.boundarySeamOffsets
+              local sourceBoundarySeamRightOffsets=state.boundarySeamRightOffsets
+              local sourceBoundarySeamPending=state.boundarySeamPending
               local sourceNodes={}
               local sourceL,sourceR={},{}
               for i=1,#state.nodes do
@@ -3012,10 +3011,19 @@ function windowMain(dt)
                 return
               end
               local splice={nodes=sourceNodes,left=sourceL,right=sourceR,
-                geometry=sourceGeometry,loop=state.loopRoute,startS=projection.s}
+                geometry=sourceGeometry,loop=state.loopRoute,startS=projection.s,
+                routeSeam=sourceRouteSeam,
+                boundarySeamOffsets=sourceBoundarySeamOffsets,
+                boundarySeamRightOffsets=sourceBoundarySeamRightOffsets,
+                boundarySeamPending=sourceBoundarySeamPending}
               local left,right=routeSpliceBoundsAt(splice,projection)
               local startPoint=vec3(projection.x,projection.y,projection.z)
               state.routeSplice=splice
+              state.loopClosureOriginalCount=nil
+              state.routeSeam=nil
+              state.boundarySeamOffsets={}
+              state.boundarySeamRightOffsets={}
+              state.boundarySeamPending=nil
               state.nodes={startPoint}
               state.boundsL={left}
               state.boundsR={right}
@@ -3024,6 +3032,11 @@ function windowMain(dt)
               state.lineWidthKeys={{s=0.0,width=math.max(0.5,right-left)}}
               state.loaded=false
             else
+              state.loopClosureOriginalCount=nil
+              state.routeSeam=nil
+              state.boundarySeamOffsets={}
+              state.boundarySeamRightOffsets={}
+              state.boundarySeamPending=nil
               state.nodes={}
               state.boundsL={}
               state.boundsR={}
@@ -3048,7 +3061,6 @@ function windowMain(dt)
             state.recBounds=false
             state.boundsEdit=nil
             state.loopRoute=false
-            saveLoopPreference()
             state.status="Запись начата от текущего места. Возврат к трассе автоматически соединит и перестроит маршрут."
           else
             local stoppingCar=ac.getCar(0)
@@ -3057,6 +3069,10 @@ function windowMain(dt)
                 local splice=state.routeSplice
                 state.nodes,state.boundsL,state.boundsR=splice.nodes,splice.left,splice.right
                 state.loopRoute=splice.loop
+                state.routeSeam=splice.routeSeam
+                state.boundarySeamOffsets=splice.boundarySeamOffsets or {}
+                state.boundarySeamRightOffsets=splice.boundarySeamRightOffsets or {}
+                state.boundarySeamPending=splice.boundarySeamPending
                 state.routeSplice=nil
                 state.recLine=false
                 state.loaded=#state.nodes>=3
