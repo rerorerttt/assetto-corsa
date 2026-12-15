@@ -3049,8 +3049,9 @@ function windowMain(dt)
             saveLoopPreference()
             state.status="Запись начата от текущего места. Возврат к трассе автоматически соединит и перестроит маршрут."
           else
-            if state.routeSplice and recordingCar then
-              if not finishRouteSplice(recordingCar.position) then
+            local stoppingCar=ac.getCar(0)
+            if state.routeSplice and stoppingCar then
+              if not finishRouteSplice(stoppingCar.position) then
                 local splice=state.routeSplice
                 state.nodes,state.boundsL,state.boundsR=splice.nodes,splice.left,splice.right
                 state.loopRoute=splice.loop
