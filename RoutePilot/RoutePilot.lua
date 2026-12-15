@@ -1514,7 +1514,9 @@ local function addPoint(pos)
         car and car.look or nil,0,0,false)
       if projection and projection.distance<=15.0 then
         local progress=projection.s-splice.startS
-        if splice.loop and progress<0 then progress=progress+splice.geometry.total end
+        if splice.loop then
+          progress=((progress%splice.geometry.total)+splice.geometry.total)%splice.geometry.total
+        end
         if progress>=30.0 and (not splice.loop or progress<=splice.geometry.total-30.0) then
           if finishRouteSplice(pos) then return end
         end
