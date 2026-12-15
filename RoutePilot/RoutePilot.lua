@@ -1395,15 +1395,18 @@ local function finishRouteSplice(endpoint)
   local projection=Geometry.project(splice.geometry,endpoint,nil,
     ac.getCar(0) and ac.getCar(0).look or nil,0,0,false)
   if not projection then return false end
+  if projection.distance>15.0 then return false end
   local startS=splice.startS
   local endS=projection.s
   local total=splice.geometry.total
   local forward=endS-startS
   if splice.loop then
-    if forward<0 then forward=forward+total end
-    if forward>total*0.5 then forward=forward-total end
-    if forward<0 then endS=endS+total end
-  elseif endS<=startS+30.0 then
+    if forward<0 then
+      forward=forward+total
+      endS=endS+total
+    end
+    if forward<30.0 or forward>total-30.0 then return false end
+  elseif forward<30.0 then
     return false
   end
   local recordedNodes,recordedL,recordedR=state.nodes,state.boundsL,state.boundsR
