@@ -25,29 +25,12 @@ end
 function Geometry.build(nodes, loopRoute, subdivisions)
   local count=#nodes
   if count < 2 then return nil end
-  -- closeLoopGap() preserves the Stable duplicate endpoint in the source
-  -- arrays. Treat that final point as an alias of node 1 while constructing
-  -- periodic geometry, so Catmull–Rom does not invent a zero-chord loop
-  -- segment between two copies of the same location.
-  if loopRoute and count>3 then
-    local first,last=nodes[1],nodes[count]
-    local dx,dz=first.x-last.x,first.z-last.z
-    if dx*dx+dz*dz<0.0064 then count=count-1 end
-  end
   local steps=math.max(8, math.floor(subdivisions or 16))
   local function nodeAt(i)
     if loopRoute then return nodes[((i-1)%count)+1] end
     return nodes[clamp(i,1,count)]
   end
   local samples={}
-  local function append(x,y,z,tx,tz,seg,t)
-    local prev=samples[#samples]
-    if prev and (x-prev.x)^2+(z-prev.z)^2<=1e-10 then return end
-    tx,tz=normalize(tx,tz)
-    samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,seg=seg,t=t,s=0,k=0}
-  end
-  -- All seams use the same single Catmull-Rom route geometry. No
-  -- synthetic connector or transition curve is layered over the route.
   local segCount=loopRoute and count or count-1
   for seg=1,segCount do
     local p0,p1,p2,p3=nodeAt(seg-1),nodeAt(seg),nodeAt(seg+1),nodeAt(seg+2)
@@ -57,21 +40,16 @@ function Geometry.build(nodes, loopRoute, subdivisions)
         local x=catmull(p0.x,p1.x,p2.x,p3.x,u)
         local z=catmull(p0.z,p1.z,p2.z,p3.z,u)
         local y=catmull(p0.y,p1.y,p2.y,p3.y,u)
-        local tx=derivative(p0.x,p1.x,p2.x,p3.x,u)
-        local tz=derivative(p0.z,p1.z,p2.z,p3.z,u)
-        append(x,y,z,tx,tz,seg,u)
+        local tx,tz=normalize(derivative(p0.x,p1.x,p2.x,p3.x,u),
+                              derivative(p0.z,p1.z,p2.z,p3.z,u))
+        local prev=samples[#samples]
+        if not prev or (x-prev.x)^2+(z-prev.z)^2>1e-10 then
+          samples[#samples+1]={x=x,y=y,z=z,tx=tx,tz=tz,seg=seg,t=u,s=0,k=0}
+        end
       end
     end
   end
   if #samples<2 then return nil end
-  if loopRoute then
-    -- Both ends of the periodic Catmull-Rom route are the same geometric
-    -- point and tangent. Assign them explicitly to avoid a microscopic seam
-    -- caused by floating-point evaluation of the final spline endpoint.
-    local first,last=samples[1],samples[#samples]
-    last.x,last.y,last.z=first.x,first.y,first.z
-    last.tx,last.tz=first.tx,first.tz
-  end
   local total=0
   for i=1,#samples do
     if i>1 then
@@ -110,8 +88,7 @@ function Geometry.build(nodes, loopRoute, subdivisions)
       end
     end
   end
-  return {samples=samples,total=total,loop=loopRoute==true,nodeCount=count,
-    steps=steps}
+  return {samples=samples,total=total,loop=loopRoute==true,nodeCount=count,steps=steps}
 end
 function Geometry.sample(route, distance)
   if not route then return nil end
@@ -131,12 +108,8 @@ function Geometry.sample(route, distance)
   local seg,segT
   if a.seg==b.seg then
     seg,segT=a.seg,a.t+(b.t-a.t)*t
-  elseif b.seg==a.seg+1 then
-    -- The edge crosses a node boundary: a is the previous segment's t=1
-    -- sample, while b is the next segment's first interior sample.
-    seg,segT=b.seg,b.t*t
-  elseif route.loop and a.seg==route.nodeCount and b.seg==1 then
-    seg,segT=1,b.t*t
+  elseif t<0.5 then
+    seg,segT=a.seg,a.t
   else
     seg,segT=b.seg,b.t
   end
@@ -150,29 +123,15 @@ function Geometry.distanceAt(route, segment, parameter)
   if not route or not segment then return nil end
   local samples=route.samples
   local u=clamp(parameter or 0,0,1)
-  local lo,hi=1,#samples
-  while lo<hi do
-    local mid=math.floor((lo+hi)*0.5)
-    local sample=samples[mid]
-    if sample.seg<segment or (sample.seg==segment and sample.t<u) then
-      lo=mid+1
-    else
-      hi=mid
+  local before,after
+  for i=1,#samples do
+    local sample=samples[i]
+    if sample.seg==segment then
+      if sample.t<=u then before=sample end
+      if sample.t>=u then after=sample; break end
     end
   end
-  local after=samples[lo]
-  if not after or after.seg~=segment then after=nil end
-  local previous=samples[math.max(1,lo-1)]
-  local before=previous and previous.seg==segment and previous or nil
-  if after and math.abs(after.t-u)<1e-8 then before=after end
-  if not before then
-    if after and previous and previous.seg==segment-1 then
-      local span=math.max(1e-8,after.t)
-      local t=clamp(u/span,0,1)
-      return previous.s+(after.s-previous.s)*t
-    end
-    return after and after.s or nil
-  end
+  if not before then return after and after.s or nil end
   if not after then return before.s end
   local span=after.t-before.t
   local t=span>1e-8 and clamp((u-before.t)/span,0,1) or 0
@@ -204,7 +163,7 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
       end
       if delta < -back or delta > maxForward then return end
     end
-    local tx,tz=normalize(a.tx+(b.tx-a.tx)*t,a.tz+(b.tz-a.tz)*t)
+    local tx,tz=normalize(vx,vz)
     local score=dSq
     if heading then
       local hx,hz=normalize(heading.x,heading.z)
@@ -216,11 +175,8 @@ function Geometry.project(route, position, hintS, heading, speed, dt, locked)
       local seg,segT
       if a.seg==b.seg then
         seg,segT=a.seg,a.t+(b.t-a.t)*t
-      elseif b.seg==a.seg+1 then
-        -- Keep a boundary-crossing projection on the next segment.
-        seg,segT=b.seg,b.t*t
-      elseif route.loop and a.seg==route.nodeCount and b.seg==1 then
-        seg,segT=1,b.t*t
+      elseif t<0.5 then
+        seg,segT=a.seg,a.t
       else
         seg,segT=b.seg,b.t
       end
