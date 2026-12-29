@@ -1,4 +1,4 @@
--- Runtime UI localization for RoutePilot. Russian remains available as the source language.
+-- Runtime UI localization for RevDaemon. Russian remains available as the source language.
 local Locale = {}
 local storage = nil
 local language = "En"
@@ -40,7 +40,7 @@ local translations = {
   ["Подключение к GitHub..."]="Connecting to GitHub...",
   ["Не удалось начать обновление"]="Could not start update",
   ["Дрифт очки: ВКЛ"]="Drift scoring: ON", ["Дрифт очки: ВЫКЛ"]="Drift scoring: OFF",
-  ["Диагностика контроллера RoutePilot"]="RoutePilot controller diagnostics",
+  ["Диагностика контроллера RevDaemon"]="RevDaemon controller diagnostics",
   ["Отключить логи"]="Disable logging", ["Включить логи"]="Enable logging",
   ["Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика."]="Logging is enabled. Disabling it stops file output, telemetry snapshots and detailed diagnostics.",
   ["Логирование отключено: запись в файл, снимки телеметрии и расчёты подробной диагностики остановлены."]="Logging is disabled: file output, telemetry snapshots and detailed diagnostics are stopped.",
@@ -778,7 +778,7 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"ПРОРЫВ","BREAKTHROUGH"}
   replacements[#replacements+1]={"ПАДЕНИЕ","RANK DROP"}
   replacements[#replacements+1]={"ТЯЖЁЛЫЙ РАУНД","TOUGH ROUND"}
-  replacements[#replacements+1]={"Аркадный ИИ","Arcade AI"}
+  replacements[#replacements+1]={"Аркадный ИИ","RevDaemon"}
   replacements[#replacements+1]={"КАРЬЕРНЫЙ КОНТРАКТ","CAREER CONTRACT"}
   replacements[#replacements+1]={"КОНТРАКТ НЕ ВЫПОЛНЕН","CONTRACT FAILED"}
   replacements[#replacements+1]={"СЕРИЯ ПРЕРВАНА","STREAK BROKEN"}
@@ -936,7 +936,7 @@ function Locale.install()
   if type(ui) == "table" then Locale.installUI(ui) end
 end
 if ac and ac.storage then
-  local ok, value = pcall(ac.storage, "RoutePilot.Language", true)
+  local ok, value = pcall(ac.storage, "RevDaemon.Language", true)
   if ok and value and type(value.get) == "function" then
     storage = value
     local readOK, saved = pcall(function() return storage:get() end)
