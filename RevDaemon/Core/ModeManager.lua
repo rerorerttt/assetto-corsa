@@ -7,7 +7,7 @@ local function appRoot()
   end
   if ac.FolderID.ACApps then
     local ok,path=pcall(ac.getFolder,ac.FolderID.ACApps)
-    if ok and type(path)=="string" and path~="" then return path.."/lua/RoutePilot" end
+    if ok and type(path)=="string" and path~="" then return path.."/lua/RevDaemon" end
   end
   return nil
 end
