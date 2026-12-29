@@ -470,6 +470,10 @@ local translations = {
   [": активен"]=": active",
   ["Drift Mode остановлен: запуск Armageddon"]="Drift Mode stopped: Armageddon started",
   ["Автораунд: "]="Fast-forward: ",
+  ["Игрока"]="the Player", ["Игроку"]="the Player", ["Игроком"]="by the Player",
+  ["игрока"]="the player", ["игроку"]="the player", ["игроком"]="by the player",
+  ["гонщика"]="driver", ["гонщиком"]="by the driver",
+  ["Гонщика"]="driver", ["Гонщиком"]="by the driver",
   ["CSP не предоставляет постоянную отрисовку HUD"]="CSP does not provide persistent HUD rendering",
 }
 -- Provide the reverse lookup as well, so English-only error/status literals remain localized in Ru.
