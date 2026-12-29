@@ -189,15 +189,15 @@ local function applyCarProfile(index, p, car)
   -- The requested vehicle class is RWD: initiate slip at the driven rear axle.
   -- Do not rely on throttle alone; reduce rear tyre grip decisively from entry.
   local isRWD = tractionType == 0
-  local gripBase = isRWD and 0.72 or
+  local gripBase = isRWD and 0.55 or
     (tractionType == 1 and 0.48 or
       ((tractionType == 2 or tractionType == 3) and 0.42 or DRIFT_PROFILE.rearGripBase))
   p.drivenSpinTarget = isRWD and 0.62 or
     (tractionType == 1 and 0.42 or
       ((tractionType == 2 or tractionType == 3) and 0.46 or DRIFT_PROFILE.rearSpinTarget))
   p.rearGripBase = gripBase
-  p.rearGripMin = isRWD and 0.62 or math.max(0.24, gripBase * 0.70)
-  p.rearGripMax = isRWD and 0.96 or math.min(0.88, gripBase + 0.40)
+  p.rearGripMin = isRWD and 0.48 or math.max(0.24, gripBase * 0.70)
+  p.rearGripMax = isRWD and 0.84 or math.min(0.88, gripBase + 0.40)
   p.drivenGripBase = tractionType == 1 and 0.48 or
     ((tractionType == 2 or tractionType == 3) and 0.42 or 0.0)
   p.drivenGripMin = 0.30
@@ -230,7 +230,7 @@ local function applyCarProfile(index, p, car)
   -- rear-axle initiation control. This is separate from the throttle command.
   if isRWD and physics and physics.setTyresAIMultiplier and ac and ac.Wheel then
     local multiplierOK = pcall(physics.setTyresAIMultiplier,
-      index, ac.Wheel.Rear, 0.72)
+      index, ac.Wheel.Rear, 0.88)
     if multiplierOK then p.rearAIMultiplierApplied = true end
   end
   -- Rear-only grip reduction cannot create driven-wheelspin on FWD cars.
