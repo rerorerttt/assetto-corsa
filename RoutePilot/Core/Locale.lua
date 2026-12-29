@@ -595,9 +595,9 @@ function Locale.set(value)
   if storage and type(storage.set) == "function" then pcall(function() storage:set(language) end) end
 end
 function Locale.translate(value) return translateText(value) end
+local installedUI = nil
 function Locale.install()
-  if type(ui) ~= "table" or ui.__routePilotLocalized then return end
-  ui.__routePilotLocalized = true
+  if type(ui) ~= "table" or installedUI == ui then return end
   local names = {"text","button","tabItem","header","dwriteDrawTextClipped","tooltip","textWrapped","smallText","colorPicker","slider","checkbox","combo","select","inputText","inputFloat","inputInt","radioButton","setTooltip","textColored","treeNode"}
   for i=1,#names do
     local name = names[i]
@@ -610,6 +610,7 @@ function Locale.install()
       end
     end
   end
+  installedUI = ui
 end
 if ac and ac.storage then
   local ok, value = pcall(ac.storage, "RoutePilot.Language", true)
