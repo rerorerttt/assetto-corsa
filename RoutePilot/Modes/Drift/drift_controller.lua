@@ -24,7 +24,7 @@ local DRIFT_PROFILE = {
   rearGripMin = 0.18,
   rearGripMax = 0.72,
   rearNdSlipTarget = 1.05,
-  -- Drift angle is requested only for a real sustained corner; straights stay calm.
+  -- Hold a mild, fixed slip on straights; sustained corners request a larger angle.
   slideAngleMax = 0.50,
   straightSlideAngle = 0.12,
   cornerSlideAngle = 0.46,
@@ -362,6 +362,11 @@ function Drift.seedCarProgress(index, segment, parameter)
   p.lastTargetSlide = 0.0
   p.steer = 0.0
   p.yawRateFiltered = 0.0
+  p.drivenSpinFiltered = 0.0
+  p.rearSpinFiltered = 0.0
+  p.slideEstablished = false
+  p.powerOverPulseTimer = 0.0
+  p.powerOverCurveKey = nil
   p.stationaryLeadIndex = nil
   p.stationaryLeadTimer = 0.0
   cars[index] = p
