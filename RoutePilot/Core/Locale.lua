@@ -3,6 +3,8 @@ local Locale = {}
 local storage = nil
 local language = "En"
 
+local russianTranslations = { ["Language"]="Язык" }
+
 local translations = {
   ["Готов"]="Ready", ["Недостаточно точек"]="Not enough route points",
   ["Сохранено: %d точек"]="Saved: %d points", ["Ошибка сохранения"]="Save failed",
@@ -430,7 +432,8 @@ local translations = {
 }
 local unpackArgs = table.unpack or unpack
 local function translateText(value)
-  if type(value) ~= "string" or language ~= "En" then return value end
+  if type(value) ~= "string" then return value end
+  if language == "Ru" then return russianTranslations[value] or value end
   local exact = translations[value]
   if exact then return exact end
   -- Translate already-formatted status strings (for example, point counts and positions).
@@ -480,6 +483,58 @@ local function translateText(value)
     {"завершена","completed"}, {"Отключить","Disable"}, {"Включить","Enable"},
     {"логирование","logging"}, {"диагностика","diagnostics"},
   }
+  replacements[#replacements+1]={"Модуль не готов: ","Module is not ready: "}
+  replacements[#replacements+1]={"Ошибка запуска ","Could not start "}
+  replacements[#replacements+1]={"Armageddon: ошибка загрузки контроллера: ","Armageddon: controller failed to load: "}
+  replacements[#replacements+1]={"Drift HUD error: ","Drift HUD error: "}
+  replacements[#replacements+1]={"не удалось создать интерфейс","could not create the interface"}
+  replacements[#replacements+1]={"Автораунд завершён: ","Round fast-forwarded: "}
+  replacements[#replacements+1]={"Автораунд: ","Fast-forward: "}
+  replacements[#replacements+1]={"Обновлено файлов: ","Updated files: "}
+  replacements[#replacements+1]={"Перезапуск приложения...","Restarting the application..."}
+  replacements[#replacements+1]={"Загрузка ","Downloading "}
+  replacements[#replacements+1]={"Ошибка загрузки ","Download failed: "}
+  replacements[#replacements+1]={"Не удалось получить ветку обновлений: ","Could not retrieve update branch: "}
+  replacements[#replacements+1]={"Не удалось получить дерево файлов: ","Could not retrieve file tree: "}
+  replacements[#replacements+1]={"Не удалось подготовить резервную копию: ","Could not prepare backup: "}
+  replacements[#replacements+1]={"Не удалось создать папку для файла: ","Could not create file directory: "}
+  replacements[#replacements+1]={"Не удалось установить файл: ","Could not install file: "}
+  replacements[#replacements+1]={"Не удалось сохранить временный файл: ","Could not save temporary file: "}
+  replacements[#replacements+1]={"начал личную охоту на Игрока","started a personal hunt for the Player"}
+  replacements[#replacements+1]={"не забыл прошлые столкновения и намерен свести счёты","has not forgotten the previous collisions and wants revenge"}
+  replacements[#replacements+1]={"объявил войну","declared war on"}
+  replacements[#replacements+1]={"после очередного столкновения","after another collision"}
+  replacements[#replacements+1]={"снова устроили разборку. Вражда продолжается.","clashed again. The rivalry continues."}
+  replacements[#replacements+1]={"занял первую строчку рейтинга","took the top spot in the rankings"}
+  replacements[#replacements+1]={"вылетел из первой половины рейтинга. Пора отыгрываться.","dropped out of the top half. Time to fight back."}
+  replacements[#replacements+1]={"первую десятку","top ten"}
+  replacements[#replacements+1]={"первую двадцать пятёрку рейтинга","top 25"}
+  replacements[#replacements+1]={"в топ-50 чемпионата","into the championship top 50"}
+  replacements[#replacements+1]={"в рейтинговой гонки","in the ranking race"}
+  replacements[#replacements+1]={"атаковать Игрока","attack the Player"}
+  replacements[#replacements+1]={"будут преследовать Игрока","will hunt the Player"}
+  replacements[#replacements+1]={"отобрать ваши позиции","take your place"}
+  replacements[#replacements+1]={"победы над гонщиками выше в таблице ускорят продвижение","beating higher-ranked drivers will speed up your progress"}
+  replacements[#replacements+1]={"с личными конфликтами могут переключаться друг на друга","with personal disputes may turn on each other"}
+  replacements[#replacements+1]={"теперь каждый претендент будет пытаться свергнуть вас","every contender will now try to dethrone you"}
+  replacements[#replacements+1]={"отношения резко ухудшились","their relationship deteriorated sharply"}
+  replacements[#replacements+1]={"уничтожена лично Игроком","was personally eliminated by the Player"}
+  replacements[#replacements+1]={"считается его личным врагом","is now considered a personal enemy"}
+  replacements[#replacements+1]={"победил более сильного","defeated the stronger"}
+  replacements[#replacements+1]={"в виртуальном поединке","in a virtual duel"}
+  replacements[#replacements+1]={"три задания подряд выполнены! Бонус серии начислен.","three consecutive objectives completed! Streak bonus awarded."}
+  replacements[#replacements+1]={"Следующая цель уже подготовлена.","The next objective is ready."}
+  replacements[#replacements+1]={"выиграл раунд и получил","won the round and gained"}
+  replacements[#replacements+1]={"занял","finished"}
+  replacements[#replacements+1]={"среди участников","among drivers"}
+  replacements[#replacements+1]={"нужно отыгрываться в следующем заезде","needs to recover in the next race"}
+  replacements[#replacements+1]={"всё ещё на колёсах","still on four wheels"}
+  replacements[#replacements+1]={"без потерь","untouched"}
+  replacements[#replacements+1]={"вовремя уехать","knowing when to leave"}
+  replacements[#replacements+1]={"не участвовал в заезде","didn't race"}
+  replacements[#replacements+1]={"проводил зачистку","conducted a full sweep"}
+  replacements[#replacements+1]={"остальным остаётся спорить о настройках подвески","everyone else can argue about suspension settings"}
+  replacements[#replacements+1]={"виртуальный","virtual"}
   replacements[#replacements+1]={"Игрок","Player"}
   replacements[#replacements+1]={"гонщика","driver"}
   replacements[#replacements+1]={"соперника","opponent"}
