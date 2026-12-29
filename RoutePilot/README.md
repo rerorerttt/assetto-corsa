@@ -1,4 +1,4 @@
-# RoutePilot 0.9.1 — experimental traffic avoidance 9_Обгон_обе_линии
+# RevDaemon 0.9.46 — free edition
 
 CSP Lua app for Assetto Corsa. Records a route from the player's car and uses it to control AI cars without relying on the track's stock AI fast lane.
 
@@ -12,7 +12,7 @@ The folder must contain:
 - `manifest.ini`
 - `RoutePilot.lua`
 
-Enable RoutePilot in Content Manager's Lua Apps list and open it in a session.
+Enable RevDaemon in Content Manager's Lua Apps list and open it in a session.
 
 ## First use
 
