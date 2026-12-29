@@ -81,7 +81,7 @@ local translations = {
   ["Позиция сохранена"]="POSITION HELD", ["нет результата"]="no result",
   ["РАУНД ЗАВЕРШЁН"]="ROUND FINISHED", ["ИТОГИ РАУНДА"]="ROUND RESULTS",
   ["ЛУЧШИЙ РЕЗУЛЬТАТ"]="TOP RESULT", ["УЧАСТНИК"]="DRIVER",
-  ["УБИЙСТВА"]="ELIMINATIONS", ["АПТЕЧКИ"]="MEDKITS", ["СМЕРТИ"]="DEATHS", ["ОЧКИ"]="POINTS",
+  ["KILLS"]="ELIMINATIONS", ["АПТЕЧКИ"]="MEDKITS", ["DEATHS"]="DEATHS", ["ОЧКИ"]="POINTS",
   ["САМЫЕ ЯРКИЕ МОМЕНТЫ"]="ROUND HIGHLIGHTS", ["Особых событий не зафиксировано"]="No notable events",
   ["КАРЬЕРА"]="CAREER", ["ПРОДОЛЖИТЬ"]="CONTINUE",
   ["АРМАГЕДДОН  /  КАРЬЕРА"]="ARMAGEDDON  /  CAREER",
@@ -93,13 +93,13 @@ local translations = {
   ["ДОСТИЖЕНИЕ"]="ACHIEVEMENT", ["КАРЬЕРНЫЙ КОНТРАКТ"]="CAREER CONTRACT",
   ["✓  ЗАДАНИЕ ВЫПОЛНЕНО"]="✓  CONTRACT COMPLETED",
   ["РАУНД ЗАВЕРШАЕТСЯ"]="ROUND ENDING",
-  ["АПТЕЧКА"]="MEDKIT", ["СМЕРТЬ"]="ELIMINATED",
+  ["АПТЕЧКА"]="MEDKIT", ["DEATH"]="KILLED",
   ["ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="FORCED STOP",
-  ["УБИЛ!"]="ELIMINATED!", ["ИГРОК"]="PLAYER", ["РЕЙТИНГ"]="RATING",
+  ["KILLED!"]="KILLED!", ["ИГРОК"]="PLAYER", ["РЕЙТИНГ"]="RATING",
   ["ЗАЕЗДЫ"]="ROUNDS", ["КОНТРАКТЫ"]="CONTRACTS", ["СЕРИЯ"]="STREAK",
   ["ЗАДАНИЕ ВЫПОЛНЕНО"]="OBJECTIVE COMPLETE", ["НАГРАДА"]="REWARD",
   ["ДРИФТ-МАНЁВР"]="DRIFT MANEUVER", ["ЭФФЕКТНЫЙ ДРИФТ"]="EPIC DRIFT",
-  ["УНИЧТОЖЕНИЕ СОПЕРНИКА"]="OPPONENT ELIMINATED",
+  ["KILLEDИЕ СОПЕРНИКА"]="OPPONENT KILLED",
   ["ЖЁСТКОЕ СТОЛКНОВЕНИЕ"]="HEAVY COLLISION", ["В БОЮ"]="IN THE FIGHT",
   ["ЖЁСТКАЯ АВАРИЯ"]="HEAVY CRASH", ["БОЕВОЙ КОНТАКТ"]="COMBAT CONTACT",
   ["Три подряд! Кто-нибудь вообще собирается меня остановить?\n"]="Three in a row! Is anyone going to stop me?\n",
@@ -162,18 +162,18 @@ local translations = {
   ["Режимы"]="Modes", ["Карта"]="Map",
   ["РЕЖИМ"]="MODE", ["КАРТА"]="MAP",
   ["ДРИФТ-МАНЁВР"]="DRIFT MANEUVER", ["ЭФФЕКТНЫЙ ДРИФТ"]="EPIC DRIFT",
-  ["УНИЧТОЖЕНИЕ СОПЕРНИКА"]="OPPONENT ELIMINATED", ["ЖЁСТКОЕ СТОЛКНОВЕНИЕ"]="HEAVY COLLISION",
+  ["KILLEDИЕ СОПЕРНИКА"]="OPPONENT KILLED", ["ЖЁСТКОЕ СТОЛКНОВЕНИЕ"]="HEAVY COLLISION",
   ["Вот это угол! Пусть соперники глотают дым.\n"]="What an angle! Let the opponents eat the smoke.\n",
   ["Красиво прошёл боком. Ни метра не отдал!\n"]="Beautiful sideways run. Didn't give up an inch!\n",
   ["Держу скольжение. Теперь попробуйте меня догнать.\n"]="Holding the slide. Now try to catch me.\n",
   ["ДРИФТ-МАНЁВР: эффектное продолжительное скольжение"]="DRIFT MANEUVER: spectacular sustained slide",
   ["БОНУС ЗА БОЙ БОТОВ: %s  ×%.1f"]="BOT BATTLE BONUS: %s  ×%.1f",
-  ["ДВОЙНЫЕ ОЧКИ: %s"]="DOUBLE POINTS: %s", ["ДВОЙНОЕ УБИЙСТВО! %s"]="DOUBLE ELIMINATION! %s",
-  ["ТРОЙНОЕ УБИЙСТВО! %s"]="TRIPLE ELIMINATION! %s",
+  ["ДВОЙНЫЕ ОЧКИ: %s"]="DOUBLE POINTS: %s", ["DOUBLE KILL! %s"]="DOUBLE ELIMINATION! %s",
+  ["TRIPLE KILL! %s"]="TRIPLE ELIMINATION! %s",
   ["НЕОСТАНОВИМЫЙ: %s"]="UNSTOPPABLE: %s",
   ["МЕСТЬ СОВЕРШЕНА: %s  +90"]="REVENGE COMPLETE: %s  +90",
   ["КОНТРАКТ ВЫПОЛНЕН: %s  +%d"]="CONTRACT COMPLETED: %s  +%d",
-  ["РАЗРУШИТЕЛЬ  ×"]="DESTROYER  ×", ["ЛИКВИДАЦИЯ"]="ELIMINATION",
+  ["РАЗРУШИТЕЛЬ  ×"]="DESTROYER  ×", ["TAKEDOWN"]="ELIMINATION",
   ["Три подряд! Кто-нибудь вообще собирается меня остановить?\n"]="Three in a row! Is anyone going to stop me?\n",
   ["Это уже не гонка, это зачистка трассы. Следующий!\n"]="This isn't a race anymore, it's a track sweep. Next!\n",
   ["Соперники заканчиваются быстрее, чем круги.\n"]="Opponents are running out faster than laps.\n",
@@ -200,18 +200,18 @@ local translations = {
   ["ТРАЕКТОРИЯ РЕЙТИНГА  /  ПОСЛЕДНИЕ 10 РАУНДОВ"]="RATING HISTORY  /  LAST 10 ROUNDS",
   ["КАРЬЕРНЫЙ КОНТРАКТ"]="CAREER CONTRACT", ["✓  ЗАДАНИЕ ВЫПОЛНЕНО"]="✓  OBJECTIVE COMPLETE",
   ["НАГРАДА  +%d РЕЙТИНГА"]="REWARD  +%d RATING", ["РАУНД ЗАВЕРШАЕТСЯ"]="ROUND ENDING",
-  ["СМЕРТЬ — ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="ELIMINATED — FORCED STOP",
-  ["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"]="ELIMINATED — RESPAWN IN %.1f",
+  ["DEATH — ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="KILLED — FORCED STOP",
+  ["DEATH — РЕСПАУН ЧЕРЕЗ %.1f"]="KILLED — RESPAWN IN %.1f",
   ["ЗАЩИТА  %.1f сек."]="PROTECTION  %.1f sec.",
-  ["ГЛАВНЫЙ УНИЧТОЖИТЕЛЬ: %s — %d фрагов"]="TOP ELIMINATOR: %s — %d eliminations",
-  ["НЕУБИВАЕМЫЙ: %s — %.0f сек. без респауна"]="UNSTOPPABLE: %s — %.0f sec. without respawn",
+  ["TOP KILLER: %s — %d фрагов"]="TOP ELIMINATOR: %s — %d eliminations",
+  ["UNTOUCHABLE: %s — %.0f сек. без респауна"]="UNSTOPPABLE: %s — %.0f sec. without respawn",
   ["МАГНИТ ДЛЯ БАМПЕРОВ: %s — %d смертей"]="BUMPER MAGNET: %s — %d deaths",
   ["АПТЕЧНЫЙ РЕЙДЕР: %s — %d аптечек"]="MEDKIT RUNNER: %s — %d medkits",
   ["ОХОТНИК НА ИГРОКА: %s — %d раз"]="PLAYER HUNTER: %s — %d times",
   ["МСТИТЕЛЬ: %s — %d реванша"]="AVENGER: %s — %d revenges",
   ["КОНТРАКТНЫЙ ОХОТНИК: %s — %d контракта"]="CONTRACT HUNTER: %s — %d contracts",
   ["ОХОТА НА ЛИДЕРА: %s"]="LEADER HUNT: %s",
-  ["ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!"]="DOUBLE ELIMINATION POINTS — 18 SECONDS!",
+  ["ДВОЙНЫЕ ОЧКИ ЗА KILLS — 18 СЕКУНД!"]="DOUBLE ELIMINATION POINTS — 18 SECONDS!",
   ["АВТОРАУНД: раунд ускоренно завершён"]="FAST-FORWARD: round completed",
   ["Время раунда истекло — 3:00"]="Round timer expired — 3:00",
   ["АВТОРАУНД: случайно назначено %d-е место из %d"]="FAST-FORWARD: randomly assigned place %d of %d",
@@ -245,7 +245,7 @@ local translations = {
   ["ПОЗИЦИЯ СОХРАНЕНА"]="POSITION HELD",
   ["%d-е место из %d"]="Place %d of %d", ["нет результата"]="no result",
   ["Рейтинг %d → %d (%+d)"]="Rating %d → %d (%+d)",
-  ["Уничтожено: %d"]="Eliminations: %d", ["Выбытий: %d"]="Deaths: %d",
+  ["Kills: %d"]="Eliminations: %d", ["Deaths: %d"]="Deaths: %d",
   ["%d гонщика объединились: они хотят выбить Игрока из рейтинговой гонки."]="%d drivers formed an alliance to knock the Player out of the rankings.",
   [" начал личную охоту на Игрока."]=" started a personal hunt for the Player.",
   [" не забыл прошлые столкновения и намерен свести счёты."]=" has not forgotten the previous collisions and wants revenge.",
@@ -258,10 +258,10 @@ local translations = {
   ["ВНУТРЕННЯЯ БОРЬБА: соперники с личными конфликтами могут переключаться друг на друга."]="INTERNAL CONFLICT: rivals with personal disputes may turn on each other.",
   ["ЦЕЛЬ В РЕЙТИНГЕ: обойти %s (позиция #%d)."]="RANKING TARGET: overtake %s (rank #%d).",
   ["ЗАЩИТА ТИТУЛА: теперь каждый претендент будет пытаться свергнуть вас."]="TITLE DEFENSE: every contender will now try to dethrone you.",
-  ["Игрок уничтожил "]="The Player eliminated ", ["Их отношения резко ухудшились."]="Their relationship deteriorated sharply.",
+  ["Игрок killed "]="The Player eliminated ", ["Их отношения резко ухудшились."]="Their relationship deteriorated sharply.",
   ["КОНТРАКТ ВЫПОЛНЕН: цель "]="CONTRACT COMPLETED: target ",
-  [" уничтожена лично Игроком."]=" was personally eliminated by the Player.",
-  [" уничтожил Игрока и теперь считается его личным врагом."]=" eliminated the Player and is now considered a personal enemy.",
+  [" killed лично Игроком."]=" was personally eliminated by the Player.",
+  [" killed Игрока и теперь считается его личным врагом."]=" eliminated the Player and is now considered a personal enemy.",
   [" объявил войну "]=" declared war on ", [" после очередного столкновения."]=" after another collision.",
   ["СЕНСАЦИЯ: "]="UPSET: ", [" победил более сильного "]=" defeated the stronger ",
   [" в виртуальном поединке."]=" in a virtual duel.",
@@ -346,7 +346,7 @@ local translations = {
   ["Пилоты разошлись по гаражам. Кузовщики остались на ночную смену."]="The drivers went back to their garages. The body shop stayed for the night shift.",
   ["Неплохой раунд: немного скорости, немного дыма и много работы для эвакуатора."]="Not a bad round: some speed, some smoke and plenty of work for the tow truck.",
   ["Соперники сделали всё возможное. Некоторые — даже несколько раз."]="The opponents did their best. Some of them did it several times.",
-  ["%s уничтожил %s  +%d"]="%s eliminated %s  +%d",
+  ["%s killed %s  +%d"]="%s eliminated %s  +%d",
   ["%s продержался 30 секунд  +%d"]="%s survived for 30 seconds  +%d",
   ["%s долго выживал — 60 секунд!  +%d"]="%s survived for a long time — 60 seconds!  +%d",
   ["%s нашёл аптечку и восстановил здоровье  +%d"]="%s found a medkit and restored health  +%d",
@@ -368,7 +368,7 @@ local translations = {
   ["Ошибка загрузки %s: %s"]="Download failed for %s: %s",
   ["Не удалось сохранить временный файл: %s"]="Could not save temporary file: %s",
   ["нет ответа"]="no response",
-  ["%s   •   Рейтинг %d → %d (%+d)   •   Уничтожено: %d   •   Выбытий: %d"]="%s   •   Rating %d → %d (%+d)   •   Eliminations: %d   •   Deaths: %d",
+  ["%s   •   Рейтинг %d → %d (%+d)   •   Kills: %d   •   Deaths: %d"]="%s   •   Rating %d → %d (%+d)   •   Eliminations: %d   •   Deaths: %d",
   ["%s ворвался с #%d на #%d в рейтинге."]="%s climbed from #%d to #%d in the rankings.",
   ["%s потерял позиции: #%d → #%d."]="%s lost ground: #%d → #%d.",
   ["КОНТРАКТ: %s. Награда +%d рейтинга. Серия: %d."]="CONTRACT: %s. Reward +%d rating. Streak: %d.",
@@ -398,10 +398,10 @@ local translations = {
   ["В текущем раунде недостаточно участников для определения места"]="Not enough drivers in the current round to determine a placing",
   ["Не удалось сразу сформировать результаты текущего раунда"]="Could not generate the current round results",
   ["АВТОРАУНД: случайно назначено %d-е место из %d"]="FAST-FORWARD: randomly assigned place %d of %d",
-  ["СМЕРТЬ — ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="ELIMINATED — FORCED STOP",
-  ["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"]="ELIMINATED — RESPAWN IN %.1f",
+  ["DEATH — ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="KILLED — FORCED STOP",
+  ["DEATH — РЕСПАУН ЧЕРЕЗ %.1f"]="KILLED — RESPAWN IN %.1f",
   ["ЗАЩИТА  %.1f сек."]="PROTECTION  %.1f sec.",
-  ["АПТЕЧКА"]="MEDKIT", ["УБИЛ!"]="ELIMINATED!",
+  ["АПТЕЧКА"]="MEDKIT", ["KILLED!"]="KILLED!",
   ["КАРЬЕРА"]="CAREER", ["ПРОДОЛЖИТЬ"]="CONTINUE",
   ["АРМАГЕДДОН  /  КАРЬЕРА"]="ARMAGEDDON  /  CAREER",
   ["ДОСТИЖЕНИЕ"]="ACHIEVEMENT", ["КАРЬЕРНЫЙ КОНТРАКТ  •  "]="CAREER CONTRACT  •  ",
@@ -410,26 +410,26 @@ local translations = {
   ["РЕЙТИНГ %d    ПОБЕД %d"]="RATING %d    WINS %d",
   ["БОНУС ЗА БОЙ БОТОВ: "]="BOT BATTLE BONUS: ",
   ["ДВОЙНЫЕ ОЧКИ: "]="DOUBLE POINTS: ",
-  ["ДВОЙНОЕ УБИЙСТВО! "]="DOUBLE ELIMINATION! ",
-  ["ТРОЙНОЕ УБИЙСТВО! "]="TRIPLE ELIMINATION! ",
-  ["RAMPAGE! ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД: "]="RAMPAGE! FOURTH ELIMINATION IN A ROW: ",
+  ["DOUBLE KILL! "]="DOUBLE ELIMINATION! ",
+  ["TRIPLE KILL! "]="TRIPLE ELIMINATION! ",
+  ["RAMPAGE! FOURTH KILL IN A ROW: "]="RAMPAGE! FOURTH ELIMINATION IN A ROW: ",
   ["НЕОСТАНОВИМЫЙ: "]="UNSTOPPABLE: ",
-  ["УБИЙСТВ ПОДРЯД"]="ELIMINATIONS IN A ROW",
+  ["KILLS IN A ROW"]="ELIMINATIONS IN A ROW",
   ["МЕСТЬ СОВЕРШЕНА: "]="REVENGE COMPLETE: ",
-  ["РАЗРУШИТЕЛЬ  ×"]="DESTROYER  ×", ["ЛИКВИДАЦИЯ"]="ELIMINATION",
+  ["РАЗРУШИТЕЛЬ  ×"]="DESTROYER  ×", ["TAKEDOWN"]="ELIMINATION",
   ["%s нашёл аптечку и восстановил здоровье  +%d"]="%s found a medkit and restored health  +%d",
   ["%s продержался 30 секунд  +%d"]="%s survived for 30 seconds  +%d",
   ["%s долго выживал — 60 секунд!  +%d"]="%s survived for a long time — 60 seconds!  +%d",
   ["ОХОТА НА ЛИДЕРА: "]="LEADER HUNT: ",
   ["  •  НАГРАДА +"]="  •  REWARD +",
-  ["ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!"]="DOUBLE ELIMINATION POINTS — 18 SECONDS!",
+  ["ДВОЙНЫЕ ОЧКИ ЗА KILLS — 18 СЕКУНД!"]="DOUBLE ELIMINATION POINTS — 18 SECONDS!",
   ["АВТОРАУНД: раунд ускоренно завершён"]="FAST-FORWARD: round completed",
   ["Время раунда истекло — 3:00"]="Round timer expired — 3:00",
   ["Игрок поднялся с %d-го на %d-е место. Рейтинг %+d."]="Player climbed from %d to %d. Rating %+d.",
   ["Игрок опустился с %d-го на %d-е место. Рейтинг %+d."]="Player dropped from %d to %d. Rating %+d.",
   ["Игрок удержал #%d, но потерял %d рейтинга."]="Player held #%d but lost %d rating.",
   ["Победа!"]="Victory!",
-  ["  УБИЙСТВ ПОДРЯД"]="  ELIMINATIONS IN A ROW",
+  ["  KILLS IN A ROW"]="  ELIMINATIONS IN A ROW",
   ["    РЕЙТИНГ %d    ПОБЕД %d"]="    RATING %d    WINS %d",
   ["%+d РЕЙТИНГА"]="%+d RATING",
   ["ВЫЛЕТ: -300 + -50/с  |  ПОНЧИК: -350  |  РАЗВОРОТ: -250"]="OFF TRACK: -300 + -50/sec  |  DONUT: -350  |  SPIN: -250",
@@ -441,7 +441,7 @@ local translations = {
   ["ПРЫЖОК ВВЕРХ  +%d ПОЗИЦИЙ"]="RANK UP  +%d PLACES",
   ["РЕЙТИНГ РАСТЁТ  +%d"]="RATING UP  +%d",
   ["РЕЙТИНГ СНИЗИЛСЯ  %d"]="RATING DOWN  %d",
-  ["%s   •   Рейтинг %d → %d (%+d)   •   Уничтожено: %d   •   Выбытий: %d"]="%s   •   Rating %d → %d (%+d)   •   Eliminations: %d   •   Deaths: %d",
+  ["%s   •   Рейтинг %d → %d (%+d)   •   Kills: %d   •   Deaths: %d"]="%s   •   Rating %d → %d (%+d)   •   Eliminations: %d   •   Deaths: %d",
   ["%s ворвался с #%d на #%d в рейтинге."]="%s climbed from #%d to #%d in the rankings.",
   ["%s потерял позиции: #%d → #%d."]="%s dropped from #%d to #%d.",
   ["Игрок поднялся с %d-го на %d-е место. Рейтинг %+d."]="Player climbed from %d to %d. Rating %+d.",
@@ -454,10 +454,10 @@ local translations = {
   ["ВОЗВРАЩЕНИЕ ЧЕРЕЗ %.1f СЕК."]="RESPAWN IN %.1f SEC.",
   ["ЛУЧШИЙ РЕЗУЛЬТАТ: %s  —  %d ОЧКОВ"]="TOP RESULT: %s  —  %d POINTS",
   ["Показаны первые %d из %d участников"]="Showing the first %d of %d drivers",
-  ["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"]="ELIMINATED — RESPAWN IN %.1f",
+  ["DEATH — РЕСПАУН ЧЕРЕЗ %.1f"]="KILLED — RESPAWN IN %.1f",
   ["%s нашёл аптечку и восстановил здоровье  +%d"]="%s found a medkit and restored health  +%d",
-  ["ГЛАВНЫЙ УНИЧТОЖИТЕЛЬ: %s — %d фрагов"]="TOP ELIMINATOR: %s — %d eliminations",
-  ["НЕУБИВАЕМЫЙ: %s — %.0f сек. без респауна"]="UNSTOPPABLE: %s — %.0f sec. without respawning",
+  ["TOP KILLER: %s — %d фрагов"]="TOP ELIMINATOR: %s — %d eliminations",
+  ["UNTOUCHABLE: %s — %.0f сек. без респауна"]="UNSTOPPABLE: %s — %.0f sec. without respawning",
   ["МАГНИТ ДЛЯ БАМПЕРОВ: %s — %d смертей"]="BUMPER MAGNET: %s — %d deaths",
   ["АПТЕЧНЫЙ РЕЙДЕР: %s — %d аптечек"]="MEDKIT COLLECTOR: %s — %d medkits",
   ["ОХОТНИК НА ИГРОКА: %s — %d раз"]="PLAYER HUNTER: %s — %d times",
@@ -467,7 +467,7 @@ local translations = {
   [". Перезапуск приложения..."]=": restarting the application...",
   [". Их отношения резко ухудшились."]=". Their relationship deteriorated sharply.",
   ["Бот %02d"]="Bot %02d",
-  [" УБИЙСТВ ПОДРЯД"]=" ELIMINATIONS IN A ROW",
+  [" KILLS IN A ROW"]=" ELIMINATIONS IN A ROW",
   [": активен"]=": active",
   ["Drift Mode остановлен: запуск Armageddon"]="Drift Mode stopped: Armageddon started",
   ["Автораунд: "]="Fast-forward: ",
@@ -477,6 +477,165 @@ local translations = {
   ["Гонщика"]="driver", ["Гонщиком"]="by the driver",
   ["CSP не предоставляет постоянную отрисовку HUD"]="CSP does not provide persistent HUD rendering",
 }
+
+-- Armageddon English terminology and complete phrase translations.
+translations["Игрок"] = "Player"
+translations["Бот %02d"] = "Bot %02d"
+translations["Гонщик "] = "Driver "
+translations["Неизвестный гонщик"] = "Unknown driver"
+translations["В БОЮ"] = "IN COMBAT"
+translations["ЭФФЕКТНЫЙ ДРИФТ"] = "IMPRESSIVE DRIFT"
+translations["ЖЁСТКОЕ СТОЛКНОВЕНИЕ"] = "HEAVY COLLISION"
+translations["ДРИФТ-МАНЁВР"] = "DRIFT MANEUVER"
+translations["ДРИФТ-МАНЁВР: эффектное продолжительное скольжение"] = "DRIFT MANEUVER: impressive sustained slide"
+translations["Вот это угол! Пусть соперники глотают дым.\n"] = "What an angle! Let the others eat dust.\n"
+translations["Красиво прошёл боком. Ни метра не отдал!\n"] = "Beautifully held that slide. Not giving up an inch!\n"
+translations["Держу скольжение. Теперь попробуйте меня догнать.\n"] = "Keeping it sideways. Now try to catch me.\n"
+translations["%s уничтожил %s  +%d"] = "%s killed %s  +%d"
+translations["БОНУС ЗА БОЙ БОТОВ: %s  ×%.1f"] = "BOT-ON-BOT BONUS: %s  ×%.1f"
+translations["ДВОЙНЫЕ ОЧКИ: %s"] = "DOUBLE POINTS: %s"
+translations["ДВОЙНОЕ УБИЙСТВО! %s"] = "DOUBLE KILL! %s"
+translations["ТРОЙНОЕ УБИЙСТВО! %s"] = "TRIPLE KILL! %s"
+translations["RAMPAGE! ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД: %s"] = "RAMPAGE! FOURTH KILL IN A ROW: %s"
+translations["НЕОСТАНОВИМЫЙ: %s — %s УБИЙСТВ ПОДРЯД"] = "UNSTOPPABLE: %s — %s KILLS IN A ROW"
+translations["МЕСТЬ СОВЕРШЕНА: %s  +90"] = "REVENGE: %s  +90"
+translations["КОНТРАКТ ВЫПОЛНЕН: %s  +%d"] = "CONTRACT COMPLETED: %s  +%d"
+translations["РАЗРУШИТЕЛЬ  ×"] = "WRECKING CREW  ×"
+translations["ЛИКВИДАЦИЯ"] = "TAKEDOWN"
+translations["Три подряд! Кто-нибудь вообще собирается меня остановить?\n"] = "Three in a row! Is anyone going to stop me?\n"
+translations["Это уже не гонка, это зачистка трассы. Следующий!\n"] = "This is no longer a race; it's a clean sweep. Who's next?\n"
+translations["Соперники заканчиваются быстрее, чем круги.\n"] = "I'm running out of opponents faster than laps.\n"
+translations["Минус один соперник. Не сбавляем темп.\n"] = "One less opponent. Keep the pressure on.\n"
+translations["Чистая работа. Кто следующий в списке?\n"] = "Clean work. Who's next on the list?\n"
+translations["Он сам выбрал не ту траекторию.\n"] = "They picked the wrong line.\n"
+translations["ЖЁСТКАЯ АВАРИЯ"] = "MAJOR CRASH"
+translations["БОЕВОЙ КОНТАКТ"] = "COMBAT CONTACT"
+translations["Вот это был удар! Кузов ещё звенит.\n"] = "Now that was a hit! The bodywork is still ringing.\n"
+translations["Серьёзный контакт. Но я всё ещё в строю.\n"] = "That was a heavy hit, but I'm still in the fight.\n"
+translations["Отличный таран. Только в следующий раз попробуй точнее.\n"] = "Nice ram. Try to make it count next time.\n"
+translations["Смотри в зеркала — я уже рядом.\n"] = "Check your mirrors — I'm right behind you.\n"
+translations["Не расслабляйся. Это был только первый контакт.\n"] = "Don't get comfortable. That was only the first hit.\n"
+translations["Так и будем разговаривать — бамперами?\n"] = "Is this how we're going to communicate — bumper to bumper?\n"
+translations["АПТЕЧКА"] = "MEDKIT"
+translations["РАУНД ЗАВЕРШЁН"] = "ROUND FINISHED"
+translations["ЛУЧШИЙ РЕЗУЛЬТАТ: %s  —  %d ОЧКОВ"] = "TOP RESULT: %s  —  %d POINTS"
+translations["ИТОГИ РАУНДА"] = "ROUND RESULTS"
+translations["УЧАСТНИК"] = "DRIVER"
+translations["УБИЙСТВА"] = "KILLS"
+translations["СМЕРТИ"] = "DEATHS"
+translations["Показаны первые %d из %d участников"] = "Showing the first %d of %d drivers"
+translations["САМЫЕ ЯРКИЕ МОМЕНТЫ"] = "ROUND HIGHLIGHTS"
+translations["Особых событий не зафиксировано"] = "No notable events"
+translations["КАРЬЕРА"] = "CAREER"
+translations["ПРОДОЛЖИТЬ"] = "CONTINUE"
+translations["АРМАГЕДДОН  /  КАРЬЕРА"] = "ARMAGEDDON  /  CAREER"
+translations["ПОЗИЦИЯ   #%02d / 20   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d"] = "RANK   #%02d / 20   RATING   %d   ROUNDS   %d   CONTRACTS   %d   STREAK   %d"
+translations["РЕЙТИНГ 20 СИЛЬНЕЙШИХ"] = "TOP 20 RANKING"
+translations["№ 1 — ВЕРШИНА"] = "#1 — THE TOP"
+translations["ВАШ АВТОМОБИЛЬ"] = "YOUR CAR"
+translations["РЕЙТИНГ %d    ПОБЕД %d"] = "RATING %d    WINS %d"
+translations["ПОСЛЕДНИЙ РАУНД"] = "LAST ROUND"
+translations["ЧЕМПИОНАТ НАЧИНАЕТСЯ"] = "CHAMPIONSHIP BEGINS"
+translations["Первый заезд определит вашу стартовую позицию"] = "Your opening round will determine your starting rank"
+translations["ЧТО ПРОИСХОДИТ В ЧЕМПИОНАТЕ"] = "CHAMPIONSHIP NEWS"
+translations["ЛИЧНАЯ ВРАЖДА"] = "PERSONAL RIVALRY"
+translations["ПЛАНЫ НА СЛЕДУЮЩИЙ РАУНД"] = "NEXT ROUND PLANS"
+translations["ТРАЕКТОРИЯ РЕЙТИНГА  /  ПОСЛЕДНИЕ 10 РАУНДОВ"] = "RATING HISTORY  /  LAST 10 ROUNDS"
+translations["ДОСТИЖЕНИЕ"] = "ACHIEVEMENT"
+translations["КАРЬЕРНЫЙ КОНТРАКТ  •  "] = "CAREER CONTRACT  •  "
+translations["✓  ЗАДАНИЕ ВЫПОЛНЕНО"] = "✓  OBJECTIVE COMPLETE"
+translations["НАГРАДА  +"] = "REWARD  +"
+translations[" РЕЙТИНГА"] = " RATING"
+translations["СМЕРТЬ — ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"] = "DEATH — FORCED STOP"
+translations["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"] = "DEATH — RESPAWN IN %.1f"
+translations["ЗАЩИТА  %.1f сек."] = "PROTECTION  %.1f sec."
+translations["КОНТРАКТ НА ЛИКВИДАЦИЮ"] = "TAKEDOWN CONTRACT"
+translations["ЛИЧНАЯ ДУЭЛЬ"] = "PERSONAL DUEL"
+translations["МЕСТО НА ПЬЕДЕСТАЛЕ"] = "PODIUM FINISH"
+translations["ТРИ ФРАГА"] = "THREE KILLS"
+translations["БЕЗ ПОТЕРЬ"] = "NO DEATHS"
+translations["Займите одно из первых трёх мест в раунде"] = "Finish in the top three this round"
+translations["Финишируйте выше "] = "Finish ahead of "
+translations["Лично уничтожьте "] = "Personally take out "
+translations["Уничтожьте не менее трёх соперников за раунд"] = "Score at least three kills in a round"
+translations["Завершите раунд, не допустив ни одной смерти"] = "Finish the round without dying"
+translations["Открыт чемпионат: в рейтинге 20 сильнейших появился новый претендент — Player."] = "The championship is underway: a new challenger, Player, has entered the Top 20."
+translations["Лидеры уже следят за новичком. Пока он занимает последнее место."] = "The leaders are already watching the newcomer. For now, Player sits at the bottom of the standings."
+translations["%d гонщика объединились: они хотят выбить Игрока из рейтинговой гонки."] = "%d drivers have formed an alliance to knock Player out of the championship standings."
+translations["КОАЛИЦИЯ: несколько соперников будут искать возможность атаковать Игрока."] = "ALLIANCE: several rivals will be looking for opportunities to attack Player."
+translations["ЛИЧНАЯ ОХОТА: "] = "PERSONAL HUNT: "
+translations[" будет преследовать Игрока."] = " will hunt Player."
+translations["ОХОТА ЗА РЕЙТИНГОМ: ближайшие конкуренты будут пытаться отобрать ваши позиции."] = "RANKING BATTLE: your closest rivals will try to take your place."
+translations["ПОДЪЁМ: победы над гонщиками выше в таблице ускорят продвижение."] = "CLIMB: beating higher-ranked drivers will speed up your rise."
+translations["ВНУТРЕННЯЯ БОРЬБА: соперники с личными конфликтами могут переключаться друг на друга."] = "RIVAL FEUDS: drivers with personal grudges may turn on one another."
+translations["ЗАЩИТА ТИТУЛА: теперь каждый претендент будет пытаться свергнуть вас."] = "TITLE DEFENSE: every contender will now be trying to dethrone you."
+translations["Игрок уничтожил "] = "Player took out "
+translations["Их отношения резко ухудшились."] = "Their relationship quickly turned hostile."
+translations["КОНТРАКТ ВЫПОЛНЕН: цель "] = "CONTRACT COMPLETE: target "
+translations[" уничтожена лично Игроком."] = " was taken out by Player."
+translations[" уничтожил Игрока и теперь считается его личным врагом."] = " took out Player and is now considered a personal enemy."
+translations[" объявил войну "] = " declared war on "
+translations[" после очередного столкновения."] = " after another collision."
+translations["СЕНСАЦИЯ: "] = "UPSET: "
+translations[" победил более сильного "] = " defeated the higher-ranked driver "
+translations[" в виртуальном поединке."] = " in a head-to-head showdown."
+translations["КОНТРАКТ ВЫПОЛНЕН  +%d РЕЙТИНГА"] = "CONTRACT COMPLETED  +%d RATING"
+translations["КОНТРАКТ НЕ ВЫПОЛНЕН  •  СЕРИЯ ПРЕРВАНА"] = "CONTRACT FAILED  •  STREAK BROKEN"
+translations["СЕРИЯ КОНТРАКТОВ: три задания подряд выполнены! Бонус серии начислен."] = "CONTRACT STREAK: three objectives completed in a row! Streak bonus awarded."
+translations["КОНТРАКТ ПРОВАЛЕН: "] = "CONTRACT FAILED: "
+translations[". Следующая цель уже подготовлена."] = ". Your next objective is ready."
+translations["нет результата"] = "No result"
+translations["Уничтожено: %d"] = "Kills: %d"
+translations["Выбытий: %d"] = "Deaths: %d"
+translations["ПОБЕДА: Игрок выиграл раунд и получил %+d рейтинга."] = "VICTORY: Player won the round and earned %+d rating."
+translations["ПОДИУМ: Игрок занял %d-е место среди %d участников."] = "PODIUM: Player finished %dth out of %d drivers."
+translations["ТЯЖЁЛЫЙ РАУНД: игроку нужно отыгрываться в следующем заезде."] = "TOUGH ROUND: Player will need to bounce back next round."
+translations["СМЕНА ЛИДЕРА: "] = "CHANGE AT THE TOP: "
+translations[" занял первую строчку рейтинга."] = " has taken the top spot in the standings."
+translations["ЭЛИТА: Игрок ворвался в первую десятку. Теперь каждый раунд будет под пристальным вниманием."] = "ELITE: Player has broken into the Top 10. Every round will now be under scrutiny."
+translations["ПРОРЫВ: Игрок вошёл в первую двадцать пятёрку рейтинга."] = "BREAKTHROUGH: Player has entered the Top 25."
+translations["ПОЛОВИНА ПОЗАДИ: Игрок вошёл в топ-50 чемпионата."] = "HALFWAY THERE: Player has made the championship Top 50."
+translations["ПАДЕНИЕ: Игрок вылетел из первой половины рейтинга. Пора отыгрываться."] = "SLIP DOWN THE STANDINGS: Player has fallen out of the top half. Time to fight back."
+translations["Автораунд доступен только в активном режиме Armageddon"] = "Fast-forward is available only while Armageddon is active"
+translations["Автораунд можно запустить только во время текущего раунда"] = "Fast-forward can only be used during an active round"
+translations["Игровая сессия недоступна"] = "The game session is unavailable"
+translations["В текущем раунде недостаточно участников для определения места"] = "There are not enough drivers in this round to determine a finishing position"
+translations["Не удалось сразу сформировать результаты текущего раунда"] = "Could not generate the current round results immediately"
+translations["Автораунд: случайно назначено %d-е место из %d"] = "FAST-FORWARD: randomly assigned %dth place out of %d"
+translations["Нет активной игровой сессии"] = "No active game session"
+translations["CSP не предоставляет переопределение управления автомобилем"] = "CSP does not expose the car control override"
+translations["CSP не предоставляет перемещение автомобиля для респауна"] = "CSP does not expose car repositioning for respawns"
+translations["CSP не предоставляет события столкновений"] = "CSP does not expose collision events"
+translations["CSP не предоставляет постоянную отрисовку HUD или проекцию UI"] = "CSP does not provide persistent HUD rendering or UI projection"
+translations["Добавьте AI-соперников для режима Armageddon"] = "Add AI opponents to play Armageddon"
+translations["Не удалось включить регистрацию столкновений или постоянную отрисовку HUD"] = "Could not enable collision tracking or persistent HUD rendering"
+translations["КОНТРАКТ: %s  /  НАГРАДА +%d РЕЙТИНГА"] = "CONTRACT: %s  /  REWARD +%d RATING"
+translations["ЦЕЛЬ В РЕЙТИНГЕ: обойти %s (позиция #%d)."] = "RANKING TARGET: overtake %s (rank #%d)."
+translations["ПОТЕРЯ ПОЗИЦИЙ  −%d"] = "RANK DROP  −%d"
+translations["РЕЙТИНГ РАСТЁТ  +%d"] = "RATING UP  +%d"
+translations["РЕЙТИНГ СНИЗИЛСЯ  %d"] = "RATING DOWN  %d"
+translations["ПОЗИЦИЯ СОХРАНЕНА"] = "RANK HELD"
+translations["%s ворвался с #%d на #%d в рейтинге."] = "%s climbed from #%d to #%d in the standings."
+translations["%s потерял позиции: #%d → #%d."] = "%s dropped from #%d to #%d in the standings."
+translations["Игрок поднялся с %d-го на %d-е место. Рейтинг %+d."] = "Player climbed from %dth to %dth. Rating %+d."
+translations["Игрок опустился с %d-го на %d-е место. Рейтинг %+d."] = "Player dropped from %dth to %dth. Rating %+d."
+translations["Игрок удержал #%d, но потерял %d рейтинга."] = "Player held on to #%d but lost %d rating."
+translations["РАУНД ЗАВЕРШАЕТСЯ"] = "ROUND ENDING"
+translations["ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"] = "FORCED STOP"
+translations["УБИЛ!"] = "KILLED!"
+translations["РАЗРУШИТЕЛЬ"] = "WRECKING CREW"
+translations["ОХОТНИК"] = "HUNTER"
+translations["АГРЕССОР"] = "AGGRESSOR"
+translations["ТАКТИК"] = "TACTICIAN"
+translations["МСТИТЕЛЬ"] = "AVENGER"
+translations["ОДИНОЧКА"] = "LONE WOLF"
+translations["ПРОВОКАТОР"] = "INSTIGATOR"
+translations["ХИЩНИК"] = "PREDATOR"
+translations["ТАРАН"] = "RAMMER"
+translations["ВЫЖИВАЛЬЩИК"] = "SURVIVOR"
+translations["БЕЗУМЕЦ"] = "WILDCARD"
+translations["ЖИТЕЛЬ"] = "REGULAR"
+
 -- Provide the reverse lookup as well, so English-only error/status literals remain localized in Ru.
 for source, target in pairs(translations) do
   if russianTranslations[target] == nil then russianTranslations[target] = source end
@@ -596,7 +755,7 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"с личными конфликтами могут переключаться друг на друга","with personal disputes may turn on each other"}
   replacements[#replacements+1]={"теперь каждый претендент будет пытаться свергнуть вас","every contender will now try to dethrone you"}
   replacements[#replacements+1]={"отношения резко ухудшились","their relationship deteriorated sharply"}
-  replacements[#replacements+1]={"уничтожена лично Игроком","was personally eliminated by the Player"}
+  replacements[#replacements+1]={"killed лично Игроком","was personally eliminated by the Player"}
   replacements[#replacements+1]={"считается его личным врагом","is now considered a personal enemy"}
   replacements[#replacements+1]={"победил более сильного","defeated the stronger"}
   replacements[#replacements+1]={"в виртуальном поединке","in a virtual duel"}
@@ -616,15 +775,15 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"Бот","Bot"}
   replacements[#replacements+1]={"машина","car"}
   replacements[#replacements+1]={"машины","cars"}
-  replacements[#replacements+1]={"RAMPAGE! ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД: ","RAMPAGE! FOURTH ELIMINATION IN A ROW: "}
+  replacements[#replacements+1]={"RAMPAGE! FOURTH KILL IN A ROW: ","RAMPAGE! FOURTH ELIMINATION IN A ROW: "}
   replacements[#replacements+1]={"ОХОТА НА ЛИДЕРА: ","LEADER HUNT: "}
-  replacements[#replacements+1]={"ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!","DOUBLE ELIMINATION POINTS — 18 SECONDS!"}
+  replacements[#replacements+1]={"ДВОЙНЫЕ ОЧКИ ЗА KILLS — 18 СЕКУНД!","DOUBLE ELIMINATION POINTS — 18 SECONDS!"}
   replacements[#replacements+1]={"АВТОРАУНД: раунд ускоренно завершён","FAST-FORWARD: round completed"}
   replacements[#replacements+1]={"Время раунда истекло — 3:00","Round timer expired — 3:00"}
-  replacements[#replacements+1]={"УБИЙСТВ ПОДРЯД","ELIMINATIONS IN A ROW"}
+  replacements[#replacements+1]={"KILLS IN A ROW","ELIMINATIONS IN A ROW"}
   replacements[#replacements+1]={" и "," and "}
-  replacements[#replacements+1]={"Уничтожено","Eliminations"}
-  replacements[#replacements+1]={"Выбытий","Deaths"}
+  replacements[#replacements+1]={"Kills","Eliminations"}
+  replacements[#replacements+1]={"Deaths","Deaths"}
   replacements[#replacements+1]={" из "," of "}
   replacements[#replacements+1]={"ПОБЕД","WINS"}
   replacements[#replacements+1]={"РЕЙТИНГ DOWN","RATING DOWN"}
@@ -662,23 +821,23 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"Contract Выполнен","Contract completed"}
   replacements[#replacements+1]={"НАГРАДА","REWARD"}
   replacements[#replacements+1]={"СЕКУНД","SECONDS"}
-  replacements[#replacements+1]={"ФРАГОВ","ELIMINATIONS"}
-  replacements[#replacements+1]={"УНИЧТОЖЕНО","ELIMINATED"}
+  replacements[#replacements+1]={"KILLS","ELIMINATIONS"}
+  replacements[#replacements+1]={"KILLS","KILLED"}
   replacements[#replacements+1]={"ВЫБЫТИЙ","ELIMINATIONS"}
   replacements[#replacements+1]={"АПТЕЧКА","MEDKIT"}
   replacements[#replacements+1]={"КОНТРАКТЫ","CONTRACTS"}
   replacements[#replacements+1]={"ЗАДАНИЕ ВЫПОЛНЕНО","OBJECTIVE COMPLETE"}
   replacements[#replacements+1]={"ЛУЧШИЙ РЕЗУЛЬТАТ","TOP RESULT"}
   replacements[#replacements+1]={"РАУНД ЗАВЕРШАЕТСЯ","ROUND ENDING"}
-  replacements[#replacements+1]={"СМЕРТЬ","ELIMINATED"}
+  replacements[#replacements+1]={"DEATH","KILLED"}
   replacements[#replacements+1]={"РАЗРУШИТЕЛЬ","DESTROYER"}
   replacements[#replacements+1]={"ДВОЙНЫЕ ОЧКИ","DOUBLE POINTS"}
-  replacements[#replacements+1]={"ТРОЙНОЕ УБИЙСТВО","TRIPLE ELIMINATION"}
-  replacements[#replacements+1]={"ДВОЙНОЕ УБИЙСТВО","DOUBLE ELIMINATION"}
+  replacements[#replacements+1]={"TRIPLE KILL","TRIPLE ELIMINATION"}
+  replacements[#replacements+1]={"DOUBLE KILL","DOUBLE ELIMINATION"}
   replacements[#replacements+1]={"НЕОСТАНОВИМЫЙ","UNSTOPPABLE"}
   replacements[#replacements+1]={"МЕСТЬ СОВЕРШЕНА","REVENGE COMPLETE"}
-  replacements[#replacements+1]={"ГЛАВНЫЙ УНИЧТОЖИТЕЛЬ","TOP ELIMINATOR"}
-  replacements[#replacements+1]={"НЕУБИВАЕМЫЙ","UNSTOPPABLE"}
+  replacements[#replacements+1]={"TOP KILLER","TOP ELIMINATOR"}
+  replacements[#replacements+1]={"UNTOUCHABLE","UNSTOPPABLE"}
   replacements[#replacements+1]={"МАГНИТ ДЛЯ БАМПЕРОВ","BUMPER MAGNET"}
   replacements[#replacements+1]={"АПТЕЧНЫЙ РЕЙДЕР","MEDKIT COLLECTOR"}
   replacements[#replacements+1]={"МСТИТЕЛЬ","AVENGER"}
@@ -694,7 +853,7 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"КОНТРАКТ НЕ ВЫПОЛНЕН","CONTRACT FAILED"}
   replacements[#replacements+1]={"СЕРИЯ ПРЕРВАНА","STREAK BROKEN"}
   replacements[#replacements+1]={"ДРИФТ-МАНЁВР","DRIFT MANEUVER"}
-  replacements[#replacements+1]={"ЛИКВИДАЦИЯ","ELIMINATION"}
+  replacements[#replacements+1]={"TAKEDOWN","ELIMINATION"}
   replacements[#replacements+1]={"НАГРАДА","REWARD"}
   replacements[#replacements+1]={"РЕЙТИНГА","RATING"}
   replacements[#replacements+1]={"РЕЙТИНГ","RATING"}
@@ -703,9 +862,9 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"ОХОТНИК НА ИГРОКА","PLAYER HUNTER"}
   replacements[#replacements+1]={"КОНТРАКТНЫЙ ОХОТНИК","CONTRACT HUNTER"}
   replacements[#replacements+1]={"ОХОТА НА ЛИДЕРА","LEADER HUNT"}
-  replacements[#replacements+1]={"УНИЧТОЖЕН","ELIMINATED"}
+  replacements[#replacements+1]={"KILLED","KILLED"}
   replacements[#replacements+1]={"УБИЙСТВ","ELIMINATIONS"}
-  replacements[#replacements+1]={"СМЕРТИ","DEATHS"}
+  replacements[#replacements+1]={"DEATHS","DEATHS"}
   replacements[#replacements+1]={"АПТЕЧКИ","MEDKITS"}
   replacements[#replacements+1]={"ОЧКИ","POINTS"}
   replacements[#replacements+1]={"УЧАСТНИК","DRIVER"}
@@ -731,7 +890,7 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"ТРИ ФРАГА","THREE ELIMINATIONS"}
   replacements[#replacements+1]={"БЕЗ ПОТЕРЬ","NO DEATHS"}
   replacements[#replacements+1]={"ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА","FORCED STOP"}
-  replacements[#replacements+1]={"УБИЛ!","ELIMINATED!"}
+  replacements[#replacements+1]={"KILLED!","KILLED!"}
   replacements[#replacements+1]={"ЗАЩИТА","PROTECTION"}
   replacements[#replacements+1]={"СЕК.","SEC."}
   replacements[#replacements+1]={"сек.","sec."}
@@ -759,8 +918,8 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"раунд","round"}
   replacements[#replacements+1]={"место","place"}
   replacements[#replacements+1]={"побед","wins"}
-  replacements[#replacements+1]={"уничтожил","eliminated"}
-  replacements[#replacements+1]={"уничтожена","eliminated"}
+  replacements[#replacements+1]={"killed","eliminated"}
+  replacements[#replacements+1]={"killed","eliminated"}
   replacements[#replacements+1]={"личную охоту","personal hunt"}
   replacements[#replacements+1]={"личная охота","personal hunt"}
   replacements[#replacements+1]={"последнее место","last place"}
