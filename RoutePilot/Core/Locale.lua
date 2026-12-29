@@ -447,6 +447,14 @@ russianTranslations["Drift HUD error: "] = "Ошибка HUD Drift: "
 russianTranslations["Armageddon: hunt started"] = "Armageddon: охота началась"
 russianTranslations["Fast-forward round"] = "Автораунд"
 local unpackArgs = table.unpack or unpack
+local translationParts = {}
+for source, target in pairs(translations) do
+  if not string.find(source, "%", 1, true) and #source >= 2 then
+    translationParts[#translationParts+1] = {source, target}
+  end
+end
+table.sort(translationParts, function(a, b) return #a[1] > #b[1] end)
+
 local function translateText(value)
   if type(value) ~= "string" then return value end
   if language == "Ru" then return russianTranslations[value] or value end
@@ -486,6 +494,12 @@ local function translateText(value)
     end
   end
   local result = value
+  -- Translate complete dictionary phrases even when the game composes them into longer HUD labels.
+  for i=1,#translationParts do
+    local source, target = translationParts[i][1], translationParts[i][2]
+    local pattern = string.gsub(source, "([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+    result = string.gsub(result, pattern, target)
+  end
   -- Translate common labels embedded in generated status and event strings.
   local replacements = {
     {"Запись линии","Racing line recording"}, {"Запись границ","Boundary recording"},
@@ -561,6 +575,55 @@ local function translateText(value)
   replacements[#replacements+1]={"Время раунда истекло — 3:00","Round timer expired — 3:00"}
   replacements[#replacements+1]={"УБИЙСТВ ПОДРЯД","ELIMINATIONS IN A ROW"}
   replacements[#replacements+1]={" и "," and "}
+  replacements[#replacements+1]={"Аркадный ИИ","Arcade AI"}
+  replacements[#replacements+1]={"КАРЬЕРНЫЙ КОНТРАКТ","CAREER CONTRACT"}
+  replacements[#replacements+1]={"КОНТРАКТ НЕ ВЫПОЛНЕН","CONTRACT FAILED"}
+  replacements[#replacements+1]={"СЕРИЯ ПРЕРВАНА","STREAK BROKEN"}
+  replacements[#replacements+1]={"ДРИФТ-МАНЁВР","DRIFT MANEUVER"}
+  replacements[#replacements+1]={"ЛИКВИДАЦИЯ","ELIMINATION"}
+  replacements[#replacements+1]={"НАГРАДА","REWARD"}
+  replacements[#replacements+1]={"РЕЙТИНГА","RATING"}
+  replacements[#replacements+1]={"РЕЙТИНГ","RATING"}
+  replacements[#replacements+1]={"ПОДИУМ","PODIUM"}
+  replacements[#replacements+1]={"КОНТРАКТ","CONTRACT"}
+  replacements[#replacements+1]={"ОХОТНИК НА ИГРОКА","PLAYER HUNTER"}
+  replacements[#replacements+1]={"КОНТРАКТНЫЙ ОХОТНИК","CONTRACT HUNTER"}
+  replacements[#replacements+1]={"ОХОТА НА ЛИДЕРА","LEADER HUNT"}
+  replacements[#replacements+1]={"УНИЧТОЖЕН","ELIMINATED"}
+  replacements[#replacements+1]={"УБИЙСТВ","ELIMINATIONS"}
+  replacements[#replacements+1]={"СМЕРТИ","DEATHS"}
+  replacements[#replacements+1]={"АПТЕЧКИ","MEDKITS"}
+  replacements[#replacements+1]={"ОЧКИ","POINTS"}
+  replacements[#replacements+1]={"УЧАСТНИК","DRIVER"}
+  replacements[#replacements+1]={"ИТОГИ РАУНДА","ROUND RESULTS"}
+  replacements[#replacements+1]={"САМЫЕ ЯРКИЕ МОМЕНТЫ","ROUND HIGHLIGHTS"}
+  replacements[#replacements+1]={"Особых событий не зафиксировано","No notable events"}
+  replacements[#replacements+1]={"РАУНД ЗАВЕРШЁН","ROUND FINISHED"}
+  replacements[#replacements+1]={"АРМАГЕДДОН","ARMAGEDDON"}
+  replacements[#replacements+1]={"ВАШ СЧЁТ","YOUR SCORE"}
+  replacements[#replacements+1]={"МЕСТО","PLACE"}
+  replacements[#replacements+1]={"ПИЛОТ","DRIVER"}
+  replacements[#replacements+1]={"ШТРАФЫ","PENALTIES"}
+  replacements[#replacements+1]={"ЗАЕЗДЫ","ROUNDS"}
+  replacements[#replacements+1]={"КОНТРАКТЫ","CONTRACTS"}
+  replacements[#replacements+1]={"СЕРИЯ","STREAK"}
+  replacements[#replacements+1]={"ПЕРЕЗАПУСК","RESTART"}
+  replacements[#replacements+1]={"ПОБЕДА","VICTORY"}
+  replacements[#replacements+1]={"ПОБЕДИЛ","WON"}
+  replacements[#replacements+1]={"ВЫИГРАЛ","WON"}
+  replacements[#replacements+1]={"ПОЗИЦИЯ","POSITION"}
+  replacements[#replacements+1]={"ПОЗИЦИИ","POSITIONS"}
+  replacements[#replacements+1]={"ЛИЧНАЯ ВРАЖДА","PERSONAL RIVALRY"}
+  replacements[#replacements+1]={"ТРИ ФРАГА","THREE ELIMINATIONS"}
+  replacements[#replacements+1]={"БЕЗ ПОТЕРЬ","NO DEATHS"}
+  replacements[#replacements+1]={"ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА","FORCED STOP"}
+  replacements[#replacements+1]={"УБИЛ!","ELIMINATED!"}
+  replacements[#replacements+1]={"ЗАЩИТА","PROTECTION"}
+  replacements[#replacements+1]={"СЕК.","SEC."}
+  replacements[#replacements+1]={"сек.","sec."}
+  replacements[#replacements+1]={"%d-е место из %d","Place %d of %d"}
+  replacements[#replacements+1]={"%d-го на %d-е место","from %d to %d"}
+  replacements[#replacements+1]={"• НАГРАДА","• REWARD"}
   replacements[#replacements+1]={"Игрок","Player"}
   replacements[#replacements+1]={"гонщика","driver"}
   replacements[#replacements+1]={"соперника","opponent"}
