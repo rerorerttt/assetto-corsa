@@ -390,3 +390,12 @@ Static source validation: no call to `recover(...)` remains in `drift_controller
 Working branch: `0.402`. Restored the existing forward-only recovery callback in Drift Mode, but restricted it to a confirmed physical standstill. A car must have a valid route projection, remain below 0.50 m/s, move no more than 0.35 m across repeated two-second samples, and satisfy that condition for at least ten accumulated seconds. A vehicle within 20 m ahead suppresses the timer so convoy followers wait instead of teleporting. Projection loss, centreline distance, boundary warnings, ordinary drifting, and temporary low speed do not trigger recovery. Successful recovery uses the existing safe-forward-point scan and re-anchors Drift progress; failed scans are retried after a short cooldown. Initial spawn placement and normal Race recovery are unchanged.
 
 Static source checks are required; actual recovery timing and convoy behavior still require in-game Assetto Corsa/CSP testing.
+
+
+## 2026-12-29 — Adaptive vehicle-dynamics Drift controller (0.9.26)
+
+- Drift now consumes the existing CSP/AGA-style per-car axle-velocity and tyre-state measurements from `Modes.Race.vehicle_dynamics`: front/rear axle velocity direction, load-weighted front/rear tyre slip and normalized slip, wheelbase, and steering-lock metadata.
+- Steering now has an explicit per-car drift-demand term, rear-axle countersteer feedback, yaw-rate correction, steering-lock/wheelbase normalization, and front-tyre saturation limiting. The measured rear-axle velocity replaces CG-only slip as the primary countersteer reference when physics data is available.
+- Driven-wheelspin feedback now follows drivetrain layout (FWD, RWD, AWD), rather than always reading the rear wheels. Rear grip reduction starts from a drivetrain-specific baseline and adapts to measured rear-tyre normalized slip when available; the wheelspin-based fallback remains for cars without valid physics measurements.
+- Existing route footprint/boundary protection, speed planning, convoy following, no-moving-car-overtake rule, and confirmed-stall recovery are retained.
+- Validation is source-level only. SDK fields and API contracts were checked against `lua-sdk/ac_apps/lib.lua`; no Assetto Corsa/CSP runtime is available here, so no in-game stability or all-car compatibility is claimed until tested with several drivetrain layouts and tyre types.
