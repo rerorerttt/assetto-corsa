@@ -1120,10 +1120,10 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     math.max(0.0, -lateralVelocity) or math.max(0.0, lateralVelocity)
   local timeToEdge = outwardLateralSpeed > 0.25 and
     edgeRoom / outwardLateralSpeed or math.huge
-  local boundaryEmergency = edgeRoom < 1.5 or timeToEdge < 1.25 or
-    projection.distance > 6.0
   local hardBoundaryBreach = projection.lateral < safeMin - 0.25 or
     projection.lateral > safeMax + 0.25
+  local boundaryEmergency = hardBoundaryBreach or edgeRoom < 1.5 or
+    timeToEdge < 1.25 or projection.distance > 6.0
   if hardBoundaryBreach or projection.distance > 6.0 then
     if recover and p.edgeRecoveryCooldown <= 0.0 then
       p.edgeRecoveryCooldown = 1.5
@@ -1412,7 +1412,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   end
   local boundaryBrake = 0.0
   if boundaryEmergency then
-    if edgeRoom < 0.35 then
+    if hardBoundaryBreach or projection.distance > 6.0 or edgeRoom < 0.35 then
       boundaryBrake = 1.0
     elseif timeToEdge < 1.25 then
       boundaryBrake = clamp((1.25 - timeToEdge) / 0.85, 0.0, 1.0)
