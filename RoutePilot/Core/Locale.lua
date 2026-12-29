@@ -432,6 +432,13 @@ local translations = {
   ["    РЕЙТИНГ %d    ПОБЕД %d"]="    RATING %d    WINS %d",
   ["%+d РЕЙТИНГА"]="%+d RATING",
   ["ВЫЛЕТ: -300 + -50/с  |  ПОНЧИК: -350  |  РАЗВОРОТ: -250"]="OFF TRACK: -300 + -50/sec  |  DONUT: -350  |  SPIN: -250",
+  [". Перезапуск приложения..."]=": restarting the application...",
+  [". Их отношения резко ухудшились."]=". Their relationship deteriorated sharply.",
+  ["Бот %02d"]="Bot %02d",
+  [" УБИЙСТВ ПОДРЯД"]=" ELIMINATIONS IN A ROW",
+  [": активен"]=": active",
+  ["Drift Mode остановлен: запуск Armageddon"]="Drift Mode stopped: Armageddon started",
+  ["Автораунд: "]="Fast-forward: ",
   ["CSP не предоставляет постоянную отрисовку HUD"]="CSP does not provide persistent HUD rendering",
 }
 -- Provide the reverse lookup as well, so English-only error/status literals remain localized in Ru.
