@@ -950,7 +950,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   -- queueing, so the follower must wait rather than respawn.
   p.stuckRetryTimer = math.max(0.0, safe(p.stuckRetryTimer) - dt)
   local clearOfConvoyQueue = not lead or lead.gap > 20.0
-  local possiblePhysicalStall = projection ~= nil and speed < 1.0 and
+  local possiblePhysicalStall = projection ~= nil and speed < 0.50 and
     clearOfConvoyQueue
   if possiblePhysicalStall then
     if p.stuckSampleX == nil or p.stuckSampleZ == nil then
@@ -963,7 +963,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
         local dx = safe(car.position and car.position.x) - p.stuckSampleX
         local dz = safe(car.position and car.position.z) - p.stuckSampleZ
         local moved = math.sqrt(dx * dx + dz * dz)
-        if moved <= 0.50 then
+        if moved <= 0.35 then
           p.stuckTimer = safe(p.stuckTimer) + p.stuckSampleTimer
         else
           p.stuckTimer = 0.0
