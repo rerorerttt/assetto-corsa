@@ -727,6 +727,7 @@ function Career.configurePortraitRoster(keys, gridCount)
   initialize()
   state.portraitDriverIds = {}
   state.portraitKeyByDriverId = {}
+  state.prepared = false
   local used = { [PLAYER_ID] = true }
   keys = type(keys) == "table" and keys or {}
   local function allocate(gender)
