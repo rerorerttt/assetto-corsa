@@ -297,19 +297,21 @@ local function translateText(value)
       while i <= #source do
         local ch = string.sub(source, i, i)
         if ch == "%" and i < #source then
-          local spec = string.sub(source, i + 1, i + 1)
-          if spec == "d" then pattern = pattern .. "([%-]?%d+)"
-          elseif spec == "f" then pattern = pattern .. "([%-]?[%d%.]+)"
+          local j = i + 1
+          while j <= #source and not string.find("diufFeEgGxXocs", string.sub(source, j, j), 1, true) do j = j + 1 end
+          local spec = j <= #source and string.sub(source, j, j) or ""
+          if spec == "d" or spec == "i" or spec == "u" then pattern = pattern .. "([%-]?%d+)"
+          elseif spec == "f" or spec == "e" or spec == "E" or spec == "g" or spec == "G" then pattern = pattern .. "([%-]?[%d%.]+)"
           elseif spec == "s" then pattern = pattern .. "(.+)"
-          else pattern = pattern .. "%%" .. spec end
-          i = i + 2
+          else pattern = pattern .. ".-" end
+          i = j + 1
         else
           if string.find("^$()%.[]*+-?", ch, 1, true) then pattern = pattern .. "%" end
           pattern = pattern .. ch
           i = i + 1
         end
       end
-      local captures = {string.match(value, pattern .. "$")} end
+      local captures = {string.match(value, pattern .. "$")}
       if #captures > 0 then
         for captureIndex=1,#captures do
           local numeric=tonumber(captures[captureIndex])
