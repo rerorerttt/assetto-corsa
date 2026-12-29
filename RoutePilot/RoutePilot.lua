@@ -2927,39 +2927,46 @@ local function drawModuleBannerList(modules, section)
     ui.drawRectFilled(p1,p2,rgbm(0.025,0.03,0.04,1.0))
     if banner.image then ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),nil,nil,ui.ImageFit.Fit) end
     if isPaid then
-      -- A neutral grey wash visibly desaturates and dims paid-mode artwork.
+      -- Dim the artwork and keep every overlay element in its own vertical lane.
       ui.drawRectFilled(p1,p2,rgbm(0.42,0.44,0.47,0.78))
       local cx=(p1.x+p2.x)*0.5
-      local lockY=p1.y+drawHeight*0.34
-      local lockColor=rgbm(0.88,0.90,0.92,0.96)
-      -- Draw a small lock from native primitives so it does not depend on emoji fonts.
-      ui.drawCircleFilled(vec2(cx,lockY-2),10,lockColor,20)
-      ui.drawRectFilled(vec2(cx-6,lockY-2),vec2(cx+6,lockY+8),lockColor)
-      ui.drawRectFilled(vec2(cx-13,lockY+4),vec2(cx+13,lockY+23),lockColor)
-      ui.drawCircleFilled(vec2(cx,lockY+12),2.5,rgbm(0.22,0.24,0.27,1.0),12)
-      local paidMin=vec2(p1.x+8,lockY+25)
-      local paidMax=vec2(p2.x-8,lockY+49)
+      local h=drawHeight
+      local lockW=math.max(24,math.min(34,h*0.25))
+      local shackleR=lockW*0.31
+      local bodyTop=p1.y+h*0.315
+      local bodyBottom=p1.y+h*0.505
+      local shackleCenter=vec2(cx,bodyTop+shackleR*0.72)
+      local lockColor=rgbm(0.93,0.95,0.97,1.0)
+      local holeColor=rgbm(0.24,0.27,0.30,1.0)
+      -- Proper U-shaped shackle, solid rounded body and a keyhole.
+      ui.drawCircle(shackleCenter,shackleR,lockColor,24,math.max(2.5,h*0.022))
+      ui.drawRectFilled(vec2(cx-shackleR-2,bodyTop),
+        vec2(cx+shackleR+2,bodyTop+shackleR+3),rgbm(0.42,0.44,0.47,0.78))
+      ui.drawRectFilled(vec2(cx-lockW*0.5,bodyTop),
+        vec2(cx+lockW*0.5,bodyBottom),lockColor,math.max(2,h*0.025))
+      ui.drawCircleFilled(vec2(cx,bodyTop+h*0.075),math.max(2,h*0.025),holeColor,16)
+      ui.drawRectFilled(vec2(cx-h*0.012,bodyTop+h*0.075),
+        vec2(cx+h*0.012,bodyTop+h*0.135),holeColor)
+
+      local paidMin=vec2(p1.x+8,p1.y+h*0.54)
+      local paidMax=vec2(p2.x-8,p1.y+h*0.68)
+      local paidSize=math.max(13,math.min(18,h*0.135))
       if ui.dwriteDrawTextClipped then
-        ui.dwriteDrawTextClipped("Paid version",18,paidMin,paidMax,
+        ui.dwriteDrawTextClipped("Paid version",paidSize,paidMin,paidMax,
           ui.Alignment.Center,ui.Alignment.Center,false,rgbm(0.96,0.97,0.98,1.0))
       else
         ui.drawTextClipped("Paid version",paidMin,paidMax,rgbm(0.96,0.97,0.98,1.0),vec2(0.5,0.5))
       end
 
-      local linkMin=vec2(p1.x+8,lockY+50)
-      local linkMax=vec2(p2.x-8,lockY+76)
+      local linkMin=vec2(p1.x+8,p1.y+h*0.685)
+      local linkMax=vec2(p2.x-8,p1.y+h*0.815)
+      local linkSize=math.max(11,math.min(15,h*0.115))
       local linkColor=rgbm(0.35,0.72,1.0,1.0)
       if ui.dwriteDrawTextClipped then
-        ui.dwriteDrawTextClipped("boosty.to/revdaemon",14,linkMin,linkMax,
+        ui.dwriteDrawTextClipped("boosty.to/revdaemon",linkSize,linkMin,linkMax,
           ui.Alignment.Center,ui.Alignment.Center,false,linkColor)
       else
         ui.drawTextClipped("boosty.to/revdaemon",linkMin,linkMax,linkColor,vec2(0.5,0.5))
-      end
-      ui.setCursor(linkMin)
-      local linkClicked=ui.invisibleButton("##paid_boosty_"..section.."_"..banner.id,
-        vec2(math.max(1,linkMax.x-linkMin.x),math.max(1,linkMax.y-linkMin.y)))
-      if linkClicked and os and type(os.openURL)=="function" then
-        os.openURL("https://boosty.to/revdaemon")
       end
     end
 
@@ -2981,7 +2988,12 @@ local function drawModuleBannerList(modules, section)
 
     if clicked then
       if isPaid then
-        state.status="Paid version"
+        if os and type(os.openURL)=="function" then
+          local openOK,openErr=pcall(os.openURL,"https://boosty.to/revdaemon")
+          if not openOK then
+            state.status="Не удалось открыть Boosty: "..tostring(openErr)
+          end
+        end
       elseif banner.enabled then
         selectMode(banner.id)
       else
