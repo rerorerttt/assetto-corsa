@@ -548,3 +548,9 @@ Validation: source-level checks only. The name pools contain exactly 100 male an
 Working branch: `0.404`. Replaced the oversized 200-driver AI reserve with exactly 40 named AI identities: 20 male and 20 female. The names are interleaved in the roster so the initial rating ladder is not divided by gender. The player remains a separate 41st career entry. Portrait-to-driver allocation continues to use the explicit gender table and persistent filename-to-driver mapping. Existing career data for IDs above 41 is no longer part of the active championship.
 
 Validation: source-level checks confirm 20 male names, 20 female names, 41 total entries including Player, and no duplicate full names. No Assetto Corsa/CSP runtime test has been performed.
+
+## 2026-12-29 — 20-opponent Armageddon roster (0.9.44)
+
+Working branch: `0.404`. The active Armageddon championship now contains exactly 20 AI opponents plus the player (21 career entries total), not 40 AI opponents. The 40 unique names (20 male and 20 female) are retained as a reserve pool; the first 20 identities populate the active roster, and portrait assignment remains filename-based, persistent, and gender-matched. Career standings, ranking, and round selection now operate on the 20-opponent championship limit.
+
+Validation: source-level checks confirm 20 active AI identities, 40 unique reserved names (20 male and 20 female), and 21 active career entries including the player. No Assetto Corsa/CSP runtime test has been performed.
