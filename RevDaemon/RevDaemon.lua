@@ -2979,7 +2979,7 @@ local function drawModuleBannerList(modules, section)
     local selected=section=="Modes" and state.selectedMode==banner.id
     local targetScale
     if isPaid then
-      targetScale=0.955
+      targetScale=(hoveredIndex==i) and (1.025+0.012*pulse) or 0.965
     elseif hoveredIndex then
       targetScale=(hoveredIndex==i) and (1.052+0.028*pulse) or 0.945
     else
@@ -3005,7 +3005,7 @@ local function drawModuleBannerList(modules, section)
 
     local brightness
     if isPaid then
-      brightness=0.62
+      brightness=(hoveredIndex==i) and 0.86 or 0.70
     elseif not banner.enabled then
       brightness=(hoveredIndex==i) and 0.58 or 0.48
     elseif hoveredIndex then
@@ -3018,7 +3018,7 @@ local function drawModuleBannerList(modules, section)
     if banner.image then ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),nil,nil,ui.ImageFit.Fit) end
     if isPaid then
       -- Dim the artwork and keep every overlay element in its own vertical lane.
-      ui.drawRectFilled(p1,p2,rgbm(0.42,0.44,0.47,0.78))
+      ui.drawRectFilled(p1,p2,rgbm(0.18,0.20,0.23,0.58))
       local cx=(p1.x+p2.x)*0.5
       local h=drawHeight
       local lockW=math.max(24,math.min(34,h*0.25))
@@ -3031,7 +3031,7 @@ local function drawModuleBannerList(modules, section)
       -- Proper U-shaped shackle, solid rounded body and a keyhole.
       ui.drawCircle(shackleCenter,shackleR,lockColor,24,math.max(2.5,h*0.022))
       ui.drawRectFilled(vec2(cx-shackleR-2,bodyTop),
-        vec2(cx+shackleR+2,bodyTop+shackleR+3),rgbm(0.42,0.44,0.47,0.78))
+        vec2(cx+shackleR+2,bodyTop+shackleR+3),rgbm(0.18,0.20,0.23,0.58))
       ui.drawRectFilled(vec2(cx-lockW*0.5,bodyTop),
         vec2(cx+lockW*0.5,bodyBottom),lockColor,math.max(2,h*0.025))
       ui.drawCircleFilled(vec2(cx,bodyTop+h*0.075),math.max(2,h*0.025),holeColor,16)
@@ -3060,7 +3060,17 @@ local function drawModuleBannerList(modules, section)
       end
     end
 
-    if selected then
+    if isPaid then
+      -- A restrained cyan frame makes paid modes read as premium cards.
+      -- Hovering lifts the card and brightens the frame without hiding its artwork.
+      local frameAlpha=(hoveredIndex==i) and 0.98 or 0.62
+      ui.drawRect(p1,p2,rgbm(0.22,0.66,0.88,frameAlpha),
+        (hoveredIndex==i) and 3 or 2,ui.CornerFlags.All,2.0)
+      if hoveredIndex==i then
+        ui.drawRect(vec2(p1.x+3,p1.y+3),vec2(p2.x-3,p2.y-3),
+          rgbm(0.72,0.88,1,0.48),1,ui.CornerFlags.All,1.0)
+      end
+    elseif selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
     elseif hovered then
       ui.drawRect(p1,p2,rgbm(0.88,0.92,1,0.72),2,ui.CornerFlags.All,1.0)
