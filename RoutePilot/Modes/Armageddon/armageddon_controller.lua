@@ -452,6 +452,11 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   local speakerCareerId = speakerIndex == 0 and 1 or
     (runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[speakerIndex])
   local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex), speakerCareerId)
+  -- A combat message is valid only when it has a real portrait asset.
+  -- Never create a text-only dialogue that would render as an empty dark card.
+  if not portraitKey or not runtime.gifAssetPaths or not runtime.gifAssetPaths[portraitKey] then
+    return false
+  end
   runtime.dialogue = {
     speakerIndex = speakerIndex,
     speakerName = getDriverName(speakerIndex, speakerCar),
@@ -1772,16 +1777,10 @@ local function drawCombatDialogue(screen)
 
   local portraitMin = vec2(left, top)
   local portraitMax = vec2(left + portraitSize, top + portraitSize)
-  ui.drawRectFilled(portraitMin, portraitMax,
-    rgbm(0.008, 0.012, 0.016, 0.96 * alpha), 8)
   local portrait = dialogue.portraitKey and getCombatGifPlayer(dialogue.portraitKey) or nil
-  if not drawSquareGif(portrait, portraitMin, portraitMax, alpha) then
-    ui.dwriteDrawTextClipped(dialogue.speakerName, 12 * scale,
-      vec2(left + 8 * scale, top + 8 * scale),
-      vec2(left + portraitSize - 8 * scale, top + portraitSize - 8 * scale),
-      ui.Alignment.Center, ui.Alignment.Center, false,
-      rgbm(0.92, 0.9, 0.82, alpha))
-  end
+  -- Draw nothing unless the actual portrait is ready and successfully rendered.
+  -- The message panel must never appear by itself or as a black placeholder.
+  if not drawSquareGif(portrait, portraitMin, portraitMax, alpha) then return end
   ui.drawRect(portraitMin, portraitMax,
     rgbm(0.62, 0.37, 0.10, 0.98 * alpha), 8, nil, 2)
 
