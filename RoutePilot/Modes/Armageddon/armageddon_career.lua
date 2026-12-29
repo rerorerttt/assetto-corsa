@@ -730,21 +730,38 @@ function Career.configurePortraitRoster(keys, gridCount)
   state.prepared = false
   local used = { [PLAYER_ID] = true }
   keys = type(keys) == "table" and keys or {}
-  local function allocate(gender)
+  local function allocate(gender, key)
     for id = 2, DRIVER_COUNT do
-      if not used[id] and DRIVER_GENDERS[id] == gender then used[id] = true; return id end
+      if not used[id] and DRIVER_GENDERS[id] == gender then
+        local owner = tostring(storageValue("portrait_owner_" .. id, "") or "")
+        if owner == "" or owner == key then
+          used[id] = true
+          setStorage("portrait_owner_" .. id, key)
+          return id
+        end
+      end
     end
   end
   for i = 1, math.min(#keys, math.max(0, tonumber(gridCount) or #keys)) do
     local key = tostring(keys[i])
     local gender = key:match("_f$") and "female" or "male"
-    local storageKey = "portrait_driver_" .. key:gsub("[^%w_%-]", "_")
+    local safeKey = key:gsub("[^%w_%-]", "_")
+    local storageKey = "portrait_driver_" .. safeKey
     local id = math.floor(tonumber(storageValue(storageKey, 0)) or 0)
-    if id < 2 or id > DRIVER_COUNT or DRIVER_GENDERS[id] ~= gender or used[id] then
-      id = allocate(gender)
+    local owner = id >= 2 and id <= DRIVER_COUNT and
+      tostring(storageValue("portrait_owner_" .. id, "") or "") or ""
+    if id < 2 or id > DRIVER_COUNT or DRIVER_GENDERS[id] ~= gender or
+        used[id] or (owner ~= "" and owner ~= key) then
+      id = allocate(gender, key)
       if id then setStorage(storageKey, id) end
-    else used[id] = true end
-    if id then state.portraitDriverIds[#state.portraitDriverIds + 1] = id end
+    else
+      used[id] = true
+      setStorage("portrait_owner_" .. id, key)
+    end
+    if id then
+      state.portraitDriverIds[#state.portraitDriverIds + 1] = id
+      state.portraitKeyByDriverId[id] = key
+    end
   end
   return state.portraitDriverIds
 end
