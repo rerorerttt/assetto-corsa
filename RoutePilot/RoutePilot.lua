@@ -133,8 +133,9 @@ local TUTORIAL_STEPS_RU = {
   {
     title="Шаг 2. Настройте границы и маршрут",
     actions={
-      "На записанной трассе можно менять ширину границ: остановитесь в том месте, где хотите её изменить, и выберите нужную ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
-      "Вы можете сохранить, загрузить или очистить существующий маршрут с помощью кнопок «Сохранить», «Загрузить» и «Очистить».",
+      "На записанной трассе можно менять ширину границ: остановитесь в месте, где хотите её изменить, и выберите нужный вариант: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "Вы можете сохранить, загрузить или очистить существующий маршрут.",
+      "Вы можете перезаписать участок трассы с любого места, нажав «Запись линии».",
       "Кнопка «Скрыть линии» убирает линии ИИ и границы. Кнопка «Большие границы» показывает широкие линии границ трассы и стрелки поворотов."
     }
   },
@@ -156,11 +157,12 @@ local TUTORIAL_STEPS_EN = {
     }
   },
   {
-    title="Step 2. Set the boundaries and manage the route",
+    title="Step 2. Adjust boundaries and edit the route",
     actions={
-      "You can change the boundary width along the recorded route. Stop where you want to change it, then choose the desired track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
-      "Use the “Save”, “Load” and “Clear” buttons to save, load or clear the existing route.",
-      "The “Hide lines” button hides the AI line and boundaries. The “Large boundaries” button displays wider track-boundary lines and corner arrows."
+      "You can change the boundary width anywhere along the recorded route. Stop where you want to change it, then select the desired width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "You can save, load or clear the existing route using “Save”, “Load” and “Clear”.",
+      "You can re-record a section of the route from any point by clicking “Record racing line”.",
+      "“Hide lines” hides the AI racing line and boundaries. “Large boundaries” displays wider track-boundary lines and corner arrows."
     }
   },
   {
@@ -3152,7 +3154,12 @@ function windowMain(dt)
         drawModeBanners()
       end)
       ui.tabItem("Карта", function()
-        if ui.button(Locale.get()=="Ru" and "Обучение" or "Tutorial",vec2(104,26)) then
+        ui.pushStyleColor(ui.StyleColor.Button,rgbm(0.015,0.12,0.045,1))
+        ui.pushStyleColor(ui.StyleColor.ButtonHovered,rgbm(0.02,0.15,0.055,1))
+        ui.pushStyleColor(ui.StyleColor.ButtonActive,rgbm(0.01,0.09,0.035,1))
+        local tutorialClicked=ui.button(Locale.get()=="Ru" and "Обучение" or "Tutorial",vec2(104,26))
+        ui.popStyleColor(3)
+        if tutorialClicked then
           state.tutorialStep=1
           requestTutorialWindow()
         end
