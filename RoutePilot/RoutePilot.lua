@@ -2959,7 +2959,7 @@ local function drawModuleBannerList(modules, section)
       end
 
       local linkMin=vec2(p1.x+8,p1.y+h*0.685)
-      local linkMax=vec2(p2.x-8,p1.y+h*0.815)
+      local linkMax=vec2(p2.x-8,p1.y+h*0.79)
       local linkSize=math.max(11,math.min(15,h*0.115))
       local linkColor=rgbm(0.35,0.72,1.0,1.0)
       if ui.dwriteDrawTextClipped then
