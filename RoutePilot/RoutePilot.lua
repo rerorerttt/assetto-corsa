@@ -26,6 +26,7 @@ if not okModeManager or type(ModeManager) ~= "table" or type(ModeManager.discove
 end
 local okUpdater, Updater = pcall(require, "Core.Updater")
 if not okUpdater or type(Updater) ~= "table" or type(Updater.start) ~= "function" then Updater=nil end
+local FREE_EDITION = true -- Race is the only playable mode in the public free build.
 local MODE_BANNERS = ModeManager.discover("Modes")
 local RaceMode = ModeManager.find(MODE_BANNERS, "Race")
 local DriftMode = ModeManager.find(MODE_BANNERS, "Drift")
@@ -2616,6 +2617,12 @@ end
 local MODE_BANNER_ASPECT_FALLBACK = 868/375
 
 local function selectMode(modeID)
+  if FREE_EDITION and modeID~="Race" then
+    state.status="Paid version"
+    writeLog("PAID_MODE_BLOCKED mode=%s",tostring(modeID))
+    return false
+  end
+
   if modeID=="Race" then
     stopCustomMode("switch to Race")
     stopArmageddonMode("Race Mode: активен")
@@ -2878,9 +2885,12 @@ local function drawModuleBannerList(modules, section)
 
   for i=1,#modules do
     local banner=modules[i]
+    local isPaid=FREE_EDITION and banner.id~="Race"
     local selected=section=="Modes" and state.selectedMode==banner.id
     local targetScale
-    if hoveredIndex then
+    if isPaid then
+      targetScale=0.955
+    elseif hoveredIndex then
       targetScale=(hoveredIndex==i) and (1.052+0.028*pulse) or 0.945
     else
       targetScale=selected and 1.035 or 0.955
@@ -2904,7 +2914,9 @@ local function drawModuleBannerList(modules, section)
     local p2=vec2(x+drawWidth,y+drawHeight)
 
     local brightness
-    if not banner.enabled then
+    if isPaid then
+      brightness=0.62
+    elseif not banner.enabled then
       brightness=(hoveredIndex==i) and 0.58 or 0.48
     elseif hoveredIndex then
       brightness=(hoveredIndex==i) and 1.0 or 0.72
@@ -2914,6 +2926,26 @@ local function drawModuleBannerList(modules, section)
 
     ui.drawRectFilled(p1,p2,rgbm(0.025,0.03,0.04,1.0))
     if banner.image then ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),nil,nil,ui.ImageFit.Fit) end
+    if isPaid then
+      -- A neutral grey wash visibly desaturates and dims paid-mode artwork.
+      ui.drawRectFilled(p1,p2,rgbm(0.42,0.44,0.47,0.78))
+      local cx=(p1.x+p2.x)*0.5
+      local lockY=p1.y+drawHeight*0.34
+      local lockColor=rgbm(0.88,0.90,0.92,0.96)
+      -- Draw a small lock from native primitives so it does not depend on emoji fonts.
+      ui.drawCircleFilled(vec2(cx,lockY-2),10,lockColor,20)
+      ui.drawRectFilled(vec2(cx-6,lockY-2),vec2(cx+6,lockY+8),lockColor)
+      ui.drawRectFilled(vec2(cx-13,lockY+4),vec2(cx+13,lockY+23),lockColor)
+      ui.drawCircleFilled(vec2(cx,lockY+12),2.5,rgbm(0.22,0.24,0.27,1.0),12)
+      local paidMin=vec2(p1.x+8,lockY+27)
+      local paidMax=vec2(p2.x-8,lockY+54)
+      if ui.dwriteDrawTextClipped then
+        ui.dwriteDrawTextClipped("Paid version",18,paidMin,paidMax,
+          ui.Alignment.Center,ui.Alignment.Center,false,rgbm(0.96,0.97,0.98,1.0))
+      else
+        ui.drawTextClipped("Paid version",paidMin,paidMax,rgbm(0.96,0.97,0.98,1.0),vec2(0.5,0.5))
+      end
+    end
 
     if selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
@@ -2932,8 +2964,13 @@ local function drawModuleBannerList(modules, section)
     end
 
     if clicked then
-      if banner.enabled then selectMode(banner.id)
-      else state.status="Модуль не готов: "..tostring(banner.name) end
+      if isPaid then
+        state.status="Paid version"
+      elseif banner.enabled then
+        selectMode(banner.id)
+      else
+        state.status="Модуль не готов: "..tostring(banner.name)
+      end
     end
 
     ui.setCursor(vec2(start.x,slotTops[i]+slotHeight+gap))
