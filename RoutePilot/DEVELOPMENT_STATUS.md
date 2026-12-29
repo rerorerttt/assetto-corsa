@@ -495,3 +495,17 @@ Working branch: `0.402`. Corrected a drivetrain-specific omission in 0.9.34: the
 - On mode exit, the added front-axle override is restored to normal grip.
 
 This is a physical wheel-grip intervention, not just a throttle increase. SDK wheel masks and `physics.setGripDecrease` semantics were checked: 0 is normal grip, 1 removes all tyre grip. Source-level checks only; in-game wheelspin and vehicle stability still require runtime telemetry.
+
+
+## 2026-12-29 — RWD rear-wheelspin initiation (0.9.36)
+
+Working branch: `0.402`. Scope is specifically RWD drift cars; no FWD/AWD behaviour is changed by the RWD initiation controls.
+
+- RWD cars now start with a stronger rear-axle grip reduction and an additional AI tyre-grip multiplier on the rear wheels. The multiplier is restored to 1.0 when Drift mode releases the car.
+- Rear-wheelspin measurement now also checks absolute tyre slip, contact-patch speed difference and wheel circumferential speed (`angularSpeed × tyreLoadedRadius`) against vehicle speed. This avoids missing wheelspin when the SDK slip signal has the opposite sign or the ratio signal is weak.
+- The rear-grip feedback target for RWD is raised only as far as the defined cap when wheelspin is absent; measured excessive wheelspin feeds grip back in. The throttle is no longer treated as evidence that wheelspin exists.
+- FWD/AWD front-axle additions from 0.9.35 remain isolated to those drivetrain types; this change does not add front-axle intervention to RWD.
+
+SDK checked: `physics.setGripDecrease`, `physics.setTyresAIMultiplier`, `ac.Wheel.Rear`, and wheel `angularSpeed`, `tyreLoadedRadius`, `slipRatio`, `speedDifference` fields.
+
+Source-level validation only; actual RWD wheelspin, angle control and stability still require an in-game run.
