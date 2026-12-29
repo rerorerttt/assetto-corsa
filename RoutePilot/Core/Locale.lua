@@ -497,7 +497,8 @@ for source, target in pairs(translations) do
 end
 table.sort(translationParts, function(a, b) return #a[1] > #b[1] end)
 
-local function translateText(value)
+local translateText
+local function translateTextUncached(value)
   if type(value) ~= "string" then return value end
   if language == "Ru" then return russianTranslations[value] or value end
   local exact = translations[value]
@@ -781,6 +782,29 @@ local function translateText(value)
     result = string.gsub(result, pattern, replacements[i][2])
   end
   result = string.gsub(result, "(%d+)%-е place of (%d+)", "Place %1 of %2")
+  return result
+end
+-- Cache rendered UI strings: HUD draw callbacks run every frame, so translations
+-- must not rebuild and execute the full replacement dictionary on every call.
+local translationCache = {}
+local translationCacheCount = 0
+translateText = function(value)
+  if type(value) ~= "string" then return value end
+  -- English-only labels and numeric HUD values never need dictionary processing.
+  if not string.find(value, "[\208\209]") then return value end
+  local key = language .. "\0" .. value
+  local cached = translationCache[key]
+  if cached ~= nil then return cached end
+  local result = translateTextUncached(value)
+  if language == "En" and string.find(result, "ELIMINATED!", 1, true) then
+    result = string.gsub(result, "^%s*[•%.]+%s*", "")
+  end
+  if translationCacheCount >= 2048 then
+    translationCache = {}
+    translationCacheCount = 0
+  end
+  translationCache[key] = result
+  translationCacheCount = translationCacheCount + 1
   return result
 end
 function Locale.get() return language end
