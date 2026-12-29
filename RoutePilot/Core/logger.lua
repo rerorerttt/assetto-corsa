@@ -1,4 +1,4 @@
--- RoutePilot/logger.lua
+-- RevDaemon logger
 -- Crash-resilient text log, file strictly in the app folder.
 --
 -- Guarantees:
@@ -56,7 +56,7 @@ function Logger:init()
     if path:sub(#path) == '/' then path = path:sub(1, #path - 1) end
     path = path .. '/' .. self.fileName
     local ok, err = pcall(io.save, path,
-      '-- RoutePilot log file, opened by the game --\n', true)
+      '-- RevDaemon log file, opened by the game --\n', true)
     if ok then
       self.path = path
       self.lines = {}
