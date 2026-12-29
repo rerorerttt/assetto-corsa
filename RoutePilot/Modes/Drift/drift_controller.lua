@@ -1425,10 +1425,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   end
   local boundaryBrake = 0.0
   if boundaryEmergency then
-    if hardBoundaryBreach or projection.distance > 6.0 then
-      boundaryBrake = 1.0
-    elseif timeToEdge < 0.80 then
-      boundaryBrake = clamp((0.80 - timeToEdge) / 0.55, 0.0, 0.70)
+    -- Being outside the saved corridor requests recovery and a direct
+    -- return-to-line correction; it must not freeze the car if teleporting is
+    -- unavailable. Service braking is reserved for an imminent outward sweep.
+    if timeToEdge < 0.45 then
+      boundaryBrake = clamp((0.45 - timeToEdge) / 0.45, 0.0, 0.65)
     end
   end
   local speedExcess = speed - targetSpeed
