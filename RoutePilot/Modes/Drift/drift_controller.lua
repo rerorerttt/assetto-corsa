@@ -11,6 +11,7 @@ local cars = {}
 local scoreStates = {}
 local heartbeatTimer = 0
 local modeElapsed = 0
+local clamp, safe
 
 -- RWD wheelspin is commanded by a lightweight CSP physics worker. The app
 -- thread publishes target rear-wheel angular speeds; the worker applies them
@@ -121,11 +122,11 @@ local DRIFT_PROFILE = {
   holdBeforeFlip = 4.5,
 }
 
-local function clamp(v, lo, hi)
+clamp = function(v, lo, hi)
   return math.max(lo, math.min(hi, v))
 end
 
-local function safe(v, fallback)
+safe = function(v, fallback)
   if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
     return fallback or 0
   end
