@@ -482,3 +482,16 @@ Working branch: `0.402`. Corrected the previous 0.9.33 limitation: the controlle
 SDK basis: `ac.StateWheel.slipRatio`, `speedDifference`, `ndSlip`, wheel indices and traction type were checked in `lua-sdk/ac_apps/lib.lua`. These values are now used as feedback signals rather than treating throttle position as proof of wheelspin.
 
 Validation is source-level only. No Assetto Corsa/CSP runtime is available here, so the control-loop sign, achievable wheelspin range, RPM stability and multi-car behaviour still require in-game telemetry before this can be called stable.
+
+
+## 2026-12-29 — Driven-axle wheelspin initiation (0.9.35)
+
+Working branch: `0.402`. Corrected a drivetrain-specific omission in 0.9.34: the physical grip reduction was applied only to the rear axle, so FWD drive wheels retained full grip and AWD front drive wheels were not actively included in wheelspin initiation.
+
+- FWD: apply and regulate grip reduction on the front driven axle, while retaining separate rear-axle rotation assistance.
+- AWD: apply and regulate grip reduction on both front and rear axles.
+- RWD: retain rear driven-axle reduction and feedback.
+- Driven-axle grip reduction now has a stronger adaptive range (up to 0.88) and responds directly to measured driven-wheelspin deficit. Rear drift grip remains separately adapted.
+- On mode exit, the added front-axle override is restored to normal grip.
+
+This is a physical wheel-grip intervention, not just a throttle increase. SDK wheel masks and `physics.setGripDecrease` semantics were checked: 0 is normal grip, 1 removes all tyre grip. Source-level checks only; in-game wheelspin and vehicle stability still require runtime telemetry.
