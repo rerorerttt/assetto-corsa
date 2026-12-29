@@ -547,6 +547,7 @@ local function translateText(value)
   replacements[#replacements+1]={"ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!","DOUBLE ELIMINATION POINTS — 18 SECONDS!"}
   replacements[#replacements+1]={"АВТОРАУНД: раунд ускоренно завершён","FAST-FORWARD: round completed"}
   replacements[#replacements+1]={"Время раунда истекло — 3:00","Round timer expired — 3:00"}
+  replacements[#replacements+1]={"УБИЙСТВ ПОДРЯД","ELIMINATIONS IN A ROW"}
   replacements[#replacements+1]={" и "," and "}
   replacements[#replacements+1]={"Игрок","Player"}
   replacements[#replacements+1]={"гонщика","driver"}
