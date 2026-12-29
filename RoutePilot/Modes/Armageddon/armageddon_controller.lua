@@ -88,6 +88,8 @@ local runtime = {
   gifPlayers = {},
   gifAssetPaths = {},
   portraitAssetKeys = {},
+  portraitAssetKeysByGender = { male = {}, female = {} },
+  portraitNextIndexByGender = { male = 0, female = 0 },
   dialogue = nil,
   achievementBanner = nil,
   careerOpen = false,
@@ -206,6 +208,13 @@ local function getDriverName(carIndex, car)
   return carIndex == 0 and "Игрок" or string.format("Бот %02d", carIndex)
 end
 
+local function getDriverGender(carIndex)
+  if carIndex == 0 then return Career.getDriverGender(1) end
+  local careerId = runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex]
+  if careerId then return Career.getDriverGender(careerId) end
+  return "male"
+end
+
 local function ensureRoundParticipant(carIndex, car)
   local scores = runtime.round and runtime.round.scores
   if not scores then return nil end
@@ -293,6 +302,8 @@ local function loadCombatGifPlayers()
   runtime.gifPlayers = {}
   runtime.gifAssetPaths = {}
   runtime.portraitAssetKeys = {}
+  runtime.portraitAssetKeysByGender = { male = {}, female = {} }
+  runtime.portraitNextIndexByGender = { male = 0, female = 0 }
 
   local folder = getCombatAssetFolderPath()
   local files = {}
@@ -309,8 +320,9 @@ local function loadCombatGifPlayers()
       local priority = extension and SUPPORTED_GIF_ASSET_EXTENSIONS[extension] or nil
       if stem and priority then
         local lowerStem = stem:lower()
-        local portraitNumber = tonumber(lowerStem:match("^portrait_(%d+)$"))
-        local key = portraitNumber and ("portrait_" .. tostring(portraitNumber))
+        local portraitNumber, femaleSuffix = lowerStem:match("^portrait_(%d+)(_f?)$")
+        portraitNumber = tonumber(portraitNumber)
+        local key = portraitNumber and ("portrait_" .. tostring(portraitNumber) .. (femaleSuffix or ""))
           or (ACHIEVEMENT_ASSET_NAMES[lowerStem] and lowerStem or nil)
         if key then
           local current = selected[key]
@@ -331,13 +343,14 @@ local function loadCombatGifPlayers()
   -- Fall back to the original bundled GIF names if directory scanning is unavailable.
   if next(selected) == nil then
     local fallbackNames = {
-      "portrait_2.gif", "portrait_3.gif", "Crash.gif", "Drift.gif", "Killer.gif"
+      "portrait_2.gif", "portrait_3.gif", "portrait_4_f.gif", "Crash.gif", "Drift.gif", "Killer.gif"
     }
     for _, fileName in ipairs(fallbackNames) do
       local stem, extension = fileName:match("^(.*)%.([^%.]+)$")
       local lowerStem = stem:lower()
-      local portraitNumber = tonumber(lowerStem:match("^portrait_(%d+)$"))
-      local key = portraitNumber and ("portrait_" .. tostring(portraitNumber))
+      local portraitNumber, femaleSuffix = lowerStem:match("^portrait_(%d+)(_f?)$")
+      portraitNumber = tonumber(portraitNumber)
+      local key = portraitNumber and ("portrait_" .. tostring(portraitNumber) .. (femaleSuffix or ""))
         or (ACHIEVEMENT_ASSET_NAMES[lowerStem] and lowerStem or nil)
       if key then
         selected[key] = {
@@ -350,17 +363,24 @@ local function loadCombatGifPlayers()
     end
   end
 
-  local portraitNumbers = {}
+  local portraitNumbers = { male = {}, female = {} }
   for key, asset in pairs(selected) do
     asset.isGif = asset.extension == "gif"
     runtime.gifAssetPaths[key] = asset
-    local number = tonumber(key:match("^portrait_(%d+)$"))
-    if number then portraitNumbers[#portraitNumbers + 1] = { number = number, key = key } end
+    local number, femaleSuffix = key:match("^portrait_(%d+)(_f?)$")
+    number = tonumber(number)
+    if number then
+      local gender = femaleSuffix == "_f" and "female" or "male"
+      portraitNumbers[gender][#portraitNumbers[gender] + 1] = { number = number, key = key }
+    end
   end
-  table.sort(portraitNumbers, function(a, b) return a.number < b.number end)
-  for _, portrait in ipairs(portraitNumbers) do
-    runtime.portraitAssetKeys[#runtime.portraitAssetKeys + 1] = portrait.key
-    getCombatGifPlayer(portrait.key)
+  for _, gender in ipairs({ "male", "female" }) do
+    table.sort(portraitNumbers[gender], function(a, b) return a.number < b.number end)
+    for _, portrait in ipairs(portraitNumbers[gender]) do
+      runtime.portraitAssetKeys[#runtime.portraitAssetKeys + 1] = portrait.key
+      runtime.portraitAssetKeysByGender[gender][#runtime.portraitAssetKeysByGender[gender] + 1] = portrait.key
+      getCombatGifPlayer(portrait.key)
+    end
   end
 
   local achievementCount = 0
@@ -371,15 +391,18 @@ local function loadCombatGifPlayers()
     #runtime.portraitAssetKeys, achievementCount, folder)
 end
 
-local function getPortraitAssetKey()
-  local keys = runtime.portraitAssetKeys or {}
+local function getPortraitAssetKey(gender)
+  gender = gender == "female" and "female" or "male"
+  local keys = runtime.portraitAssetKeysByGender and runtime.portraitAssetKeysByGender[gender] or {}
+  -- Never substitute a male portrait for a female speaker or vice versa.
   if #keys == 0 then return nil end
 
-  -- Assign portraits to dialogue events in sequence, not by car index:
-  -- car indices often repeat the same small set of values for recurring speakers.
-  runtime.portraitNextIndex = safe(runtime.portraitNextIndex, 0) + 1
-  if runtime.portraitNextIndex > #keys then runtime.portraitNextIndex = 1 end
-  return keys[runtime.portraitNextIndex]
+  runtime.portraitNextIndexByGender = runtime.portraitNextIndexByGender or { male = 0, female = 0 }
+  runtime.portraitNextIndexByGender[gender] = safe(runtime.portraitNextIndexByGender[gender], 0) + 1
+  if runtime.portraitNextIndexByGender[gender] > #keys then
+    runtime.portraitNextIndexByGender[gender] = 1
+  end
+  return keys[runtime.portraitNextIndexByGender[gender]]
 end
 
 local function startGifPlayer(key)
@@ -408,7 +431,7 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
 
   local speakerCar = ac.getCar(speakerIndex)
-  local portraitKey = getPortraitAssetKey()
+  local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex))
   runtime.dialogue = {
     speakerIndex = speakerIndex,
     speakerName = getDriverName(speakerIndex, speakerCar),
