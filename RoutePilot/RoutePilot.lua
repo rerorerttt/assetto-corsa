@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.37 Physics-Rate RWD Wheelspin Control
+-- RevDaemon.lua — v0.9.46
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -22,7 +22,7 @@ local okLogger, Logger = pcall(require, "Core.logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okModeManager, ModeManager = pcall(require, "Core.ModeManager")
 if not okModeManager or type(ModeManager) ~= "table" or type(ModeManager.discover) ~= "function" then
-  error("RoutePilot: Core.ModeManager unavailable: "..tostring(ModeManager))
+  error("RevDaemon: Core.ModeManager unavailable: "..tostring(ModeManager))
 end
 local okUpdater, Updater = pcall(require, "Core.Updater")
 if not okUpdater or type(Updater) ~= "table" or type(Updater.start) ~= "function" then Updater=nil end
@@ -1530,7 +1530,7 @@ function script.update(dt)
       flushLog()
     end
     -- Ctrl+8 switches the player car into Assetto Corsa's native AI state.
-    -- RoutePilot adopts car 0 only in that state and runs the same route,
+    -- RevDaemon adopts car 0 only in that state and runs the same route,
     -- lane, traffic and control loop as every other AI car. Manual driving
     -- remains passive and is never overridden.
     local playerAI = player and player.isActive and player.isAIControlled
@@ -1850,7 +1850,7 @@ end
 
 
 
--- Turn groups retain the original RoutePilot corner classifier and marker geometry.
+-- Turn groups retain the original RevDaemon corner classifier and marker geometry.
 -- Progress metadata below is used only to select which groups are allowed to render.
 local OUTER_ARROW_SPACING=1.85
 local OUTER_ARROW_HALF_LENGTH=0.80
@@ -2937,15 +2937,30 @@ local function drawModuleBannerList(modules, section)
       ui.drawRectFilled(vec2(cx-6,lockY-2),vec2(cx+6,lockY+8),lockColor)
       ui.drawRectFilled(vec2(cx-13,lockY+4),vec2(cx+13,lockY+23),lockColor)
       ui.drawCircleFilled(vec2(cx,lockY+12),2.5,rgbm(0.22,0.24,0.27,1.0),12)
-      local paidMin=vec2(p1.x+8,lockY+27)
-      local paidMax=vec2(p2.x-8,lockY+54)
+      local paidMin=vec2(p1.x+8,lockY+25)
+      local paidMax=vec2(p2.x-8,lockY+49)
       if ui.dwriteDrawTextClipped then
         ui.dwriteDrawTextClipped("Paid version",18,paidMin,paidMax,
           ui.Alignment.Center,ui.Alignment.Center,false,rgbm(0.96,0.97,0.98,1.0))
       else
         ui.drawTextClipped("Paid version",paidMin,paidMax,rgbm(0.96,0.97,0.98,1.0),vec2(0.5,0.5))
       end
-    end
+
+      local linkMin=vec2(p1.x+8,lockY+50)
+      local linkMax=vec2(p2.x-8,lockY+76)
+      local linkColor=rgbm(0.35,0.72,1.0,1.0)
+      if ui.dwriteDrawTextClipped then
+        ui.dwriteDrawTextClipped("boosty.to/revdaemon",14,linkMin,linkMax,
+          ui.Alignment.Center,ui.Alignment.Center,false,linkColor)
+      else
+        ui.drawTextClipped("boosty.to/revdaemon",linkMin,linkMax,linkColor,vec2(0.5,0.5))
+      end
+      ui.setCursor(linkMin)
+      local linkClicked=ui.invisibleButton("##paid_boosty_"..section.."_"..banner.id,
+        vec2(math.max(1,linkMax.x-linkMin.x),math.max(1,linkMax.y-linkMin.y)))
+      if linkClicked and os and type(os.openURL)=="function" then
+        os.openURL("https://boosty.to/revdaemon")
+      end    end
 
     if selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
@@ -3258,7 +3273,7 @@ function windowMain(dt)
         if ui.sameLine then ui.sameLine() end
         if ui.button("Ru",vec2(54,24)) and currentLanguage~="Ru" then Locale.set("Ru") end
         ui.separator()
-        ui.text("Диагностика контроллера RoutePilot")
+        ui.text("Диагностика контроллера RevDaemon")
         local logButtonLabel=state.logsEnabled and "Отключить логи" or "Включить логи"
         if stateButton(logButtonLabel,vec2(ui.availableSpaceX(),28),
             not state.logsEnabled) then
@@ -3326,12 +3341,12 @@ if ac.onRelease then
       end
     end
     if state.logsEnabled and logger and logger.shutdown then
-      pcall(logger.shutdown,logger,"RoutePilot released")
+      pcall(logger.shutdown,logger,"RevDaemon released")
     end
   end)
 end
 state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
-writeLog("ROUTEPILOT 0.9.20 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+writeLog("REVDAEMON 0.9.46 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
