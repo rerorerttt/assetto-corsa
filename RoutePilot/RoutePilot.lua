@@ -80,6 +80,10 @@ if uiPreferences.showBounds==nil then
 end
 uiPreferences.showBounds=uiPreferences.showBounds~=false
 uiPreferences.logsEnabled=uiPreferences.logsEnabled~=false
+uiPreferences.driftScoringEnabled=uiPreferences.driftScoringEnabled~=false
+if Drift and type(Drift.setScoringEnabled)=="function" then
+  pcall(Drift.setScoringEnabled,uiPreferences.driftScoringEnabled)
+end
 local function preferenceNumber(key,fallback,minimum,maximum)
   local value=tonumber(uiPreferences[key])
   if not value or value~=value then value=fallback end
@@ -3224,6 +3228,15 @@ function windowMain(dt)
         if ui.button("En",vec2(54,24)) and currentLanguage~="En" then Locale.set("En") end
         if ui.sameLine then ui.sameLine() end
         if ui.button("Ru",vec2(54,24)) and currentLanguage~="Ru" then Locale.set("Ru") end
+        ui.separator()
+        local driftScoreLabel=uiPreferences.driftScoringEnabled and "Дрифт очки: ВКЛ" or "Дрифт очки: ВЫКЛ"
+        if stateButton(driftScoreLabel,vec2(ui.availableSpaceX(),28),
+            uiPreferences.driftScoringEnabled) then
+          uiPreferences.driftScoringEnabled=not uiPreferences.driftScoringEnabled
+          if Drift and type(Drift.setScoringEnabled)=="function" then
+            pcall(Drift.setScoringEnabled,uiPreferences.driftScoringEnabled)
+          end
+        end
         ui.separator()
         ui.text("Диагностика контроллера RoutePilot")
         local logButtonLabel=state.logsEnabled and "Отключить логи" or "Включить логи"
