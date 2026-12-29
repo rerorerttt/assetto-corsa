@@ -598,7 +598,7 @@ function Locale.translate(value) return translateText(value) end
 local installedUI = nil
 function Locale.install()
   if type(ui) ~= "table" or installedUI == ui then return end
-  local names = {"text","button","tabItem","header","dwriteDrawTextClipped","tooltip","textWrapped","smallText","colorPicker","slider","checkbox","combo","select","inputText","inputFloat","inputInt","radioButton","setTooltip","textColored","treeNode"}
+  local names = {"text","button","tabItem","header","dwriteDrawTextClipped","tooltip","textWrapped","smallText","colorPicker","slider","checkbox","combo","select","inputText","inputFloat","inputInt","radioButton","setTooltip","textColored","treeNode","drawTextClipped","iconButton","childWindow","beginPopup"}
   for i=1,#names do
     local name = names[i]
     local original = ui[name]
