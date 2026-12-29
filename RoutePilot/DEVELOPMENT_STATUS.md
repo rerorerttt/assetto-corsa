@@ -531,3 +531,10 @@ Working branch: `0.402`. Scope is specifically RWD drift cars; no FWD/AWD behavi
 SDK checked: `physics.setGripDecrease`, `physics.setTyresAIMultiplier`, `ac.Wheel.Rear`, and wheel `angularSpeed`, `tyreLoadedRadius`, `slipRatio`, `speedDifference` fields.
 
 Source-level validation only; actual RWD wheelspin, angle control and stability still require an in-game run.
+
+
+## 2026-12-29 — Persistent Armageddon portrait identities (0.9.41)
+
+Working branch: `0.404`. Armageddon career now has a prepared reserve of 100 male and 100 female names. The original first 20 career IDs and their saved statistics remain in place. Each discovered portrait filename receives a gender-matched career identity once; its driver ID is stored through CSP storage under a filename-derived key and reused on later launches. Newly discovered portrait files are assigned unused names without changing existing portrait/name assignments. The active AI grid uses the portrait-backed identities first; if more AI cars are present than portraits, the remaining cars receive randomly selected unused names from the reserve. Each portrait-backed driver now resolves to that exact portrait in dialogue rather than cycling through unrelated portraits of the same gender. Drivers without a portrait show their name in the dialogue portrait area. Portrait scanning and roster configuration run before career grid assignment, both on initial start and round restart.
+
+Validation: source-level checks only. The name pools contain exactly 100 male and 100 female names, and the original 20 career IDs are retained to preserve their stored statistics. No Assetto Corsa/CSP runtime test has been performed; persistence behaviour and live grid/dialogue presentation still require an in-game check.
