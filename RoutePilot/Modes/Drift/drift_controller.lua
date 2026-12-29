@@ -93,8 +93,13 @@ local function setRwdWheelspinTarget(index, car, p, speed, gear, gas, brake,
   local spinError = safe(p.drivenSpinTarget, 0.62) - safe(p.drivenSpinFiltered)
   local spinDemand = clamp(0.42 + spinError * 0.10 + slideDemand * 0.18,
     0.30, 0.58)
-  local targetSurfaceSpeed = math.max(speed * (1.0 + spinDemand),
-    speed < 4.5 and 5.5 or 0.0)
+  local velocity = car.velocity
+  local look = car.look
+  local longitudinalSpeed = math.abs(
+    safe(velocity and velocity.x) * safe(look and look.x) +
+    safe(velocity and velocity.z) * safe(look and look.z))
+  local targetSurfaceSpeed = math.max(longitudinalSpeed * (1.0 + spinDemand),
+    longitudinalSpeed < 4.5 and 5.5 or 0.0)
   targetSurfaceSpeed = math.min(targetSurfaceSpeed, 76.0)
   local targetOmega = clamp(targetSurfaceSpeed / radius, 0.0, 240.0)
   wheelspinShared.targetAngularSpeed[index] = targetOmega
