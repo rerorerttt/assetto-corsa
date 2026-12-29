@@ -1,3 +1,7 @@
+## 2026-12-29 — Armageddon English localization audit (0.9.39)
+
+Working branch: `0.404`, created directly from `0.402`. Audited the complete Armageddon UI, combat HUD, round results, career screen, contracts, news feed, dynamic status messages, achievements and error messages. Corrected the terminology so death is rendered as `DEATH`/`DEATHS`, kills as `KILLS`, and a kill confirmation as `KILLED!`; `ELIMINATED` is no longer used as a translation for death. Added complete phrase-level English translations for the remaining Armageddon messages and natural English wording for career/news text. The Russian UI remains available. No Armageddon gameplay logic was changed. Source-level localization audit only; in-game visual verification still requires Assetto Corsa/CSP.
+
 ## 2026-12-29 — Complete Drift-0.403 logic ported into 0.402 mode architecture (0.9.38)
 
 The Drift controller and its route geometry are now taken from branch `Drift-0.403` in full. The controller remains isolated at `Modes/Drift/drift_controller.lua` and loads its own `Modes/Drift/route_geometry.lua`; Race continues to use its own controller and geometry through the existing `Core/ModeManager.lua` architecture. The 0.402 main dispatcher, mode switching, Race controller, and Race recovery path remain in place.
