@@ -121,45 +121,53 @@ local state = {
   tutorialStep=1, tutorialWindowPending=false,
 }
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
-local TUTORIAL_STEPS = {
+local TUTORIAL_STEPS_RU = {
   {
     title="Шаг 1. Запишите маршрут",
-    titleEn="Step 1. Record the route",
     actions={
-      "1. Остановитесь в том месте, где должен быть старт.",
-      "2. Выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
-      "3. Нажмите «Запись линии» и проедьте по нужному маршруту. Если вы проедете полный круг и вернётесь в начальную точку, маршрут замкнётся автоматически."
-    },
-    actionsEn={
-      "1. Stop at the point where the route should start.",
-      "2. Choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
-      "3. Press “Record Line” and drive the desired route. If you complete a full lap and return to the starting point, the route will close automatically."
+      "Встаньте в точку, где должен начинаться маршрут.",
+      "Выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "Нажмите «Запись линии» и проедьте по нужному маршруту. Если вы проедете полный круг и вернётесь в начальную точку, маршрут замкнётся автоматически."
     }
   },
   {
-    title="Шаг 2. Настройте маршрут",
-    titleEn="Step 2. Adjust the route",
+    title="Шаг 2. Настройте границы и маршрут",
     actions={
-      "1. Чтобы изменить ширину границ на готовом маршруте, остановитесь в нужном месте и выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
-      "2. Кнопки «Сохранить», «Загрузить» и «Очистить» позволяют сохранить, загрузить или удалить текущий маршрут.",
-      "3. «Показать линии» / «Скрыть линии» включает и убирает линии ИИ и границы. «Большие границы» показывает широкие линии границ трассы и стрелки поворотов."
-    },
-    actionsEn={
-      "1. To change the boundary width on an existing route, stop at the required point and choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
-      "2. “Save”, “Load” and “Clear” let you save, load or delete the current route.",
-      "3. “Show Lines” / “Hide Lines” toggles the AI line and boundaries. “Wide Boundaries” displays wider track boundary lines and turn arrows."
+      "Чтобы изменить ширину границ, остановитесь в нужном месте трассы и выберите нужную ширину: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "Кнопки «Сохранить», «Загрузить» и «Очистить» позволяют сохранить, загрузить или очистить текущий маршрут.",
+      "Кнопка «Скрыть линии» убирает линии ИИ и границы. Кнопка «Большие границы» показывает широкие линии границ трассы и стрелки поворотов."
     }
   },
   {
     title="Шаг 3. Выберите режим",
-    titleEn="Step 3. Choose a mode",
     actions={
-      "1. Выберите нужный режим в окне «Режимы». Переключаться между режимами можно прямо во время заезда.",
-      "2. Для каждого режима подходят свои машины. Для «Дрифта» используйте машины, настроенные для дрифта; для «Гонок» и «Армагеддона» — машины, подготовленные для соответствующего режима."
-    },
-    actionsEn={
-      "1. Select the required mode in the “Modes” window. You can switch between modes while driving.",
-      "2. Each mode works best with cars set up for it. Use drift-tuned cars for “Drift”, and cars configured for the corresponding mode for “Race” and “Armageddon”."
+      "Выберите нужный режим в окне «Режимы». Переключать режимы можно прямо во время заезда.",
+      "Для разных режимов подходят разные автомобили. Для режима «Дрифт» лучше использовать специально подготовленные дрифт-автомобили, а для режимов «Гонки» и «Армагеддон» — автомобили, настроенные для соответствующего режима."
+    }
+  }
+}
+local TUTORIAL_STEPS_EN = {
+  {
+    title="Step 1. Record the route",
+    actions={
+      "Stop at the point where the route should start.",
+      "Choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "Click “Record racing line” and drive the route you want. If you complete a full lap and return to the starting point, the route will close automatically."
+    }
+  },
+  {
+    title="Step 2. Set the boundaries and manage the route",
+    actions={
+      "To change the boundary width, stop at the required point on the track and select the desired width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "Use “Save”, “Load” and “Clear” to save, load or clear the current route.",
+      "“Hide route lines” hides the AI line and boundaries. “Track boundaries” displays the wider track-boundary lines and corner arrows."
+    }
+  },
+  {
+    title="Step 3. Choose a mode",
+    actions={
+      "Select the mode you want in the “Modes” window. You can switch modes while driving.",
+      "Different modes work best with different types of cars. For “Drift”, use cars specifically set up for drifting. For “Race” and “Armageddon”, use cars configured for those modes."
     }
   }
 }
@@ -3123,9 +3131,9 @@ function windowTutorial(dt)
     state.tutorialStep=math.max(1,state.tutorialStep-1)
   end
   ui.sameLine(math.max(buttonWidth+8,footerWidth-buttonWidth),0)
-  if state.tutorialStep<#TUTORIAL_STEPS then
+  if state.tutorialStep<#steps then
     if ui.button(english and "Next" or "Далее",vec2(buttonWidth,30)) then
-      state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
+      state.tutorialStep=math.min(#steps,state.tutorialStep+1)
     end
   else
     if ui.button(english and "Finish" or "Завершить",vec2(buttonWidth,30)) then
@@ -3143,7 +3151,7 @@ function windowMain(dt)
         drawModeBanners()
       end)
       ui.tabItem("Карта", function()
-        if ui.button("Обучение",vec2(104,26)) then
+        if ui.button(Locale.get()=="Ru" and "Обучение" or "Tutorial",vec2(104,26)) then
           state.tutorialStep=1
           requestTutorialWindow()
         end
