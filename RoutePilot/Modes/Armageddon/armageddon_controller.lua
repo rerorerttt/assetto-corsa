@@ -3110,6 +3110,8 @@ restartRound = function()
     if car and car.isActive then ensureRoundParticipant(index, car) end
   end
   runtime.careerDriverByCarIndex = {}
+  loadCombatGifPlayers()
+  Career.configurePortraitRoster(runtime.portraitAssetKeys, #runtime.aiOrder)
   local careerGrid = Career.beginRound(#runtime.aiOrder)
   for i = 1, #runtime.aiOrder do
     local carIndex = runtime.aiOrder[i]
@@ -3739,6 +3741,8 @@ function Armageddon.start(sim, helpers)
   runtime.round.medkitSpawnTimer = randomRange(
     MEDKIT_FIRST_SPAWN_MIN, MEDKIT_FIRST_SPAWN_MAX)
   refreshBotRoster(sim, 0.016)
+  loadCombatGifPlayers()
+  Career.configurePortraitRoster(runtime.portraitAssetKeys, #runtime.aiOrder)
   ensureRoundParticipant(0, playerCar)
   runtime.careerDriverByCarIndex = {}
   local careerGrid = Career.beginRound(#runtime.aiOrder)
@@ -3765,7 +3769,6 @@ function Armageddon.start(sim, helpers)
   runtime.round.careerContract = Career.getActiveContract()
   local initialCareerView = Career.getView()
 
-  loadCombatGifPlayers()
   local collisionOK, collisionHook = pcall(ac.onCarCollision, -1, collisionCallback)
   if collisionOK then runtime.collisionHook = collisionHook end
   -- This game-level HUD callback stays alive when the RoutePilot app window
