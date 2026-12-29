@@ -1,4 +1,4 @@
-# RoutePilot engineering audit — 2026-11-26
+# RevDaemon engineering audit — 2026-11-26
 
 ## Audited baseline
 
@@ -21,7 +21,7 @@ This is a source audit. No Assetto Corsa session has been run as part of this au
 ## Main architectural problems
 
 1. **The vehicle controller is not yet a vehicle-dynamics controller.** Before this branch, yaw rate was inferred from the change in the car's look vector, while slip angle was inferred from the velocity of the car's reference point. This misses the different velocity directions at the front and rear axles, which are essential during drift and countersteer.
-2. **The AGA control law cannot be copied directly.** Advanced Gamepad Assist is a human-input assist. It calibrates steering from a gamepad, processes the player's input, and explicitly skips AI-controlled cars. Its useful transferable foundation is the measured front/rear axle velocity, load-weighted tyre slip, target front slip, steering-lock awareness, self-steer and yaw damping. RoutePilot needs to turn those measurements into an autonomous path-tracking controller, not add AGA's output blindly to the current steering command.
+2. **The AGA control law cannot be copied directly.** Advanced Gamepad Assist is a human-input assist. It calibrates steering from a gamepad, processes the player's input, and explicitly skips AI-controlled cars. Its useful transferable foundation is the measured front/rear axle velocity, load-weighted tyre slip, target front slip, steering-lock awareness, self-steer and yaw damping. RevDaemon needs to turn those measurements into an autonomous path-tracking controller, not add AGA's output blindly to the current steering command.
 3. **The racing-line objective is incomplete.** The current optimiser primarily minimises geometric curvature and lateral-offset variation. It does not yet solve a complete time-optimal trajectory with a coupled speed/braking profile, tyre-force limits, and vehicle-specific response.
 4. **Traffic avoidance and racing-line optimisation are coupled too loosely.** The optimiser converts nearby traffic into blocked lateral intervals at sampled stations. If all sampled candidates are blocked, its fallback still inserts an edge candidate; that fallback needs to be made explicitly safe rather than assuming the edge is clear.
 5. **Overtaking does not follow the design document's discrete lane rule.** `findPassingOffset()` searches lateral offsets in 0.30 m increments and ranks arbitrary offsets. The GDD specifies a fixed set of adjacent logical lanes, not a continuous search for a convenient gap. This needs to be replaced with lane-slot selection and whole-manoeuvre reservation.
@@ -35,7 +35,7 @@ This is a source audit. No Assetto Corsa session has been run as part of this au
 
 AGA's `getVehicleData()` computes front and rear axle velocities from the car's local linear/angular velocity and the physical positions of the wheel hubs. It also calculates load-weighted front/rear tyre slip angles and normalised slip. Its steering correction uses rear-axle velocity direction for self-steer, yaw-rate damping, front-axle slip limits, and a countersteer-aware transition. Its car-performance module estimates a target front slip angle from tyre data and learns it from observed behaviour.
 
-These are valuable measurements and principles. The complete AGA function is not a drop-in AI controller: it depends on gamepad calibration, user input, AGA-specific smoothing state, and player-only update flow. RoutePilot must calculate a desired path/yaw response first, then use measured axle and tyre state to regulate the steering command without fighting that target.
+These are valuable measurements and principles. The complete AGA function is not a drop-in AI controller: it depends on gamepad calibration, user input, AGA-specific smoothing state, and player-only update flow. RevDaemon must calculate a desired path/yaw response first, then use measured axle and tyre state to regulate the steering command without fighting that target.
 
 ## First implementation step on this branch
 
@@ -122,4 +122,4 @@ The drift controller now has predictive curvature/corridor speed planning, but t
 - The supplied skidpad trace showed the old hard corner-brake gate allowing 17.9 m/s against a 9.0 m/s target with zero brake. Limited emergency braking is now permitted only for more than 2.5 m/s overspeed or imminent corridor loss; ordinary small overspeed in a committed drift still uses throttle regulation.
 - The trace also showed the controller entering RECOVER only after predicted corridor error had become severe, then snapping the requested drift angle to zero. Recovery now starts at 1.20 m predicted edge room, keeps a small curvature-aligned drift target in bends, and limits slide-target rate to reduce the yaw-feed-forward/countersteer conflict. Lateral prediction horizon increased from 0.45 s to 0.65 s and the bounded lateral correction was strengthened.
 - The startup version string is now 0.9.7. The supplied log identified a mixed installation: startup still reported 0.9.5 while the DRIFT_CAR line already contained newer corner/local-curvature telemetry. Verify that both RoutePilot.lua and drift_controller.lua are replaced from the same branch before interpreting the next trace.
-- Static source checks only; no Lua interpreter or Assetto Corsa runtime is available here. The next in-game trace must confirm `ROUTEPILOT 0.9.7`, emergency braking behavior, and whether predicted lateral position remains inside the recorded bounds.
+- Static source checks only; no Lua interpreter or Assetto Corsa runtime is available here. The next in-game trace must confirm `REVDAEMON 0.9.7`, emergency braking behavior, and whether predicted lateral position remains inside the recorded bounds.
