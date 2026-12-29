@@ -41,7 +41,7 @@ Routes are stored separately by full track ID using CSP `ac.storage` and are aut
 
 ## Traffic behavior (multi-offset passing)
 
-- No configured 170 km/h cruise ceiling: straight-line speed is not capped by RoutePilot. The planner limits speed from upcoming route curvature and the car's measured braking response; vehicle physics determines attainable top speed.
+- No configured 170 km/h cruise ceiling: straight-line speed is not capped by RevDaemon. The planner limits speed from upcoming route curvature and the car's measured braking response; vehicle physics determines attainable top speed.
 - Any car may pass a slower vehicle when its pace advantage and estimated pass distance make the manoeuvre feasible.
 - Passing targets use discrete logical lane slots derived from the measured corridor width (3/7/11/15 m → 1/2/3/4 slots). The complete transition, side-by-side phase and return are checked before a slot is reserved; arbitrary 0.30 m passing offsets are not used.
 - Passing reservations are local to the selected offset and limited to nearby time/space conflicts, so a physically separate free corridor remains available. Cars entering the same narrow corridor are serialized by active reservations.
