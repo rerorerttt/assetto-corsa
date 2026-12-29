@@ -66,7 +66,7 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
-  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true, driftScoringEnabled=true, widthPreset=2,
+  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true, widthPreset=2,
   boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
 }
 local uiPreferences = uiPreferenceDefaults
@@ -80,10 +80,6 @@ if uiPreferences.showBounds==nil then
 end
 uiPreferences.showBounds=uiPreferences.showBounds~=false
 uiPreferences.logsEnabled=uiPreferences.logsEnabled~=false
-uiPreferences.driftScoringEnabled=uiPreferences.driftScoringEnabled~=false
-if Drift and type(Drift.setScoringEnabled)=="function" then
-  pcall(Drift.setScoringEnabled,uiPreferences.driftScoringEnabled)
-end
 local function preferenceNumber(key,fallback,minimum,maximum)
   local value=tonumber(uiPreferences[key])
   if not value or value~=value then value=fallback end
@@ -204,7 +200,6 @@ local function stopDriftMode(reason)
   state.driftMode=false
   state.selectedMode="Race"
   if Drift then
-    if Drift.setHUDEnabled then pcall(Drift.setHUDEnabled,false) end
     Drift.releaseAll()
   end
   state.p={}
@@ -1585,15 +1580,6 @@ function script.update(dt)
       Armageddon.update(sim,dt)
     elseif state.enabled and #state.nodes>=2 then
       if state.driftMode and Drift then
-        -- Reuse the proven Race rescue watchdog in Drift as well. Drift supplies
-        -- its private route anchor and boundary timer; the Race state stays isolated.
-        for i=0,sim.carsCount-1 do
-          local car=ac.getCar(i)
-          if car and car.isActive and car.isAIControlled then
-            local driftRecovery=Drift.getRecoveryState and Drift.getRecoveryState(i) or nil
-            updateRescueWatchdog(i,car,dt,driftRecovery)
-          end
-        end
         -- Drift remains the sole writer of steering, throttle and brake.
         Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil,teleportHome)
       elseif Driver and ensureDriver() then
@@ -2762,20 +2748,6 @@ local function selectMode(modeID)
     state.driftPathAttempted=true
   end
   if route then
-    if Drift.setHUDEnabled then
-      local hudOK, hudReason = Drift.setHUDEnabled(true)
-      if not hudOK then
-        state.status="Drift HUD error: "..tostring(hudReason or "не удалось создать интерфейс")
-        writeLog("DRIFT_HUD_ENABLE_FAIL reason=%s",tostring(hudReason))
-        flushLog()
-        return false
-      end
-    else
-      state.status="Drift HUD unavailable"
-      writeLog("DRIFT_HUD_ENABLE_FAIL reason=API_MISSING")
-      flushLog()
-      return false
-    end
     for idx in pairs(state.p) do releaseCar(idx) end
     state.p={}
     state.rescueWatch={}
@@ -3249,15 +3221,6 @@ function windowMain(dt)
         if ui.sameLine then ui.sameLine() end
         if ui.button("Ru",vec2(54,24)) and currentLanguage~="Ru" then Locale.set("Ru") end
         ui.separator()
-        local driftScoreLabel=uiPreferences.driftScoringEnabled and "Дрифт очки: ВКЛ" or "Дрифт очки: ВЫКЛ"
-        if stateButton(driftScoreLabel,vec2(ui.availableSpaceX(),28),
-            uiPreferences.driftScoringEnabled) then
-          uiPreferences.driftScoringEnabled=not uiPreferences.driftScoringEnabled
-          if Drift and type(Drift.setScoringEnabled)=="function" then
-            pcall(Drift.setScoringEnabled,uiPreferences.driftScoringEnabled)
-          end
-        end
-        ui.separator()
         ui.text("Диагностика контроллера RoutePilot")
         local logButtonLabel=state.logsEnabled and "Отключить логи" or "Включить логи"
         if stateButton(logButtonLabel,vec2(ui.availableSpaceX(),28),
@@ -3316,8 +3279,7 @@ if ac.onRelease then
     stopCustomMode("application released")
     if Armageddon then pcall(Armageddon.stop) end
     if Drift then
-      if Drift.setHUDEnabled then pcall(Drift.setHUDEnabled,false) end
-      Drift.releaseAll()
+        Drift.releaseAll()
     end
     for idx in pairs(state.p) do releaseCar(idx) end
     if ui.unloadImage then
