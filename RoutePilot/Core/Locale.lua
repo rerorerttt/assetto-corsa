@@ -193,7 +193,7 @@ function Locale.translate(value) return translateText(value) end
 function Locale.install()
   if type(ui) ~= "table" or ui.__routePilotLocalized then return end
   ui.__routePilotLocalized = true
-  local names = {"text","button","tabItem","header","dwriteDrawTextClipped","tooltip","textWrapped","smallText"}
+  local names = {"text","button","tabItem","header","dwriteDrawTextClipped","tooltip","textWrapped","smallText","colorPicker","slider","checkbox","combo","select","inputText","inputFloat","inputInt","radioButton","setTooltip","textColored","treeNode"}
   for i=1,#names do
     local name = names[i]
     local original = ui[name]
