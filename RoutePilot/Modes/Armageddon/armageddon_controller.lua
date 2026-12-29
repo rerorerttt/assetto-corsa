@@ -404,7 +404,12 @@ local function loadCombatGifPlayers()
     #runtime.portraitAssetKeys, achievementCount, folder)
 end
 
-local function getPortraitAssetKey(gender)
+local function getPortraitAssetKey(gender, careerId)
+  if careerId and type(Career.getDriverPortraitKey) == "function" then
+    local assignedKey = Career.getDriverPortraitKey(careerId)
+    if assignedKey and runtime.gifAssetPaths[assignedKey] then return assignedKey end
+    return nil
+  end
   gender = gender == "female" and "female" or "male"
   local keys = runtime.portraitAssetKeysByGender and runtime.portraitAssetKeysByGender[gender] or {}
   -- Never substitute a male portrait for a female speaker or vice versa.
@@ -444,7 +449,9 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
 
   local speakerCar = ac.getCar(speakerIndex)
-  local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex))
+  local speakerCareerId = speakerIndex == 0 and 1 or
+    (runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[speakerIndex])
+  local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex), speakerCareerId)
   runtime.dialogue = {
     speakerIndex = speakerIndex,
     speakerName = getDriverName(speakerIndex, speakerCar),
