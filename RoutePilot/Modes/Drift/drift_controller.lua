@@ -844,18 +844,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
 
   if not projection then
     p.lostTimer = p.lostTimer + dt
-    -- Without a trustworthy route projection, never keep accelerating blindly.
-    if p.lostTimer >= 0.35 and recover and p.edgeRecoveryCooldown <= 0.0 then
-      p.edgeRecoveryCooldown = 1.5
-      local restoredOK, restored = pcall(recover, index, car, p.progressSeg, p.progressT)
-      if restoredOK and restored then
-        p.progress = nil
-        p.lostTimer = 0.0
-        p.stuckTimer = 0.0
-        if log then log("DRIFT_RECOVERY id=%d success=true reason=projection_lost", index) end
-        return
-      end
-    end
+    -- A temporary projection failure is not proof that the car left the track.
+    -- Never teleport from this branch: preserve the car's world position and
+    -- let the route tracker reacquire on subsequent frames.
     local ok, controls = pcall(ac.overrideCarControls, index)
     if ok and controls then
       controls.combineAxis = false
@@ -872,22 +863,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
 
   if projection.distance > 4.0 then
     p.lostTimer = p.lostTimer + dt
-    if p.lostTimer >= 10.0 and recover then
-      if log then
-        log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f distance=%.2f lateral=%.2f recovery=attempt",
-          index, p.lostTimer, projection.distance, projection.lateral)
-      end
-      local restoredOK, restored = pcall(recover, index, car,
-        p.progressSeg, p.progressT)
-      if restoredOK and restored then
-        p.progress = nil
-        p.lostTimer = 0.0
-        p.stuckTimer = 0.0
-        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
-        return
-      end
-      p.lostTimer = 9.0
-    end
+    -- Distance from the centreline alone is not an off-track test: a wide
+    -- drift angle can exceed it while the complete car footprint is in bounds.
+    -- Do not teleport here; boundary control below steers the car back.
     if log and not p.offRouteLogged then
       log("DRIFT_OFF_ROUTE id=%d distance=%.2f lateral=%.2f action=continue_driving",
         index, projection.distance, projection.lateral)
@@ -1488,30 +1466,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     controls.handbrake = handbrake
   end
 
-  -- Drift mode has its own controller and therefore does not pass through
-  -- Driver.update()'s stuck watchdog. Detect a genuine no-progress stall here,
-  -- but never rescue a car that is deliberately queuing behind traffic.
-  if speed < 1.0 and gas >= 0.30 and not (lead and lead.gap < 18.0) then
-    p.stuckTimer = (p.stuckTimer or 0.0) + dt
-  else
-    p.stuckTimer = 0.0
-  end
-  if p.stuckTimer >= 10.0 and recover then
-    if log then
-      log("DRIFT_STUCK_TIMEOUT id=%d seconds=%.1f speed=%.2f gas=%.2f recovery=attempt",
-        index, p.stuckTimer, speed, gas)
-    end
-    local restoredOK, restored = pcall(recover, index, car,
-      p.progressSeg, p.progressT)
-    if restoredOK and restored then
-      p.progress = nil
-      p.lostTimer = 0.0
-      p.stuckTimer = 0.0
-      if log then log("DRIFT_STUCK_RECOVERY id=%d success=true", index) end
-      return
-    end
-    p.stuckTimer = 8.0
-  end
+  -- Drift never auto-teleports a car for a speed/no-progress timeout.
+  -- A slow car can be waiting in a convoy, recovering grip, or negotiating a bend.
 
   if log then
     p.logTimer = p.logTimer + dt
