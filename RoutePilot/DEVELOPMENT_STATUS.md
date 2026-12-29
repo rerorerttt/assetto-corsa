@@ -468,3 +468,17 @@ Working branch: `0.402`. Corrected the Drift control path after the reported abs
 SDK review: verified the CSP definitions for `ac.StateCar` RPM/gear/traction type, `ac.StateWheel` slip ratio and speed difference, `ac.CarControlsInput`, `physics.setGripDecrease` (0 = normal grip, 1 = no grip), `physics.setAssists`, and `physics.setAICarPosition` in `lua-sdk/ac_apps/lib.lua`.
 
 Validation is source-level only. The modified files were fetched back from GitHub and checked for expected control paths and structural consistency. This environment has no Assetto Corsa/CSP physics session, so actual sustained wheelspin, RPM stability, collision avoidance and recovery must still be confirmed in-game; this version is not represented as game-tested.
+
+
+## 2026-12-29 — Closed-loop slip and wheelspin control (0.9.34)
+
+Working branch: `0.402`. Corrected the previous 0.9.33 limitation: the controller had requested a drift angle and adjusted throttle, but did not feed measured sideslip directly into yaw control, and valid vehicle-dynamics data could bypass the driven-wheelspin signal in the RWD/AWD rear-grip loop.
+
+- Added signed slip-angle error feedback to the yaw-rate target. The controller now requests yaw when actual body-to-velocity slip is below the target and counter-yaw when measured slip exceeds it; route curvature and scheduled transition rate remain feed-forward terms.
+- Replaced the weak throttle offset with a stronger proportional driven-wheelspin controller. Torque is restored when measured driven-wheelspin falls below the per-drivetrain target and progressively unloaded when wheelspin exceeds it.
+- RWD/AWD rear-grip adaptation now combines actual driven-wheelspin error with load-weighted rear tyre normalized slip, rather than ignoring wheelspin whenever dynamics measurements are available. FWD continues to use rear tyre saturation for its passive rotation axle while measuring drive slip at the front wheels.
+- The previous speed, boundary, traffic and Race recovery safeguards remain in place.
+
+SDK basis: `ac.StateWheel.slipRatio`, `speedDifference`, `ndSlip`, wheel indices and traction type were checked in `lua-sdk/ac_apps/lib.lua`. These values are now used as feedback signals rather than treating throttle position as proof of wheelspin.
+
+Validation is source-level only. No Assetto Corsa/CSP runtime is available here, so the control-loop sign, achievable wheelspin range, RPM stability and multi-car behaviour still require in-game telemetry before this can be called stable.
