@@ -451,3 +451,20 @@ Follow-up source audit of 0.9.30 found two remaining inconsistencies: boundary r
 ## 2026-12-29 — Isolate recovery timers on mode changes (0.9.32)
 
 Clear the shared Race/Drift rescue-watchdog timers when Drift starts or stops. This prevents a partial rollover, off-track or no-progress timer accumulated in the previous mode from carrying across the mode switch and causing an immediate false recovery in the new mode.
+
+
+## 2026-12-29 — Sustained drivetrain-aware Drift control (0.9.33)
+
+Working branch: `0.402`. Corrected the Drift control path after the reported absence of sustained wheelspin and repeated service-brake behaviour.
+
+- Increased the per-drivetrain rear-grip reduction baseline and the adaptive range so the rear axle can actually reach the tyre-slip region needed to initiate and sustain a slide. A failed optional TC-assist setter no longer rolls back a successful rear-grip setup.
+- Raised and differentiated driven-wheelspin targets for FWD, RWD and AWD. The wheelspin estimator now preserves a strong signal from one spinning driven tyre instead of averaging it away across all driven wheels.
+- Restored a short, controlled power-over torque pulse for RWD/AWD corner initiation; FWD retains its separate limited handbrake rotation pulse.
+- The controller now measures drift angle from the car-body direction against the actual centre-of-mass velocity. Rear-axle velocity remains a separate physical measurement and is not substituted for vehicle sideslip.
+- Added a direct throttle response to missing drift angle, stronger wheelspin feedback, wider RPM hysteresis and slower gear changes to avoid unnecessary shift hunting.
+- Reduced ordinary planner braking and raised the lateral-acceleration speed envelope; collision-gap and imminent-boundary braking remain authoritative. Mild sustained slip is retained on straights without timer-driven left/right direction changes.
+- Preserved the shared Race recovery watchdog, forward-only safe-point scan, Drift route re-seeding, mode-switch timer reset, convoy waiting and full-footprint boundary protection. Race controller files and Race-mode control path were not changed.
+
+SDK review: verified the CSP definitions for `ac.StateCar` RPM/gear/traction type, `ac.StateWheel` slip ratio and speed difference, `ac.CarControlsInput`, `physics.setGripDecrease` (0 = normal grip, 1 = no grip), `physics.setAssists`, and `physics.setAICarPosition` in `lua-sdk/ac_apps/lib.lua`.
+
+Validation is source-level only. The modified files were fetched back from GitHub and checked for expected control paths and structural consistency. This environment has no Assetto Corsa/CSP physics session, so actual sustained wheelspin, RPM stability, collision avoidance and recovery must still be confirmed in-game; this version is not represented as game-tested.
