@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.31 Drift Powertrain and Recovery Arbitration (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.32 Drift Powertrain and Recovery Arbitration (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -208,6 +208,7 @@ local function stopDriftMode(reason)
     Drift.releaseAll()
   end
   state.p={}
+  state.rescueWatch={}
   state.status=reason or "Drift Mode: остановлен"
   writeLog("DRIFT_MODE_OFF reason=%s",tostring(reason or "user"))
   flushLog()
@@ -2777,6 +2778,7 @@ local function selectMode(modeID)
     end
     for idx in pairs(state.p) do releaseCar(idx) end
     state.p={}
+    state.rescueWatch={}
     state.driftMode=true
     state.selectedMode="Drift"
     state.status=string.format("Drift Mode: активен, точек %d",#route.samples)

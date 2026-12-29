@@ -446,3 +446,8 @@ SDK verification: checked `ac.StateCar` RPM/gear/physics fields, `ac.CarControls
 ## 2026-12-29 — Drift brake arbitration and two-way tyre feedback (0.9.31)
 
 Follow-up source audit of 0.9.30 found two remaining inconsistencies: boundary recovery had its own throttle branch that could leave throttle active while the speed planner requested service braking, and rear-grip feedback was prevented from restoring grip above the per-car baseline when measured tyre slip became excessive. Both are corrected. Brake/throttle arbitration now uses one rule in every state; rear-grip feedback can move in both directions around the drivetrain-specific baseline, and the fallback wheelspin target uses the actual FWD/RWD/AWD profile rather than a single global value.
+
+
+## 2026-12-29 — Isolate recovery timers on mode changes (0.9.32)
+
+Clear the shared Race/Drift rescue-watchdog timers when Drift starts or stops. This prevents a partial rollover, off-track or no-progress timer accumulated in the previous mode from carrying across the mode switch and causing an immediate false recovery in the new mode.
