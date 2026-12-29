@@ -760,7 +760,7 @@ signedRouteGap = function(fromS, toS)
   return gap
 end
 
-local function updateCar(index, car, sim, frameProjections, dt, log, recover)
+local function updateCar(index, car, sim, frameProjections, dt, log, recover, paceLeaderIndex)
   local p = cars[index]
   if not p then
     p = {
@@ -860,8 +860,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     if ok and controls then
       controls.combineAxis = false
       controls.steer = 0.0
-      controls.gas = 0.0
-      controls.brake = 1.0
+      -- Projection loss is a temporary navigation fault, not a reason to
+      -- latch the car at full brake. Keep a low-speed crawl so the next frame
+      -- can reacquire the saved route; recovery is still attempted above.
+      controls.gas = speed < 2.0 and 0.16 or 0.0
+      controls.brake = speed > 3.0 and 0.10 or 0.0
       controls.handbrake = 0.0
     end
     return
@@ -908,7 +911,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     for otherIndex = 0, sim.carsCount - 1 do
       if otherIndex ~= index then
         local other = ac.getCar(otherIndex)
-        if other and other.isActive then
+        if other and other.isActive and not (activeRoute.loop and index == paceLeaderIndex and other.isAIControlled) then
           local otherProjection = frameProjections and frameProjections[otherIndex] or nil
           if not otherProjection then
             local otherState = cars[otherIndex]
@@ -1125,8 +1128,10 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     edgeRoom / outwardLateralSpeed or math.huge
   local hardBoundaryBreach = projection.lateral < safeMin - 0.25 or
     projection.lateral > safeMax + 0.25
-  local boundaryEmergency = hardBoundaryBreach or edgeRoom < 1.5 or
-    timeToEdge < 1.25 or projection.distance > 6.0
+  -- edgeRoom is measured AFTER subtracting the complete car footprint.
+  -- A narrow but valid road must reduce speed, not trigger a permanent stop.
+  local boundaryEmergency = hardBoundaryBreach or edgeRoom < 0.75 or
+    timeToEdge < 0.80 or projection.distance > 6.0
   if hardBoundaryBreach or projection.distance > 6.0 then
     if recover and p.edgeRecoveryCooldown <= 0.0 then
       p.edgeRecoveryCooldown = 1.5
@@ -1403,24 +1408,27 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
         targetSpeed = math.min(targetSpeed, queueSpeed)
       end
     else
-      local desiredGap = 12.0 + speed * 0.80
-      local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.90
+      local desiredGap = 7.0 + speed * 0.45
+      -- Match a moving leader instead of commanding zero speed merely because
+      -- the convoy is temporarily closer than its preferred spacing.
+      local followSpeed = lead.gap < 3.0 and 0.0 or
+        math.max(2.5, lead.speed * 0.65,
+          lead.speed + (lead.gap - desiredGap) * 0.45)
       targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
       if lead.speed < 0.75 then
-        -- Until a legal static-obstacle bypass is established, queue behind it.
-        local queueSpeed = clamp((lead.gap - 7.0) * 0.85, 0.0, 18.0)
+        -- A stopped obstacle is approached at crawl speed, then held only
+        -- inside the short collision buffer while a safe bypass is evaluated.
+        local queueSpeed = clamp((lead.gap - 3.0) * 0.70, 0.0, 12.0)
         targetSpeed = math.min(targetSpeed, queueSpeed)
       end
     end
   end
   local boundaryBrake = 0.0
   if boundaryEmergency then
-    if hardBoundaryBreach or projection.distance > 6.0 or edgeRoom < 0.35 then
+    if hardBoundaryBreach or projection.distance > 6.0 or edgeRoom < 0.08 then
       boundaryBrake = 1.0
-    elseif timeToEdge < 1.25 then
-      boundaryBrake = clamp((1.25 - timeToEdge) / 0.85, 0.0, 1.0)
-    else
-      boundaryBrake = clamp((1.5 - edgeRoom) / 1.0, 0.0, 0.75)
+    elseif timeToEdge < 0.80 then
+      boundaryBrake = clamp((0.80 - timeToEdge) / 0.55, 0.0, 0.70)
     end
   end
   local speedExcess = speed - targetSpeed
@@ -1429,7 +1437,14 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- In an edge emergency, remove drive torque and brake hard; otherwise retain
   -- enough torque for a controlled drift without sacrificing the boundary guard.
   if boundaryEmergency then
-    gas = gas * (1.0 - brake)
+    -- Low static clearance is handled by reducing drift angle and drive torque,
+    -- not by holding the service brake forever. Brake only for an actual breach
+    -- or a predicted outward crossing.
+    if boundaryBrake <= 0.0 then
+      gas = gas * clamp(edgeRoom / 0.75, 0.45, 1.0)
+    else
+      gas = gas * (1.0 - brake)
+    end
   elseif brake > 0.0 then
     gas = math.max(0.72, gas * (1.0 - brake * 0.45))
   end
@@ -1546,6 +1561,34 @@ function Drift.updateAll(sim, dt, log, recover)
     end
   end
 
+  -- On a closed route every car otherwise sees another car ahead after wrap,
+  -- creating a circular yield deadlock. Elect the car immediately before the
+  -- largest convoy gap as the pace setter; it follows the route and all other
+  -- cars follow it in route order. The player remains a physical obstacle.
+  local paceLeaderIndex = nil
+  if activeRoute.loop and #aiCars > 0 then
+    local ordered = {}
+    for _, entry in ipairs(aiCars) do
+      local projection = frameProjections[entry.index]
+      local progress = projection and projection.s or
+        (cars[entry.index] and cars[entry.index].progress)
+      if progress ~= nil then
+        ordered[#ordered + 1] = {index = entry.index, progress = progress}
+      end
+    end
+    table.sort(ordered, function(a, b) return a.progress < b.progress end)
+    local largestGap = -1.0
+    for i = 1, #ordered do
+      local nextIndex = i < #ordered and i + 1 or 1
+      local gap = ordered[nextIndex].progress - ordered[i].progress
+      if nextIndex == 1 then gap = gap + activeRoute.total end
+      if gap > largestGap then
+        largestGap = gap
+        paceLeaderIndex = ordered[i].index
+      end
+    end
+  end
+
   -- Update the lead cars first whenever route progress is already known.
   -- Each follower then sees the latest leader position from this frame.
   table.sort(aiCars, function(a, b)
@@ -1561,7 +1604,7 @@ function Drift.updateAll(sim, dt, log, recover)
 
   for _, entry in ipairs(aiCars) do
     local ok, err = pcall(updateCar, entry.index, entry.car, sim,
-      frameProjections, frameDt, log, recover)
+      frameProjections, frameDt, log, recover, paceLeaderIndex)
     if not ok then
       if log then log("DRIFT_DRIVER_ERROR id=%d err=%s",
         entry.index, tostring(err)) end
