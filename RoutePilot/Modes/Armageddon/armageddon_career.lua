@@ -1,14 +1,14 @@
 -- RoutePilot/armageddon_career.lua
--- Persistent, track-independent 41-driver championship and relationship simulation.
+-- Persistent championship with 20 AI opponents and a 40-name portrait reserve.
 
 local Career = {}
-local DRIVER_COUNT = 41
+local DRIVER_COUNT = 21 -- Player + 20 AI opponents
 local PLAYER_ID = 1
 local STORAGE_PREFIX = "RoutePilot.ArmageddonCareer."
 
--- Forty AI identities: 20 male and 20 female, interleaved to balance the rating ladder.
-local DRIVER_NAMES = {
-  "Player",
+-- Forty unique identities kept as a reserve for portrait assignment.
+-- The active championship uses only the first twenty AI identities.
+local PORTRAIT_NAME_POOL = {
   "Adrian Keller",
   "Valentina Rossi",
   "Viktor Sokolov",
@@ -50,28 +50,31 @@ local DRIVER_NAMES = {
   "Felix Wagner",
   "Maya Whitmore"
 }
+local DRIVER_NAMES = {
+  "Player",
+  "Adrian Keller",
+  "Valentina Rossi",
+  "Viktor Sokolov",
+  "Freya Bergström",
+  "Dante Moretti",
+  "Emilia Falk",
+  "Leon Hartmann",
+  "Nadia Orlova",
+  "Rafael Costa",
+  "Sofia Bellini",
+  "Nikolai Volkov",
+  "Lara Voss",
+  "Axel Lindström",
+  "Isabella Conti",
+  "Mateo Alvarez",
+  "Yuna Mori",
+  "Elias Novak",
+  "Mila Dragunova",
+  "Damian Cross",
+  "Amara Diallo"
+}
 local DRIVER_GENDERS = {
   "male",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
   "male",
   "female",
   "male",
