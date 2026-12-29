@@ -2950,7 +2950,7 @@ local function drawModuleBannerList(modules, section)
 
       local paidMin=vec2(p1.x+8,p1.y+h*0.54)
       local paidMax=vec2(p2.x-8,p1.y+h*0.68)
-      local paidSize=math.max(13,math.min(18,h*0.135))
+      local paidSize=math.max(8,math.min(16,h*0.11))
       if ui.dwriteDrawTextClipped then
         ui.dwriteDrawTextClipped("Paid version",paidSize,paidMin,paidMax,
           ui.Alignment.Center,ui.Alignment.Center,false,rgbm(0.96,0.97,0.98,1.0))
@@ -2960,7 +2960,7 @@ local function drawModuleBannerList(modules, section)
 
       local linkMin=vec2(p1.x+8,p1.y+h*0.685)
       local linkMax=vec2(p2.x-8,p1.y+h*0.79)
-      local linkSize=math.max(11,math.min(15,h*0.115))
+      local linkSize=math.max(7,math.min(13,h*0.095))
       local linkColor=rgbm(0.35,0.72,1.0,1.0)
       if ui.dwriteDrawTextClipped then
         ui.dwriteDrawTextClipped("boosty.to/revdaemon",linkSize,linkMin,linkMax,
@@ -2979,9 +2979,9 @@ local function drawModuleBannerList(modules, section)
     -- Reserve a taller, bottom-safe title lane on paid cards. The previous
     -- 0.835 start plus a fixed 5 px bottom inset left too little vertical
     -- room for the 20+ px font on short banner cards (notably ARMAGEDDON).
-    local titleMin=vec2(p1.x+16,isPaid and (p1.y+drawHeight*0.805) or (p1.y+drawHeight*0.58))
-    local titleMax=vec2(p2.x-16,isPaid and (p2.y-3) or (p2.y-5))
-    local titleSize=isPaid and math.max(14,math.min(19,drawHeight*0.15))
+    local titleMin=vec2(p1.x+16,isPaid and (p1.y+drawHeight*0.80) or (p1.y+drawHeight*0.58))
+    local titleMax=vec2(p2.x-16,isPaid and (p2.y-2) or (p2.y-5))
+    local titleSize=isPaid and math.max(9,math.min(19,drawHeight*0.14))
       or math.max(18,math.min(30,drawHeight*0.24))
     if ui.dwriteDrawTextClipped then
       ui.dwriteDrawTextClipped((banner.label or banner.name),titleSize,titleMin,titleMax,
