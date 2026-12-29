@@ -299,14 +299,25 @@ local function readDrivenWheelspin(car)
   for i = first, last do
     local wheel = wheels[i]
     if wheel then
-      local ratio = clamp(math.abs(safe(wheel.slipRatio)), 0, 3.0)
-      local speedDiff = math.abs(safe(wheel.speedDifference))
-      if speed > 5.0 then ratio = math.max(ratio, clamp(speedDiff / speed, 0, 3.0)) end
-      local radius = math.max(0.05, safe(wheel.tyreLoadedRadius, 0.30))
-      local wheelSurfaceSpeed = math.abs(safe(wheel.angularSpeed)) * radius
-      if speed > 5.0 then
-        ratio = math.max(ratio,
-          clamp((wheelSurfaceSpeed - speed) / speed, 0, 3.0))
+      local ratio
+      if tractionType == 0 then
+        -- RWD only: use magnitude and wheel circumferential speed so signed
+        -- slip conventions cannot hide driven rear-wheel spin.
+        ratio = clamp(math.abs(safe(wheel.slipRatio)), 0, 3.0)
+        local speedDiff = math.abs(safe(wheel.speedDifference))
+        if speed > 5.0 then
+          ratio = math.max(ratio, clamp(speedDiff / speed, 0, 3.0))
+          local radius = math.max(0.05, safe(wheel.tyreLoadedRadius, 0.30))
+          local wheelSurfaceSpeed = math.abs(safe(wheel.angularSpeed)) * radius
+          ratio = math.max(ratio,
+            clamp((wheelSurfaceSpeed - speed) / speed, 0, 3.0))
+        end
+      else
+        ratio = clamp(math.max(0, safe(wheel.slipRatio)), 0, 3.0)
+        local speedDiff = math.max(0, safe(wheel.speedDifference))
+        if speed > 8.0 then
+          ratio = math.max(ratio, clamp(speedDiff / speed, 0, 3.0))
+        end
       end
       total, count = total + ratio, count + 1
       peak = math.max(peak, ratio)
