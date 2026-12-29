@@ -123,40 +123,40 @@ local state = {
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
 local TUTORIAL_STEPS = {
   {
-    title="1. Выберите ширину дороги",
+    title="1. Задайте ширину дороги",
     actions={
-      "Выберите ширину по числу машин: 1 машина — 3 м, 2 — 7 м, 3 — 11 м, 4 — 15 м.",
-      "Ориентируйтесь на реальную ширину дороги. При записи границ ширину можно менять на ходу."
+      "Выберите примерную полную ширину дороги: 3, 7, 11 или 15 метров.",
+      "Если ширина меняется, переключайте значение прямо во время записи — новое значение применяется с текущего места."
     }
   },
   {
-    title="2. Запишите линию движения",
+    title="2. Запишите маршрут",
     actions={
-      "Поставьте машину в точку старта и нажмите «Запись линии».",
-      "Проедьте весь маршрут по нужной траектории. Не срезайте повороты и держитесь центра выбранной полосы."
+      "Поставьте машину на линию старта и нажмите «Запись линии».",
+      "Проедьте весь путь по траектории, которой должны следовать машины."
     }
   },
   {
-    title="3. Завершите запись линии",
+    title="3. Завершите и сохраните",
     actions={
-      "Маршрут с финишем: остановитесь в конце и нажмите «Запись линии» ещё раз.",
-      "Кольцевой маршрут: вернитесь к старту. После 100 м запись замкнётся автоматически, если машина окажется в пределах 9 м от старта.",
+      "Для маршрута с финишем остановитесь в конце и повторно нажмите «Запись линии».",
+      "Для кольцевого маршрута вернитесь к старту: после 100 метров запись замкнётся автоматически в радиусе 9 метров.",
       "Нажмите «Сохранить»."
     }
   },
   {
-    title="4. Запишите края дороги",
+    title="4. Отметьте края дороги",
     actions={
-      "Нажмите «Запись границ» и проедьте маршрут, обозначая края дороги.",
-      "Меняйте ширину, если дорога сужается или расширяется. Для завершения снова нажмите «Запись границ»."
+      "Нажмите «Запись границ» и проедьте маршрут, обозначая левый и правый края дороги.",
+      "При изменении ширины переключайте значение на панели. Для завершения снова нажмите «Запись границ»."
     }
   },
   {
-    title="5. Проверьте маршрут",
+    title="5. Проверьте результат",
     actions={
-      "Включите «Показать линии» и убедитесь, что «Большие границы» активны.",
-      "Если линия или края дороги проходят неверно, исправьте запись и нажмите «Сохранить».",
-      "Перейдите в режим «Гонки» и проверьте движение ИИ. При необходимости вернитесь к карте и поправьте маршрут."
+      "Включите «Показать линии» и «Большие границы».",
+      "Проверьте, что линия движения и края дороги проходят правильно. Если нет — исправьте запись и сохраните её.",
+      "Откройте режим «Гонки» и проверьте движение машин."
     }
   }
 }
@@ -3104,8 +3104,8 @@ function windowTutorial(dt)
   ui.header("СОЗДАНИЕ МАРШРУТА ИИ")
   ui.text(string.format("Шаг %d из %d",state.tutorialStep,#TUTORIAL_STEPS))
   ui.separator()
-  -- The content area has a fixed height; navigation always occupies the same footer slots.
-  local contentHeight=math.max(180,ui.availableSpaceY()-48)
+  -- Reserve an invariant content area and a permanent two-slot footer.
+  local contentHeight=math.max(160,ui.availableSpaceY()-48)
   ui.childWindow("##tutorial_step_content",vec2(0,contentHeight),true,ui.WindowFlags.None,function()
     ui.header(step.title)
     for i,action in ipairs(step.actions) do
@@ -3118,7 +3118,7 @@ function windowTutorial(dt)
   if ui.button("Назад",vec2(buttonWidth,30)) then
     state.tutorialStep=math.max(1,state.tutorialStep-1)
   end
-  ui.sameLine(footerWidth-buttonWidth,0)
+  ui.sameLine(math.max(buttonWidth+8,footerWidth-buttonWidth),0)
   if state.tutorialStep<#TUTORIAL_STEPS then
     if ui.button("Далее",vec2(buttonWidth,30)) then
       state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
@@ -3139,7 +3139,7 @@ function windowMain(dt)
         drawModeBanners()
       end)
       ui.tabItem("Карта", function()
-        if ui.button("Tutorial",vec2(104,26)) then
+        if ui.button("Обучение",vec2(104,26)) then
           state.tutorialStep=1
           requestTutorialWindow()
         end
