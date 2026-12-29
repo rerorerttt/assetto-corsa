@@ -607,22 +607,27 @@ function Locale.set(value)
   if storage and type(storage.set) == "function" then pcall(function() storage:set(language) end) end
 end
 function Locale.translate(value) return translateText(value) end
-local installedUI = nil
-function Locale.install()
-  if type(ui) ~= "table" or installedUI == ui then return end
+local installedUIs = setmetatable({}, {__mode = "k"})
+function Locale.installUI(targetUI)
+  if type(targetUI) ~= "table" or installedUIs[targetUI] then return end
   local names = {"text","button","tabItem","header","dwriteDrawTextClipped","tooltip","textWrapped","smallText","colorPicker","slider","checkbox","combo","select","inputText","inputFloat","inputInt","radioButton","setTooltip","textColored","treeNode","drawTextClipped","iconButton","childWindow","beginPopup"}
   for i=1,#names do
     local name = names[i]
-    local original = ui[name]
+    local original = targetUI[name]
     if type(original) == "function" then
-      ui[name] = function(...)
+      targetUI[name] = function(...)
         local args = {...}
-        for j=1,#args do if type(args[j]) == "string" then args[j] = translateText(args[j]) end end
+        for j=1,#args do
+          if type(args[j]) == "string" then args[j] = translateText(args[j]) end
+        end
         return original(unpackArgs(args))
       end
     end
   end
-  installedUI = ui
+  installedUIs[targetUI] = true
+end
+function Locale.install()
+  if type(ui) == "table" then Locale.installUI(ui) end
 end
 if ac and ac.storage then
   local ok, value = pcall(ac.storage, "RoutePilot.Language", true)
