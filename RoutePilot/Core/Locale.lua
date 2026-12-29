@@ -828,8 +828,6 @@ local function translateTextUncached(value)
     {"смотреть","watch"},{"ищут","are looking for"},{"ищет","is looking for"},{"доказал","proved"},{"договорились","agreed"},{"совпали","coincided"},
     {"познакомился","met"},{"познакомились","met"},{"почти","almost"},{"слишком","too"},{"явно","clearly"},{"просто","just"},{"всё ещё","still"},
     {"наверху","at the top"},{"внизу","at the bottom"},{"в пользу","in favor of"},{"вместо","instead of"},{"раньше","earlier"},{"позже","later"},
-    {"с","with"},{"и","and"},{"но","but"},{"или","or"},{"не","not"},{"это","this"},{"он","he"},{"она","she"},{"они","they"},
-    {"в","in"},{"на","on"},{"по","by"},{"из","from"},{"за","for"},{"к","to"},{"у","at"},{"от","from"},{"до","until"}
   }
   for i = 1, #wordTranslations do
     replacements[#replacements + 1] = wordTranslations[i]
