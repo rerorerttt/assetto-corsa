@@ -538,8 +538,8 @@ local function initialize()
     end
   end
   state.lastReport = {
-    rankBefore = clamp(tonumber(storageValue("report_rank_before", 20)) or 20, 1, DRIVER_COUNT),
-    rankAfter = clamp(tonumber(storageValue("report_rank_after", 20)) or 20, 1, DRIVER_COUNT),
+    rankBefore = clamp(tonumber(storageValue("report_rank_before", DRIVER_COUNT)) or DRIVER_COUNT, 1, DRIVER_COUNT),
+    rankAfter = clamp(tonumber(storageValue("report_rank_after", DRIVER_COUNT)) or DRIVER_COUNT, 1, DRIVER_COUNT),
     ratingBefore = storageValue("report_rating_before", 650),
     ratingAfter = storageValue("report_rating_after", 650),
     ratingDelta = storageValue("report_rating_delta", 0),
@@ -573,7 +573,7 @@ local function initialize()
     setStorage("rank_history_1", state.rankHistory[1])
   end
   if #state.news == 0 then
-    addNews("Открыт чемпионат: в рейтинге 20 сильнейших появился новый претендент — Player.")
+    addNews("Открыт чемпионат: в рейтинге появился новый претендент — Player.")
     addNews("Лидеры уже следят за новичком. Пока он занимает последнее место.")
   end
 end
