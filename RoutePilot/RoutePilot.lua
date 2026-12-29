@@ -123,40 +123,43 @@ local state = {
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
 local TUTORIAL_STEPS = {
   {
-    title="1. Задайте ширину дороги",
+    title="Шаг 1. Запишите маршрут",
+    titleEn="Step 1. Record the route",
     actions={
-      "Выберите примерную полную ширину дороги: 3, 7, 11 или 15 метров.",
-      "Если ширина меняется, переключайте значение прямо во время записи — новое значение применяется с текущего места."
+      "1. Остановитесь в том месте, где должен быть старт.",
+      "2. Выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "3. Нажмите «Запись линии» и проедьте по нужному маршруту. Если вы проедете полный круг и вернётесь в начальную точку, маршрут замкнётся автоматически."
+    },
+    actionsEn={
+      "1. Stop at the point where the route should start.",
+      "2. Choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "3. Press “Record Line” and drive the desired route. If you complete a full lap and return to the starting point, the route will close automatically."
     }
   },
   {
-    title="2. Запишите маршрут",
+    title="Шаг 2. Настройте маршрут",
+    titleEn="Step 2. Adjust the route",
     actions={
-      "Поставьте машину на линию старта и нажмите «Запись линии».",
-      "Проедьте весь путь по траектории, которой должны следовать машины."
+      "1. Чтобы изменить ширину границ на готовом маршруте, остановитесь в нужном месте и выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "2. Кнопки «Сохранить», «Загрузить» и «Очистить» позволяют сохранить, загрузить или удалить текущий маршрут.",
+      "3. «Показать линии» / «Скрыть линии» включает и убирает линии ИИ и границы. «Большие границы» показывает широкие линии границ трассы и стрелки поворотов."
+    },
+    actionsEn={
+      "1. To change the boundary width on an existing route, stop at the required point and choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "2. “Save”, “Load” and “Clear” let you save, load or delete the current route.",
+      "3. “Show Lines” / “Hide Lines” toggles the AI line and boundaries. “Wide Boundaries” displays wider track boundary lines and turn arrows."
     }
   },
   {
-    title="3. Завершите и сохраните",
+    title="Шаг 3. Выберите режим",
+    titleEn="Step 3. Choose a mode",
     actions={
-      "Для маршрута с финишем остановитесь в конце и повторно нажмите «Запись линии».",
-      "Для кольцевого маршрута вернитесь к старту: после 100 метров запись замкнётся автоматически в радиусе 9 метров.",
-      "Нажмите «Сохранить»."
-    }
-  },
-  {
-    title="4. Отметьте края дороги",
-    actions={
-      "Нажмите «Запись границ» и проедьте маршрут, обозначая левый и правый края дороги.",
-      "При изменении ширины переключайте значение на панели. Для завершения снова нажмите «Запись границ»."
-    }
-  },
-  {
-    title="5. Проверьте результат",
-    actions={
-      "Включите «Показать линии» и «Большие границы».",
-      "Проверьте, что линия движения и края дороги проходят правильно. Если нет — исправьте запись и сохраните её.",
-      "Откройте режим «Гонки» и проверьте движение машин."
+      "1. Выберите нужный режим в окне «Режимы». Переключаться между режимами можно прямо во время заезда.",
+      "2. Для каждого режима подходят свои машины. Для «Дрифта» используйте машины, настроенные для дрифта; для «Гонок» и «Армагеддона» — машины, подготовленные для соответствующего режима."
+    },
+    actionsEn={
+      "1. Select the required mode in the “Modes” window. You can switch between modes while driving.",
+      "2. Each mode works best with cars set up for it. Use drift-tuned cars for “Drift”, and cars configured for the corresponding mode for “Race” and “Armageddon”."
     }
   }
 }
@@ -3098,33 +3101,34 @@ end
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowTutorial(dt)
-  -- Solid medium-gray tutorial surface; alpha is fully opaque.
   ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.32,0.32,0.32,1),0)
   local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
-  ui.header("СОЗДАНИЕ МАРШРУТА ИИ")
-  ui.text(string.format("Шаг %d из %d",state.tutorialStep,#TUTORIAL_STEPS))
+  local english=Locale.get()=="En"
+  ui.header(english and "REVDAEMON GUIDE" or "РУКОВОДСТВО REVDAEMON")
+  ui.text(string.format(english and "Step %d of %d" or "Шаг %d из %d",state.tutorialStep,#TUTORIAL_STEPS))
   ui.separator()
-  -- Reserve an invariant content area and a permanent two-slot footer.
+  -- Fixed content height keeps the navigation controls anchored at the bottom.
   local contentHeight=math.max(160,ui.availableSpaceY()-48)
   ui.childWindow("##tutorial_step_content",vec2(0,contentHeight),true,ui.WindowFlags.None,function()
-    ui.header(step.title)
-    for i,action in ipairs(step.actions) do
-      ui.textWrapped(string.format("%d. %s",i,action))
+    ui.header(english and step.titleEn or step.title)
+    local actions=english and step.actionsEn or step.actions
+    for _,action in ipairs(actions) do
+      ui.textWrapped(action)
     end
   end)
   ui.separator()
   local footerWidth=ui.availableSpaceX()
   local buttonWidth=120
-  if ui.button("Назад",vec2(buttonWidth,30)) then
+  if ui.button(english and "Back" or "Назад",vec2(buttonWidth,30)) then
     state.tutorialStep=math.max(1,state.tutorialStep-1)
   end
   ui.sameLine(math.max(buttonWidth+8,footerWidth-buttonWidth),0)
   if state.tutorialStep<#TUTORIAL_STEPS then
-    if ui.button("Далее",vec2(buttonWidth,30)) then
+    if ui.button(english and "Next" or "Далее",vec2(buttonWidth,30)) then
       state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
     end
   else
-    if ui.button("Завершить",vec2(buttonWidth,30)) then
+    if ui.button(english and "Finish" or "Завершить",vec2(buttonWidth,30)) then
       writeTutorialCompleted()
       local window=getTutorialWindow()
       if window then pcall(function() window:setVisible(false) end) end
