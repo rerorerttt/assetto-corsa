@@ -434,6 +434,18 @@ local translations = {
   ["ВЫЛЕТ: -300 + -50/с  |  ПОНЧИК: -350  |  РАЗВОРОТ: -250"]="OFF TRACK: -300 + -50/sec  |  DONUT: -350  |  SPIN: -250",
   ["CSP не предоставляет постоянную отрисовку HUD"]="CSP does not provide persistent HUD rendering",
 }
+-- Provide the reverse lookup as well, so English-only error/status literals remain localized in Ru.
+for source, target in pairs(translations) do
+  if russianTranslations[target] == nil then russianTranslations[target] = source end
+end
+russianTranslations["Language"] = "Язык"
+russianTranslations["UI error"] = "Ошибка интерфейса"
+russianTranslations["UI error (see log)"] = "Ошибка интерфейса (подробности в логе)"
+russianTranslations["Race Mode: active"] = "Режим Race: активен"
+russianTranslations["Drift Mode: active"] = "Режим Drift: активен"
+russianTranslations["Drift HUD error: "] = "Ошибка HUD Drift: "
+russianTranslations["Armageddon: hunt started"] = "Armageddon: охота началась"
+russianTranslations["Fast-forward round"] = "Автораунд"
 local unpackArgs = table.unpack or unpack
 local function translateText(value)
   if type(value) ~= "string" then return value end
