@@ -3084,6 +3084,34 @@ local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
+    if state.tutorialOpen then
+      local tutorialHeight=math.min(250,math.max(190,ui.availableSpaceY()*0.58))
+      ui.childWindow("##RevDaemonTutorial",vec2(math.max(1,ui.availableSpaceX()),tutorialHeight),true,ui.WindowFlags.NoBackground,function()
+        local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
+        ui.text("REVDAEMON — ROUTE CREATION GUIDE")
+        ui.separator()
+        ui.text(string.format("STEP %d OF %d",state.tutorialStep,#TUTORIAL_STEPS))
+        ui.text(step.title)
+        ui.text(step.body)
+        ui.separator()
+        if state.tutorialStep>1 then
+          if ui.button("Back",vec2(82,28)) then
+            state.tutorialStep=math.max(1,state.tutorialStep-1)
+          end
+          ui.sameLine(0,6)
+        end
+        if state.tutorialStep<#TUTORIAL_STEPS then
+          if ui.button("Next",vec2(92,28)) then
+            state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
+          end
+        else
+          if ui.button("Finish tutorial",vec2(142,28)) then
+            writeTutorialCompleted()
+            state.tutorialOpen=false
+          end
+        end
+      end)
+    end
     ui.tabBar("RevDaemonTabs", function()
       ui.tabItem("Режимы", function()
         drawModeBanners()
@@ -3395,34 +3423,7 @@ function windowMain(dt)
         if state.autoRoundStatus then ui.text(state.autoRoundStatus) end
       end)
     end)
-    if state.tutorialOpen then
-      local tutorialHeight=math.min(250,math.max(190,ui.availableSpaceY()*0.58))
-      ui.childWindow("##RevDaemonTutorial",vec2(math.max(1,ui.availableSpaceX()),tutorialHeight),true,ui.WindowFlags.NoBackground,function()
-        local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
-        ui.text("REVDAEMON — ROUTE CREATION GUIDE")
-        ui.separator()
-        ui.text(string.format("STEP %d OF %d",state.tutorialStep,#TUTORIAL_STEPS))
-        ui.text(step.title)
-        ui.text(step.body)
-        ui.separator()
-        if state.tutorialStep>1 then
-          if ui.button("Back",vec2(82,28)) then
-            state.tutorialStep=math.max(1,state.tutorialStep-1)
-          end
-          ui.sameLine(0,6)
-        end
-        if state.tutorialStep<#TUTORIAL_STEPS then
-          if ui.button("Next",vec2(92,28)) then
-            state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
-          end
-        else
-          if ui.button("Finish tutorial",vec2(142,28)) then
-            writeTutorialCompleted()
-            state.tutorialOpen=false
-          end
-        end
-      end)
-    end
+
   end)
   if not okDraw then
     if state.logsEnabled and logger then
