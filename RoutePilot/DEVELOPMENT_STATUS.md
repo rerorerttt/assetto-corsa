@@ -374,3 +374,12 @@ The full-body boundary model, no-moving-overtake rule and static-obstacle cleara
 Follow-up correction after reviewing the boundary fallback path: a failed forward-clear teleport must not leave an already displaced car under a permanent full-brake command. The controller still requests recovery immediately on a confirmed footprint breach or large route departure, but if recovery is unavailable it now keeps the drift angle neutral, limits drive torque and steers toward the recorded line. Service braking is applied only when the predicted lateral motion is about to cross the boundary. This preserves a controlled rejoin attempt instead of freezing the AI outside the route.
 
 The Drift no-progress watchdog now also recognises a genuine stall while boundary protection has reduced throttle below the normal driving threshold. It still defers recovery when another vehicle is close enough to represent a deliberate traffic queue, so this does not teleport cars out of a valid follow line.
+
+
+## 2026-12-29 — Drift false-teleport removal (0.9.24)
+
+Working branch: `0.402`. Removed every automatic call from the Drift controller to the app's forward-respawn callback. The previous triggers were not proof of a car leaving the track: a missing route projection for 0.35 s, centreline distance above 4 m for 10 s, a predicted/current boundary condition, or low speed with throttle for 10 s. A wide drift, temporary projection ambiguity, collision, or a valid convoy queue could satisfy these conditions and cause an unexpected teleport.
+
+Drift now keeps the vehicle at its physical world position and handles boundary departure through its existing steering, drift-angle cancellation and speed control. Projection-loss and no-progress states no longer respawn cars. The app-level rescue watchdog remains available to the normal Race/Driver mode; it is not called while Drift owns the controls. Initial AI spawn positioning is unchanged.
+
+Static source validation: no call to `recover(...)` remains in `drift_controller.lua`; the remaining recovery callback parameter is retained for call compatibility but unused. This change intentionally prioritizes eliminating unexplained mid-session teleports. It does not claim that a car can never leave the track; actual boundary recovery must be verified in Assetto Corsa/CSP.
