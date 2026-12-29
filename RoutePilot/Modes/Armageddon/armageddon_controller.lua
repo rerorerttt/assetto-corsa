@@ -3,6 +3,7 @@
 -- CSP APIs used here are defined in the repository's bundled Lua SDK.
 
 local Armageddon = {}
+local Locale = require("Core.Locale")
 local Career = require("Modes.Armageddon.armageddon_career")
 
 local MAX_HEALTH = 5
@@ -1867,6 +1868,7 @@ end
 local function drawArmageddonScreenOverlay()
   if not runtime.active then return end
   local uiState = ac.getUI()
+  if Locale and Locale.installUI then Locale.installUI(ui) end
   local screen = uiState and uiState.windowSize or vec2(1920, 1080)
   local summary = runtime.round and runtime.round.phase == "summary"
   local ok = pcall(function()
