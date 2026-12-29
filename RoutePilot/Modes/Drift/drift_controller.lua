@@ -74,6 +74,7 @@ end
 
 local function setRwdWheelspinTarget(index, car, p, speed, gear, gas, brake,
     handbrake, targetSlide, actualSlip, boundaryEmergency, lead)
+  p.rwdWheelspinTargetOmega = 0.0
   if not wheelspinShared or not wheelspinWorkerStarted or
       index < 0 or index >= 64 then return end
   if safe(car and car.tractionType, -1) ~= 0 or gear < 1 or
@@ -89,7 +90,9 @@ local function setRwdWheelspinTarget(index, car, p, speed, gear, gas, brake,
   local rightRadius = wheels and wheels[3] and safe(wheels[3].tyreLoadedRadius, 0.30) or 0.30
   local radius = clamp((leftRadius + rightRadius) * 0.5, 0.22, 0.48)
   local slideDemand = math.max(0.0, math.abs(targetSlide) - math.abs(actualSlip))
-  local spinDemand = clamp(0.42 + slideDemand * 0.20, 0.38, 0.56)
+  local spinError = safe(p.drivenSpinTarget, 0.62) - safe(p.drivenSpinFiltered)
+  local spinDemand = clamp(0.42 + spinError * 0.10 + slideDemand * 0.18,
+    0.30, 0.58)
   local targetSurfaceSpeed = math.max(speed * (1.0 + spinDemand),
     speed < 4.5 and 5.5 or 0.0)
   targetSurfaceSpeed = math.min(targetSurfaceSpeed, 76.0)
