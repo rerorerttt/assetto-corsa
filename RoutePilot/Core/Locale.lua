@@ -654,6 +654,11 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"СЕРИЯ ПРЕРВАНА","STREAK BROKEN"}
   replacements[#replacements+1]={"КОНТРАКТ НЕ ВЫПОЛНЕН","CONTRACT FAILED"}
   replacements[#replacements+1]={"КОНТРАКТ ВЫПОЛНЕН","CONTRACT COMPLETED"}
+  replacements[#replacements+1]={"КОНТРАКТ выполнен","CONTRACT COMPLETED"}
+  replacements[#replacements+1]={"Контракт выполнен","Contract completed"}
+  replacements[#replacements+1]={"контракт выполнен","contract completed"}
+  replacements[#replacements+1]={"Contract выполнен","Contract completed"}
+  replacements[#replacements+1]={"Contract Выполнен","Contract completed"}
   replacements[#replacements+1]={"НАГРАДА","REWARD"}
   replacements[#replacements+1]={"СЕКУНД","SECONDS"}
   replacements[#replacements+1]={"ФРАГОВ","ELIMINATIONS"}
