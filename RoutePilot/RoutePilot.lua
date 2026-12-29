@@ -125,16 +125,16 @@ local TUTORIAL_STEPS_RU = {
   {
     title="Шаг 1. Запишите маршрут",
     actions={
-      "Встаньте в точку, где должен начинаться маршрут.",
+      "Встаньте в место, где должен начинаться маршрут.",
       "Выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
-      "Нажмите «Запись линии» и проедьте по нужному маршруту. Если вы проедете полный круг и вернётесь в начальную точку, маршрут замкнётся автоматически."
+      "Нажмите «Запись линии» и проедьте по нужному маршруту. Если вы сделаете полный круг и вернётесь в начальную точку, маршрут автоматически замкнётся."
     }
   },
   {
     title="Шаг 2. Настройте границы и маршрут",
     actions={
-      "Чтобы изменить ширину границ, остановитесь в нужном месте трассы и выберите нужную ширину: «1 машина», «2 машины», «3 машины» или «4 машины».",
-      "Кнопки «Сохранить», «Загрузить» и «Очистить» позволяют сохранить, загрузить или очистить текущий маршрут.",
+      "На записанной трассе можно менять ширину границ: остановитесь в том месте, где хотите её изменить, и выберите нужную ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "Вы можете сохранить, загрузить или очистить существующий маршрут с помощью кнопок «Сохранить», «Загрузить» и «Очистить».",
       "Кнопка «Скрыть линии» убирает линии ИИ и границы. Кнопка «Большие границы» показывает широкие линии границ трассы и стрелки поворотов."
     }
   },
@@ -142,7 +142,7 @@ local TUTORIAL_STEPS_RU = {
     title="Шаг 3. Выберите режим",
     actions={
       "Выберите нужный режим в окне «Режимы». Переключать режимы можно прямо во время заезда.",
-      "Для разных режимов подходят разные автомобили. Для режима «Дрифт» лучше использовать специально подготовленные дрифт-автомобили, а для режимов «Гонки» и «Армагеддон» — автомобили, настроенные для соответствующего режима."
+      "Для каждого режима могут потребоваться машины определённого типа. Например, для режима «Дрифт» лучше подойдут специально настроенные дрифт-машины, а для режимов «Гонки» и «Армагеддон» — машины, настроенные для этих режимов."
     }
   }
 }
@@ -152,22 +152,22 @@ local TUTORIAL_STEPS_EN = {
     actions={
       "Stop at the point where the route should start.",
       "Choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
-      "Click “Record racing line” and drive the route you want. If you complete a full lap and return to the starting point, the route will close automatically."
+      "Click “Record racing line” and drive the desired route. If you complete a full lap and return to the starting point, the route will close automatically."
     }
   },
   {
     title="Step 2. Set the boundaries and manage the route",
     actions={
-      "To change the boundary width, stop at the required point on the track and select the desired width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
-      "Use “Save”, “Load” and “Clear” to save, load or clear the current route.",
-      "“Hide route lines” hides the AI line and boundaries. “Track boundaries” displays the wider track-boundary lines and corner arrows."
+      "You can change the boundary width along the recorded route. Stop where you want to change it, then choose the desired track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "Use the “Save”, “Load” and “Clear” buttons to save, load or clear the existing route.",
+      "The “Hide lines” button hides the AI line and boundaries. The “Large boundaries” button displays wider track-boundary lines and corner arrows."
     }
   },
   {
     title="Step 3. Choose a mode",
     actions={
-      "Select the mode you want in the “Modes” window. You can switch modes while driving.",
-      "Different modes work best with different types of cars. For “Drift”, use cars specifically set up for drifting. For “Race” and “Armageddon”, use cars configured for those modes."
+      "Choose the mode you want in the “Modes” window. You can switch modes while driving.",
+      "Each mode may require a particular type of car. For example, cars specifically set up for drifting are best for “Drift”, while cars configured for those modes are best for “Race” and “Armageddon”."
     }
   }
 }
@@ -3110,10 +3110,11 @@ local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowTutorial(dt)
   ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.32,0.32,0.32,1),0)
-  local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
   local english=Locale.get()=="En"
+  local steps=english and TUTORIAL_STEPS_EN or TUTORIAL_STEPS_RU
+  local step=steps[state.tutorialStep] or steps[1]
   ui.header(english and "REVDAEMON GUIDE" or "РУКОВОДСТВО REVDAEMON")
-  ui.text(string.format(english and "Step %d of %d" or "Шаг %d из %d",state.tutorialStep,#TUTORIAL_STEPS))
+  ui.text(string.format(english and "Step %d of %d" or "Шаг %d из %d",state.tutorialStep,#steps))
   ui.separator()
   -- Fixed content height keeps the navigation controls anchored at the bottom.
   local contentHeight=math.max(160,ui.availableSpaceY()-48)
