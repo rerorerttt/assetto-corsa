@@ -1556,7 +1556,7 @@ function script.update(dt)
 
     local playerRevDaemonActive = state.enabled and #state.nodes>=2 and
       not state.driftMode and not state.armageddonMode and not state.customMode and Driver and playerAI or false
-    if playerRoutePilotActive and not state.playerAutopilotLast then
+    if playerRevDaemonActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
     elseif not playerRoutePilotActive and state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_RELEASE")
@@ -2960,7 +2960,8 @@ local function drawModuleBannerList(modules, section)
         vec2(math.max(1,linkMax.x-linkMin.x),math.max(1,linkMax.y-linkMin.y)))
       if linkClicked and os and type(os.openURL)=="function" then
         os.openURL("https://boosty.to/revdaemon")
-      end    end
+      end
+    end
 
     if selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
@@ -3186,7 +3187,7 @@ function windowMain(dt)
         if ui.iconButton(ui.Icons.Settings,vec2(settingsButtonWidth,24)) then
           ui.openPopup("RevDaemonBoundsSettings")
         end
-        if ui.beginPopup("RoutePilotBoundsSettings",ui.WindowFlags.AlwaysAutoResize) then
+        if ui.beginPopup("RevDaemonBoundsSettings",ui.WindowFlags.AlwaysAutoResize) then
           ui.header("Настройки больших границ")
           if ui.colorPicker("Цвет границ",state.boundsColor,
               ui.ColorPickerFlags.PickerHueWheel) then
