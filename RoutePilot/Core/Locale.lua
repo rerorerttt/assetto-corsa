@@ -428,6 +428,10 @@ local translations = {
   ["Игрок опустился с %d-го на %d-е место. Рейтинг %+d."]="Player dropped from %d to %d. Rating %+d.",
   ["Игрок удержал #%d, но потерял %d рейтинга."]="Player held #%d but lost %d rating.",
   ["Победа!"]="Victory!",
+  ["  УБИЙСТВ ПОДРЯД"]="  ELIMINATIONS IN A ROW",
+  ["    РЕЙТИНГ %d    ПОБЕД %d"]="    RATING %d    WINS %d",
+  ["%+d РЕЙТИНГА"]="%+d RATING",
+  ["ВЫЛЕТ: -300 + -50/с  |  ПОНЧИК: -350  |  РАЗВОРОТ: -250"]="OFF TRACK: -300 + -50/sec  |  DONUT: -350  |  SPIN: -250",
   ["CSP не предоставляет постоянную отрисовку HUD"]="CSP does not provide persistent HUD rendering",
 }
 local unpackArgs = table.unpack or unpack
@@ -543,6 +547,7 @@ local function translateText(value)
   replacements[#replacements+1]={"ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!","DOUBLE ELIMINATION POINTS — 18 SECONDS!"}
   replacements[#replacements+1]={"АВТОРАУНД: раунд ускоренно завершён","FAST-FORWARD: round completed"}
   replacements[#replacements+1]={"Время раунда истекло — 3:00","Round timer expired — 3:00"}
+  replacements[#replacements+1]={" и "," and "}
   replacements[#replacements+1]={"Игрок","Player"}
   replacements[#replacements+1]={"гонщика","driver"}
   replacements[#replacements+1]={"соперника","opponent"}
