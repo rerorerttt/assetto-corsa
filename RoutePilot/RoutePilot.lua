@@ -1558,10 +1558,10 @@ function script.update(dt)
       not state.driftMode and not state.armageddonMode and not state.customMode and Driver and playerAI or false
     if playerRevDaemonActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
-    elseif not playerRoutePilotActive and state.playerAutopilotLast then
+    elseif not playerRevDaemonActive and state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_RELEASE")
     end
-    state.playerAutopilotLast = playerRoutePilotActive == true
+    state.playerAutopilotLast = playerRevDaemonActive == true
 
     -- Drive every active car which Assetto Corsa currently marks as AI,
     -- including car 0 only while the native Ctrl+8 autopilot is active.
