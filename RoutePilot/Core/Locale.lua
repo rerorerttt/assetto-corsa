@@ -617,7 +617,11 @@ if ac and ac.storage then
   if ok and value and type(value.get) == "function" then
     storage = value
     local readOK, saved = pcall(function() return storage:get() end)
-    if readOK and (saved == "En" or saved == "Ru") then language = saved end
+    if readOK and (saved == "En" or saved == "Ru") then
+      language = saved
+    elseif readOK then
+      pcall(function() storage:set("En") end)
+    end
   end
 end
 -- New installations default to English; an existing saved choice is preserved.
