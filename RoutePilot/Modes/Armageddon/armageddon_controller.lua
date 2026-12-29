@@ -1155,7 +1155,7 @@ local function drawKillBanner(screen)
     rgbm(0.008, 0.035, 0.016, 0.78 * fade), 9)
   ui.drawRect(vec2(left, top), vec2(left + width, top + height),
     rgbm(0.12, 0.95, 0.28, 0.92 * fade), 9, nil, 2)
-  local killLabel = isRussian and "УБИЛ!" or "ELIMINATE"
+  local killLabel = isRussian and "УБИЛ!" or "KILLED!"
   local killFontSize = math.floor(76 * scale)
   ui.dwriteDrawTextClipped(killLabel, killFontSize,
     vec2(left + 12, top + 5), vec2(left + width - 12, top + height - 5),
