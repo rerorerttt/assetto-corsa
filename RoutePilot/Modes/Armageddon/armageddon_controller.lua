@@ -320,7 +320,11 @@ local function loadCombatGifPlayers()
       local priority = extension and SUPPORTED_GIF_ASSET_EXTENSIONS[extension] or nil
       if stem and priority then
         local lowerStem = stem:lower()
-        local portraitNumber, femaleSuffix = lowerStem:match("^portrait_(%d+)(_f?)$")
+        local portraitNumber, femaleSuffix = lowerStem:match("^portrait_(%d+)(_f)$")
+        if not portraitNumber then
+          portraitNumber = lowerStem:match("^portrait_(%d+)$")
+          femaleSuffix = ""
+        end
         portraitNumber = tonumber(portraitNumber)
         local key = portraitNumber and ("portrait_" .. tostring(portraitNumber) .. (femaleSuffix or ""))
           or (ACHIEVEMENT_ASSET_NAMES[lowerStem] and lowerStem or nil)
@@ -349,7 +353,11 @@ local function loadCombatGifPlayers()
     for _, fileName in ipairs(fallbackNames) do
       local stem, extension = fileName:match("^(.*)%.([^%.]+)$")
       local lowerStem = stem:lower()
-      local portraitNumber, femaleSuffix = lowerStem:match("^portrait_(%d+)(_f?)$")
+      local portraitNumber, femaleSuffix = lowerStem:match("^portrait_(%d+)(_f)$")
+      if not portraitNumber then
+        portraitNumber = lowerStem:match("^portrait_(%d+)$")
+        femaleSuffix = ""
+      end
       portraitNumber = tonumber(portraitNumber)
       local key = portraitNumber and ("portrait_" .. tostring(portraitNumber) .. (femaleSuffix or ""))
         or (ACHIEVEMENT_ASSET_NAMES[lowerStem] and lowerStem or nil)
@@ -368,7 +376,11 @@ local function loadCombatGifPlayers()
   for key, asset in pairs(selected) do
     asset.isGif = asset.extension == "gif"
     runtime.gifAssetPaths[key] = asset
-    local number, femaleSuffix = key:match("^portrait_(%d+)(_f?)$")
+    local number, femaleSuffix = key:match("^portrait_(%d+)(_f)$")
+    if not number then
+      number = key:match("^portrait_(%d+)$")
+      femaleSuffix = ""
+    end
     number = tonumber(number)
     if number then
       local gender = femaleSuffix == "_f" and "female" or "male"
