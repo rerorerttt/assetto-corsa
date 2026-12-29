@@ -18,10 +18,10 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.30,
-  rearGripBase = 0.32,
-  rearGripMin = 0.28,
-  rearGripMax = 0.48,
+  rearSpinTarget = 0.24,
+  rearGripBase = 0.22,
+  rearGripMin = 0.18,
+  rearGripMax = 0.30,
   -- Conservative angles keep the complete vehicle footprint inside narrow recorded corridors.
   slideAngleMax = 0.46,
   straightSlideAngle = 0.18,
@@ -919,21 +919,44 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
               math.max(0.0, safe(other.speedMs)), dt,
               otherState ~= nil and otherState.progress ~= nil)
           end
+          local gap, otherLateral, otherProgress = nil, nil, nil
           if otherProjection and otherProjection.distance <= 14.0 and
               math.abs(otherProjection.lateral) <= 8.0 then
-            local gap = signedRouteGap(projection.s, otherProjection.s)
-            if gap > 0.5 and gap < 100.0 and gap < leadGap then
-              leadGap = gap
-              lead = {
-                index = otherIndex,
-                gap = gap,
-                speed = math.max(0.0, safe(other.speedMs)),
-                lateral = otherProjection.lateral,
-                progress = otherProjection.s,
-                halfWidth = math.max(0.75,
-                  safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5),
-              }
+            gap = signedRouteGap(projection.s, otherProjection.s)
+            otherLateral = otherProjection.lateral
+            otherProgress = otherProjection.s
+          else
+            -- Do not ignore a spun or displaced car just because its route
+            -- projection is far away: inspect its physical position ahead.
+            local dx = safe(other.position and other.position.x) -
+              safe(car.position and car.position.x)
+            local dz = safe(other.position and other.position.z) -
+              safe(car.position and car.position.z)
+            local forward = dx * projection.tx + dz * projection.tz
+            local lateral = projection.lateral + dx * (-projection.tz) +
+              dz * projection.tx
+            local otherHalfWidth = math.max(0.75,
+              safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5)
+            local ownHalfWidth = math.max(0.75,
+              safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
+            if forward > 0.5 and forward < 90.0 and
+                math.abs(lateral) <= ownHalfWidth + otherHalfWidth + 3.0 then
+              gap = forward
+              otherLateral = lateral
+              otherProgress = projection.s + forward
             end
+          end
+          if gap and gap > 0.5 and gap < 100.0 and gap < leadGap then
+            leadGap = gap
+            lead = {
+              index = otherIndex,
+              gap = gap,
+              speed = math.max(0.0, safe(other.speedMs)),
+              lateral = otherLateral,
+              progress = otherProgress,
+              halfWidth = math.max(0.75,
+                safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5),
+            }
           end
         end
       end
@@ -1173,14 +1196,25 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
                 math.max(0.0, safe(other.speedMs)), dt,
                 otherState ~= nil and otherState.progress ~= nil)
             end
-            if otherProjection and otherProjection.distance <= 12.0 then
-              local longitudinal = signedRouteGap(lead.progress, otherProjection.s)
-              if math.abs(longitudinal) <= 20.0 and
-                  math.abs(otherProjection.lateral - candidate) <
-                    halfWidth + math.max(0.75,
-                      safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5) + 0.90 then
-                return false
+            local longitudinal, otherLateral = nil, nil
+            if otherProjection and otherProjection.distance <= 14.0 then
+              longitudinal = signedRouteGap(lead.progress, otherProjection.s)
+              otherLateral = otherProjection.lateral
+            else
+              local passSample = Geometry.sample(activeRoute, lead.progress)
+              if passSample and other.position then
+                local dx = safe(other.position.x) - passSample.x
+                local dz = safe(other.position.z) - passSample.z
+                longitudinal = dx * passSample.tx + dz * passSample.tz
+                otherLateral = dx * (-passSample.tz) + dz * passSample.tx
               end
+            end
+            if longitudinal and otherLateral and
+                math.abs(longitudinal) <= 24.0 and
+                math.abs(otherLateral - candidate) <
+                  halfWidth + math.max(0.75,
+                    safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5) + 1.0 then
+              return false
             end
           end
         end
