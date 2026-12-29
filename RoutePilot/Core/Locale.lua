@@ -39,6 +39,7 @@ local translations = {
   ["Модуль обновления недоступен"]="Updater is unavailable",
   ["Подключение к GitHub..."]="Connecting to GitHub...",
   ["Не удалось начать обновление"]="Could not start update",
+  ["Дрифт очки: ВКЛ"]="Drift scoring: ON", ["Дрифт очки: ВЫКЛ"]="Drift scoring: OFF",
   ["Диагностика контроллера RoutePilot"]="RoutePilot controller diagnostics",
   ["Отключить логи"]="Disable logging", ["Включить логи"]="Enable logging",
   ["Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика."]="Logging is enabled. Disabling it stops file output, telemetry snapshots and detailed diagnostics.",
