@@ -3224,7 +3224,7 @@ function windowMain(dt)
         ui.text("Language")
         local currentLanguage=Locale.get()
         if ui.button("EN",vec2(54,24)) and currentLanguage~="En" then Locale.set("En") end
-        ui.sameLine()
+        if ui.sameLine then ui.sameLine() end
         if ui.button("RU",vec2(54,24)) and currentLanguage~="Ru" then Locale.set("Ru") end
         ui.separator()
         ui.text("Диагностика контроллера RoutePilot")
