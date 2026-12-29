@@ -1144,7 +1144,10 @@ local function drawKillBanner(screen)
   local scale = 0.86 + pulse * 0.16
   local fade = age > KILL_BANNER_DURATION - 0.38
     and clamp((KILL_BANNER_DURATION - age) / 0.38, 0, 1) or 1
-  local width, height = 330 * scale, 94 * scale
+  local isRussian = Locale.get() == "Ru"
+  -- Keep the original 76 px lettering in both languages; widen the English
+  -- banner to fit the complete word instead of shrinking its font.
+  local width, height = (isRussian and 330 or 520) * scale, 94 * scale
   local left = (screen.x - width) * 0.5
   local top = screen.y * 0.19
 
@@ -1152,8 +1155,8 @@ local function drawKillBanner(screen)
     rgbm(0.008, 0.035, 0.016, 0.78 * fade), 9)
   ui.drawRect(vec2(left, top), vec2(left + width, top + height),
     rgbm(0.12, 0.95, 0.28, 0.92 * fade), 9, nil, 2)
-  local killLabel = Locale.get() == "Ru" and "УБИЛ!" or "ELIMINATE"
-  local killFontSize = math.floor((Locale.get() == "Ru" and 76 or 58) * scale)
+  local killLabel = isRussian and "УБИЛ!" or "ELIMINATE"
+  local killFontSize = math.floor(76 * scale)
   ui.dwriteDrawTextClipped(killLabel, killFontSize,
     vec2(left + 12, top + 5), vec2(left + width - 12, top + height - 5),
     ui.Alignment.Center, ui.Alignment.Center, false,
