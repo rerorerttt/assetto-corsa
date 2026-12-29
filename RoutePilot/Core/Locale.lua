@@ -784,6 +784,56 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"контрактов","contracts"}
   replacements[#replacements+1]={"контрактный","contract"}
   replacements[#replacements+1]={"КОНТРАКТНЫЙ","CONTRACT"}
+  -- Complete common inflections used by generated Armageddon career/news text.
+  local wordTranslations = {
+    {"соперниками","opponents"},{"соперников","opponents"},{"соперники","opponents"},{"соперник","opponent"},{"соперника","opponent"},{"сопернику","opponent"},
+    {"игроком","the player"},{"игроку","the player"},{"игрока","the player"},{"игроки","players"},{"игрок","player"},
+    {"гонщиками","drivers"},{"гонщиков","drivers"},{"гонщики","drivers"},{"гонщик","driver"},{"гонщика","driver"},{"гонщику","driver"},
+    {"участников","drivers"},{"участники","drivers"},{"участник","driver"},{"ботами","bots"},{"ботов","bots"},{"боты","bots"},{"боту","bot"},{"бот","bot"},
+    {"раундах","rounds"},{"раундов","rounds"},{"раунды","rounds"},{"раунде","round"},{"раунда","round"},{"раунд","round"},
+    {"позициями","positions"},{"позиций","positions"},{"позиции","positions"},{"позицию","position"},{"позиция","position"},
+    {"местами","places"},{"местах","places"},{"местами","places"},{"место","place"},{"места","places"},{"месте","place"},
+    {"победами","wins"},{"победителей","winners"},{"победителя","winner"},{"победитель","winner"},{"победил","won"},{"победа","victory"},{"побед","wins"},
+    {"уничтоженных","eliminated"},{"уничтоженными","eliminated"},{"уничтоженных","eliminated"},{"уничтоженный","eliminated"},{"уничтожил","eliminated"},{"уничтожена","eliminated"},{"уничтожение","elimination"},
+    {"смертей","deaths"},{"смертями","deaths"},{"смерти","deaths"},{"смерть","death"},{"фрагов","eliminations"},{"фрага","elimination"},{"фраг","elimination"},
+    {"минуты","minutes"},{"минут","minutes"},{"минуту","minute"},{"секунд","seconds"},{"секунды","seconds"},{"секунду","second"},{"секунда","second"},
+    {"первое","first"},{"первым","first"},{"первого","first"},{"первой","first"},{"первую","first"},{"первый","first"},
+    {"последнее","last"},{"последним","last"},{"последнего","last"},{"последнюю","last"},{"последний","last"},
+    {"лучший","best"},{"лучшая","best"},{"лучшее","best"},{"лучшего","best"},{"лучшие","best"},{"лучшим","best"},
+    {"забрал","claimed"},{"забрали","claimed"},{"забирает","claims"},{"выиграл","won"},{"выиграли","won"},{"выиграть","win"},
+    {"поднялся","moved up"},{"поднялась","moved up"},{"опустился","dropped"},{"потерял","lost"},{"потеряла","lost"},{"удержал","held"},
+    {"вошёл","entered"},{"вошла","entered"},{"ворвался","broke into"},{"оказался","proved"},{"оказалась","proved"},{"собираются","are going"},{"закончились","ran out"},
+    {"сегодня","today"},{"остальным","the others"},{"остальные","the others"},{"остальных","the others"},{"осталось","remain"},{"остается","remains"},{"остаются","remain"},
+    {"трассы","track"},{"трассу","track"},{"трассе","track"},{"трасса","track"},{"асфальт","asphalt"},{"гонка","race"},{"гонке","race"},{"заезд","race"},
+    {"настройках","settings"},{"настройки","settings"},{"подвески","suspension"},{"автомобиль","car"},{"автомобили","cars"},{"машин","cars"},{"машины","cars"},{"машина","car"},
+    {"сильнейших","top drivers"},{"рейтинге","ranking"},{"рейтинга","rating"},{"рейтингу","rating"},{"рейтинговой","ranking"},{"рейтинг","rating"},
+    {"контракта","contract"},{"контрактов","contracts"},{"контрактный","contract"},{"контракт","contract"},{"награда","reward"},{"награду","reward"},
+    {"завершите","finish"},{"завершил","finished"},{"завершён","finished"},{"завершена","finished"},{"завершение","finish"},{"завершить","finish"},
+    {"получил","earned"},{"получила","earned"},{"получили","earned"},{"появился","appeared"},{"появилась","appeared"},{"новый","new"},{"нового","new"},
+    {"ближайшие","nearest"},{"конкуренты","rivals"},{"конкурентов","rivals"},{"конкурент","rival"},{"лидеры","leaders"},{"лидера","leader"},{"лидер","leader"},
+    {"личная","personal"},{"личную","personal"},{"личной","personal"},{"охота","hunt"},{"охоту","hunt"},{"защита","defense"},{"титула","title"},
+    {"будут","will"},{"будет","will"},{"будем","will"},{"будто","as if"},{"теперь","now"},{"пока","while"},{"иногда","sometimes"},{"вместе","together"},
+    {"много","many"},{"немного","some"},{"одного","one"},{"одной","one"},{"один","one"},{"ни","no"},{"без","without"},{"всё","everything"},{"все","everyone"},
+    {"пять","five"},{"три","three"},{"каждый","every"},{"каждого","every"},{"следующий","next"},{"следующего","next"},{"следующей","next"},
+    {"свою","their"},{"свой","their"},{"свои","their"},{"своего","their"},{"соперник","opponent"},{"человек","human"},{"человека","human"},
+    {"быстрее","faster"},{"быстро","quickly"},{"медленно","slowly"},{"сильно","hard"},{"красиво","beautifully"},{"эффектный","spectacular"},
+    {"удар","hit"},{"удары","hits"},{"контакт","contact"},{"контактов","contacts"},{"контакты","contacts"},{"бамперы","bumpers"},{"бамперами","bumpers"},
+    {"дым","smoke"},{"скорости","speed"},{"скорость","speed"},{"круги","laps"},{"кругов","laps"},{"круги","laps"},{"круг","lap"},
+    {"механики","mechanics"},{"механиков","mechanics"},{"механик","mechanic"},{"гаражам","garages"},{"гараж","garage"},{"таблице","standings"},{"таблица","standings"},
+    {"победитель","winner"},{"проигравших","losers"},{"проигравшие","losers"},{"судьи","judges"},{"повторы","replays"},{"страховые","insurance"},
+    {"работал","worked"},{"работает","works"},{"работы","work"},{"очередь","queue"},{"день","day"},{"дня","days"},{"плохой","bad"},{"хороший","good"},
+    {"настоящая","real"},{"настоящее","real"},{"виртуальный","virtual"},{"секретный","secret"},{"гоночный","racing"},{"гоночную","racing"},
+    {"попали","ended up"},{"выдали","assigned"},{"выбрал","chose"},{"выбрали","chose"},{"выбирал","chose"},{"проверить","check"},{"проверяли","checked"},
+    {"закончилось","ended"},{"закончилась","ended"},{"закончился","ended"},{"остановить","stop"},{"остановить","stop"},{"остановил","stopped"},
+    {"смотреть","watch"},{"ищут","are looking for"},{"ищет","is looking for"},{"доказал","proved"},{"договорились","agreed"},{"совпали","coincided"},
+    {"познакомился","met"},{"познакомились","met"},{"почти","almost"},{"слишком","too"},{"явно","clearly"},{"просто","just"},{"всё ещё","still"},
+    {"наверху","at the top"},{"внизу","at the bottom"},{"в пользу","in favor of"},{"вместо","instead of"},{"раньше","earlier"},{"позже","later"},
+    {"с","with"},{"и","and"},{"но","but"},{"или","or"},{"не","not"},{"это","this"},{"он","he"},{"она","she"},{"они","they"},
+    {"в","in"},{"на","on"},{"по","by"},{"из","from"},{"за","for"},{"к","to"},{"у","at"},{"от","from"},{"до","until"}
+  }
+  for i = 1, #wordTranslations do
+    replacements[#replacements + 1] = wordTranslations[i]
+  end
   table.sort(replacements, function(a, b) return #a[1] > #b[1] end)
   for i=1,#replacements do
     local pattern = string.gsub(replacements[i][1], "([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
