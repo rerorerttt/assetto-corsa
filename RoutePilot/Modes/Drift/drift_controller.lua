@@ -12,6 +12,91 @@ local scoreStates = {}
 local heartbeatTimer = 0
 local modeElapsed = 0
 
+-- RWD wheelspin is commanded by a lightweight CSP physics worker. The app
+-- thread publishes target rear-wheel angular speeds; the worker applies them
+-- at physics rate instead of relying on throttle or render-rate grip changes.
+local wheelspinShared = nil
+local wheelspinWorkerStarted = false
+local wheelspinWorkerReady = false
+local wheelspinWorkerRetryAt = 0.0
+local wheelspinWorkerError = nil
+
+local function ensureWheelspinWorker()
+  if wheelspinWorkerStarted or modeElapsed < wheelspinWorkerRetryAt then
+    return wheelspinWorkerStarted
+  end
+  if not (ac and ac.connect and ac.StructItem and physics and
+      physics.startPhysicsWorker) then
+    wheelspinWorkerError = "physics worker API unavailable"
+    wheelspinWorkerRetryAt = modeElapsed + 3.0
+    return false
+  end
+  if not wheelspinShared then
+    local ok, shared = pcall(ac.connect, {
+      key = ac.StructItem.key("RoutePilot.DriftWheelspin"),
+      targetAngularSpeed = ac.StructItem.array(ac.StructItem.float(), 64)
+    })
+    if not ok or not shared then
+      wheelspinWorkerError = tostring(shared or "shared wheelspin state unavailable")
+      wheelspinWorkerRetryAt = modeElapsed + 3.0
+      return false
+    end
+    wheelspinShared = shared
+  end
+  wheelspinWorkerStarted = true
+  local ok, err = pcall(physics.startPhysicsWorker, "DriftWheelspinWorker", nil,
+    function(workerError)
+      if workerError then
+        wheelspinWorkerStarted = false
+        wheelspinWorkerReady = false
+        wheelspinWorkerError = tostring(workerError)
+        wheelspinWorkerRetryAt = modeElapsed + 3.0
+      else
+        wheelspinWorkerReady = true
+        wheelspinWorkerError = nil
+      end
+    end)
+  if not ok then
+    wheelspinWorkerStarted = false
+    wheelspinWorkerReady = false
+    wheelspinWorkerError = tostring(err)
+    wheelspinWorkerRetryAt = modeElapsed + 3.0
+  end
+  return ok
+end
+
+local function clearWheelspinTarget(index)
+  if wheelspinShared and index >= 0 and index < 64 then
+    wheelspinShared.targetAngularSpeed[index] = 0.0
+  end
+end
+
+local function setRwdWheelspinTarget(index, car, p, speed, gear, gas, brake,
+    handbrake, targetSlide, actualSlip, boundaryEmergency, lead)
+  if not wheelspinShared or not wheelspinWorkerStarted or
+      index < 0 or index >= 64 then return end
+  if safe(car and car.tractionType, -1) ~= 0 or gear < 1 or
+      gas < 0.62 or brake > 0.08 or handbrake > 0.08 or
+      boundaryEmergency or (lead and lead.gap <= 5.0) then
+    clearWheelspinTarget(index)
+    p.rwdWheelspinTargetOmega = 0.0
+    return
+  end
+
+  local wheels = car.wheels
+  local leftRadius = wheels and wheels[2] and safe(wheels[2].tyreLoadedRadius, 0.30) or 0.30
+  local rightRadius = wheels and wheels[3] and safe(wheels[3].tyreLoadedRadius, 0.30) or 0.30
+  local radius = clamp((leftRadius + rightRadius) * 0.5, 0.22, 0.48)
+  local slideDemand = math.max(0.0, math.abs(targetSlide) - math.abs(actualSlip))
+  local spinDemand = clamp(0.42 + slideDemand * 0.20, 0.38, 0.56)
+  local targetSurfaceSpeed = math.max(speed * (1.0 + spinDemand),
+    speed < 4.5 and 5.5 or 0.0)
+  targetSurfaceSpeed = math.min(targetSurfaceSpeed, 76.0)
+  local targetOmega = clamp(targetSurfaceSpeed / radius, 0.0, 240.0)
+  wheelspinShared.targetAngularSpeed[index] = targetOmega
+  p.rwdWheelspinTargetOmega = targetOmega
+end
+
 -- Shared Drift Mode profile. Only documented per-car CSP controls are used:
 -- per-car TC is disabled while drifting and returned to the car's factory
 -- setting when the car leaves the mode. AC does not expose live per-car
@@ -155,6 +240,7 @@ end
 
 local function restoreCarProfile(index, p)
   if not p then return end
+  clearWheelspinTarget(index)
   -- Restore both per-car settings even if setup only partially succeeded.
   if p.rearGripApplied and physics and physics.setGripDecrease and ac and ac.Wheel then
     pcall(physics.setGripDecrease, index, ac.Wheel.Rear, 0.0)
@@ -207,9 +293,10 @@ local function applyCarProfile(index, p, car)
 
   local assistsOK = false
   if physics and physics.setAssists then
-    assistsOK = pcall(physics.setAssists, {
+    local assistCallOK, changedItems = pcall(physics.setAssists, {
       tractionControl = DRIFT_PROFILE.tractionControl
     }, index)
+    assistsOK = assistCallOK and safe(changedItems, 0) > 0
   end
   if assistsOK then p.tcApplied = true end
 
@@ -252,7 +339,7 @@ local function applyCarProfile(index, p, car)
     p.profileApplied = true
     p.profileAppliedAt = modeElapsed
     p.profileLogPending = true
-    p.tcDisabled = assistsOK
+    p.tcDisabled = assistsOK or safe(car and car.tractionControlMode, -1) == 0
     p.tcPulsesLeft = 0
   else
     p.profileRetryAt = modeElapsed + 1.0
@@ -396,6 +483,7 @@ local function makeCarState()
     drivenGripDecrease = 0.0,
     drivenGripFrontApplied = false,
     rearAIMultiplierApplied = false,
+    rwdWheelspinTargetOmega = 0.0,
     powerOverPulseTimer = 0.0,
     powerOverCurveKey = nil
   }
@@ -1758,6 +1846,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     gas = math.max(gas, 0.82)
   end
   p.lastCommandGas = gas
+  setRwdWheelspinTarget(index, car, p, speed, currentGear, gas, brake,
+    handbrake, targetSlide, actualSlip, boundaryEmergency, lead)
   local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(localSample.k))
   local inCorner = localCurvature >= 0.0015
@@ -1781,7 +1871,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   end
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f rpm=%.2f gear=%d speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f pathErr=%.3f pathSteer=%.3f steer=%.3f gas=%.2f driveSpin=%.3f rearGrip=%.2f frontNd=%.3f rearNd=%.3f frontTire=%.2f rearTire=%.2f wheelbase=%.2f steerLock=%.1f traction=%d dynamics=%s k=%.5f phase=%s stable=%.2f edge=%.2f",
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f rpm=%.2f gear=%d speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f pathErr=%.3f pathSteer=%.3f steer=%.3f gas=%.2f driveSpin=%.3f rearGrip=%.2f rwdWheelOmega=%.1f frontNd=%.3f rearNd=%.3f frontTire=%.2f rearTire=%.2f wheelbase=%.2f steerLock=%.1f traction=%d dynamics=%s k=%.5f phase=%s stable=%.2f edge=%.2f",
       index, speed, targetSpeed, rpmNorm, currentGear, speedLimitDistance, speedLimitCurvature,
       brake, handbrake, tostring(handbrakePulse),
       tostring(inCorner), localCurvature,
@@ -1791,6 +1881,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
       projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, safeMin, safeMax,
       actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget,
       bodyHeadingError, pathSteer, p.steer, gas, p.drivenSpinFiltered, safe(p.rearGripDecrease),
+      safe(p.rwdWheelspinTargetOmega),
       p.dynamicsValid and safe(p.vehicleDynamics.frontNdSlip) or 0.0,
       p.dynamicsValid and safe(p.vehicleDynamics.rearNdSlip) or 0.0,
       p.dynamicsValid and safe(p.vehicleDynamics.frontSlipDeg) or 0.0,
@@ -1807,6 +1898,10 @@ function Drift.updateAll(sim, dt, log, recover)
   local frameDt = math.max(0.0, safe(dt))
   modeElapsed = modeElapsed + frameDt
   heartbeatTimer = heartbeatTimer + frameDt
+  ensureWheelspinWorker()
+  if wheelspinShared then
+    for index = 0, 63 do wheelspinShared.targetAngularSpeed[index] = 0.0 end
+  end
 
   local aiCars = {}
   local frameProjections = {}
