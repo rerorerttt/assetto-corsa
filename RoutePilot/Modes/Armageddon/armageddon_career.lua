@@ -728,17 +728,18 @@ function Career.configurePortraitRoster(keys, gridCount)
   state.portraitDriverIds = {}
   state.portraitKeyByDriverId = {}
   state.prepared = false
-  local used = { [PLAYER_ID] = true }
+  local used, reserved = { [PLAYER_ID] = true }, { [PLAYER_ID] = true }
+  for id = 2, DRIVER_COUNT do
+    local owner = tostring(storageValue("portrait_owner_" .. id, "") or "")
+    if owner ~= "" then reserved[id] = true end
+  end
   keys = type(keys) == "table" and keys or {}
   local function allocate(gender, key)
     for id = 2, DRIVER_COUNT do
-      if not used[id] and DRIVER_GENDERS[id] == gender then
-        local owner = tostring(storageValue("portrait_owner_" .. id, "") or "")
-        if owner == "" or owner == key then
-          used[id] = true
-          setStorage("portrait_owner_" .. id, key)
-          return id
-        end
+      if not reserved[id] and not used[id] and DRIVER_GENDERS[id] == gender then
+        used[id], reserved[id] = true, true
+        setStorage("portrait_owner_" .. id, key)
+        return id
       end
     end
   end
@@ -755,7 +756,7 @@ function Career.configurePortraitRoster(keys, gridCount)
       id = allocate(gender, key)
       if id then setStorage(storageKey, id) end
     else
-      used[id] = true
+      used[id], reserved[id] = true, true
       setStorage("portrait_owner_" .. id, key)
     end
     if id then
@@ -763,6 +764,7 @@ function Career.configurePortraitRoster(keys, gridCount)
       state.portraitKeyByDriverId[id] = key
     end
   end
+  state.reservedPortraitIds = reserved
   return state.portraitDriverIds
 end
 
@@ -797,7 +799,11 @@ function Career.beginRound(gridCount)
     if id and not selectedSet[id] then selected[#selected + 1] = id; selectedSet[id] = true end
   end
   local reserve = {}
-  for id = 2, DRIVER_COUNT do if not selectedSet[id] then reserve[#reserve + 1] = id end end
+  for id = 2, DRIVER_COUNT do
+    if not selectedSet[id] and not (state.reservedPortraitIds and state.reservedPortraitIds[id]) then
+      reserve[#reserve + 1] = id
+    end
+  end
   for i = #reserve, 2, -1 do local j = math.random(i); reserve[i], reserve[j] = reserve[j], reserve[i] end
   local ri = 1
   while #selected < gridCount and ri <= #reserve do selected[#selected + 1] = reserve[ri]; ri = ri + 1 end
