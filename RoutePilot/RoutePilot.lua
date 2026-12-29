@@ -176,6 +176,7 @@ local function writeTutorialCompleted()
   if not ok or not stored or type(stored.set)~="function" then return false end
   return pcall(function() stored:set(true) end)
 end
+state.tutorialOpen=not readTutorialCompleted()
 
 local logger=nil
 local function invalidateArrowCornerCache()
