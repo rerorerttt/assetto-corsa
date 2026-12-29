@@ -123,57 +123,58 @@ local state = {
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
 local TUTORIAL_STEPS = {
   {
-    title="1. Create or choose your track",
+    title="1. Create a new AI route from scratch",
     actions={
-      "In Assetto Corsa, open Drive and choose the track you want to build.",
-      "Choose a layout, then start a session. You must be on the track before recording a route.",
-      "RevDaemon does not build the 3D track. It records an AI route on a track that is already installed in Assetto Corsa."
+      "Start Assetto Corsa on the installed road or circuit where you want to create an AI route. The route itself will be new; you do not need to load an old RevDaemon route.",
+      "Open RevDaemon, select Map, and click Clear to start with an empty route. This removes the route currently loaded for this track.",
+      "Drive to the point where AI cars should begin, then stop. This is the starting point for your new route."
     }
   },
   {
-    title="2. Start a new route",
+    title="2. Set the route width",
     actions={
-      "Open RevDaemon and click Map.",
-      "Drive to the place where the AI should start, then stop your car.",
-      "If this track already has a route and you want to replace it, click Clear. Otherwise leave the map as it is."
+      "Choose 1, 2, 3 or 4 cars. These presets set the route width to 3, 7, 11 or 15 metres.",
+      "Choose a width that fits the road. You can adjust it while recording if the road changes width."
     }
   },
   {
-    title="3. Choose the road width",
+    title="3. Record the driving line",
     actions={
-      "Choose 1, 2, 3 or 4 cars: this sets the road width to 3, 7, 11 or 15 metres.",
-      "Pick the width that fits the road. You can change it later while recording."
+      "Click Record line to begin creating the route.",
+      "Drive from the start along the exact path you want AI cars to follow. RevDaemon records your position as you drive.",
+      "Follow the road smoothly and avoid cutting corners. Keep driving until you reach the intended finish or return to the start."
     }
   },
   {
-    title="4. Record the route",
+    title="4. Finish and save the route",
     actions={
-      "Click Record line.",
-      "Drive from the start to the finish, following the road where you want the AI to drive.",
-      "Drive smoothly and do not cut corners. RevDaemon records your path automatically."
+      "For an open route, stop at the finish, click Record line again, then click Save.",
+      "For a circuit, keep recording and return close to the starting point. The loop closes automatically after at least 100 m when you return within 9 m of the start.",
+      "Use Save after recording so the new route is written to its track-specific file."
     }
   },
   {
-    title="5. Finish the route",
+    title="5. Record the road boundaries",
     actions={
-      "For a one-way route, stop at the finish, click Record line again, then click Save.",
-      "For a circuit, keep recording and drive back to the start. A loop closes automatically after 100 m when you return within 9 m of the start."
+      "Drive back near the route and click Record boundaries.",
+      "Follow the route while driving near its centre. RevDaemon records the left and right road edges using the selected width.",
+      "Change the width preset where the road becomes wider or narrower. Click Record boundaries again to finish; the boundaries are saved automatically."
     }
   },
   {
-    title="6. Record the road edges",
+    title="6. Inspect and correct your route",
     actions={
-      "Drive back near the route line and click Record boundaries.",
-      "Drive along the route, near the line. Change the width if the road gets wider or narrower.",
-      "Click Record boundaries again to stop. The edges are saved automatically."
+      "Use Show lines and Large boundaries to inspect the recorded centre line and road edges.",
+      "If a section is wrong, drive to that section and record the correction. Save the route after making changes.",
+      "Use Load only when you intentionally want to restore the route already saved for this track. Use Clear only when you want to erase the currently loaded route and start over."
     }
   },
   {
-    title="7. Check the route",
+    title="7. Test the AI",
     actions={
-      "Turn on Show lines and Track boundaries to inspect your route.",
-      "If the line or edges are wrong, record that part again and click Save.",
-      "Open Race mode and watch the AI. Fix and save the route if the AI leaves the road."
+      "Open Race mode and let the AI drive on the route you created.",
+      "Watch for places where AI leaves the road, brakes unexpectedly or takes a poor line.",
+      "Return to Map, correct the centre line or boundaries at those places, save, and test again."
     }
   }
 }
@@ -3118,8 +3119,8 @@ end
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowTutorial(dt)
-  -- Draw a fully opaque dark surface; do not rely on the host window's inactive alpha.
-  ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.055,0.055,0.055,1),0)
+  -- Solid medium-gray tutorial surface; alpha is fully opaque.
+  ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.32,0.32,0.32,1),0)
   local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
   ui.header("ROUTE CREATION TUTORIAL")
   ui.text(string.format("Step %d of %d",state.tutorialStep,#TUTORIAL_STEPS))
