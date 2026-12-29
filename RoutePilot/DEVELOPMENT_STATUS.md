@@ -369,3 +369,6 @@ Working branch: `0.402`. Corrected the 0.9.22 safety controller after source rev
 - Loss of route projection no longer latches 100% brake indefinitely. The controller still attempts the existing forward-clear recovery, then uses a very low-speed reacquisition crawl if no projection is available.
 
 The full-body boundary model, no-moving-overtake rule and static-obstacle clearance checks remain in place. SDK API usage is unchanged and remains limited to documented calls. Static source checks are not a substitute for in-game physics tests; convoy spacing, braking and recovery still require a real Assetto Corsa/CSP session.
+
+
+Follow-up correction after reviewing the boundary fallback path: a failed forward-clear teleport must not leave an already displaced car under a permanent full-brake command. The controller still requests recovery immediately on a confirmed footprint breach or large route departure, but if recovery is unavailable it now keeps the drift angle neutral, limits drive torque and steers toward the recorded line. Service braking is applied only when the predicted lateral motion is about to cross the boundary. This preserves a controlled rejoin attempt instead of freezing the AI outside the route.
