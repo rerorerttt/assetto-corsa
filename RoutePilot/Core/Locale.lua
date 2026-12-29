@@ -65,7 +65,7 @@ local translations = {
   ["Хищник"]="Predator", ["Таран"]="Rammer", ["Выживальщик"]="Survivor", ["Безумец"]="Maniac",
   ["Гонщик %d"]="Driver %d", ["ЛИЧНАЯ ДУЭЛЬ"]="PERSONAL DUEL",
   ["КОНТРАКТ НА ЛИКВИДАЦИЮ"]="ELIMINATION CONTRACT", ["МЕСТО НА ПЬЕДЕСТАЛЕ"]="PODIUM FINISH",
-  ["ТРИ ФРАГА"]="THREE ELIMINATIONS", ["БЕЗ ПОТЕРЬ"]="NO DEATHS",
+  ["ТРИ ФРАГА"]="THREE KILLS", ["БЕЗ ПОТЕРЬ"]="NO DEATHS",
   ["Займите одно из первых трёх мест в раунде"]="Finish in the top three",
   ["Уничтожьте не менее трёх соперников за раунд"]="Eliminate at least three opponents in one round",
   ["Завершите раунд, не допустив ни одной смерти"]="Finish the round without dying",
@@ -81,7 +81,7 @@ local translations = {
   ["Позиция сохранена"]="POSITION HELD", ["нет результата"]="no result",
   ["РАУНД ЗАВЕРШЁН"]="ROUND FINISHED", ["ИТОГИ РАУНДА"]="ROUND RESULTS",
   ["ЛУЧШИЙ РЕЗУЛЬТАТ"]="TOP RESULT", ["УЧАСТНИК"]="DRIVER",
-  ["УБИЙСТВА"]="ELIMINATIONS", ["АПТЕЧКИ"]="MEDKITS", ["СМЕРТИ"]="DEATHS", ["ОЧКИ"]="POINTS",
+  ["УБИЙСТВА"]="KILLS", ["АПТЕЧКИ"]="MEDKITS", ["СМЕРТИ"]="DEATHS", ["ОЧКИ"]="POINTS",
   ["САМЫЕ ЯРКИЕ МОМЕНТЫ"]="ROUND HIGHLIGHTS", ["Особых событий не зафиксировано"]="No notable events",
   ["КАРЬЕРА"]="CAREER", ["ПРОДОЛЖИТЬ"]="CONTINUE",
   ["АРМАГЕДДОН  /  КАРЬЕРА"]="ARMAGEDDON  /  CAREER",
@@ -95,11 +95,11 @@ local translations = {
   ["РАУНД ЗАВЕРШАЕТСЯ"]="ROUND ENDING",
   ["АПТЕЧКА"]="MEDKIT", ["СМЕРТЬ"]="DEATH",
   ["ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="FORCED STOP",
-  ["УБИЛ!"]="ELIMINATED!", ["ИГРОК"]="PLAYER", ["РЕЙТИНГ"]="RATING",
+  ["УБИЛ!"]="KILLED!", ["ИГРОК"]="PLAYER", ["РЕЙТИНГ"]="RATING",
   ["ЗАЕЗДЫ"]="ROUNDS", ["КОНТРАКТЫ"]="CONTRACTS", ["СЕРИЯ"]="STREAK",
   ["ЗАДАНИЕ ВЫПОЛНЕНО"]="OBJECTIVE COMPLETE", ["НАГРАДА"]="REWARD",
   ["ДРИФТ-МАНЁВР"]="DRIFT MANEUVER", ["ЭФФЕКТНЫЙ ДРИФТ"]="EPIC DRIFT",
-  ["УНИЧТОЖЕНИЕ СОПЕРНИКА"]="OPPONENT ELIMINATED",
+  ["УНИЧТОЖЕНИЕ СОПЕРНИКА"]="OPPONENT TAKEDOWN",
   ["ЖЁСТКОЕ СТОЛКНОВЕНИЕ"]="HEAVY COLLISION", ["В БОЮ"]="IN THE FIGHT",
   ["ЖЁСТКАЯ АВАРИЯ"]="HEAVY CRASH", ["БОЕВОЙ КОНТАКТ"]="COMBAT CONTACT",
   ["Три подряд! Кто-нибудь вообще собирается меня остановить?\n"]="Three in a row! Is anyone going to stop me?\n",
@@ -162,7 +162,7 @@ local translations = {
   ["Режимы"]="Modes", ["Карта"]="Map",
   ["РЕЖИМ"]="MODE", ["КАРТА"]="MAP",
   ["ДРИФТ-МАНЁВР"]="DRIFT MANEUVER", ["ЭФФЕКТНЫЙ ДРИФТ"]="EPIC DRIFT",
-  ["УНИЧТОЖЕНИЕ СОПЕРНИКА"]="OPPONENT ELIMINATED", ["ЖЁСТКОЕ СТОЛКНОВЕНИЕ"]="HEAVY COLLISION",
+  ["УНИЧТОЖЕНИЕ СОПЕРНИКА"]="OPPONENT TAKEDOWN", ["ЖЁСТКОЕ СТОЛКНОВЕНИЕ"]="HEAVY COLLISION",
   ["Вот это угол! Пусть соперники глотают дым.\n"]="What an angle! Let the opponents eat the smoke.\n",
   ["Красиво прошёл боком. Ни метра не отдал!\n"]="Beautiful sideways run. Didn't give up an inch!\n",
   ["Держу скольжение. Теперь попробуйте меня догнать.\n"]="Holding the slide. Now try to catch me.\n",
@@ -230,7 +230,7 @@ local translations = {
   ["ЛУЧШЕЕ  x%.2f   ШТРАФЫ  %d"]="BEST  x%.2f   PENALTIES  %d",
   ["МЕСТО   ПИЛОТ                         ОЧКИ       КОМБО"]="RANK   DRIVER                         SCORE       COMBO",
   ["ЛИЧНАЯ ДУЭЛЬ"]="PERSONAL DUEL", ["КОНТРАКТ НА ЛИКВИДАЦИЮ"]="ELIMINATION CONTRACT",
-  ["МЕСТО НА ПЬЕДЕСТАЛЕ"]="PODIUM FINISH", ["ТРИ ФРАГА"]="THREE ELIMINATIONS",
+  ["МЕСТО НА ПЬЕДЕСТАЛЕ"]="PODIUM FINISH", ["ТРИ ФРАГА"]="THREE KILLS",
   ["БЕЗ ПОТЕРЬ"]="NO DEATHS", ["Займите одно из первых трёх мест в раунде"]="Finish in the top three",
   ["Финишируйте выше "]="Finish ahead of ", ["Лично уничтожьте "]="Personally eliminate ",
   ["Уничтожьте не менее трёх соперников за раунд"]="Eliminate at least three opponents in one round",
@@ -398,10 +398,10 @@ local translations = {
   ["В текущем раунде недостаточно участников для определения места"]="Not enough drivers in the current round to determine a placing",
   ["Не удалось сразу сформировать результаты текущего раунда"]="Could not generate the current round results",
   ["АВТОРАУНД: случайно назначено %d-е место из %d"]="FAST-FORWARD: randomly assigned place %d of %d",
-  ["СМЕРТЬ — ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="ELIMINATED — FORCED STOP",
-  ["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"]="ELIMINATED — RESPAWN IN %.1f",
+  ["СМЕРТЬ — ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА"]="DEATH — FORCED STOP",
+  ["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"]="DEATH — RESPAWN IN %.1f",
   ["ЗАЩИТА  %.1f сек."]="PROTECTION  %.1f sec.",
-  ["АПТЕЧКА"]="MEDKIT", ["УБИЛ!"]="ELIMINATED!",
+  ["АПТЕЧКА"]="MEDKIT", ["УБИЛ!"]="KILLED!",
   ["КАРЬЕРА"]="CAREER", ["ПРОДОЛЖИТЬ"]="CONTINUE",
   ["АРМАГЕДДОН  /  КАРЬЕРА"]="ARMAGEDDON  /  CAREER",
   ["ДОСТИЖЕНИЕ"]="ACHIEVEMENT", ["КАРЬЕРНЫЙ КОНТРАКТ  •  "]="CAREER CONTRACT  •  ",
@@ -414,7 +414,7 @@ local translations = {
   ["ТРОЙНОЕ УБИЙСТВО! "]="TRIPLE ELIMINATION! ",
   ["RAMPAGE! ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД: "]="RAMPAGE! FOURTH ELIMINATION IN A ROW: ",
   ["НЕОСТАНОВИМЫЙ: "]="UNSTOPPABLE: ",
-  ["УБИЙСТВ ПОДРЯД"]="ELIMINATIONS IN A ROW",
+  ["УБИЙСТВ ПОДРЯД"]="KILLS IN A ROW",
   ["МЕСТЬ СОВЕРШЕНА: "]="REVENGE COMPLETE: ",
   ["РАЗРУШИТЕЛЬ  ×"]="DESTROYER  ×", ["ЛИКВИДАЦИЯ"]="ELIMINATION",
   ["%s нашёл аптечку и восстановил здоровье  +%d"]="%s found a medkit and restored health  +%d",
@@ -454,7 +454,7 @@ local translations = {
   ["ВОЗВРАЩЕНИЕ ЧЕРЕЗ %.1f СЕК."]="RESPAWN IN %.1f SEC.",
   ["ЛУЧШИЙ РЕЗУЛЬТАТ: %s  —  %d ОЧКОВ"]="TOP RESULT: %s  —  %d POINTS",
   ["Показаны первые %d из %d участников"]="Showing the first %d of %d drivers",
-  ["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"]="ELIMINATED — RESPAWN IN %.1f",
+  ["СМЕРТЬ — РЕСПАУН ЧЕРЕЗ %.1f"]="DEATH — RESPAWN IN %.1f",
   ["%s нашёл аптечку и восстановил здоровье  +%d"]="%s found a medkit and restored health  +%d",
   ["ГЛАВНЫЙ УНИЧТОЖИТЕЛЬ: %s — %d фрагов"]="TOP ELIMINATOR: %s — %d eliminations",
   ["НЕУБИВАЕМЫЙ: %s — %.0f сек. без респауна"]="UNSTOPPABLE: %s — %.0f sec. without respawning",
@@ -709,7 +709,7 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!","DOUBLE ELIMINATION POINTS — 18 SECONDS!"}
   replacements[#replacements+1]={"АВТОРАУНД: раунд ускоренно завершён","FAST-FORWARD: round completed"}
   replacements[#replacements+1]={"Время раунда истекло — 3:00","Round timer expired — 3:00"}
-  replacements[#replacements+1]={"УБИЙСТВ ПОДРЯД","ELIMINATIONS IN A ROW"}
+  replacements[#replacements+1]={"УБИЙСТВ ПОДРЯД","KILLS IN A ROW"}
   replacements[#replacements+1]={" и "," and "}
   replacements[#replacements+1]={"Уничтожено","Kills"}
   replacements[#replacements+1]={"Выбытий","Deaths"}
@@ -750,9 +750,9 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"Contract Выполнен","Contract completed"}
   replacements[#replacements+1]={"НАГРАДА","REWARD"}
   replacements[#replacements+1]={"СЕКУНД","SECONDS"}
-  replacements[#replacements+1]={"ФРАГОВ","ELIMINATIONS"}
+  replacements[#replacements+1]={"ФРАГОВ","KILLS"}
   replacements[#replacements+1]={"УНИЧТОЖЕНО","KILLS"}
-  replacements[#replacements+1]={"ВЫБЫТИЙ","ELIMINATIONS"}
+  replacements[#replacements+1]={"ВЫБЫТИЙ","DEATHS"}
   replacements[#replacements+1]={"АПТЕЧКА","MEDKIT"}
   replacements[#replacements+1]={"КОНТРАКТЫ","CONTRACTS"}
   replacements[#replacements+1]={"ЗАДАНИЕ ВЫПОЛНЕНО","OBJECTIVE COMPLETE"}
@@ -816,7 +816,7 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"ПОЗИЦИЯ","POSITION"}
   replacements[#replacements+1]={"ПОЗИЦИИ","POSITIONS"}
   replacements[#replacements+1]={"ЛИЧНАЯ ВРАЖДА","PERSONAL RIVALRY"}
-  replacements[#replacements+1]={"ТРИ ФРАГА","THREE ELIMINATIONS"}
+  replacements[#replacements+1]={"ТРИ ФРАГА","THREE KILLS"}
   replacements[#replacements+1]={"БЕЗ ПОТЕРЬ","NO DEATHS"}
   replacements[#replacements+1]={"ПРИНУДИТЕЛЬНАЯ ОСТАНОВКА","FORCED STOP"}
   replacements[#replacements+1]={"УБИЛ!","KILLED!"}
