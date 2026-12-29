@@ -440,6 +440,7 @@ local function translateText(value)
   for source, target in pairs(translations) do
     if string.find(source, "%", 1, true) then
       local pattern = "^"
+      local captureTypes = {}
       local i = 1
       while i <= #source do
         local ch = string.sub(source, i, i)
@@ -447,9 +448,9 @@ local function translateText(value)
           local j = i + 1
           while j <= #source and not string.find("diufFeEgGxXocs", string.sub(source, j, j), 1, true) do j = j + 1 end
           local spec = j <= #source and string.sub(source, j, j) or ""
-          if spec == "d" or spec == "i" or spec == "u" then pattern = pattern .. "([%-]?%d+)"
-          elseif spec == "f" or spec == "e" or spec == "E" or spec == "g" or spec == "G" then pattern = pattern .. "([%-]?[%d%.]+)"
-          elseif spec == "s" then pattern = pattern .. "(.+)"
+          if spec == "d" or spec == "i" or spec == "u" then pattern = pattern .. "([%-+]?%d+)"; captureTypes[#captureTypes+1] = "number"
+          elseif spec == "f" or spec == "e" or spec == "E" or spec == "g" or spec == "G" then pattern = pattern .. "([%-+]?[%d%.]+)"; captureTypes[#captureTypes+1] = "number"
+          elseif spec == "s" then pattern = pattern .. "(.+)"; captureTypes[#captureTypes+1] = "string"
           else pattern = pattern .. ".-" end
           i = j + 1
         else
@@ -461,8 +462,7 @@ local function translateText(value)
       local captures = {string.match(value, pattern .. "$")}
       if #captures > 0 then
         for captureIndex=1,#captures do
-          local numeric=tonumber(captures[captureIndex])
-          if numeric then captures[captureIndex]=numeric end
+          if captureTypes[captureIndex] == "number" then captures[captureIndex] = tonumber(captures[captureIndex]) or 0 end
         end
         local ok, formatted = pcall(string.format, target, unpackArgs(captures))
         if ok then return formatted end
