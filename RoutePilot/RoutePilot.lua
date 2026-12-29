@@ -2976,9 +2976,10 @@ local function drawModuleBannerList(modules, section)
       ui.drawRect(p1,p2,rgbm(0.88,0.92,1,0.72),2,ui.CornerFlags.All,1.0)
     end
 
-    local titleMin=vec2(p1.x+16,p1.y+drawHeight*0.58)
+    local titleMin=vec2(p1.x+16,isPaid and (p1.y+drawHeight*0.835) or (p1.y+drawHeight*0.58))
     local titleMax=vec2(p2.x-16,p2.y-5)
-    local titleSize=math.max(18,math.min(30,drawHeight*0.24))
+    local titleSize=isPaid and math.max(16,math.min(24,drawHeight*0.18))
+      or math.max(18,math.min(30,drawHeight*0.24))
     if ui.dwriteDrawTextClipped then
       ui.dwriteDrawTextClipped((banner.label or banner.name),titleSize,titleMin,titleMax,
         ui.Alignment.Start,ui.Alignment.Center,false,rgbm(1,1,1,1))
