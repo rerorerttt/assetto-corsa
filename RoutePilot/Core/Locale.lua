@@ -535,6 +535,14 @@ local function translateText(value)
   replacements[#replacements+1]={"проводил зачистку","conducted a full sweep"}
   replacements[#replacements+1]={"остальным остаётся спорить о настройках подвески","everyone else can argue about suspension settings"}
   replacements[#replacements+1]={"виртуальный","virtual"}
+  replacements[#replacements+1]={"Бот","Bot"}
+  replacements[#replacements+1]={"машина","car"}
+  replacements[#replacements+1]={"машины","cars"}
+  replacements[#replacements+1]={"RAMPAGE! ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД: ","RAMPAGE! FOURTH ELIMINATION IN A ROW: "}
+  replacements[#replacements+1]={"ОХОТА НА ЛИДЕРА: ","LEADER HUNT: "}
+  replacements[#replacements+1]={"ДВОЙНЫЕ ОЧКИ ЗА УБИЙСТВА — 18 СЕКУНД!","DOUBLE ELIMINATION POINTS — 18 SECONDS!"}
+  replacements[#replacements+1]={"АВТОРАУНД: раунд ускоренно завершён","FAST-FORWARD: round completed"}
+  replacements[#replacements+1]={"Время раунда истекло — 3:00","Round timer expired — 3:00"}
   replacements[#replacements+1]={"Игрок","Player"}
   replacements[#replacements+1]={"гонщика","driver"}
   replacements[#replacements+1]={"соперника","opponent"}
