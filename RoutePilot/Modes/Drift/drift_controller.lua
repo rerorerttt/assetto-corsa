@@ -779,27 +779,15 @@ end
 local function updateCar(index, car, sim, frameProjections, dt, log, recover, paceLeaderIndex)
   local p = cars[index]
   if not p then
-    p = {
-      progress = nil,
-      lastTargetSlide = 0.0,
-      steer = 0.0,
-      yawRateFiltered = 0.0,
-      rearSpinFiltered = 0.0,
-      retireT = 0.0,
-      lostTimer = 0.0,
-      stuckTimer = 0.0,
-      logTimer = 0.0,
-      profileApplied = false,
-      profileRetryAt = nil,
-      profileLogPending = false,
-      rearGripApplied = false,
-      rearGripDecrease = 0.0,
-      gripUpdateTimer = 0.0,
-      driftPhase = "APPROACH",
-      driftSign = 1,
-      phaseTimer = 0.0,
-      stableHold = 0.0
-    }
+    -- Use the same complete state factory as route seeding. The old inline
+    -- table omitted drivenSpinFiltered, causing a nil-arithmetic exception
+    -- on the first controller update before any controls were written.
+    p = makeCarState()
+    p.lastTargetSlide = 0.0
+    p.rearGripApplied = false
+    p.rearGripDecrease = 0.0
+    p.gripUpdateTimer = 0.0
+    p.stableHold = 0.0
     cars[index] = p
   end
 

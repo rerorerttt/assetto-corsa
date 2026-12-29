@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.27 Drift Route Steering Correction (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.28 Drift Route Steering Correction (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -1057,7 +1057,13 @@ local function trySpawnTeleport(sim,dt)
       if ok and result~=false then
         moved=moved+1
         state.p[carIndex]=nil
-        state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
+        if state.driftMode and Drift and Drift.seedCarProgress then
+          -- Drift owns a separate route-progress state; seed it at the exact
+          -- spawn segment instead of leaving the Race-only spawn hint unused.
+          Drift.seedCarProgress(carIndex,routeSegment,routeParameter)
+        else
+          state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
+        end
         writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f",
           carIndex,position.x,position.y,position.z,direction.x,direction.z,
           routeSegment,routeParameter)

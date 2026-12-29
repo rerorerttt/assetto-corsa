@@ -1,5 +1,14 @@
 # RoutePilot development status
 
+## 2026-12-29 — Drift first-frame control failure and spawn route seeding (0.9.28)
+
+The current Drift controller created its first per-car state with a separate inline table instead of the shared `makeCarState()` factory. That table omitted `drivenSpinFiltered`, which is read in an arithmetic expression later in the same update. The enclosing per-car `pcall` caught the nil-arithmetic exception, so the app stayed open but the controller exited before writing steering, throttle or brake. Replaced the duplicate partial table with the complete state factory and explicitly initialized the additional Drift-only fields.
+
+The spawn routine also stored a Race-only `spawnHints` entry after moving a car, while Drift maintains its own private route progress and never consumed that hint. Spawn now calls `Drift.seedCarProgress()` directly when Drift mode is active, preserving the exact route segment and interpolation parameter from the spawn point. Race mode retains the existing `spawnHints` behavior.
+
+Verified the affected code paths against the bundled CSP Lua SDK on the repository's `main` branch: `ac.overrideCarControls()` returns a nullable control structure, `steer` is normalized from -1 to 1, and `combineAxis=false` disables combination with the original pedal/handbrake values. The control writer itself remains unchanged. Static checks confirm the shared state factory initializes `drivenSpinFiltered=0.0`, the Drift spawn path seeds its private progress, and Race spawn hints remain intact. No Assetto Corsa/CSP runtime or Lua compiler is available here; in-game behavior is not claimed as validated.
+
+
 Updated: 2026-11-24
 
 ## Active traffic model
