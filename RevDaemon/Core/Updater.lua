@@ -19,9 +19,9 @@ local function validRelativePath(path)
 end
 
 local function isManagedFile(path)
-  if type(path)~="string" or not path:match("^RoutePilot/") then return false end
-  if path:match("^RoutePilot/Tracks/") or path:match("^RoutePilot/Tests/") then return false end
-  if path:match("^RoutePilot/routepilot_trace") or path:match("%.bak$") then return false end
+  if type(path)~="string" or not path:match("^RevDaemon/") then return false end
+  if path:match("^RevDaemon/Tracks/") or path:match("^RevDaemon/Tests/") then return false end
+  if path:match("^RevDaemon/routepilot_trace") or path:match("%.bak$") then return false end
   return true
 end
 
