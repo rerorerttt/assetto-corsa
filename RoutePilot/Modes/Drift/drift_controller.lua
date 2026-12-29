@@ -205,20 +205,16 @@ local function applyCarProfile(index, p, car)
     p.rearGripApplied = true
     p.rearGripDecrease = p.rearGripBase
   end
-  if gripOK and assistsOK then
+  if gripOK then
+    -- Rear-grip control is the physical drift aid. TC-off is optional: a car
+    -- that rejects per-car assist changes must still retain the successful
+    -- rear-grip setup instead of silently restoring full rear traction.
     p.profileApplied = true
     p.profileAppliedAt = modeElapsed
     p.profileLogPending = true
-    p.tcDisabled = true
+    p.tcDisabled = assistsOK
     p.tcPulsesLeft = 0
   else
-    -- Never pretend a drift can be initiated unless both per-car rear grip
-    -- control and TC-off succeeded. Restore partial changes before retrying.
-    if p.rearGripApplied and physics and physics.setGripDecrease and ac and ac.Wheel then
-      pcall(physics.setGripDecrease, index, ac.Wheel.Rear, 0.0)
-      p.rearGripApplied = false
-      p.rearGripDecrease = 0.0
-    end
     p.profileRetryAt = modeElapsed + 1.0
     p.gripFailureLogged = true
   end
