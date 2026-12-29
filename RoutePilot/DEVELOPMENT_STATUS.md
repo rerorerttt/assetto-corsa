@@ -441,3 +441,8 @@ Working branch: `0.402`. Reworked the Drift controller after auditing the full r
 - Existing no-moving-overtake behavior, physical traffic checks, full vehicle-footprint boundaries, forward-only recovery scan and per-car controller isolation are retained.
 
 SDK verification: checked `ac.StateCar` RPM/gear/physics fields, `ac.CarControlsInput` pedal and requested-gear semantics, `physics.setGripDecrease`, `physics.setAssists`, `physics.setAICarPosition`, and `physics.preventAIFromRetiring` against `lua-sdk/ac_apps/lib.lua` on `main`. Source validation still cannot replace an Assetto Corsa/CSP run; no in-game stability or multi-car compatibility is claimed until tested with FWD, RWD and AWD vehicles.
+
+
+## 2026-12-29 — Drift brake arbitration and two-way tyre feedback (0.9.31)
+
+Follow-up source audit of 0.9.30 found two remaining inconsistencies: boundary recovery had its own throttle branch that could leave throttle active while the speed planner requested service braking, and rear-grip feedback was prevented from restoring grip above the per-car baseline when measured tyre slip became excessive. Both are corrected. Brake/throttle arbitration now uses one rule in every state; rear-grip feedback can move in both directions around the drivetrain-specific baseline, and the fallback wheelspin target uses the actual FWD/RWD/AWD profile rather than a single global value.

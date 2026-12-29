@@ -1471,8 +1471,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   if speed < 5.0 then gas = 1.0 end
   if rpmNorm > 0.97 then gas = math.min(gas, 0.76) end
   if speed > 6.0 and gas > 0.85 and
-      p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
-        DRIFT_PROFILE.rearSpinTarget * 0.42 - 0.03 and
+      p.rearGripDecrease >= safe(p.rearGripBase, DRIFT_PROFILE.rearGripBase) +
+        safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget) * 0.42 - 0.03 and
       p.rearSpinFiltered < 0.08 then
     p.rearSpinMissingTimer = (p.rearSpinMissingTimer or 0.0) + dt
     if p.rearSpinMissingTimer >= 2.0 and not p.rearSpinMissingLogged then
@@ -1527,14 +1527,13 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
         (DRIFT_PROFILE.rearNdSlipTarget - rearNdSlip) * 0.12
     else
       gripTarget = p.rearGripBase +
-        (DRIFT_PROFILE.rearSpinTarget - p.drivenSpinFiltered) * 0.42
+        (safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget) -
+          p.drivenSpinFiltered) * 0.42
     end
     gripTarget = clamp(gripTarget, p.rearGripMin or DRIFT_PROFILE.rearGripMin,
       p.rearGripMax or DRIFT_PROFILE.rearGripMax)
-    -- Keep the rear axle in a controlled power-over state even during
-    -- boundary correction. Restoring full grip here kills wheelspin and
-    -- collapses the drift just when the car needs drive torque to rotate.
-    gripTarget = math.max(DRIFT_PROFILE.rearGripBase, gripTarget)
+    -- Adapt in both directions: add rear grip when measured slip is excessive,
+    -- and reduce it when the driven axle cannot sustain the requested slide.
     if math.abs(gripTarget - (p.rearGripDecrease or 0.0)) >= 0.025 then
       local gripOK = pcall(physics.setGripDecrease, index, ac.Wheel.Rear, gripTarget)
       if gripOK then p.rearGripDecrease = gripTarget end
@@ -1590,18 +1589,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   if lead and lead.gap < 4.0 then brake = 1.0 end
   -- In an edge emergency, remove drive torque and brake hard; otherwise retain
   -- enough torque for a controlled drift without sacrificing the boundary guard.
-  if boundaryEmergency then
-    -- Low static clearance is handled by reducing drift angle and drive torque,
-    -- not by holding the service brake forever. Brake only for an actual breach
-    -- or a predicted outward crossing.
-    if boundaryBrake <= 0.0 then
-      gas = gas * clamp(edgeRoom / 0.75, 0.45, 1.0)
-    else
-      gas = gas * (1.0 - brake)
-    end
-  elseif brake > 0.0 then
-    -- Never command substantial throttle and service brake together.
+  if brake > 0.0 then
+    -- Apply one consistent pedal rule in every state, including boundary recovery.
     gas = gas * (1.0 - brake)
+  elseif boundaryEmergency then
+    gas = gas * clamp(edgeRoom / 0.75, 0.45, 1.0)
   end
   local handbrake = 0.0
   local handbrakePulse = false
