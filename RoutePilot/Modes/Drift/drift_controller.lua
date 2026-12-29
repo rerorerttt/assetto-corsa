@@ -22,15 +22,16 @@ local DRIFT_PROFILE = {
   rearGripBase = 0.32,
   rearGripMin = 0.28,
   rearGripMax = 0.48,
-  slideAngleMax = 0.74,
-  straightSlideAngle = 0.34,
-  cornerSlideAngle = 0.70,
-  lateralAccelLimit = 5.2,
-  brakingDecel = 6.5,
-  planningDistance = 220.0,
-  transitionDuration = 1.35,
-  initiateDuration = 0.72,
-  counterSteerGain = 0.68,
+  -- Conservative angles keep the complete vehicle footprint inside narrow recorded corridors.
+  slideAngleMax = 0.46,
+  straightSlideAngle = 0.18,
+  cornerSlideAngle = 0.42,
+  lateralAccelLimit = 3.8,
+  brakingDecel = 5.0,
+  planningDistance = 260.0,
+  transitionDuration = 1.55,
+  initiateDuration = 0.90,
+  counterSteerGain = 0.74,
   holdBeforeFlip = 4.5,
 }
 
@@ -802,6 +803,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     p.profileLogPending = false
   end
 
+  p.edgeRecoveryCooldown = math.max(0.0, safe(p.edgeRecoveryCooldown) - dt)
   p.retireT = p.retireT + dt
   if p.retireT >= 2.0 then
     p.retireT = 0
@@ -842,25 +844,25 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
 
   if not projection then
     p.lostTimer = p.lostTimer + dt
-    local ok, controls = pcall(ac.overrideCarControls, index)
-    if ok and controls then
-      controls.combineAxis = false
-      controls.steer = p.steer or 0.0
-      controls.gas = 0.65
-      controls.brake = 0.0
-      controls.handbrake = 0.0
-    end
-    if p.lostTimer >= 10.0 and recover then
-      if log then log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f recovery=attempt", index, p.lostTimer) end
+    -- Without a trustworthy route projection, never keep accelerating blindly.
+    if p.lostTimer >= 0.35 and recover and p.edgeRecoveryCooldown <= 0.0 then
+      p.edgeRecoveryCooldown = 1.5
       local restoredOK, restored = pcall(recover, index, car, p.progressSeg, p.progressT)
       if restoredOK and restored then
         p.progress = nil
         p.lostTimer = 0.0
         p.stuckTimer = 0.0
-        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
+        if log then log("DRIFT_RECOVERY id=%d success=true reason=projection_lost", index) end
         return
       end
-      p.lostTimer = 9.0
+    end
+    local ok, controls = pcall(ac.overrideCarControls, index)
+    if ok and controls then
+      controls.combineAxis = false
+      controls.steer = 0.0
+      controls.gas = 0.0
+      controls.brake = 1.0
+      controls.handbrake = 0.0
     end
     return
   end
@@ -1081,10 +1083,41 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     safeMin, safeMax = center, center
   end
 
-  local predictedLateral = projection.lateral + lateralVelocity * 0.45
-  local targetLateral = clamp(0.0, safeMin + 0.15, safeMax - 0.15)
-  if safeMin + 0.15 > safeMax - 0.15 then
+  -- Predict the swept path farther ahead than one physics frame. Keep an
+  -- additional reserve for steering delay, body rotation and tyre response.
+  local predictedLateral = projection.lateral + lateralVelocity * 0.75
+  local targetLateral = clamp(0.0, safeMin + 0.35, safeMax - 0.35)
+  if safeMin + 0.35 > safeMax - 0.35 then
     targetLateral = (safeMin + safeMax) * 0.5
+  end
+  local edgeRoomLeft = predictedLateral - safeMin
+  local edgeRoomRight = safeMax - predictedLateral
+  local edgeRoom = math.min(edgeRoomLeft, edgeRoomRight)
+  local outwardLateralSpeed = edgeRoomLeft <= edgeRoomRight and
+    math.max(0.0, -lateralVelocity) or math.max(0.0, lateralVelocity)
+  local timeToEdge = outwardLateralSpeed > 0.25 and
+    edgeRoom / outwardLateralSpeed or math.huge
+  local boundaryEmergency = edgeRoom < 1.5 or timeToEdge < 1.25 or
+    projection.distance > 6.0
+  local hardBoundaryBreach = projection.lateral < safeMin - 0.25 or
+    projection.lateral > safeMax + 0.25
+  if hardBoundaryBreach or projection.distance > 6.0 then
+    if recover and p.edgeRecoveryCooldown <= 0.0 then
+      p.edgeRecoveryCooldown = 1.5
+      local restoredOK, restored = pcall(recover, index, car,
+        p.progressSeg, p.progressT)
+      if restoredOK and restored then
+        if log then log("DRIFT_RECOVERY id=%d success=true reason=boundary_guard", index) end
+        return
+      end
+    end
+  end
+  if boundaryEmergency then
+    -- Abandon the show angle before the footprint reaches a recorded edge.
+    targetSlide = 0.0
+    p.driftPhase = "RECOVER"
+    p.phaseTimer = 0.0
+    p.stableHold = 0.0
   end
 
   -- Activate a pass only for a car that has remained virtually motionless.
@@ -1116,13 +1149,13 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
 
   if not p.bypassObstacleIndex and lead and lead.speed < 0.75 and
       (p.stationaryLeadTimer or 0.0) >= 1.0 then
-    local clearance = halfWidth + lead.halfWidth + 0.35
+    local clearance = halfWidth + lead.halfWidth + 0.90
     local leftCandidate = lead.lateral + clearance
     local rightCandidate = lead.lateral - clearance
-    local leftFits = leftCandidate >= safeMin + 0.20 and
-      leftCandidate <= safeMax - 0.20
-    local rightFits = rightCandidate >= safeMin + 0.20 and
-      rightCandidate <= safeMax - 0.20
+    local leftFits = leftCandidate >= safeMin + 0.55 and
+      leftCandidate <= safeMax - 0.55
+    local rightFits = rightCandidate >= safeMin + 0.55 and
+      rightCandidate <= safeMax - 0.55
 
     local function sideIsFree(candidate, obstacleIndex)
       if not candidate then return false end
@@ -1142,10 +1175,10 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
             end
             if otherProjection and otherProjection.distance <= 12.0 then
               local longitudinal = signedRouteGap(lead.progress, otherProjection.s)
-              if math.abs(longitudinal) <= 12.0 and
+              if math.abs(longitudinal) <= 20.0 and
                   math.abs(otherProjection.lateral - candidate) <
                     halfWidth + math.max(0.75,
-                      safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5) + 0.45 then
+                      safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5) + 0.90 then
                 return false
               end
             end
@@ -1203,9 +1236,16 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   -- A small desired velocity-heading correction brings the velocity vector
   -- back toward the corridor centre. The correction grows before the car
   -- reaches a boundary, and is clamped so it cannot create a snap turn.
-  local velocityHeadingCorrection = clamp(
-    -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
-    -0.48, 0.48)
+  local velocityHeadingCorrection
+  if boundaryEmergency then
+    velocityHeadingCorrection = clamp(
+      -math.atan(0.34 * lateralError + 0.22 * lateralVelocity),
+      -0.72, 0.72)
+  else
+    velocityHeadingCorrection = clamp(
+      -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
+      -0.48, 0.48)
+  end
   local desiredVelocityX, desiredVelocityZ =
     rotate(routeTx, routeTz, velocityHeadingCorrection)
   local desiredBodyX, desiredBodyZ =
@@ -1263,9 +1303,6 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     p.rearSpinMissingTimer = 0.0
     p.rearSpinMissingLogged = false
   end
-  local edgeRoom = math.min(
-    predictedLateral - safeMin, safeMax - predictedLateral)
-
   -- Cancel a requested flip if the footprint has insufficient room. Recover
   -- immediately from excessive sideslip/yaw or an approaching road edge.
   if p.driftPhase == "TRANSITION" and edgeRoom < 1.10 then
@@ -1273,7 +1310,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
     p.phaseTimer = 0.0
     targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
   end
-  if edgeRoom < 0.35 or math.abs(actualSlip) > 0.82 or
+  if boundaryEmergency or edgeRoom < 0.35 or math.abs(actualSlip) > 0.82 or
       (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 2.20) then
     if p.driftPhase ~= "RECOVER" then
       p.driftPhase = "RECOVER"
@@ -1329,8 +1366,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
         targetSpeed = math.min(targetSpeed, queueSpeed)
       end
     else
-      local desiredGap = 8.0 + speed * 0.58
-      local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.72
+      local desiredGap = 12.0 + speed * 0.80
+      local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.90
       targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
       if lead.speed < 0.75 then
         -- Until a legal static-obstacle bypass is established, queue behind it.
@@ -1339,18 +1376,32 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       end
     end
   end
+  local boundaryBrake = 0.0
+  if boundaryEmergency then
+    if edgeRoom < 0.35 then
+      boundaryBrake = 1.0
+    elseif timeToEdge < 1.25 then
+      boundaryBrake = clamp((1.25 - timeToEdge) / 0.85, 0.0, 1.0)
+    else
+      boundaryBrake = clamp((1.5 - edgeRoom) / 1.0, 0.0, 0.75)
+    end
+  end
   local speedExcess = speed - targetSpeed
-  local brake = speedExcess > 0.8 and
-    clamp(speedExcess / 8.0, 0.0, 0.88) or 0.0
-  -- Service braking is confined to corner approach; retain drive torque so
-  -- the rear axle stays powered and the slide does not collapse.
-  if brake > 0.0 then gas = math.max(0.72, gas * (1.0 - brake * 0.45)) end
+  local brake = math.max(boundaryBrake, speedExcess > 0.8 and
+    clamp(speedExcess / 5.0, 0.0, 1.0) or 0.0)
+  -- In an edge emergency, remove drive torque and brake hard; otherwise retain
+  -- enough torque for a controlled drift without sacrificing the boundary guard.
+  if boundaryEmergency then
+    gas = gas * (1.0 - brake)
+  elseif brake > 0.0 then
+    gas = math.max(0.72, gas * (1.0 - brake * 0.45))
+  end
   local handbrake = 0.0
   local handbrakePulse = false
   local curveStartS = cornerPreview and
     ((projection.s + cornerPreview.distance) % activeRoute.total) or nil
   local curveKey = curveStartS and math.floor((curveStartS + 2.5) / 5.0) or nil
-  if cornerPreview and cornerPreview.peakK >= 0.0200 and
+  if not boundaryEmergency and cornerPreview and cornerPreview.peakK >= 0.0200 and
       cornerPreview.length >= 10.0 and cornerPreview.distance > 1.0 and
       cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
       speed > cornerPreview.targetSpeed + 2.0 and
@@ -1365,7 +1416,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
         speed, cornerPreview.targetSpeed, p.handbrakePulseTimer)
     end
   end
-  if p.handbrakePulseTimer > 0.0 then
+  if boundaryEmergency then p.handbrakePulseTimer = 0.0 end
+  if p.handbrakePulseTimer > 0.0 and not boundaryEmergency then
     handbrake = 1.0
     handbrakePulse = true
     gas = math.max(gas, 0.82)
