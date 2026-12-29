@@ -123,58 +123,58 @@ local state = {
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
 local TUTORIAL_STEPS = {
   {
-    title="1. Create a new AI route from scratch",
+    title="1. Подготовьте трассу",
     actions={
-      "Start Assetto Corsa on the installed road or circuit where you want to create an AI route. The route itself will be new; you do not need to load an old RevDaemon route.",
-      "Open RevDaemon, select Map, and click Clear to start with an empty route. This removes the route currently loaded for this track.",
-      "Drive to the point where AI cars should begin, then stop. This is the starting point for your new route."
+      "В Assetto Corsa выберите автомобиль, трассу и конфигурацию трассы, затем запустите заезд.",
+      "После загрузки заезда откройте RevDaemon и перейдите на вкладку «Карта».",
+      "Нажмите «Очистить», чтобы удалить с карты ранее загруженную линию и начать запись нового маршрута."
     }
   },
   {
-    title="2. Set the route width",
+    title="2. Выберите ширину маршрута",
     actions={
-      "Choose 1, 2, 3 or 4 cars. These presets set the route width to 3, 7, 11 or 15 metres.",
-      "Choose a width that fits the road. You can adjust it while recording if the road changes width."
+      "В верхнем ряду карты выберите ширину: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "Ширина вариантов составляет 3, 7, 11 и 15 метров соответственно. Выбирайте значение по ширине дороги."
     }
   },
   {
-    title="3. Record the driving line",
+    title="3. Запишите гоночную линию",
     actions={
-      "Click Record line to begin creating the route.",
-      "Drive from the start along the exact path you want AI cars to follow. RevDaemon records your position as you drive.",
-      "Follow the road smoothly and avoid cutting corners. Keep driving until you reach the intended finish or return to the start."
+      "Поставьте автомобиль в точку, где должен начинаться маршрут AI.",
+      "Нажмите «Запись линии» и проедьте по дороге так, как должны двигаться автомобили AI.",
+      "Запись продолжается автоматически по мере движения. Ведите автомобиль плавно, не срезайте повороты и придерживайтесь нужной траектории."
     }
   },
   {
-    title="4. Finish and save the route",
+    title="4. Завершите и сохраните маршрут",
     actions={
-      "For an open route, stop at the finish, click Record line again, then click Save.",
-      "For a circuit, keep recording and return close to the starting point. The loop closes automatically after at least 100 m when you return within 9 m of the start.",
-      "Use Save after recording so the new route is written to its track-specific file."
+      "Для маршрута с финишем остановитесь в конечной точке, нажмите «Запись линии» ещё раз, затем «Сохранить».",
+      "Для кольцевого маршрута продолжайте движение до возвращения к старту. Замыкание выполняется автоматически после прохождения не менее 100 м, когда автомобиль окажется не дальше 9 м от начальной точки.",
+      "После записи нажмите «Сохранить», чтобы сохранить маршрут."
     }
   },
   {
-    title="5. Record the road boundaries",
+    title="5. Запишите границы дороги",
     actions={
-      "Drive back near the route and click Record boundaries.",
-      "Follow the route while driving near its centre. RevDaemon records the left and right road edges using the selected width.",
-      "Change the width preset where the road becomes wider or narrower. Click Record boundaries again to finish; the boundaries are saved automatically."
+      "Подъедьте к записанной линии и нажмите «Запись границ».",
+      "Проедьте вдоль маршрута, обозначая края дороги. Выбранная ширина используется для построения левой и правой границ.",
+      "Если ширина дороги меняется, переключайте пресет ширины во время движения. Для завершения нажмите «Запись границ» ещё раз."
     }
   },
   {
-    title="6. Inspect and correct your route",
+    title="6. Проверьте и исправьте запись",
     actions={
-      "Use Show lines and Large boundaries to inspect the recorded centre line and road edges.",
-      "If a section is wrong, drive to that section and record the correction. Save the route after making changes.",
-      "Use Load only when you intentionally want to restore the route already saved for this track. Use Clear only when you want to erase the currently loaded route and start over."
+      "Нажмите «Показать линии» и включите «Большие границы», чтобы увидеть записанную линию и края дороги.",
+      "Если обнаружили ошибку, вернитесь к этому участку и исправьте запись. После изменений нажмите «Сохранить».",
+      "Кнопка «Загрузить» восстанавливает ранее сохранённый маршрут для текущей трассы. Кнопка «Очистить» удаляет текущую запись с карты."
     }
   },
   {
-    title="7. Test the AI",
+    title="7. Проверьте AI",
     actions={
-      "Open Race mode and let the AI drive on the route you created.",
-      "Watch for places where AI leaves the road, brakes unexpectedly or takes a poor line.",
-      "Return to Map, correct the centre line or boundaries at those places, save, and test again."
+      "Откройте режим «Race» и проверьте, как AI проходит созданный маршрут.",
+      "Обратите внимание на выезды за границы дороги, резкие торможения и неправильное прохождение поворотов.",
+      "Если нужна корректировка, вернитесь на вкладку «Карта», исправьте линию или границы, нажмите «Сохранить» и повторите проверку."
     }
   }
 }
@@ -3109,11 +3109,8 @@ local function drawModuleBannerList(modules, section)
 end
 
 local function drawModuleBanners(modules, section)
-  local width=math.max(1,ui.availableSpaceX())
-  local height=math.max(1,ui.availableSpaceY())
-  ui.childWindow("##mode_scroll_"..section,vec2(width,height),false,ui.WindowFlags.NoBackground,function()
-    drawModuleBannerList(modules,section)
-  end)
+  -- Use the main app window scrollbar; a nested child window created a second bar.
+  drawModuleBannerList(modules,section)
 end
 
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
@@ -3122,8 +3119,8 @@ function windowTutorial(dt)
   -- Solid medium-gray tutorial surface; alpha is fully opaque.
   ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.32,0.32,0.32,1),0)
   local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
-  ui.header("ROUTE CREATION TUTORIAL")
-  ui.text(string.format("Step %d of %d",state.tutorialStep,#TUTORIAL_STEPS))
+  ui.header("СОЗДАНИЕ МАРШРУТА AI")
+  ui.text(string.format("Шаг %d из %d",state.tutorialStep,#TUTORIAL_STEPS))
   ui.separator()
   local contentHeight=math.max(180,ui.availableSpaceY()-48)
   ui.childWindow("##tutorial_step_content",vec2(0,contentHeight),true,ui.WindowFlags.None,function()
@@ -3134,17 +3131,17 @@ function windowTutorial(dt)
   end)
   ui.separator()
   if state.tutorialStep>1 then
-    if ui.button("Back",vec2(100,30)) then
+    if ui.button("Назад",vec2(100,30)) then
       state.tutorialStep=math.max(1,state.tutorialStep-1)
     end
     ui.sameLine(0,8)
   end
   if state.tutorialStep<#TUTORIAL_STEPS then
-    if ui.button("Next",vec2(100,30)) then
+    if ui.button("Далее",vec2(100,30)) then
       state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
     end
   else
-    if ui.button("Finish",vec2(100,30)) then
+    if ui.button("Завершить",vec2(120,30)) then
       writeTutorialCompleted()
       local window=getTutorialWindow()
       if window then pcall(function() window:setVisible(false) end) end
