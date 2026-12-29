@@ -524,7 +524,11 @@ local function translateText(value)
       local captures = {string.match(value, pattern .. "$")}
       if #captures > 0 then
         for captureIndex=1,#captures do
-          if captureTypes[captureIndex] == "number" then captures[captureIndex] = tonumber(captures[captureIndex]) or 0 end
+          if captureTypes[captureIndex] == "number" then
+            captures[captureIndex] = tonumber(captures[captureIndex]) or 0
+          elseif captureTypes[captureIndex] == "string" then
+            captures[captureIndex] = translateText(captures[captureIndex])
+          end
         end
         local ok, formatted = pcall(string.format, target, unpackArgs(captures))
         if ok then return formatted end
@@ -613,6 +617,9 @@ local function translateText(value)
   replacements[#replacements+1]={"Время раунда истекло — 3:00","Round timer expired — 3:00"}
   replacements[#replacements+1]={"УБИЙСТВ ПОДРЯД","ELIMINATIONS IN A ROW"}
   replacements[#replacements+1]={" и "," and "}
+  replacements[#replacements+1]={"Уничтожено","Eliminations"}
+  replacements[#replacements+1]={"Выбытий","Deaths"}
+  replacements[#replacements+1]={" из "," of "}
   replacements[#replacements+1]={"ПОБЕД","WINS"}
   replacements[#replacements+1]={"РЕЙТИНГ DOWN","RATING DOWN"}
   replacements[#replacements+1]={"ПРЫЖОК ВВЕРХ","RANK UP"}
@@ -769,6 +776,7 @@ local function translateText(value)
     local pattern = string.gsub(replacements[i][1], "([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
     result = string.gsub(result, pattern, replacements[i][2])
   end
+  result = string.gsub(result, "(%d+)%-е place of (%d+)", "Place %1 of %2")
   return result
 end
 function Locale.get() return language end
