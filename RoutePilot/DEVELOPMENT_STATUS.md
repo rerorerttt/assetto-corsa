@@ -1,3 +1,7 @@
+## 2026-12-29 — Free edition: Race only, paid modes locked (0.9.45)
+
+Created the free edition on branch `405`, based on `0.404`. Race Mode remains fully selectable and playable. Drift and Armageddon remain visible in the mode browser but are covered by a muted grey overlay with a native lock symbol and the label `Paid version`; clicking them only displays the paid-version notice. A dispatcher-level guard also rejects every non-Race mode in the free build, so the locked cards cannot be bypassed through normal mode selection. The underlying Race controller and Race recovery logic are unchanged. Static source verification only; in-game rendering and behavior still require Assetto Corsa/CSP testing.
+
 ## 2026-12-29 — Natural Armageddon career driver names (0.9.42)
 
 Replaced the full AI career name pool with 100 conventional male and 100 conventional female first-name/surname combinations. Removed unusual or stylized names (including Luca Ricci and similar entries). Kept the player slot and all driver IDs/order intact, so persistent career statistics remain attached to their existing roster slots. Portrait-to-driver assignments and gender metadata are unchanged. Source-level verification only.
