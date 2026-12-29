@@ -626,7 +626,6 @@ end
 local function drawScoreHUD()
   if not scoreHUDHook or not activeRoute then return end
   local uiState = ac.getUI()
-  if Locale and Locale.installUI then Locale.installUI(ui) end
   local screen = uiState and uiState.windowSize or vec2(1920, 1080)
   local width, height = 340, 286
   if scoreHUDX == nil then scoreHUDX = math.max(8, screen.x - width - 24) end
