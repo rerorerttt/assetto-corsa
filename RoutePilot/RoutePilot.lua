@@ -123,49 +123,57 @@ local state = {
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
 local TUTORIAL_STEPS = {
   {
-    title="1. Prepare the route",
+    title="1. Create or choose your track",
     actions={
-      "Load the track and layout you want to use.",
-      "Drive to the place where the AI route must start.",
-      "For a new route, press Clear on the Map tab. Skip this if you are continuing an existing route."
+      "In Assetto Corsa, open Drive and choose the track you want to build.",
+      "Choose a layout, then start a session. You must be on the track before recording a route.",
+      "RevDaemon does not build the 3D track. It records an AI route on a track that is already installed in Assetto Corsa."
     }
   },
   {
-    title="2. Set the road width",
+    title="2. Start a new route",
     actions={
-      "Open Map and choose the road width: 1 car = 3 m, 2 = 7 m, 3 = 11 m, 4 = 15 m.",
-      "Choose a width that fits the real road. You can change it while recording."
+      "Open RevDaemon and click Map.",
+      "Drive to the place where the AI should start, then stop your car.",
+      "If this track already has a route and you want to replace it, click Clear. Otherwise leave the map as it is."
     }
   },
   {
-    title="3. Record the racing line",
+    title="3. Choose the road width",
     actions={
-      "Press Record line.",
-      "Drive along the middle of the road, following the full route in the correct direction.",
-      "RevDaemon records your path automatically. Do not leave the road or take shortcuts."
+      "Choose 1, 2, 3 or 4 cars: this sets the road width to 3, 7, 11 or 15 metres.",
+      "Pick the width that fits the road. You can change it later while recording."
     }
   },
   {
-    title="4. Finish and save the line",
+    title="4. Record the route",
     actions={
-      "For an open route: stop at the end, press Record line again, then press Save.",
-      "For a circuit: keep recording and drive back near the start. A loop closes automatically when the route is at least 100 m long and you come within 9 m of the start."
+      "Click Record line.",
+      "Drive from the start to the finish, following the road where you want the AI to drive.",
+      "Drive smoothly and do not cut corners. RevDaemon records your path automatically."
     }
   },
   {
-    title="5. Record road boundaries",
+    title="5. Finish the route",
     actions={
-      "Drive back near the saved line and press Record boundaries.",
-      "Drive along the route, keeping near the racing line. Change the width preset when the road gets wider or narrower.",
-      "Press Record boundaries again to stop. Boundaries are saved automatically."
+      "For a one-way route, stop at the finish, click Record line again, then click Save.",
+      "For a circuit, keep recording and drive back to the start. A loop closes automatically after 100 m when you return within 9 m of the start."
     }
   },
   {
-    title="6. Check and test",
+    title="6. Record the road edges",
     actions={
-      "Use Show lines and Track boundaries to inspect the route on the map.",
-      "Fix missing sections or boundaries outside the road. Press Save after changes.",
-      "Open Race mode and watch the AI. If it leaves the road, correct the route and test again."
+      "Drive back near the route line and click Record boundaries.",
+      "Drive along the route, near the line. Change the width if the road gets wider or narrower.",
+      "Click Record boundaries again to stop. The edges are saved automatically."
+    }
+  },
+  {
+    title="7. Check the route",
+    actions={
+      "Turn on Show lines and Track boundaries to inspect your route.",
+      "If the line or edges are wrong, record that part again and click Save.",
+      "Open Race mode and watch the AI. Fix and save the route if the AI leaves the road."
     }
   }
 }
@@ -3110,6 +3118,8 @@ end
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowTutorial(dt)
+  -- Draw a fully opaque dark surface; do not rely on the host window's inactive alpha.
+  ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.055,0.055,0.055,1),0)
   local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
   ui.header("ROUTE CREATION TUTORIAL")
   ui.text(string.format("Step %d of %d",state.tutorialStep,#TUTORIAL_STEPS))
