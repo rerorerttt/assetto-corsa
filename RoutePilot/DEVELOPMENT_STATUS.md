@@ -28,7 +28,7 @@ The previous RWD implementation only requested throttle and reduced tyre grip. I
 
 The TC setter now checks the SDK's documented changed-item count instead of treating a successful `pcall` as proof that TC changed. Telemetry includes the requested rear-wheel angular speed so the worker command can be distinguished from measured wheelspin. Static source checks only; the app cannot be run in Assetto Corsa/CSP in this environment, so physics behavior and stability still require an in-game run.
 
-# RoutePilot development status
+# RevDaemon development status
 
 ## 2026-12-29 — Complete Drift state defaults for seeded cars (0.9.29)
 
@@ -187,7 +187,7 @@ Limitations: this is a feedback controller, not a physical guarantee that no tyr
 
 ## 2026-11-24 BEST-KNOWN-GOOD BASELINE
 
-The user tested this build in Assetto Corsa and explicitly confirmed it as the best-performing RoutePilot version so far: cars hold their assigned lanes accurately, faster cars change lanes and overtake cleanly. Treat this exact revision as the known-good baseline. Do not replace its lane assignment, lane-following, overtaking coordination, or steering/throttle behavior during future experiments without first creating a separate experimental branch from this baseline. Preserve this branch and compare future changes against it. User's in-game confirmation is the validation evidence for lane discipline and overtaking; it does not imply every possible car/track combination has been tested.
+The user tested this build in Assetto Corsa and explicitly confirmed it as the best-performing RevDaemon version so far: cars hold their assigned lanes accurately, faster cars change lanes and overtake cleanly. Treat this exact revision as the known-good baseline. Do not replace its lane assignment, lane-following, overtaking coordination, or steering/throttle behavior during future experiments without first creating a separate experimental branch from this baseline. Preserve this branch and compare future changes against it. User's in-game confirmation is the validation evidence for lane discipline and overtaking; it does not imply every possible car/track combination has been tested.
 
 
 ## 2026-11-24 experimental: spawn direction and predictive boundary guard
@@ -263,8 +263,8 @@ Reviewed the latest supplied `RoutePilot/routepilot_trace.txt` from the predicti
 
 Implemented on the new experimental branch `routepilot/unified-traffic-player-autopilot-2026-11-25`:
 
-- The app now checks the existing `car.isAIControlled` state for car index 0. When the native Assetto Corsa Ctrl+8 autopilot activates that state, car 0 is passed through the same `Driver.update()` controller as every other AI car. It receives the recorded route follower, speed planner, lane logic, traffic checks, steering, throttle and braking. No RoutePilot button or custom hotkey was added.
-- When the player is not in native AI mode, car 0 remains passive telemetry only; RoutePilot does not override manual steering, throttle or brake. Telemetry distinguishes `MODE=PLAYER` from `MODE=AI_AUTOPILOT`, and avoids writing duplicate rows.
+- The app now checks the existing `car.isAIControlled` state for car index 0. When the native Assetto Corsa Ctrl+8 autopilot activates that state, car 0 is passed through the same `Driver.update()` controller as every other AI car. It receives the recorded route follower, speed planner, lane logic, traffic checks, steering, throttle and braking. No RevDaemon button or custom hotkey was added.
+- When the player is not in native AI mode, car 0 remains passive telemetry only; RevDaemon does not override manual steering, throttle or brake. Telemetry distinguishes `MODE=PLAYER` from `MODE=AI_AUTOPILOT`, and avoids writing duplicate rows.
 - Removed the alternating index-based SLOW/FAST personality. Every controlled car now uses the same configured `speedMax` ceiling (default 170 km/h) and curve/braking planner; the artificial 40 km/h limit and the fast-only overtake gate are gone. Actual acceleration and attainable speed remain dependent on each car's physics.
 - Added a local passing-lane reservation: while an AI car is in an overtake, another car within `max(140 m, speed × 4.5 s)` cannot start a competing pass. This serializes overtakes in a nearby convoy while allowing separated groups to pass independently.
 - During an overtake, the controller also checks the vehicle ahead in the passing lane and applies the same safe-following-speed calculation. When the car's own lane is blocked and a vehicle is also ahead in the passing lane, its target speed is limited by the safer of the two lane leaders. If the passing lane is unavailable, the car follows the leader in its own lane instead of attempting a conflicting move.
@@ -388,7 +388,7 @@ Updated Drift-0.31:
 
 Static source checks only; in-game confirmation is still required. Test logs should show lateral converging toward 0 and pathAuth rising when the car departs from the line.
 
-## 2026-12-29 — RoutePilot 0.402: conservative Drift safety controller
+## 2026-12-29 — RevDaemon 0.402: conservative Drift safety controller
 
 Working branch: `0.402`, created from `0.401`. App/manifest version: `0.9.22`.
 
