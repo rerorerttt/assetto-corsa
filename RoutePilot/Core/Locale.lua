@@ -777,6 +777,14 @@ local function translateTextUncached(value)
   replacements[#replacements+1]={"участников","drivers"}
   replacements[#replacements+1]={"секунд","seconds"}
   replacements[#replacements+1]={"сек.","sec."}
+  -- Resolve longer Russian phrases and inflected forms before shorter fragments.
+  replacements[#replacements+1]={"КОНТРАКТНЫЙ ОХОТНИК","CONTRACT HUNTER"}
+  replacements[#replacements+1]={"КОНТРАКТ ВЫПОЛНЕН","CONTRACT COMPLETED"}
+  replacements[#replacements+1]={"контракта","contracts"}
+  replacements[#replacements+1]={"контрактов","contracts"}
+  replacements[#replacements+1]={"контрактный","contract"}
+  replacements[#replacements+1]={"КОНТРАКТНЫЙ","CONTRACT"}
+  table.sort(replacements, function(a, b) return #a[1] > #b[1] end)
   for i=1,#replacements do
     local pattern = string.gsub(replacements[i][1], "([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
     result = string.gsub(result, pattern, replacements[i][2])
