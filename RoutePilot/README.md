@@ -4,7 +4,7 @@ CSP Lua app for Assetto Corsa. Records a route from the player's car and uses it
 
 ## Install
 
-Copy the `RoutePilot` folder into:
+Copy the `RevDaemon` folder into:
 
 `assettocorsa/apps/lua/RoutePilot/`
 
@@ -52,7 +52,7 @@ Routes are stored separately by full track ID using CSP `ac.storage` and are aut
 
 ## Experimental 0.9.1 changes (2026-11-25)
 
-- Removed the fixed 170 km/h cruise setting. RoutePilot uses an unbounded cruise target; speed is limited by upcoming route curvature and braking distance.
+- Removed the fixed 170 km/h cruise setting. RevDaemon uses an unbounded cruise target; speed is limited by upcoming route curvature and braking distance.
 - Braking deceleration and usable lateral grip are estimated from measured vehicle response, then filtered and used by curve planning and car-following. Acceleration is also learned to estimate whether a pass can be completed.
 - The forward planning horizon expands with speed and estimated stopping distance, including a reaction-time margin.
 - Lane occupancy checks physical vehicle-width overlap, active passing reservations, the swept lateral transition, and opposing-direction traffic using local heading geometry.
@@ -71,7 +71,7 @@ Routes are stored separately by full track ID using CSP `ac.storage` and are aut
 
 ### Player driving and native autopilot
 
-When the player drives manually, RoutePilot records car 0 passively as `MODE=PLAYER` and never overrides its controls. When Ctrl+8 activates Assetto Corsa's native AI state for car 0, RoutePilot adopts that car and runs the same route follower, speed planner, lane occupancy checks, passing reservation, overtake and braking logic used by the other AI cars. The trace marks this state as `MODE=AI_AUTOPILOT`; no additional RoutePilot button is added.
+When the player drives manually, RevDaemon records car 0 passively as `MODE=PLAYER` and never overrides its controls. When Ctrl+8 activates Assetto Corsa's native AI state for car 0, RevDaemon adopts that car and runs the same route follower, speed planner, lane occupancy checks, passing reservation, overtake and braking logic used by the other AI cars. The trace marks this state as `MODE=AI_AUTOPILOT`; no additional RevDaemon button is added.
 
 ### Predictive arc steering and traction control
 
@@ -84,7 +84,7 @@ The curvature speed planner no longer forces an 11 m/s minimum in tight bends; i
 
 ## Best-known-good baseline
 
-The user has tested the 2026-11-24 RoutePilot build in Assetto Corsa and confirmed accurate lane keeping and clean coordinated overtaking. Preserve this revision as the known-good baseline. Future behavior changes should be developed on separate experimental branches created from the baseline, not directly on top of it.
+The user has tested the 2026-11-24 RevDaemon build in Assetto Corsa and confirmed accurate lane keeping and clean coordinated overtaking. Preserve this revision as the known-good baseline. Future behavior changes should be developed on separate experimental branches created from the baseline, not directly on top of it.
 
 
 ## Experimental boundary-safety build
