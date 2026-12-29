@@ -343,7 +343,8 @@ local function loadCombatGifPlayers()
   -- Fall back to the original bundled GIF names if directory scanning is unavailable.
   if next(selected) == nil then
     local fallbackNames = {
-      "portrait_2.gif", "portrait_3.gif", "portrait_4_f.gif", "Crash.gif", "Drift.gif", "Killer.gif"
+      "portrait_1.jpeg", "portrait_2.jpg", "portrait_3.jpg", "portrait_4_f.jpg",
+      "Crash.gif", "Drift.gif", "Killer.gif"
     }
     for _, fileName in ipairs(fallbackNames) do
       local stem, extension = fileName:match("^(.*)%.([^%.]+)$")
