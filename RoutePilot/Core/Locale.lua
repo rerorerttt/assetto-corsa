@@ -936,7 +936,7 @@ function Locale.install()
   if type(ui) == "table" then Locale.installUI(ui) end
 end
 if ac and ac.storage then
-  local ok, value = pcall(ac.storage, "RevDaemon.Language", true)
+  local ok, value = pcall(ac.storage, "RoutePilot.Language", true)
   if ok and value and type(value.get) == "function" then
     storage = value
     local readOK, saved = pcall(function() return storage:get() end)
