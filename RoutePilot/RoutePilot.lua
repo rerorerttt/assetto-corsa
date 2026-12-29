@@ -16,6 +16,8 @@
 --  * Bounds re-record button "Запись границ" works from anywhere (denied
 --    only if the player starts outside the current bounds), smooth joints.
 
+local okLocale, Locale = pcall(require, "Core.Locale")
+if not okLocale or type(Locale) ~= "table" then Locale = {get=function() return "En" end,set=function() end,install=function() end} end
 local okLogger, Logger = pcall(require, "Core.logger")
 if not okLogger or type(Logger) ~= "table" then Logger = nil end
 local okModeManager, ModeManager = pcall(require, "Core.ModeManager")
@@ -2957,6 +2959,8 @@ end
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowMain(dt)
+  -- Reinstall safely in case CSP recreated the UI table; the locale module guards duplicate wrapping.
+  Locale.install()
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", function()
       ui.tabItem("Режимы", function()
@@ -3216,6 +3220,12 @@ function windowMain(dt)
           end
         end
         if state.updateStatus~="" then ui.text(state.updateStatus) end
+        ui.separator()
+        ui.text("Language")
+        local currentLanguage=Locale.get()
+        if ui.button("EN",vec2(54,24)) and currentLanguage~="En" then Locale.set("En") end
+        ui.sameLine()
+        if ui.button("RU",vec2(54,24)) and currentLanguage~="Ru" then Locale.set("Ru") end
         ui.separator()
         ui.text("Диагностика контроллера RoutePilot")
         local logButtonLabel=state.logsEnabled and "Отключить логи" or "Включить логи"
