@@ -291,7 +291,7 @@ local function translateText(value)
   if exact then return exact end
   -- Translate already-formatted status strings (for example, point counts and positions).
   for source, target in pairs(translations) do
-    if string.find(source, "%%", 1, true) then
+    if string.find(source, "%", 1, true) then
       local pattern = "^"
       local i = 1
       while i <= #source do
@@ -311,6 +311,10 @@ local function translateText(value)
       end
       local captures = {string.match(value, pattern .. "$")} end
       if #captures > 0 then
+        for captureIndex=1,#captures do
+          local numeric=tonumber(captures[captureIndex])
+          if numeric then captures[captureIndex]=numeric end
+        end
         local ok, formatted = pcall(string.format, target, unpackArgs(captures))
         if ok then return formatted end
       end
