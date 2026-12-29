@@ -3153,11 +3153,11 @@ end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
-    ui.tabBar("RevDaemonTabs", function()
-      ui.tabItem("Режимы", ui.TabItemFlags.NoTooltip, function()
+    ui.tabBar("RevDaemonTabs", ui.TabBarFlags.NoTooltip, function()
+      ui.tabItem("Режимы", function()
         drawModeBanners()
       end)
-      ui.tabItem("Карта", ui.TabItemFlags.NoTooltip, function()
+      ui.tabItem("Карта", function()
         local tutorialButtonColor=rgbm(0.24,0.24,0.24,1)
         ui.pushStyleColor(ui.StyleColor.Button,tutorialButtonColor)
         ui.pushStyleColor(ui.StyleColor.ButtonHovered,tutorialButtonColor)
@@ -3399,7 +3399,7 @@ function windowMain(dt)
           ui.text("Нет линии — нажмите «Запись линии»")
         end
       end)
-      ui.tabItem("Dev", ui.TabItemFlags.NoTooltip, function()
+      ui.tabItem("Dev", function()
         local updateLabel=state.updateBusy and "Обновление..." or "Обновить приложение"
         if stateButton(updateLabel,vec2(ui.availableSpaceX(),34),state.updateBusy) and not state.updateBusy then
           if not Updater then
