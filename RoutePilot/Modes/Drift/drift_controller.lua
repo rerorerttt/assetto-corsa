@@ -1369,8 +1369,12 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   -- steering command.
   local rearAxleAngle = p.dynamicsValid and
     safe(p.vehicleDynamics.rearAxleAngle) or -actualSlip
-  local desiredRearAxleAngle = -targetSlide
-  local driftDemand = (desiredRearAxleAngle - rearAxleAngle) *
+  local desiredRearAxleAngle = targetSlide
+  -- A positive target slide means the rear axle velocity moves to the
+  -- positive local side while the body points away from the route tangent.
+  -- The demand therefore decays to zero as the measured axle angle reaches
+  -- that target, instead of continuing to steer harder past the target.
+  local driftDemand = (rearAxleAngle - desiredRearAxleAngle) *
     DRIFT_PROFILE.driftDemandGain
   local counterSteer = -rearAxleAngle * DRIFT_PROFILE.counterSteerGain
   local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
