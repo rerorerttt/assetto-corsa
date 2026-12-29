@@ -3408,7 +3408,7 @@ function windowMain(dt)
       ui.separator()
       ui.text(string.format("STEP %d OF %d",state.tutorialStep,#TUTORIAL_STEPS))
       ui.text(step.title)
-      ui.text(step.body)
+      ui.textWrapped(step.body)
       ui.separator()
       if state.tutorialStep>1 then
         if ui.button("Back",vec2(82,28)) then
