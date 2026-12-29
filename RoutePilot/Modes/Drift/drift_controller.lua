@@ -24,7 +24,6 @@ local DRIFT_PROFILE = {
   rearGripMin = 0.06,
   rearGripMax = 0.34,
   rearNdSlipTarget = 0.72,
-  driftDemandGain = 0.58,
   -- Conservative angles keep the complete vehicle footprint inside narrow recorded corridors.
   slideAngleMax = 0.46,
   straightSlideAngle = 0.18,
@@ -34,7 +33,6 @@ local DRIFT_PROFILE = {
   planningDistance = 260.0,
   transitionDuration = 1.55,
   initiateDuration = 0.90,
-  counterSteerGain = 0.74,
   holdBeforeFlip = 4.5,
 }
 
@@ -1603,7 +1601,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   end
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f driveSpin=%.3f rearGrip=%.2f frontNd=%.3f rearNd=%.3f frontTire=%.2f rearTire=%.2f wheelbase=%.2f steerLock=%.1f traction=%d dynamics=%s k=%.5f phase=%s stable=%.2f edge=%.2f",
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f pathErr=%.3f pathSteer=%.3f steer=%.3f gas=%.2f driveSpin=%.3f rearGrip=%.2f frontNd=%.3f rearNd=%.3f frontTire=%.2f rearTire=%.2f wheelbase=%.2f steerLock=%.1f traction=%d dynamics=%s k=%.5f phase=%s stable=%.2f edge=%.2f",
       index, speed, targetSpeed, speedLimitDistance, speedLimitCurvature,
       brake, handbrake, tostring(handbrakePulse),
       tostring(inCorner), localCurvature,
@@ -1611,8 +1609,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
       cornerPreview and cornerPreview.length or 0.0,
       cornerPreview and cornerPreview.peakK or 0.0,
       projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, safeMin, safeMax,
-      actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
-      gas, p.drivenSpinFiltered, safe(p.rearGripDecrease),
+      actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget,
+      bodyHeadingError, pathSteer, p.steer, gas, p.drivenSpinFiltered, safe(p.rearGripDecrease),
       p.dynamicsValid and safe(p.vehicleDynamics.frontNdSlip) or 0.0,
       p.dynamicsValid and safe(p.vehicleDynamics.rearNdSlip) or 0.0,
       p.dynamicsValid and safe(p.vehicleDynamics.frontSlipDeg) or 0.0,
