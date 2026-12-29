@@ -118,50 +118,85 @@ local state = {
   armageddonMode=false, selectedMode="Race", customMode=nil, customModeId=nil,
   bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
   updateBusy=false, updateStatus="",
-  tutorialOpen=false, tutorialPopupRequested=false, tutorialStep=1,
+  tutorialStep=1, tutorialWindowPending=false,
 }
--- First-run route-building tutorial. Completion is stored independently from UI preferences.
+-- Each step is a complete task with a goal, an ordered procedure and a clear result.
 local TUTORIAL_STEPS = {
   {
+    title="Prepare the track and choose your starting point",
+    goal="Set up the correct track and decide exactly where the AI route must begin.",
+    actions={
+      "Load the track and layout you want to build a route for. RevDaemon stores routes separately for each track and layout.",
+      "Drive to the intended starting point and stop on the road. This exact location becomes the first point of a new route.",
+      "If you are replacing an existing route, open Map and press Clear before recording. Do not press Clear if you intend to continue the existing route."
+    },
+    result="You are on the correct track, at the route start, and the map is either empty for a new route or contains the route you intend to continue."
+  },
+  {
     title="Choose the road width",
-    body="Open the Map tab. Before recording, choose one of the four width presets: 1 car = 3 m, 2 cars = 7 m, 3 cars = 11 m, or 4 cars = 15 m. This sets the initial road corridor. You can change the preset while recording to change the width from that point onward."
+    goal="Tell RevDaemon how wide the drivable road corridor should be.",
+    actions={
+      "Open the Map tab and find the four road-width presets at the top: 1, 2, 3 or 4 cars.",
+      "Choose the preset that best matches the real road: 3 m, 7 m, 11 m or 15 m respectively. The selected width is used as the starting width for recording.",
+      "Do not choose a width wider than the actual drivable surface. You can change the preset later while recording when the road becomes wider or narrower."
+    },
+    result="The correct starting width is selected. RevDaemon will use it for the route corridor and initial road boundaries."
   },
   {
-    title="Position your car at the route start",
-    body="Drive to the exact place where the AI route should begin and stop safely. The app records the route from your car's current position. To create a completely new route instead of continuing an existing one, use Clear first."
+    title="Record the complete racing line",
+    goal="Drive the path that you want the AI cars to follow, in the correct direction.",
+    actions={
+      "On the Map tab, press Record line. The control becomes highlighted and recording starts at your car's current position.",
+      "Drive along the desired centre of the road. Follow every bend and junction in the route. RevDaemon records points automatically; you do not need to place points by hand.",
+      "Drive smoothly and stay on the intended road. Avoid shortcuts, sudden reversals and unnecessary detours. The order in which you drive becomes the route order.",
+      "If you are continuing an existing route, start close to its saved racing line. RevDaemon resumes from the nearest point; if you are too far away, move closer and try again."
+    },
+    result="The map contains the racing line in the exact order you drove it. Keep recording until you reach the intended endpoint or return to the start."
   },
   {
-    title="Start recording the racing line",
-    body="Press Record racing line. The button becomes active while recording. If a route already exists, recording resumes from the nearest point on that route; use Clear first when you want a fresh route. Do not start recording while moving away from the intended route."
+    title="Finish the route correctly",
+    goal="Save an open route or create a closed circuit, depending on the route you need.",
+    actions={
+      "For an open route, stop at the endpoint and press Record line again. Then press Save. Stopping the recorder does not automatically close an open route.",
+      "For a circuit, keep Record line active and drive back towards the original starting point. After the route is at least 100 m long, returning within 9 m of the start closes the loop automatically.",
+      "Do not connect an open route to its start unless the AI is meant to drive continuously around a circuit.",
+      "Check the map before moving on. The racing line should have no missing sections, accidental branches or jumps across the track."
+    },
+    result="The centreline is complete: either an explicitly saved open route or a closed loop."
   },
   {
-    title="Drive the route you want the AI to follow",
-    body="Drive smoothly along the desired centreline. Follow the road in the correct direction and avoid sharp, unnecessary steering movements. RevDaemon samples your position automatically as you drive, so you do not need to place points manually. The route is recorded in the order you drive it."
+    title="Record the left and right road boundaries",
+    goal="Give the AI a usable road corridor around the racing line.",
+    actions={
+      "Drive back to a point on the saved racing line. On the Map tab, press Record boundaries.",
+      "Drive along the route while keeping the car near the saved line. RevDaemon records the road edges relative to that line; this is a separate operation from recording the racing line.",
+      "When the road becomes wider or narrower, select a different 1/2/3/4-car width preset. The new width is applied from your current position with a smooth transition.",
+      "Cover the full section that the AI will use, then press Record boundaries again to stop. Boundary data is saved automatically."
+    },
+    result="The route has left and right boundaries that follow the real drivable road. Do not leave sections unrecorded or set the width beyond the road edges."
   },
   {
-    title="Finish an open route or close a circuit",
-    body="For a one-way or open route, press Record racing line again to stop recording, then press Save. For a circuit, keep recording and return close to your starting point. After at least 100 m, reaching within 9 m of the start automatically closes and saves the loop."
+    title="Inspect, correct and save the finished route",
+    goal="Verify the route visually and make sure the saved data belongs to the current track.",
+    actions={
+      "Use Show lines to display or hide the route overlays. Use Track boundaries to display or hide the recorded road edges.",
+      "Zoom and inspect the entire route. Check corners, junctions, narrow sections, the start and the finish. The racing line must stay on the road and both boundaries must follow its edges.",
+      "If something is wrong, return to the relevant section and re-record it. Press Save after finishing an open route or making corrections.",
+      "Use Load to reload the route saved for the current track and layout. Use Clear only when you deliberately want to remove the current route from the session before creating a replacement."
+    },
+    result="The saved route and boundaries are visible, continuous and correctly aligned with the road."
   },
   {
-    title="Record the road boundaries",
-    body="After the racing line is ready, drive back onto the route and press Record boundaries. This records the usable road width along the existing route; it does not create another racing line. The car must be close to the saved route. Press Record boundaries again when you have covered the section you want. The boundary data is saved automatically."
-  },
-  {
-    title="Adjust the width while recording",
-    body="While recording the racing line or boundaries, select another width preset whenever the road becomes wider or narrower. The new width is applied from your current position, with a smooth transition. Choose a width that leaves enough room for the cars and stays inside the real road edges."
-  },
-  {
-    title="Read and inspect the map",
-    body="The map shows the saved route and the cars. Use Show lines to display or hide route overlays and Track boundaries to display or hide the recorded road edges. Open the settings button beside these controls to change boundary colour and glow. Zoom and inspect the whole route for gaps, wrong turns, or boundaries outside the road."
-  },
-  {
-    title="Save and reload routes",
-    body="Press Save after finishing an open route or making changes. Routes are stored separately for each track and layout and are loaded automatically when that track is opened. Use Load to reload the saved route for the current track. Clear removes the route from the current session; save a replacement route to overwrite the stored route."
-  },
-  {
-    title="Your route is ready",
-    body="Return to the Modes tab and select Race. The recorded route is now available to the app's AI route-following system. If the route looks wrong on the map, return to Map, correct or re-record it, and press Save again. You can replay this tutorial at any time with the Tutorial button on the Map tab."
-  },
+    title="Test the route with Race mode",
+    goal="Confirm that the AI can use the route safely and follows the intended path.",
+    actions={
+      "Return to the Modes tab and select Race.",
+      "Watch the AI on several different sections: a straight, a corner, a narrow section and the finish or loop connection.",
+      "If the AI leaves the road or misses a turn, stop the test and return to Map. Correct the racing line or boundaries at the problem section, save again and retest.",
+      "When the AI follows the route correctly from start to finish, the route is ready for use."
+    },
+    result="Your track-specific route is complete and ready for Race mode. You can reopen this guide at any time with Tutorial on the Map tab."
+  }
 }
 local function readTutorialCompleted()
   if not ac.storage then return false end
@@ -176,7 +211,21 @@ local function writeTutorialCompleted()
   if not ok or not stored or type(stored.set)~="function" then return false end
   return pcall(function() stored:set(true) end)
 end
-state.tutorialOpen=not readTutorialCompleted()
+local function getTutorialWindow()
+  if not ac.accessAppWindow then return nil end
+  local ok,window=pcall(ac.accessAppWindow,"IMGUI_LUA_RevDaemon_tutorial")
+  if ok then return window end
+  return nil
+end
+local function requestTutorialWindow()
+  state.tutorialWindowPending=true
+  local window=getTutorialWindow()
+  if window then
+    local ok=pcall(function() window:setVisible(true) end)
+    if ok then state.tutorialWindowPending=false end
+  end
+end
+state.tutorialWindowPending=not readTutorialCompleted()
 
 local logger=nil
 local function invalidateArrowCornerCache()
@@ -1541,6 +1590,13 @@ local function ensureDriver()
   return true
 end
 function script.update(dt)
+  if state.tutorialWindowPending then
+    local window=getTutorialWindow()
+    if window then
+      local ok=pcall(function() window:setVisible(true) end)
+      if ok then state.tutorialWindowPending=false end
+    end
+  end
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
   local ok,err=pcall(function()
@@ -3082,44 +3138,52 @@ end
 
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
+function windowTutorial(dt)
+  local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
+  ui.header("REVDAEMON — ROUTE CREATION GUIDE")
+  ui.text(string.format("STEP %d OF %d",state.tutorialStep,#TUTORIAL_STEPS))
+  ui.separator()
+  ui.header(step.title)
+  ui.textDisabled("GOAL")
+  ui.textWrapped(step.goal)
+  ui.separator()
+  ui.textDisabled("FOLLOW THESE ACTIONS IN ORDER")
+  for i,action in ipairs(step.actions) do
+    ui.bulletText(string.format("%d. %s",i,action))
+  end
+  ui.separator()
+  ui.textDisabled("EXPECTED RESULT")
+  ui.textWrapped(step.result)
+  ui.separator()
+  if state.tutorialStep>1 then
+    if ui.button("Previous step",vec2(124,30)) then
+      state.tutorialStep=math.max(1,state.tutorialStep-1)
+    end
+    ui.sameLine(0,8)
+  end
+  if state.tutorialStep<#TUTORIAL_STEPS then
+    if ui.button("Next step",vec2(112,30)) then
+      state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
+    end
+  else
+    if ui.button("Finish tutorial",vec2(140,30)) then
+      writeTutorialCompleted()
+      local window=getTutorialWindow()
+      if window then pcall(function() window:setVisible(false) end) end
+    end
+  end
+end
+
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
-    if state.tutorialOpen then
-      local tutorialHeight=math.min(250,math.max(190,ui.availableSpaceY()*0.58))
-      ui.childWindow("##RevDaemonTutorial",vec2(math.max(1,ui.availableSpaceX()),tutorialHeight),true,ui.WindowFlags.NoBackground,function()
-        local step=TUTORIAL_STEPS[state.tutorialStep] or TUTORIAL_STEPS[1]
-        ui.text("REVDAEMON — ROUTE CREATION GUIDE")
-        ui.separator()
-        ui.text(string.format("STEP %d OF %d",state.tutorialStep,#TUTORIAL_STEPS))
-        ui.text(step.title)
-        ui.text(step.body)
-        ui.separator()
-        if state.tutorialStep>1 then
-          if ui.button("Back",vec2(82,28)) then
-            state.tutorialStep=math.max(1,state.tutorialStep-1)
-          end
-          ui.sameLine(0,6)
-        end
-        if state.tutorialStep<#TUTORIAL_STEPS then
-          if ui.button("Next",vec2(92,28)) then
-            state.tutorialStep=math.min(#TUTORIAL_STEPS,state.tutorialStep+1)
-          end
-        else
-          if ui.button("Finish tutorial",vec2(142,28)) then
-            writeTutorialCompleted()
-            state.tutorialOpen=false
-          end
-        end
-      end)
-    end
     ui.tabBar("RevDaemonTabs", function()
       ui.tabItem("Режимы", function()
         drawModeBanners()
       end)
       ui.tabItem("Карта", function()
         if ui.button("Tutorial",vec2(104,26)) then
-          state.tutorialOpen=true
           state.tutorialStep=1
+          requestTutorialWindow()
         end
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
 
