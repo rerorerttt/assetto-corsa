@@ -1,4 +1,4 @@
--- RoutePilot.lua — v0.9.29 Drift Route Steering Correction (CSP 0.3.2-preview2)
+-- RoutePilot.lua — v0.9.30 Drift Powertrain, Calm Steering and Race Recovery (CSP 0.3.2-preview2)
 -- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
 -- cars were never adopted (the spawn gate blocked driving forever) and drove
 -- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
@@ -1185,7 +1185,7 @@ local function teleportHome(carIndex,car,driftSeg,driftT)
   return false
 end
 
-local function updateRescueWatchdog(carIndex,car,dt)
+local function updateRescueWatchdog(carIndex,car,dt,driftRecovery)
   if not car or not car.isActive or not car.isAIControlled then
     if state.rescueWatch then state.rescueWatch[carIndex]=nil end
     return false
@@ -1210,8 +1210,8 @@ local function updateRescueWatchdog(carIndex,car,dt)
   local gas=safeNumber(car.gas)
   local speed=math.abs(safeNumber(car.speedMs))
   local p=state.p and state.p[carIndex]
-  local trafficWaiting=p and
-    (safeNumber(p.emergencyBlockedT)>0 or p.trafficAction=="EMERGENCY_WAIT")
+  local trafficWaiting=(driftRecovery and driftRecovery.trafficWaiting==true) or
+    (p and (safeNumber(p.emergencyBlockedT)>0 or p.trafficAction=="EMERGENCY_WAIT"))
   w.progressCheckT=safeNumber(w.progressCheckT)+dt
   if w.progressCheckT>=1.0 then
     local px=car.position.x-safeNumber(w.progressPositionX,car.position.x)
@@ -1228,14 +1228,17 @@ local function updateRescueWatchdog(carIndex,car,dt)
   end
   w.lastPosition=vec3(car.position.x,car.position.y,car.position.z)
 
-  local offTrackT=safeNumber(p and p.offTrackT)
+  local offTrackT=math.max(safeNumber(p and p.offTrackT),
+    safeNumber(driftRecovery and driftRecovery.offTrackTime))
   local reason=nil
   if w.rolloverT>=10.0 then reason="rollover_10s"
   elseif offTrackT>=10.0 then reason="offtrack_10s"
   elseif w.gasStallT>=10.0 then reason="gas_no_progress_10s" end
   w.retryT=math.max(0,safeNumber(w.retryT)-dt)
   if reason and w.retryT<=0 then
-    local rescued=teleportHome(carIndex,car)
+    local rescued=teleportHome(carIndex,car,
+      driftRecovery and driftRecovery.segment,
+      driftRecovery and driftRecovery.parameter)
     writeLog("RESCUE_WATCHDOG id=%d reason=%s success=%s rollover=%.1f offtrack=%.1f gas_stall=%.1f speed=%.2f gas=%.2f",
       carIndex,reason,tostring(rescued),w.rolloverT,offTrackT,w.gasStallT,speed,gas)
     if rescued then
@@ -1581,7 +1584,16 @@ function script.update(dt)
       Armageddon.update(sim,dt)
     elseif state.enabled and #state.nodes>=2 then
       if state.driftMode and Drift then
-        -- Drift owns every AI control channel while active; no second writer.
+        -- Reuse the proven Race rescue watchdog in Drift as well. Drift supplies
+        -- its private route anchor and boundary timer; the Race state stays isolated.
+        for i=0,sim.carsCount-1 do
+          local car=ac.getCar(i)
+          if car and car.isActive and car.isAIControlled then
+            local driftRecovery=Drift.getRecoveryState and Drift.getRecoveryState(i) or nil
+            updateRescueWatchdog(i,car,dt,driftRecovery)
+          end
+        end
+        -- Drift remains the sole writer of steering, throttle and brake.
         Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil,teleportHome)
       elseif Driver and ensureDriver() then
         local driveOrder={}

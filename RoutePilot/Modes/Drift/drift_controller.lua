@@ -19,17 +19,17 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.24,
-  rearGripBase = 0.12,
-  rearGripMin = 0.06,
-  rearGripMax = 0.34,
-  rearNdSlipTarget = 0.72,
-  -- Conservative angles keep the complete vehicle footprint inside narrow recorded corridors.
-  slideAngleMax = 0.46,
-  straightSlideAngle = 0.18,
-  cornerSlideAngle = 0.42,
-  lateralAccelLimit = 3.8,
-  brakingDecel = 5.0,
+  rearSpinTarget = 0.25,
+  rearGripBase = 0.22,
+  rearGripMin = 0.10,
+  rearGripMax = 0.52,
+  rearNdSlipTarget = 0.82,
+  -- Drift angle is requested only for a real sustained corner; straights stay calm.
+  slideAngleMax = 0.50,
+  straightSlideAngle = 0.0,
+  cornerSlideAngle = 0.40,
+  lateralAccelLimit = 7.0,
+  brakingDecel = 8.0,
   planningDistance = 260.0,
   transitionDuration = 1.55,
   initiateDuration = 0.90,
@@ -176,11 +176,13 @@ local function applyCarProfile(index, p, car)
   -- A modest layout-specific rear-axle baseline: FWD cars need more rear
   -- rotation assistance, while RWD cars already load the driven rear tyres.
   local tractionType = safe(car and car.tractionType, -1)
-  local gripBase = tractionType == 1 and 0.18 or
-    ((tractionType == 2 or tractionType == 3) and 0.15 or DRIFT_PROFILE.rearGripBase)
+  local gripBase = tractionType == 1 and 0.30 or
+    ((tractionType == 2 or tractionType == 3) and 0.24 or DRIFT_PROFILE.rearGripBase)
+  p.drivenSpinTarget = tractionType == 1 and 0.18 or
+    ((tractionType == 2 or tractionType == 3) and 0.22 or DRIFT_PROFILE.rearSpinTarget)
   p.rearGripBase = gripBase
-  p.rearGripMin = math.max(0.04, gripBase * 0.50)
-  p.rearGripMax = math.min(0.38, gripBase + 0.20)
+  p.rearGripMin = math.max(0.08, gripBase * 0.55)
+  p.rearGripMax = math.min(0.60, gripBase + 0.24)
 
   local assistsOK = false
   if physics and physics.setAssists then
@@ -294,6 +296,15 @@ local function makeCarState()
     launchT = 0,
     launchAssigned = false,
     rearSpinFiltered = 0,
+    drivenSpinTarget = DRIFT_PROFILE.rearSpinTarget,
+    gearShiftCooldown = 0.0,
+    gearRequest = nil,
+    gearRequestTimer = 0.0,
+    rpmNorm = 0.0,
+    offTrackTimer = 0.0,
+    recoveryWaiting = false,
+    recoveryLeadGap = math.huge,
+    lastCommandGas = 0.0,
     spinGas = 0.68,
     slideGas = 1.0,
     selfSteer = 0,
@@ -338,6 +349,9 @@ function Drift.seedCarProgress(index, segment, parameter)
   p.progressT = clamp(parameter or 0.0, 0.0, 1.0)
   p.lostTimer = 0.0
   p.stuckTimer = 0.0
+  p.offTrackTimer = 0.0
+  p.recoveryWaiting = false
+  p.recoveryLeadGap = math.huge
   p.offRouteLogged = false
   p.driftPhase = "APPROACH"
   p.phaseTimer = 0.0
@@ -350,6 +364,19 @@ function Drift.seedCarProgress(index, segment, parameter)
   p.stationaryLeadTimer = 0.0
   cars[index] = p
   return true
+end
+
+-- Shared with the Race recovery watchdog: Drift supplies its own route anchor
+-- and real boundary-breach timer because Race's per-car route state is inactive.
+function Drift.getRecoveryState(index)
+  local p = cars[index]
+  if not p then return nil end
+  return {
+    segment = p.progressSeg,
+    parameter = p.progressT,
+    offTrackTime = safe(p.offTrackTimer),
+    trafficWaiting = p.recoveryWaiting == true
+  }
 end
 
 local function movementDirection(car)
@@ -958,6 +985,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     end
   end
 
+  p.recoveryLeadGap = lead and lead.gap or math.huge
+  p.recoveryWaiting = lead ~= nil and lead.gap < 20.0
+
   -- A recovery teleport is allowed only after a physical standstill is
   -- confirmed over time. Route projection errors, drift angle and boundary
   -- warnings are deliberately not sufficient. A nearby car means convoy
@@ -1038,10 +1068,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   local routeCurvature = safe(routeAhead.k)
 
   local cornerPreview = previewDriftCorner(activeRoute, projection.s, speed)
-  local previewIsNear = cornerPreview ~= nil and cornerPreview.distance <= 65.0
-  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0080
+  local previewIsNear = cornerPreview ~= nil and
+    cornerPreview.distance <= clamp(speed * 1.10, 18.0, 40.0)
+  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0025
   local driftTurnSign = previewIsNear and cornerPreview.sign or
-    (math.abs(routeCurvature) >= 0.0080 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
+    (math.abs(routeCurvature) >= 0.0025 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
 
   local bodyX = safe(car.look and car.look.x)
   local bodyZ = safe(car.look and car.look.z, 1.0)
@@ -1105,14 +1136,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     else
       p.stableHold = 0.0
     end
-    local routeStraightEnough = math.abs(routeCurvature) < 0.0080
-    if not inCorner and p.phaseTimer >= DRIFT_PROFILE.holdBeforeFlip and
-        p.stableHold >= 0.70 and routeStraightEnough and
-        math.abs(projection.lateral) < 0.90 and speed > 8.0 then
-      p.driftPhase = "TRANSITION"
-      p.phaseTimer = 0.0
-      p.stableHold = 0.0
-    end
+    -- Do not alternate drift direction on straights. The old timer-driven
+    -- left/right transition created visible steering twitches without a corner.
   elseif p.driftPhase == "TRANSITION" then
     local t = clamp(p.phaseTimer / DRIFT_PROFILE.transitionDuration, 0.0, 1.0)
     local eased = t * t * (3.0 - 2.0 * t)
@@ -1187,14 +1212,21 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     projection.lateral > safeMax + 0.25
   -- edgeRoom is measured AFTER subtracting the complete car footprint.
   -- A narrow but valid road must reduce speed, not trigger a permanent stop.
-  local boundaryEmergency = hardBoundaryBreach or edgeRoom < 0.75 or
-    timeToEdge < 0.80 or projection.distance > 6.0
-  -- Even a boundary breach is handled by steering/braking in-place.
+  local boundaryEmergency = hardBoundaryBreach or edgeRoom < 0.20 or
+    timeToEdge < 0.35
+  p.offTrackTimer = hardBoundaryBreach and
+    (safe(p.offTrackTimer) + dt) or 0.0
+  -- Centreline distance and ordinary drift angle are not boundary failures.
   -- Teleporting is not a valid correction for a transient projection/edge error.
 
   if boundaryEmergency then
-    -- Abandon the show angle before the footprint reaches a recorded edge.
-    targetSlide = 0.0
+    -- Fade the requested angle as clearance shrinks; only a real footprint
+    -- breach cancels it completely. Avoid snapping every car out of a drift.
+    if hardBoundaryBreach then
+      targetSlide = 0.0
+    else
+      targetSlide = targetSlide * clamp(edgeRoom / 0.75, 0.20, 1.0)
+    end
     p.driftPhase = "RECOVER"
     p.phaseTimer = 0.0
     p.stableHold = 0.0
@@ -1396,8 +1428,40 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   p.drivenSpinFiltered = p.drivenSpinFiltered +
     (drivenSpin - p.drivenSpinFiltered) * spinAlpha
   p.rearSpinFiltered = p.drivenSpinFiltered
-  local gas = clamp(1.0 +
-    (DRIFT_PROFILE.rearSpinTarget - p.drivenSpinFiltered) * 0.35, 0.68, 1.0)
+  local rpmLimiter = safe(car.rpmLimiter)
+  local rpm = safe(car.rpm)
+  local rpmNorm = rpmLimiter > 1000.0 and rpm / rpmLimiter or 0.0
+  p.rpmNorm = rpmNorm
+  p.gearShiftCooldown = math.max(0.0, safe(p.gearShiftCooldown) - dt)
+  p.gearRequestTimer = math.max(0.0, safe(p.gearRequestTimer) - dt)
+  local currentGear = math.floor(safe(car.gear))
+  local gearCount = math.floor(safe(car.gearCount))
+  if p.gearRequest and currentGear == p.gearRequest then
+    p.gearRequest = nil
+    p.gearRequestTimer = 0.0
+  elseif p.gearRequestTimer <= 0.0 then
+    p.gearRequest = nil
+  end
+  if rpmLimiter > 1000.0 and gearCount >= 2 and currentGear >= 1 and
+      speed > 6.0 and p.gearShiftCooldown <= 0.0 and not p.gearRequest then
+    local requestedGear = currentGear
+    if rpmNorm < 0.58 and currentGear > 1 then
+      requestedGear = currentGear - 1
+    elseif rpmNorm > 0.92 and currentGear < gearCount then
+      requestedGear = currentGear + 1
+    end
+    if requestedGear ~= currentGear then
+      p.gearRequest = requestedGear
+      p.gearRequestTimer = 0.20
+      p.gearShiftCooldown = 1.15
+    end
+  end
+  local spinTarget = safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget)
+  local rpmCorrection = rpmLimiter > 1000.0 and
+    clamp((0.78 - rpmNorm) * 0.45, -0.12, 0.12) or 0.0
+  local spinCorrection = clamp((spinTarget - p.drivenSpinFiltered) * 0.28,
+    -0.14, 0.14)
+  local gas = clamp(0.88 + rpmCorrection + spinCorrection, 0.72, 1.0)
   if p.dynamicsValid then
     local rearNdSlip = clamp(safe(p.vehicleDynamics.rearNdSlip), 0.0, 2.0)
     if rearNdSlip > 1.15 then
@@ -1405,6 +1469,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     end
   end
   if speed < 5.0 then gas = 1.0 end
+  if rpmNorm > 0.97 then gas = math.min(gas, 0.76) end
   if speed > 6.0 and gas > 0.85 and
       p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
         DRIFT_PROFILE.rearSpinTarget * 0.42 - 0.03 and
@@ -1494,12 +1559,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
         targetSpeed = math.min(targetSpeed, queueSpeed)
       end
     else
-      local desiredGap = 7.0 + speed * 0.45
-      -- Match a moving leader instead of commanding zero speed merely because
-      -- the convoy is temporarily closer than its preferred spacing.
-      local followSpeed = lead.gap < 3.0 and 0.0 or
-        math.max(2.5, lead.speed * 0.65,
-          lead.speed + (lead.gap - desiredGap) * 0.45)
+      local desiredGap = 9.0 + speed * 0.55
+      -- Match a moving leader proportionally; do not impose an arbitrary
+      -- 65% speed cap that brakes every follower even at a safe distance.
+      local followSpeed = lead.gap < 4.0 and 0.0 or
+        lead.speed + (lead.gap - desiredGap) * 0.35
       targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
       if lead.speed < 0.75 then
         -- A stopped obstacle is approached at crawl speed, then held only
@@ -1511,16 +1575,19 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   end
   local boundaryBrake = 0.0
   if boundaryEmergency then
-    -- Being outside the saved corridor requests recovery and a direct
-    -- return-to-line correction; it must not freeze the car if teleporting is
-    -- unavailable. Service braking is reserved for an imminent outward sweep.
-    if timeToEdge < 0.45 then
-      boundaryBrake = clamp((0.45 - timeToEdge) / 0.45, 0.0, 0.65)
+    -- Brake only for a genuinely imminent outward crossing or a hard breach
+    -- while still moving toward the edge. A small clearance reserve alone
+    -- must not keep the whole convoy on the service brake.
+    if timeToEdge < 0.35 then
+      boundaryBrake = clamp((0.35 - timeToEdge) / 0.35, 0.0, 0.55)
+    elseif hardBoundaryBreach and outwardLateralSpeed > 0.50 then
+      boundaryBrake = 0.25
     end
   end
   local speedExcess = speed - targetSpeed
-  local brake = math.max(boundaryBrake, speedExcess > 0.8 and
-    clamp(speedExcess / 5.0, 0.0, 1.0) or 0.0)
+  local brake = math.max(boundaryBrake, speedExcess > 1.8 and
+    clamp((speedExcess - 1.8) / 6.0, 0.0, 0.65) or 0.0)
+  if lead and lead.gap < 4.0 then brake = 1.0 end
   -- In an edge emergency, remove drive torque and brake hard; otherwise retain
   -- enough torque for a controlled drift without sacrificing the boundary guard.
   if boundaryEmergency then
@@ -1533,7 +1600,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
       gas = gas * (1.0 - brake)
     end
   elseif brake > 0.0 then
-    gas = math.max(0.72, gas * (1.0 - brake * 0.45))
+    -- Never command substantial throttle and service brake together.
+    gas = gas * (1.0 - brake)
   end
   local handbrake = 0.0
   local handbrakePulse = false
@@ -1545,13 +1613,10 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     cornerPreview.distance > 1.0 and
     cornerPreview.distance <= clamp(speed * 1.10, 12.0, 45.0) and
     speed >= 8.0 and speed <= 32.0 and edgeRoom > 1.50 and
+    brake < 0.10 and (not lead or lead.gap > 12.0) and
+    speed <= targetSpeed + 1.5 and
     math.abs(actualSlip) < math.max(0.10, math.abs(targetSlide) * 0.45)
-  local severeCornerInitiation = cornerPreview and
-    cornerPreview.peakK >= 0.0200 and cornerPreview.length >= 10.0 and
-    cornerPreview.distance > 1.0 and
-    cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
-    speed > cornerPreview.targetSpeed + 2.0
-  if not boundaryEmergency and (fwdNeedsRotation or severeCornerInitiation) and
+  if not boundaryEmergency and fwdNeedsRotation and
       p.handbrakeLastCurveKey ~= curveKey and p.handbrakePulseTimer <= 0.0 then
     if fwdNeedsRotation then
       -- FWD cars cannot initiate power-over at the rear axle. Use one short,
@@ -1573,8 +1638,10 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   if p.handbrakePulseTimer > 0.0 and not boundaryEmergency then
     handbrake = 1.0
     handbrakePulse = true
+    brake = 0.0
     gas = math.max(gas, 0.82)
   end
+  p.lastCommandGas = gas
   local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(localSample.k))
   local inCorner = localCurvature >= 0.0025
@@ -1586,6 +1653,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     controls.gas = gas
     controls.brake = brake
     controls.handbrake = handbrake
+    controls.requestedGearIndex = p.gearRequestTimer > 0.0 and
+      (p.gearRequest or 0) or 0
   end
 
   -- Drift never auto-teleports a car for a speed/no-progress timeout.
@@ -1596,8 +1665,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   end
   if log and p.logTimer >= 1.0 then
     p.logTimer = p.logTimer - 1.0
-    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f pathErr=%.3f pathSteer=%.3f steer=%.3f gas=%.2f driveSpin=%.3f rearGrip=%.2f frontNd=%.3f rearNd=%.3f frontTire=%.2f rearTire=%.2f wheelbase=%.2f steerLock=%.1f traction=%d dynamics=%s k=%.5f phase=%s stable=%.2f edge=%.2f",
-      index, speed, targetSpeed, speedLimitDistance, speedLimitCurvature,
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f rpm=%.2f gear=%d speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f pathErr=%.3f pathSteer=%.3f steer=%.3f gas=%.2f driveSpin=%.3f rearGrip=%.2f frontNd=%.3f rearNd=%.3f frontTire=%.2f rearTire=%.2f wheelbase=%.2f steerLock=%.1f traction=%d dynamics=%s k=%.5f phase=%s stable=%.2f edge=%.2f",
+      index, speed, targetSpeed, rpmNorm, currentGear, speedLimitDistance, speedLimitCurvature,
       brake, handbrake, tostring(handbrakePulse),
       tostring(inCorner), localCurvature,
       cornerPreview and cornerPreview.distance or -1.0,

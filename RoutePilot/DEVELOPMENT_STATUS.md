@@ -427,3 +427,17 @@ The final steering command now uses pure-pursuit curvature from the desired body
 SDK/API review: steering continues to use the documented `ac.overrideCarControls()` normalized steering/gas/brake interface. The pure-pursuit calculation follows the same geometry used by the app's Race controller. No new SDK calls or physics-loop/UI interactions were introduced.
 
 Validation is source-level only. The updated file was fetched back from GitHub and checked for balanced Lua blocks, delimiters, and the expected steering path. No Assetto Corsa/CSP runtime is available in this environment, so actual movement along the recorded line and stability still require an in-game run; this version is not represented as game-tested.
+
+
+## 2026-12-29 — Drift powertrain, calm corner control and shared Race recovery (0.9.30)
+
+Working branch: `0.402`. Reworked the Drift controller after auditing the full route, tyre, control and recovery paths against the Race driver and the current CSP SDK.
+
+- Removed timer-driven left/right drift transitions on straights. Drift angle is now requested for a detected sustained corner, begins closer to corner entry, and fades with available footprint clearance instead of being cancelled by a broad centreline-distance threshold.
+- Corrected the service-brake policy: the former low lateral-acceleration limit and 0.8 m/s speed threshold could keep cars braking through ordinary corners; throttle was also deliberately held above 0.72 while service braking. The planner now uses a more appropriate drift lateral-acceleration envelope, requires a meaningful overspeed before braking, caps ordinary planner braking, and never deliberately holds throttle against the service brake. Emergency close-gap braking remains authoritative.
+- Smoothed convoy following with a speed-dependent physical gap and proportional speed matching. Moving cars are still never passed; a stopped obstacle can only be bypassed when the existing full-body clearance test finds a free corridor.
+- Added per-car RPM feedback using documented `ac.StateCar.rpm` and `rpmLimiter` values, plus hysteretic requested-gear changes through documented `ac.CarControlsInput.requestedGearIndex`. Driven-wheelspin targets vary by FWD/RWD/AWD layout; rear-axle grip feedback remains per-car.
+- Restored the Race-mode recovery watchdog for Drift. Drift now supplies its own route segment/parameter, actual recorded-boundary breach timer and convoy-wait state; Race's forward-only safe-point teleport is reused for confirmed rollover, sustained boundary departure or sustained throttle-without-progress. Successful rescue re-seeds Drift progress on the destination segment.
+- Existing no-moving-overtake behavior, physical traffic checks, full vehicle-footprint boundaries, forward-only recovery scan and per-car controller isolation are retained.
+
+SDK verification: checked `ac.StateCar` RPM/gear/physics fields, `ac.CarControlsInput` pedal and requested-gear semantics, `physics.setGripDecrease`, `physics.setAssists`, `physics.setAICarPosition`, and `physics.preventAIFromRetiring` against `lua-sdk/ac_apps/lib.lua` on `main`. Source validation still cannot replace an Assetto Corsa/CSP run; no in-game stability or multi-car compatibility is claimed until tested with FWD, RWD and AWD vehicles.
