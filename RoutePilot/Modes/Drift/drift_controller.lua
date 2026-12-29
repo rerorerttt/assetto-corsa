@@ -824,9 +824,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
       {x=moveX, z=moveZ}, speed, dt, false)
   end
 
-  -- Never drop the controls or teleport as soon as the car leaves the
-  -- recorded corridor. Keep advancing the route reference and actively steer
-  -- back to the exact recorded AI line; recovery is a last resort after 10 s.
+  -- Keep the route reference through ordinary projection loss. If no safe
+  -- projection can be recovered, brake and request a clear forward recovery
+  -- point instead of accelerating without a trustworthy path.
   if not projection then
     local advance = p.progress and math.max(0.0, speed * dt) or 0.0
     local fallbackS = (p.progress or 0.0) + advance
@@ -1213,7 +1213,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
               end
             end
             if longitudinal and otherLateral and
-                math.abs(longitudinal) <= 24.0 and
+                math.abs(longitudinal) <= 45.0 and
                 math.abs(otherLateral - candidate) <
                   halfWidth + math.max(0.75,
                     safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5) + 1.0 then
