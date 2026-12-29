@@ -160,6 +160,11 @@ local function restoreCarProfile(index, p)
     pcall(physics.setGripDecrease, index, ac.Wheel.Rear, 0.0)
     p.rearGripApplied = false
   end
+  if p.drivenGripFrontApplied and physics and physics.setGripDecrease and
+      ac and ac.Wheel and ac.Wheel.Front ~= nil then
+    pcall(physics.setGripDecrease, index, ac.Wheel.Front, 0.0)
+    p.drivenGripFrontApplied = false
+  end
   if p.tcApplied and physics and physics.setAssists then
     pcall(physics.setAssists, {
       tractionControl = DRIFT_PROFILE.restoreTractionControl
@@ -177,12 +182,18 @@ local function applyCarProfile(index, p, car)
   -- rotation assistance, while RWD cars already load the driven rear tyres.
   local tractionType = safe(car and car.tractionType, -1)
   local gripBase = tractionType == 1 and 0.48 or
-    ((tractionType == 2 or tractionType == 3) and 0.36 or DRIFT_PROFILE.rearGripBase)
-  p.drivenSpinTarget = tractionType == 1 and 0.34 or
-    ((tractionType == 2 or tractionType == 3) and 0.40 or DRIFT_PROFILE.rearSpinTarget)
+    ((tractionType == 2 or tractionType == 3) and 0.42 or DRIFT_PROFILE.rearGripBase)
+  p.drivenSpinTarget = tractionType == 1 and 0.42 or
+    ((tractionType == 2 or tractionType == 3) and 0.46 or DRIFT_PROFILE.rearSpinTarget)
   p.rearGripBase = gripBase
-  p.rearGripMin = math.max(0.18, gripBase * 0.70)
-  p.rearGripMax = math.min(0.72, gripBase + 0.24)
+  p.rearGripMin = math.max(0.24, gripBase * 0.70)
+  p.rearGripMax = math.min(0.88, gripBase + 0.40)
+  p.drivenGripBase = tractionType == 1 and 0.48 or
+    ((tractionType == 2 or tractionType == 3) and 0.42 or 0.0)
+  p.drivenGripMin = 0.30
+  p.drivenGripMax = 0.88
+  p.drivenGripDecrease = p.drivenGripBase
+  p.drivenGripFrontApplied = false
 
   local assistsOK = false
   if physics and physics.setAssists then
@@ -204,6 +215,18 @@ local function applyCarProfile(index, p, car)
   if gripOK then
     p.rearGripApplied = true
     p.rearGripDecrease = p.rearGripBase
+  end
+  -- Rear-only grip reduction cannot create driven-wheelspin on FWD cars.
+  -- Apply a separate front-axle reduction to FWD, and both axles on AWD.
+  if (tractionType == 1 or tractionType == 2 or tractionType == 3) and
+      physics and physics.setGripDecrease and ac and ac.Wheel and
+      ac.Wheel.Front ~= nil then
+    local frontOK = pcall(physics.setGripDecrease, index, ac.Wheel.Front,
+      p.drivenGripBase)
+    if frontOK then
+      p.drivenGripFrontApplied = true
+      p.drivenGripDecrease = p.drivenGripBase
+    end
   end
   if gripOK then
     -- Rear-grip control is the physical drift aid. TC-off is optional: a car
@@ -333,6 +356,11 @@ local function makeCarState()
     vehicleDynamics = VehicleDynamics.newState(),
     dynamicsValid = false,
     drivenSpinFiltered = 0.0,
+    drivenGripBase = 0.0,
+    drivenGripMin = 0.30,
+    drivenGripMax = 0.88,
+    drivenGripDecrease = 0.0,
+    drivenGripFrontApplied = false,
     powerOverPulseTimer = 0.0,
     powerOverCurveKey = nil
   }
@@ -1561,6 +1589,19 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     if math.abs(gripTarget - (p.rearGripDecrease or 0.0)) >= 0.025 then
       local gripOK = pcall(physics.setGripDecrease, index, ac.Wheel.Rear, gripTarget)
       if gripOK then p.rearGripDecrease = gripTarget end
+    end
+    -- Close the same wheelspin loop on the driven front axle for FWD/AWD.
+    if p.drivenGripFrontApplied and ac.Wheel.Front ~= nil then
+      local frontTarget = clamp(
+        safe(p.drivenGripBase, 0.42) +
+          (safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget) -
+            p.drivenSpinFiltered) * 0.72,
+        safe(p.drivenGripMin, 0.30), safe(p.drivenGripMax, 0.88))
+      if math.abs(frontTarget - safe(p.drivenGripDecrease)) >= 0.025 then
+        local frontOK = pcall(physics.setGripDecrease, index,
+          ac.Wheel.Front, frontTarget)
+        if frontOK then p.drivenGripDecrease = frontTarget end
+      end
     end
   end
   -- A single short handbrake pulse is scheduled before a sustained hairpin.
