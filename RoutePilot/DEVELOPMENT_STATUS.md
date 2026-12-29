@@ -341,3 +341,19 @@ Updated Drift-0.31:
 - No separate path, lane offset, or corridor-centre target was introduced; the target remains the exact saved yellow line.
 
 Static source checks only; in-game confirmation is still required. Test logs should show lateral converging toward 0 and pathAuth rising when the car departs from the line.
+
+## 2026-12-29 — RoutePilot 0.402: conservative Drift safety controller
+
+Working branch: `0.402`, created from `0.401`. App/manifest version: `0.9.22`.
+
+Implemented in `Modes/Drift/drift_controller.lua`:
+- Reduced the commanded drift angle, rear-grip reduction and lateral-acceleration target to lower the chance of a slide exceeding the recorded corridor.
+- Added a longer predicted lateral-motion horizon and an additional vehicle-footprint reserve against the saved left/right boundaries.
+- When the predicted path approaches a boundary, the controller exits the show-drift target, suppresses handbrake initiation, applies stronger inward path correction and progressively removes throttle/applies service braking.
+- A confirmed footprint breach or large route departure requests the existing forward-clear respawn immediately, instead of continuing to drive outside the corridor for ten seconds. If no clear recovery point is available, the controller brakes rather than accelerating blindly.
+- Cars remain in a no-pass queue while the leader is moving. A stationary obstacle can only be passed after a wait, with larger body-clearance margins and an occupancy check that also considers nearby cars whose route projection is unreliable. Following distance and closing-speed response were increased.
+- No undocumented API was introduced. The implementation uses the app SDK’s documented `ac.overrideCarControls()`, normalized steering input, `physics.setAICarPosition()`, `physics.setGripDecrease()`, and `physics.preventAIFromRetiring()`.
+
+SDK notes: `lua-sdk/readme.txt` identifies this as the CSP LuaJIT SDK and warns that FFI/API calls can terminate a script if called in the wrong context. `lua-sdk/ac_apps/lib.lua` documents the control override semantics, AI repositioning and collision-related APIs. Drift updates remain inside the app's existing `script.update(dt)` path; no UI API was added to the physics loop.
+
+Validation status: source fetched back from GitHub after edits; required API names and signatures checked against the app-specific SDK; source guards and version consistency checked. No Assetto Corsa/CSP runtime or physics session is available here, so this is not honestly certifiable as game-stable or as a mathematical guarantee of zero excursions/collisions. In-game telemetry and repeated testing remain necessary, especially because vehicle grip, tyres, suspension, road surface, collisions and available recovery space vary by car and track.
