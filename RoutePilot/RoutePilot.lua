@@ -66,7 +66,7 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
-  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true, widthPreset=2,
+  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true, driftScoringEnabled=true, widthPreset=2,
   boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
 }
 local uiPreferences = uiPreferenceDefaults
