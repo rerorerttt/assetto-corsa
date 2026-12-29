@@ -1110,17 +1110,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   -- A narrow but valid road must reduce speed, not trigger a permanent stop.
   local boundaryEmergency = hardBoundaryBreach or edgeRoom < 0.75 or
     timeToEdge < 0.80 or projection.distance > 6.0
-  if hardBoundaryBreach or projection.distance > 6.0 then
-    if recover and p.edgeRecoveryCooldown <= 0.0 then
-      p.edgeRecoveryCooldown = 1.5
-      local restoredOK, restored = pcall(recover, index, car,
-        p.progressSeg, p.progressT)
-      if restoredOK and restored then
-        if log then log("DRIFT_RECOVERY id=%d success=true reason=boundary_guard", index) end
-        return
-      end
-    end
-  end
+  -- Even a boundary breach is handled by steering/braking in-place.
+  -- Teleporting is not a valid correction for a transient projection/edge error.
+
   if boundaryEmergency then
     -- Abandon the show angle before the footprint reaches a recorded edge.
     targetSlide = 0.0
