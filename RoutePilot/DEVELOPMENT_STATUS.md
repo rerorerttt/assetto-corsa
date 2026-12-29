@@ -1,3 +1,7 @@
+## 2026-12-29 — RevDaemon rebrand and Boosty links (0.9.46)
+
+Renamed the user-facing application title and window title to `RevDaemon`, updated the free-edition description, localized diagnostic label, startup/log branding, README and project documentation. Kept the on-disk `RoutePilot` folder, `RoutePilot.lua` entry filename, legacy storage key, route-file locations and log filenames unchanged so existing installations, saved routes, language/UI preferences and updater paths remain compatible. The Drift and Armageddon paid-mode cards now show a clickable `boosty.to/revdaemon` link; clicking it opens `https://boosty.to/revdaemon` in the system browser using CSP's `os.openURL()`. Source-level checks only; in-game interaction and browser launch still require Assetto Corsa/CSP verification.
+
 ## 2026-12-29 — Free edition: Race only, paid modes locked (0.9.45)
 
 Created the free edition on branch `405`, based on `0.404`. Race Mode remains fully selectable and playable. Drift and Armageddon remain visible in the mode browser but are covered by a muted grey overlay with a native lock symbol and the label `Paid version`; clicking them only displays the paid-version notice. A dispatcher-level guard also rejects every non-Race mode in the free build, so the locked cards cannot be bypassed through normal mode selection. The underlying Race controller and Race recovery logic are unchanged. Static source verification only; in-game rendering and behavior still require Assetto Corsa/CSP testing.
