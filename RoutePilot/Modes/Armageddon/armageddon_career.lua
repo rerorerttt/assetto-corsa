@@ -426,6 +426,7 @@ local state = {
   gridIds = {}, huntPlayer = {}, lastReport = nil, rankHistory = {},
   lastAnnouncedRival = 0,
   portraitDriverIds = {},
+  portraitKeyByDriverId = {},
   activeContract = nil, lastContractReport = nil,
   contractStreak = 0, contractWins = 0, lastContractType = ""
 }
@@ -598,6 +599,11 @@ function Career.getDriverGender(id)
   return d and d.gender or "male"
 end
 
+function Career.getDriverPortraitKey(id)
+  initialize()
+  return state.portraitKeyByDriverId[tonumber(id)]
+end
+
 function Career.driverForSlot(slot)
   initialize()
   if type(slot) ~= "number" or slot < 1 or slot > DRIVER_COUNT - 1 then
@@ -720,6 +726,7 @@ end
 function Career.configurePortraitRoster(keys, gridCount)
   initialize()
   state.portraitDriverIds = {}
+  state.portraitKeyByDriverId = {}
   local used = { [PLAYER_ID] = true }
   keys = type(keys) == "table" and keys or {}
   local function allocate(gender)
