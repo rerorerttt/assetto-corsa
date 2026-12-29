@@ -1549,13 +1549,27 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   local curveStartS = cornerPreview and
     ((projection.s + cornerPreview.distance) % activeRoute.total) or nil
   local curveKey = curveStartS and math.floor((curveStartS + 2.5) / 5.0) or nil
-  if not boundaryEmergency and cornerPreview and cornerPreview.peakK >= 0.0200 and
-      cornerPreview.length >= 10.0 and cornerPreview.distance > 1.0 and
-      cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
-      speed > cornerPreview.targetSpeed + 2.0 and
+  local fwdNeedsRotation = safe(car.tractionType, -1) == 1 and
+    cornerPreview ~= nil and cornerPreview.peakK >= 0.0080 and
+    cornerPreview.distance > 1.0 and
+    cornerPreview.distance <= clamp(speed * 1.10, 12.0, 45.0) and
+    speed >= 8.0 and speed <= 32.0 and edgeRoom > 1.50 and
+    math.abs(actualSlip) < math.max(0.10, math.abs(targetSlide) * 0.45)
+  local severeCornerInitiation = cornerPreview and
+    cornerPreview.peakK >= 0.0200 and cornerPreview.length >= 10.0 and
+    cornerPreview.distance > 1.0 and
+    cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
+    speed > cornerPreview.targetSpeed + 2.0
+  if not boundaryEmergency and (fwdNeedsRotation or severeCornerInitiation) and
       p.handbrakeLastCurveKey ~= curveKey and p.handbrakePulseTimer <= 0.0 then
-    p.handbrakePulseTimer = clamp(
-      (speed - cornerPreview.targetSpeed) / 55.0, 0.14, 0.30)
+    if fwdNeedsRotation then
+      -- FWD cars cannot initiate power-over at the rear axle. Use one short,
+      -- low-speed rear-brake rotation pulse only when the corridor has room.
+      p.handbrakePulseTimer = clamp(0.12 + (speed - 8.0) * 0.002, 0.12, 0.16)
+    else
+      p.handbrakePulseTimer = clamp(
+        (speed - cornerPreview.targetSpeed) / 55.0, 0.14, 0.30)
+    end
     p.handbrakeLastCurveKey = curveKey
     handbrakePulse = true
     if log then
