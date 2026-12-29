@@ -19,17 +19,17 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.25,
-  rearGripBase = 0.22,
-  rearGripMin = 0.10,
-  rearGripMax = 0.52,
-  rearNdSlipTarget = 0.82,
+  rearSpinTarget = 0.48,
+  rearGripBase = 0.42,
+  rearGripMin = 0.18,
+  rearGripMax = 0.72,
+  rearNdSlipTarget = 1.05,
   -- Drift angle is requested only for a real sustained corner; straights stay calm.
   slideAngleMax = 0.50,
-  straightSlideAngle = 0.0,
-  cornerSlideAngle = 0.40,
-  lateralAccelLimit = 7.0,
-  brakingDecel = 8.0,
+  straightSlideAngle = 0.12,
+  cornerSlideAngle = 0.46,
+  lateralAccelLimit = 10.0,
+  brakingDecel = 9.0,
   planningDistance = 260.0,
   transitionDuration = 1.55,
   initiateDuration = 0.90,
@@ -176,13 +176,13 @@ local function applyCarProfile(index, p, car)
   -- A modest layout-specific rear-axle baseline: FWD cars need more rear
   -- rotation assistance, while RWD cars already load the driven rear tyres.
   local tractionType = safe(car and car.tractionType, -1)
-  local gripBase = tractionType == 1 and 0.30 or
-    ((tractionType == 2 or tractionType == 3) and 0.24 or DRIFT_PROFILE.rearGripBase)
-  p.drivenSpinTarget = tractionType == 1 and 0.18 or
-    ((tractionType == 2 or tractionType == 3) and 0.22 or DRIFT_PROFILE.rearSpinTarget)
+  local gripBase = tractionType == 1 and 0.48 or
+    ((tractionType == 2 or tractionType == 3) and 0.36 or DRIFT_PROFILE.rearGripBase)
+  p.drivenSpinTarget = tractionType == 1 and 0.34 or
+    ((tractionType == 2 or tractionType == 3) and 0.40 or DRIFT_PROFILE.rearSpinTarget)
   p.rearGripBase = gripBase
-  p.rearGripMin = math.max(0.08, gripBase * 0.55)
-  p.rearGripMax = math.min(0.60, gripBase + 0.24)
+  p.rearGripMin = math.max(0.18, gripBase * 0.70)
+  p.rearGripMax = math.min(0.72, gripBase + 0.24)
 
   local assistsOK = false
   if physics and physics.setAssists then
@@ -259,7 +259,7 @@ local function readDrivenWheelspin(car)
   elseif tractionType == 2 or tractionType == 3 then
     first, last = 0, 3
   end
-  local total, count = 0.0, 0
+  local total, count, peak = 0.0, 0, 0.0
   for i = first, last do
     local wheel = wheels[i]
     if wheel then
@@ -267,9 +267,13 @@ local function readDrivenWheelspin(car)
       local speedDiff = math.max(0, safe(wheel.speedDifference))
       if speed > 8.0 then ratio = math.max(ratio, clamp(speedDiff / speed, 0, 3.0)) end
       total, count = total + ratio, count + 1
+      peak = math.max(peak, ratio)
     end
   end
-  return count > 0 and total / count or 0.0
+  local average = count > 0 and total / count or 0.0
+  -- A single driven tyre can spin substantially while the other axle wheels
+  -- remain planted; retain that signal instead of diluting it across the axle.
+  return math.max(average, peak * 0.85)
 end
 
 local function makeCarState()
@@ -332,7 +336,9 @@ local function makeCarState()
     stableHold = 0.0,
     vehicleDynamics = VehicleDynamics.newState(),
     dynamicsValid = false,
-    drivenSpinFiltered = 0.0
+    drivenSpinFiltered = 0.0,
+    powerOverPulseTimer = 0.0,
+    powerOverCurveKey = nil
   }
 end
 
@@ -395,10 +401,10 @@ end
 -- request the single handbrake initiation pulse.
 local function previewDriftCorner(route, progress, currentSpeed)
   local step, horizon = 2.5, 120.0
-  local threshold = 0.0025
+  local threshold = 0.0015
   local runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
   local function finishRun()
-    if runStart ~= nil and peakK >= threshold and runLength >= 8.0 then
+    if runStart ~= nil and peakK >= threshold and runLength >= 10.0 then
       local targetSpeed = clamp(math.sqrt(DRIFT_PROFILE.lateralAccelLimit / peakK), 9.0, 52.0)
       return { distance = runStart, length = runLength, peakK = peakK,
         sign = peakSign, targetSpeed = targetSpeed }
@@ -440,7 +446,7 @@ local function planDriftSpeed(route, progress, bodyEnvelope)
     local sample = Geometry.sample(route, progress + d)
     if not sample then break end
     local magnitude = math.abs(safe(sample.k))
-    if magnitude > 0.0012 then
+    if magnitude > 0.0015 then
       local curveSpeed = math.sqrt(DRIFT_PROFILE.lateralAccelLimit / magnitude)
       local left, right = roadBounds(route.nodes, route.leftBounds,
         route.rightBounds, route.loopRoute, sample)
@@ -1070,9 +1076,9 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   local cornerPreview = previewDriftCorner(activeRoute, projection.s, speed)
   local previewIsNear = cornerPreview ~= nil and
     cornerPreview.distance <= clamp(speed * 1.10, 18.0, 40.0)
-  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0025
+  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0015
   local driftTurnSign = previewIsNear and cornerPreview.sign or
-    (math.abs(routeCurvature) >= 0.0025 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
+    (math.abs(routeCurvature) >= 0.0015 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
 
   local bodyX = safe(car.look and car.look.x)
   local bodyZ = safe(car.look and car.look.z, 1.0)
@@ -1083,15 +1089,14 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   local velocityZ = safe(velocity and velocity.z)
   local lateralVelocity = velocityX * (-projection.tz) +
     velocityZ * projection.tx
+  -- Drift angle is the angle between the car body and its actual centre-of-mass
+  -- velocity. Rear-axle velocity includes the yaw contribution at the axle and
+  -- is not interchangeable with body-to-velocity sideslip.
   local actualSlip = signedAngle(bodyX, bodyZ, moveX, moveZ)
-  if p.dynamicsValid and speed >= 4.0 then
-    -- Rear-axle velocity is the useful reference for self-steer and
-    -- countersteer: unlike CG velocity it includes the yaw contribution at
-    -- the rear axle, as in the CSP/AGA vehicle-dynamics model.
-    actualSlip = -safe(p.vehicleDynamics.rearAxleAngle)
-  end
+  local rearTyreSlip = p.dynamicsValid and
+    safe(p.vehicleDynamics.rearNdSlip) or 0.0
   if math.abs(actualSlip) >= 0.16 and
-      (p.rearSpinFiltered >= 0.08 or p.dynamicsValid) then
+      (p.rearSpinFiltered >= 0.12 or rearTyreSlip >= 0.70) then
     p.slideEstablished = true
   end
 
@@ -1445,31 +1450,34 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   if rpmLimiter > 1000.0 and gearCount >= 2 and currentGear >= 1 and
       speed > 6.0 and p.gearShiftCooldown <= 0.0 and not p.gearRequest then
     local requestedGear = currentGear
-    if rpmNorm < 0.58 and currentGear > 1 then
+    if rpmNorm < 0.42 and currentGear > 1 then
       requestedGear = currentGear - 1
-    elseif rpmNorm > 0.92 and currentGear < gearCount then
+    elseif rpmNorm > 0.97 and currentGear < gearCount then
       requestedGear = currentGear + 1
     end
     if requestedGear ~= currentGear then
       p.gearRequest = requestedGear
       p.gearRequestTimer = 0.20
-      p.gearShiftCooldown = 1.15
+      p.gearShiftCooldown = 1.65
     end
   end
   local spinTarget = safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget)
   local rpmCorrection = rpmLimiter > 1000.0 and
-    clamp((0.78 - rpmNorm) * 0.45, -0.12, 0.12) or 0.0
-  local spinCorrection = clamp((spinTarget - p.drivenSpinFiltered) * 0.28,
-    -0.14, 0.14)
-  local gas = clamp(0.88 + rpmCorrection + spinCorrection, 0.72, 1.0)
+    clamp((0.82 - rpmNorm) * 0.65, -0.20, 0.18) or 0.0
+  local spinCorrection = clamp((spinTarget - p.drivenSpinFiltered) * 0.65,
+    -0.28, 0.20)
+  local slideDeficit = math.max(0.0,
+    math.abs(targetSlide) - math.abs(actualSlip))
+  local slideTorque = clamp(slideDeficit * 0.28, 0.0, 0.12)
+  local gas = clamp(0.90 + rpmCorrection + spinCorrection + slideTorque, 0.62, 1.0)
   if p.dynamicsValid then
     local rearNdSlip = clamp(safe(p.vehicleDynamics.rearNdSlip), 0.0, 2.0)
-    if rearNdSlip > 1.15 then
-      gas = math.min(gas, clamp(1.0 - (rearNdSlip - 1.15) * 0.18, 0.72, 1.0))
+    if rearNdSlip > 1.30 then
+      gas = math.min(gas, clamp(1.0 - (rearNdSlip - 1.30) * 0.24, 0.62, 1.0))
     end
   end
   if speed < 5.0 then gas = 1.0 end
-  if rpmNorm > 0.97 then gas = math.min(gas, 0.76) end
+  if rpmNorm > 0.985 then gas = math.min(gas, 0.78) end
   if speed > 6.0 and gas > 0.85 and
       p.rearGripDecrease >= safe(p.rearGripBase, DRIFT_PROFILE.rearGripBase) +
         safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget) * 0.42 - 0.03 and
@@ -1524,11 +1532,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
       -- not only wheelspin (which is absent on the rear axle of FWD cars).
       local rearNdSlip = clamp(safe(p.vehicleDynamics.rearNdSlip), 0.0, 2.0)
       gripTarget = p.rearGripBase +
-        (DRIFT_PROFILE.rearNdSlipTarget - rearNdSlip) * 0.12
+        (DRIFT_PROFILE.rearNdSlipTarget - rearNdSlip) * 0.20
     else
       gripTarget = p.rearGripBase +
         (safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget) -
-          p.drivenSpinFiltered) * 0.42
+          p.drivenSpinFiltered) * 0.55
     end
     gripTarget = clamp(gripTarget, p.rearGripMin or DRIFT_PROFILE.rearGripMin,
       p.rearGripMax or DRIFT_PROFILE.rearGripMax)
@@ -1584,8 +1592,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     end
   end
   local speedExcess = speed - targetSpeed
-  local brake = math.max(boundaryBrake, speedExcess > 1.8 and
-    clamp((speedExcess - 1.8) / 6.0, 0.0, 0.65) or 0.0)
+  local brake = math.max(boundaryBrake, speedExcess > 3.5 and
+    clamp((speedExcess - 3.5) / 8.0, 0.0, 0.35) or 0.0)
   if lead and lead.gap < 4.0 then brake = 1.0 end
   -- In an edge emergency, remove drive torque and brake hard; otherwise retain
   -- enough torque for a controlled drift without sacrificing the boundary guard.
@@ -1600,6 +1608,30 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   local curveStartS = cornerPreview and
     ((projection.s + cornerPreview.distance) % activeRoute.total) or nil
   local curveKey = curveStartS and math.floor((curveStartS + 2.5) / 5.0) or nil
+  p.powerOverPulseTimer = math.max(0.0,
+    safe(p.powerOverPulseTimer) - dt)
+  local powerOverNeedsRotation = safe(car.tractionType, -1) ~= 1 and
+    cornerPreview ~= nil and cornerPreview.peakK >= 0.0080 and
+    cornerPreview.length >= 10.0 and cornerPreview.distance > 1.0 and
+    cornerPreview.distance <= clamp(speed * 1.15, 14.0, 48.0) and
+    speed >= 8.0 and speed <= 48.0 and edgeRoom > 1.50 and
+    brake < 0.10 and (not lead or lead.gap > 12.0) and
+    speed <= targetSpeed + 3.0 and
+    math.abs(actualSlip) < math.max(0.14, math.abs(targetSlide) * 0.70)
+  if not boundaryEmergency and powerOverNeedsRotation and
+      p.powerOverCurveKey ~= curveKey and p.powerOverPulseTimer <= 0.0 then
+    p.powerOverCurveKey = curveKey
+    p.powerOverPulseTimer = 0.55
+    if log then
+      log("DRIFT_POWER_OVER_PREP id=%d entry=%.1f curve=%.1f peakK=%.5f speed=%.1f slip=%.3f",
+        index, cornerPreview.distance, cornerPreview.length,
+        cornerPreview.peakK, speed, actualSlip)
+    end
+  end
+  if p.powerOverPulseTimer > 0.0 and brake < 0.10 and
+      not boundaryEmergency and (not lead or lead.gap > 8.0) then
+    gas = 1.0
+  end
   local fwdNeedsRotation = safe(car.tractionType, -1) == 1 and
     cornerPreview ~= nil and cornerPreview.peakK >= 0.0080 and
     cornerPreview.distance > 1.0 and
@@ -1636,7 +1668,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   p.lastCommandGas = gas
   local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
   local localCurvature = math.abs(safe(localSample.k))
-  local inCorner = localCurvature >= 0.0025
+  local inCorner = localCurvature >= 0.0015
   local ok, controls = pcall(ac.overrideCarControls, index)
   if ok and controls then
     controls.combineAxis = false
