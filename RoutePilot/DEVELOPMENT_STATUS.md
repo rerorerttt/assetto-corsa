@@ -357,3 +357,15 @@ Implemented in `Modes/Drift/drift_controller.lua`:
 SDK notes: `lua-sdk/readme.txt` identifies this as the CSP LuaJIT SDK and warns that FFI/API calls can terminate a script if called in the wrong context. `lua-sdk/ac_apps/lib.lua` documents the control override semantics, AI repositioning and collision-related APIs. Drift updates remain inside the app's existing `script.update(dt)` path; no UI API was added to the physics loop.
 
 Validation status: source fetched back from GitHub after edits; required API names and signatures checked against the app-specific SDK; source guards and version consistency checked. No Assetto Corsa/CSP runtime or physics session is available here, so this is not honestly certifiable as game-stable or as a mathematical guarantee of zero excursions/collisions. In-game telemetry and repeated testing remain necessary, especially because vehicle grip, tyres, suspension, road surface, collisions and available recovery space vary by car and track.
+
+
+## 2026-12-29 — Drift convoy movement correction (0.9.23)
+
+Working branch: `0.402`. Corrected the 0.9.22 safety controller after source review showed two ways it could immobilise a convoy:
+
+- The boundary guard treated low static clearance after subtracting the full vehicle footprint as an emergency requiring continuous service braking. On a narrow but still valid recorded road, that could hold every car at a crawl or stop. Static clearance now suppresses the show-drift angle and limits drive torque, while service braking is reserved for an actual footprint breach or a predicted outward crossing.
+- On closed routes, every car could identify another car as a forward leader after route wrap. With short gaps, the convoy could enter a circular yield deadlock. The car immediately before the largest gap is now elected as the pace setter; it does not yield to other AI cars, while it still treats the player as a physical obstacle.
+- Following-speed control now matches a moving leader with a damped gap correction instead of commanding zero speed whenever spacing is temporarily below the preferred gap. A genuinely stopped obstacle is approached slowly and held only inside a short collision buffer.
+- Loss of route projection no longer latches 100% brake indefinitely. The controller still attempts the existing forward-clear recovery, then uses a very low-speed reacquisition crawl if no projection is available.
+
+The full-body boundary model, no-moving-overtake rule and static-obstacle clearance checks remain in place. SDK API usage is unchanged and remains limited to documented calls. Static source checks are not a substitute for in-game physics tests; convoy spacing, braking and recovery still require a real Assetto Corsa/CSP session.
