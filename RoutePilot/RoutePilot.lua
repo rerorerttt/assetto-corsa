@@ -2959,6 +2959,7 @@ end
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowMain(dt)
+  if Locale and Locale.installUI then Locale.installUI(ui) end
   -- Reinstall safely in case CSP recreated the UI table; the locale module guards duplicate wrapping.
   Locale.install()
   local okDraw,errDraw=pcall(function()
