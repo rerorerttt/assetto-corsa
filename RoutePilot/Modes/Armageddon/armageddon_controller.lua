@@ -1752,7 +1752,7 @@ local function drawCombatDialogue(screen)
 
   local textRight = panelLeft + panelWidth - 14 * scale
   ui.dwriteDrawTextClipped(
-    dialogue.title .. "  •  " .. dialogue.speakerName,
+    dialogue.title .. "  " .. dialogue.speakerName,
     16 * scale, vec2(panelLeft + 16 * scale, top + 10 * scale),
     vec2(textRight, top + 39 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false,
