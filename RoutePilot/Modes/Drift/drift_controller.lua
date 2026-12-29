@@ -312,6 +312,13 @@ local function makeCarState()
     profileApplied = false,
     profileAppliedAt = nil,
     profileLogPending = false,
+    rearGripApplied = false,
+    rearGripDecrease = 0.0,
+    rearGripBase = DRIFT_PROFILE.rearGripBase,
+    rearGripMin = DRIFT_PROFILE.rearGripMin,
+    rearGripMax = DRIFT_PROFILE.rearGripMax,
+    gripUpdateTimer = 0.0,
+    stableHold = 0.0,
     vehicleDynamics = VehicleDynamics.newState(),
     dynamicsValid = false,
     drivenSpinFiltered = 0.0

@@ -1,5 +1,12 @@
 # RoutePilot development status
 
+## 2026-12-29 — Complete Drift state defaults for seeded cars (0.9.29)
+
+Follow-up audit of every Drift state creation path found that spawn-seeded cars use `makeCarState()` directly, bypassing the extra defaults previously added to the first-update fallback. If CSP rejects the optional rear-grip setter, `applyCarProfile()` leaves `rearGripDecrease` unset; the later rear-spin diagnostic compares that nil value numerically and throws before control output. The shared factory now initializes rear-grip state, drivetrain grip limits, grip update timer and stable-hold timer. Both ordinary first-update cars and explicitly spawn-seeded cars therefore receive the same complete defaults, regardless of whether optional CSP physics setters succeed.
+
+Static checks confirm both state creation paths use the shared factory, every field read by direct numeric comparisons has a numeric default or is assigned before use, and the previous 0.9.28 spawn seeding fix remains present. No Assetto Corsa/CSP runtime or Lua compiler is available here; this is source-level validation only.
+
+
 ## 2026-12-29 — Drift first-frame control failure and spawn route seeding (0.9.28)
 
 The current Drift controller created its first per-car state with a separate inline table instead of the shared `makeCarState()` factory. That table omitted `drivenSpinFiltered`, which is read in an arithmetic expression later in the same update. The enclosing per-car `pcall` caught the nil-arithmetic exception, so the app stayed open but the controller exited before writing steering, throttle or brake. Replaced the duplicate partial table with the complete state factory and explicitly initialized the additional Drift-only fields.
