@@ -3119,7 +3119,6 @@ function windowTutorial(dt)
     ui.header(step.title)
     for i,action in ipairs(step.actions) do
       ui.textWrapped(string.format("%d. %s",i,action))
-      ui.spacing()
     end
   end)
   ui.separator()
