@@ -108,8 +108,59 @@ local translations = {
   ["Игровая сессия недоступна"]="Game session is unavailable",
   ["Нет активной игровой сессии"]="No active game session",
   ["Добавьте AI-соперников для режима Armageddon"]="Add AI opponents to play Armageddon",
+  ["Продолжение записи: подъедьте ближе к линии (%.1f м)"]="Recording can continue: move closer to the line (%.1f m)",
+  ["Запись линии продолжается от текущего положения..."]="Racing line recording resumed from the current position...",
+  ["Запись остановлена. Нажмите «Сохранить» для открытой трассы"]="Recording stopped. Click “Save” to save the open route",
+  ["Недостаточно точек"]="Not enough points",
+  ["Скрыть линии"]="Hide route lines", ["Показать линии"]="Show route lines",
+  ["Сначала завершите запись линии"]="Finish recording the racing line first",
+  ["Линия не найдена"]="Racing line not found",
+  ["Armageddon остановлен: маршрут очищен"]="Armageddon stopped: route cleared",
+  ["Drift Mode остановлен: маршрут очищен"]="Drift Mode stopped: route cleared",
+  ["Очищено"]="Cleared",
+  ["Модуль не готов: %s"]="Module is not ready: %s",
+  ["Ошибка запуска %s: %s"]="Could not start %s: %s",
+  ["Drift Mode: активен, точек %d"]="Drift Mode: active, %d points",
+  ["Armageddon: ошибка загрузки контроллера: %s"]="Armageddon: controller failed to load: %s",
+  ["Armageddon: %s"]="Armageddon: %s",
+  ["Armageddon: не удалось запустить"]="Armageddon: could not start",
+  ["Drift HUD error: %s"]="Drift HUD error: %s",
+  ["UI error"]="UI error",
+  ["Armageddon остановлен: запуск другого режима"]="Armageddon stopped: another mode started",
+  ["Drift Mode остановлен: запуск другого режима"]="Drift Mode stopped: another mode started",
+  ["Armageddon остановлен: запуск Drift Mode"]="Armageddon stopped: Drift Mode started",
+  ["Armageddon остановлен: запуск Armageddon"]="Armageddon stopped: Armageddon started",
+  ["Armageddon остановлен: запись линии"]="Armageddon stopped: racing line recording started",
+  ["Drift Mode остановлен: запись линии"]="Drift Mode stopped: racing line recording started",
+  ["Armageddon остановлен: смена трассы"]="Armageddon stopped: track changed",
+  ["Drift Mode остановлен: смена трассы"]="Drift Mode stopped: track changed",
+  ["Запись линии"]="Record racing line", ["Запись границ"]="Record boundaries",
+  ["Цвет границ"]="Boundary color", ["Настройки больших границ"]="Track boundary settings",
+  ["Яркость свечения"]="Glow intensity", ["Точек: %d | %s"]="Points: %d | %s",
+  ["машина"]="car", ["машины"]="cars",
+  ["Отключить логи"]="Disable logging", ["Включить логи"]="Enable logging",
+  ["Победа!"]="Victory!", ["Автораунд:"]="Fast-forward:",
+  ["Автораунд завершён:"]="Round fast-forwarded:",
+  ["не удалось создать интерфейс"]="could not create the interface",
+  ["не удалось запустить"]="could not start",
+  ["неизвестная ошибка"]="unknown error",
+  ["Границы записаны и сохранены"]="Track boundaries recorded and saved",
+  ["Достигнут лимит точек"]="Maximum route points reached",
+  ["Трасса автоматически замкнута и сохранена"]="Track loop automatically closed and saved",
+  ["Сначала запишите линию ИИ"]="Record the AI racing line first",
+  ["Запись границ активна — ширину можно менять на ходу"]="Boundary recording is active — width can be adjusted while driving",
+  ["Race Mode: активен"]="Race Mode: active",
+  ["Armageddon: охота началась"]="Armageddon: hunt started",
+  ["Нет линии — нажмите «Запись линии»"]="No racing line — click “Record racing line”",
+  ["Логи руля"]="Steering diagnostics",
+  ["Автораунд"]="Fast-forward round",
+  ["Контроллер Armageddon недоступен"]="Armageddon controller is unavailable",
+  ["Сохранить"]="Save", ["Загрузить"]="Load", ["Очистить"]="Clear",
+  ["Режимы"]="Modes", ["Карта"]="Map",
+  ["РЕЖИМ"]="MODE", ["КАРТА"]="MAP",
   ["CSP не предоставляет постоянную отрисовку HUD"]="CSP does not provide persistent HUD rendering",
 }
+local unpackArgs = table.unpack or unpack
 local function translateText(value)
   if type(value) ~= "string" or language ~= "En" then return value end
   local exact = translations[value]
@@ -150,7 +201,7 @@ function Locale.install()
       ui[name] = function(...)
         local args = {...}
         for j=1,#args do if type(args[j]) == "string" then args[j] = translateText(args[j]) end end
-        return original(table.unpack(args))
+        return original(unpackArgs(args))
       end
     end
   end
