@@ -20,7 +20,7 @@ local DRIVER_NAMES = {
   "William Davis",
   "Richard Taylor",
   "Joseph Anderson",
-  "Thomas Thomas",
+  "Thomas Bennett",
   "Linda Brown",
   "Christopher Moore",
   "Daniel Martin",
