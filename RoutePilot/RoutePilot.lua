@@ -1554,7 +1554,7 @@ function script.update(dt)
       state.playerTelemetry=nil
     end
 
-    local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
+    local playerRevDaemonActive = state.enabled and #state.nodes>=2 and
       not state.driftMode and not state.armageddonMode and not state.customMode and Driver and playerAI or false
     if playerRoutePilotActive and not state.playerAutopilotLast then
       writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
@@ -3008,7 +3008,7 @@ local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
-    ui.tabBar("RoutePilotTabs", function()
+    ui.tabBar("RevDaemonTabs", function()
       ui.tabItem("Режимы", function()
         drawModeBanners()
       end)
@@ -3184,7 +3184,7 @@ function windowMain(dt)
         end
         ui.sameLine(0,visualGap)
         if ui.iconButton(ui.Icons.Settings,vec2(settingsButtonWidth,24)) then
-          ui.openPopup("RoutePilotBoundsSettings")
+          ui.openPopup("RevDaemonBoundsSettings")
         end
         if ui.beginPopup("RoutePilotBoundsSettings",ui.WindowFlags.AlwaysAutoResize) then
           ui.header("Настройки больших границ")
