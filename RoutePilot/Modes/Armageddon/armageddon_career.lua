@@ -743,7 +743,7 @@ function Career.configurePortraitRoster(keys, gridCount)
       end
     end
   end
-  for i = 1, math.min(#keys, math.max(0, tonumber(gridCount) or #keys)) do
+  for i = 1, #keys do
     local key = tostring(keys[i])
     local gender = key:match("_f$") and "female" or "male"
     local safeKey = key:gsub("[^%w_%-]", "_")
