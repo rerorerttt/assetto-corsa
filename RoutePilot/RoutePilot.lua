@@ -2976,9 +2976,12 @@ local function drawModuleBannerList(modules, section)
       ui.drawRect(p1,p2,rgbm(0.88,0.92,1,0.72),2,ui.CornerFlags.All,1.0)
     end
 
-    local titleMin=vec2(p1.x+16,isPaid and (p1.y+drawHeight*0.835) or (p1.y+drawHeight*0.58))
-    local titleMax=vec2(p2.x-16,p2.y-5)
-    local titleSize=isPaid and math.max(16,math.min(24,drawHeight*0.18))
+    -- Reserve a taller, bottom-safe title lane on paid cards. The previous
+    -- 0.835 start plus a fixed 5 px bottom inset left too little vertical
+    -- room for the 20+ px font on short banner cards (notably ARMAGEDDON).
+    local titleMin=vec2(p1.x+16,isPaid and (p1.y+drawHeight*0.805) or (p1.y+drawHeight*0.58))
+    local titleMax=vec2(p2.x-16,isPaid and (p2.y-3) or (p2.y-5))
+    local titleSize=isPaid and math.max(14,math.min(19,drawHeight*0.15))
       or math.max(18,math.min(30,drawHeight*0.24))
     if ui.dwriteDrawTextClipped then
       ui.dwriteDrawTextClipped((banner.label or banner.name),titleSize,titleMin,titleMax,
