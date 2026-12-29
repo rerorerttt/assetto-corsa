@@ -3035,11 +3035,8 @@ local function drawModuleBannerList(modules, section)
 end
 
 local function drawModuleBanners(modules, section)
-  local width=math.max(1,ui.availableSpaceX())
-  local height=math.max(1,ui.availableSpaceY())
-  ui.childWindow("##mode_scroll_"..section,vec2(width,height),false,ui.WindowFlags.NoBackground,function()
-    drawModuleBannerList(modules,section)
-  end)
+  -- Use the main app window scrollbar; a nested child window created a second bar.
+  drawModuleBannerList(modules,section)
 end
 
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
