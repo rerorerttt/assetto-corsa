@@ -19,7 +19,7 @@ local modeElapsed = 0
 local DRIFT_PROFILE = {
   tractionControl = "off",
   restoreTractionControl = "factory",
-  rearSpinTarget = 0.48,
+  rearSpinTarget = 0.62,
   rearGripBase = 0.42,
   rearGripMin = 0.18,
   rearGripMax = 0.72,
@@ -160,6 +160,11 @@ local function restoreCarProfile(index, p)
     pcall(physics.setGripDecrease, index, ac.Wheel.Rear, 0.0)
     p.rearGripApplied = false
   end
+  if p.rearAIMultiplierApplied and physics and physics.setTyresAIMultiplier and
+      ac and ac.Wheel then
+    pcall(physics.setTyresAIMultiplier, index, ac.Wheel.Rear, 1.0)
+    p.rearAIMultiplierApplied = false
+  end
   if p.drivenGripFrontApplied and physics and physics.setGripDecrease and
       ac and ac.Wheel and ac.Wheel.Front ~= nil then
     pcall(physics.setGripDecrease, index, ac.Wheel.Front, 0.0)
@@ -181,13 +186,18 @@ local function applyCarProfile(index, p, car)
   -- A modest layout-specific rear-axle baseline: FWD cars need more rear
   -- rotation assistance, while RWD cars already load the driven rear tyres.
   local tractionType = safe(car and car.tractionType, -1)
-  local gripBase = tractionType == 1 and 0.48 or
-    ((tractionType == 2 or tractionType == 3) and 0.42 or DRIFT_PROFILE.rearGripBase)
-  p.drivenSpinTarget = tractionType == 1 and 0.42 or
-    ((tractionType == 2 or tractionType == 3) and 0.46 or DRIFT_PROFILE.rearSpinTarget)
+  -- The requested vehicle class is RWD: initiate slip at the driven rear axle.
+  -- Do not rely on throttle alone; reduce rear tyre grip decisively from entry.
+  local isRWD = tractionType == 0
+  local gripBase = isRWD and 0.72 or
+    (tractionType == 1 and 0.48 or
+      ((tractionType == 2 or tractionType == 3) and 0.42 or DRIFT_PROFILE.rearGripBase))
+  p.drivenSpinTarget = isRWD and 0.62 or
+    (tractionType == 1 and 0.42 or
+      ((tractionType == 2 or tractionType == 3) and 0.46 or DRIFT_PROFILE.rearSpinTarget))
   p.rearGripBase = gripBase
-  p.rearGripMin = math.max(0.24, gripBase * 0.70)
-  p.rearGripMax = math.min(0.88, gripBase + 0.40)
+  p.rearGripMin = isRWD and 0.62 or math.max(0.24, gripBase * 0.70)
+  p.rearGripMax = isRWD and 0.96 or math.min(0.88, gripBase + 0.40)
   p.drivenGripBase = tractionType == 1 and 0.48 or
     ((tractionType == 2 or tractionType == 3) and 0.42 or 0.0)
   p.drivenGripMin = 0.30
@@ -215,6 +225,13 @@ local function applyCarProfile(index, p, car)
   if gripOK then
     p.rearGripApplied = true
     p.rearGripDecrease = p.rearGripBase
+  end
+  -- For RWD AI, add the documented tyre AI grip multiplier as a second
+  -- rear-axle initiation control. This is separate from the throttle command.
+  if isRWD and physics and physics.setTyresAIMultiplier and ac and ac.Wheel then
+    local multiplierOK = pcall(physics.setTyresAIMultiplier,
+      index, ac.Wheel.Rear, 0.72)
+    if multiplierOK then p.rearAIMultiplierApplied = true end
   end
   -- Rear-only grip reduction cannot create driven-wheelspin on FWD cars.
   -- Apply a separate front-axle reduction to FWD, and both axles on AWD.
@@ -282,9 +299,15 @@ local function readDrivenWheelspin(car)
   for i = first, last do
     local wheel = wheels[i]
     if wheel then
-      local ratio = clamp(math.max(0, safe(wheel.slipRatio)), 0, 3.0)
-      local speedDiff = math.max(0, safe(wheel.speedDifference))
-      if speed > 8.0 then ratio = math.max(ratio, clamp(speedDiff / speed, 0, 3.0)) end
+      local ratio = clamp(math.abs(safe(wheel.slipRatio)), 0, 3.0)
+      local speedDiff = math.abs(safe(wheel.speedDifference))
+      if speed > 5.0 then ratio = math.max(ratio, clamp(speedDiff / speed, 0, 3.0)) end
+      local radius = math.max(0.05, safe(wheel.tyreLoadedRadius, 0.30))
+      local wheelSurfaceSpeed = math.abs(safe(wheel.angularSpeed)) * radius
+      if speed > 5.0 then
+        ratio = math.max(ratio,
+          clamp((wheelSurfaceSpeed - speed) / speed, 0, 3.0))
+      end
       total, count = total + ratio, count + 1
       peak = math.max(peak, ratio)
     end
@@ -361,6 +384,7 @@ local function makeCarState()
     drivenGripMax = 0.88,
     drivenGripDecrease = 0.0,
     drivenGripFrontApplied = false,
+    rearAIMultiplierApplied = false,
     powerOverPulseTimer = 0.0,
     powerOverCurveKey = nil
   }
