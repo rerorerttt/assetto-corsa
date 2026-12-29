@@ -289,6 +289,33 @@ local function translateText(value)
   if type(value) ~= "string" or language ~= "En" then return value end
   local exact = translations[value]
   if exact then return exact end
+  -- Translate already-formatted status strings (for example, point counts and positions).
+  for source, target in pairs(translations) do
+    if string.find(source, "%%", 1, true) then
+      local pattern = "^"
+      local i = 1
+      while i <= #source do
+        local ch = string.sub(source, i, i)
+        if ch == "%" and i < #source then
+          local spec = string.sub(source, i + 1, i + 1)
+          if spec == "d" then pattern = pattern .. "([%-]?%d+)"
+          elseif spec == "f" then pattern = pattern .. "([%-]?[%d%.]+)"
+          elseif spec == "s" then pattern = pattern .. "(.+)"
+          else pattern = pattern .. "%%" .. spec end
+          i = i + 2
+        else
+          if string.find("^$()%.[]*+-?", ch, 1, true) then pattern = pattern .. "%" end
+          pattern = pattern .. ch
+          i = i + 1
+        end
+      end
+      local captures = {string.match(value, pattern .. "$")} end
+      if #captures > 0 then
+        local ok, formatted = pcall(string.format, target, unpackArgs(captures))
+        if ok then return formatted end
+      end
+    end
+  end
   local result = value
   -- Translate common labels embedded in generated status and event strings.
   local replacements = {
@@ -303,8 +330,43 @@ local function translateText(value)
     {"завершена","completed"}, {"Отключить","Disable"}, {"Включить","Enable"},
     {"логирование","logging"}, {"диагностика","diagnostics"},
   }
+  replacements[#replacements+1]={"Игрок","Player"}
+  replacements[#replacements+1]={"гонщика","driver"}
+  replacements[#replacements+1]={"соперника","opponent"}
+  replacements[#replacements+1]={"соперники","opponents"}
+  replacements[#replacements+1]={"рейтинга","rating"}
+  replacements[#replacements+1]={"Рейтинг","Rating"}
+  replacements[#replacements+1]={"раунда","round"}
+  replacements[#replacements+1]={"раунд","round"}
+  replacements[#replacements+1]={"место","place"}
+  replacements[#replacements+1]={"побед","wins"}
+  replacements[#replacements+1]={"уничтожил","eliminated"}
+  replacements[#replacements+1]={"уничтожена","eliminated"}
+  replacements[#replacements+1]={"личную охоту","personal hunt"}
+  replacements[#replacements+1]={"личная охота","personal hunt"}
+  replacements[#replacements+1]={"последнее место","last place"}
+  replacements[#replacements+1]={"позицию","position"}
+  replacements[#replacements+1]={"позиции","positions"}
+  replacements[#replacements+1]={"позиция","position"}
+  replacements[#replacements+1]={"включено","enabled"}
+  replacements[#replacements+1]={"отключено","disabled"}
+  replacements[#replacements+1]={"запись","recording"}
+  replacements[#replacements+1]={"трассы","track"}
+  replacements[#replacements+1]={"трасса","track"}
+  replacements[#replacements+1]={"линии","line"}
+  replacements[#replacements+1]={"линия","line"}
+  replacements[#replacements+1]={"победил","defeated"}
+  replacements[#replacements+1]={"выиграл","won"}
+  replacements[#replacements+1]={"вошёл","entered"}
+  replacements[#replacements+1]={"занял","took"}
+  replacements[#replacements+1]={"получил","earned"}
+  replacements[#replacements+1]={"смерти","deaths"}
+  replacements[#replacements+1]={"участников","drivers"}
+  replacements[#replacements+1]={"секунд","seconds"}
+  replacements[#replacements+1]={"сек.","sec."}
   for i=1,#replacements do
-    result = string.gsub(result, replacements[i][1], replacements[i][2])
+    local pattern = string.gsub(replacements[i][1], "([%(%)%.%%%+%-%*%?%[%]%^%$])", "%%%1")
+    result = string.gsub(result, pattern, replacements[i][2])
   end
   return result
 end
