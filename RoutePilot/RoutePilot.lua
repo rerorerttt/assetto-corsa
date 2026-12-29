@@ -3119,8 +3119,8 @@ function windowTutorial(dt)
   -- Fixed content height keeps the navigation controls anchored at the bottom.
   local contentHeight=math.max(160,ui.availableSpaceY()-48)
   ui.childWindow("##tutorial_step_content",vec2(0,contentHeight),true,ui.WindowFlags.None,function()
-    ui.header(english and step.titleEn or step.title)
-    local actions=english and step.actionsEn or step.actions
+    ui.header(step.title)
+    local actions=step.actions
     for _,action in ipairs(actions) do
       ui.textWrapped(action)
     end
