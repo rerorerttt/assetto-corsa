@@ -1,3 +1,7 @@
+## 2026-12-29 — Gender-correct Armageddon names and portraits (0.9.40)
+
+Working branch: `0.404`. Added explicit gender metadata to the 20-driver career roster and replaced four male-coded roster entries with clearly female names. The portrait loader now separates unsuffixed `portrait_N` assets (male) from `portrait_N_f` assets (female), and selects only from the speaker's matching gender pool. Male and female portrait rotation counters are independent; there is deliberately no cross-gender fallback. Renamed the female `portrait_4.jpg` asset to `portrait_4_f.jpg`. Updated the no-directory-scan fallback to the actual bundled portrait filenames. Gameplay/combat behavior is unchanged; source-level verification only.
+
 ## 2026-12-29 — Armageddon English localization audit (0.9.39)
 
 Working branch: `0.404`, created directly from `0.402`. Audited the complete Armageddon UI, combat HUD, round results, career screen, contracts, news feed, dynamic status messages, achievements and error messages. Corrected the terminology so death is rendered as `DEATH`/`DEATHS`, kills as `KILLS`, and a kill confirmation as `KILLED!`; `ELIMINATED` is no longer used as a translation for death. Added complete phrase-level English translations for the remaining Armageddon messages and natural English wording for career/news text. The Russian UI remains available. No Armageddon gameplay logic was changed. Source-level localization audit only; in-game visual verification still requires Assetto Corsa/CSP.
