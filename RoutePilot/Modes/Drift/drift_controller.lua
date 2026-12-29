@@ -410,6 +410,7 @@ end
 
 local signedRouteGap
 local scoreHUDHook = nil
+local scoringEnabled = true
 local scoreHUDX, scoreHUDY = nil, nil
 
 local SCORE_CFG = {
@@ -718,8 +719,16 @@ local function drawScoreHUD()
   if not ok then pcall(ui.endTransparentWindow) end
 end
 
+function Drift.setScoringEnabled(enabled)
+  scoringEnabled = enabled == true
+  scoreStates = {}
+  if not scoringEnabled then Drift.setHUDEnabled(false) end
+  return true
+end
+
 function Drift.setHUDEnabled(enabled)
   enabled = enabled == true
+  if not scoringEnabled then enabled = false end
   if not enabled then
     if scoreHUDHook and scoreHUDHook.dispose then
       pcall(scoreHUDHook.dispose, scoreHUDHook)
@@ -1471,8 +1480,8 @@ function Drift.updateAll(sim, dt, log, recover)
     end
   end
 
-  -- Scoring observes every active car, including the manually driven player.
-  -- It never writes controls and therefore cannot compete with the drift AI.
+  -- Scoring is fully bypassed when disabled; no per-car score telemetry is sampled.
+  if scoringEnabled then
   for index = 0, sim.carsCount - 1 do
     local car = ac.getCar(index)
     if car and car.isActive then
@@ -1492,7 +1501,9 @@ function Drift.updateAll(sim, dt, log, recover)
       scoreStates[index] = nil
     end
   end
-
+  else
+    scoreStates = {}
+  end
 
   if heartbeatTimer >= 1.0 then
     heartbeatTimer = heartbeatTimer - 1.0
