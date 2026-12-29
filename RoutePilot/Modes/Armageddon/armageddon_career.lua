@@ -8,11 +8,21 @@ local STORAGE_PREFIX = "RoutePilot.ArmageddonCareer."
 
 local DRIVER_NAMES = {
   "Player",
-  "Alex Mercer", "Jake Miller", "Luca Ricci", "Mark Volkov",
-  "Diego Cruz", "Nick Carter", "Ethan Brooks", "Roman Belov",
+  "Alex Mercer", "Emma Hayes", "Luca Ricci", "Mark Volkov",
+  "Sofia Rossi", "Nick Carter", "Ethan Brooks", "Maya Chen",
   "Akira Sato", "Victor Orlov", "Max Keller", "Thomas Reed",
-  "Enzo Ferretti", "Oscar Lind", "Mateo Vargas", "Kyle Hunter",
+  "Nina Volkova", "Oscar Lind", "Mateo Vargas", "Kyle Hunter",
   "Artem Gromov", "Leon Fischer", "Sergio Navarro"
+}
+
+-- Gender is explicit roster data: it controls which portrait family a speaker can use.
+local DRIVER_GENDERS = {
+  "male",
+  "male", "female", "male", "male",
+  "female", "male", "male", "female",
+  "male", "male", "male", "male",
+  "female", "male", "male", "male",
+  "male", "male", "male"
 }
 
 local styles = {
@@ -152,7 +162,7 @@ local function initialize()
     local initialRating = id == PLAYER_ID and 650 or (1540 - id * 8 + ((id * 37) % 17) * 2)
     local name = DRIVER_NAMES[id] or ("Гонщик " .. tostring(id))
     state.drivers[id] = {
-      id = id, name = name, style = id == PLAYER_ID and "Игрок" or styles[((id * 7) % #styles) + 1],
+      id = id, name = name, gender = DRIVER_GENDERS[id] or "male", style = id == PLAYER_ID and "Игрок" or styles[((id * 7) % #styles) + 1],
       rating = storageValue(driverKey(id, "rating"), initialRating),
       wins = storageValue(driverKey(id, "wins"), 0),
       losses = storageValue(driverKey(id, "losses"), 0),
@@ -190,6 +200,12 @@ function Career.getDriverName(id)
   initialize()
   local d = getDriver(id)
   return d and d.name or "Неизвестный гонщик"
+end
+
+function Career.getDriverGender(id)
+  initialize()
+  local d = getDriver(id)
+  return d and d.gender or "male"
 end
 
 function Career.driverForSlot(slot)
