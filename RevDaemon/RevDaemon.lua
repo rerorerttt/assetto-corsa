@@ -3088,7 +3088,7 @@ end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
-    ui.tabBar("RoutePilotTabs", function()
+    ui.tabBar("RoutePilotTabs", ui.TabBarFlags.NoTooltip, function()
       ui.tabItem("Режимы", ui.TabItemFlags.NoTooltip, function()
         drawModeBanners()
       end)
