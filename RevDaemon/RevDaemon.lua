@@ -2978,9 +2978,7 @@ local function drawModuleBannerList(modules, section)
     local isPaid=FREE_EDITION and banner.id~="Race"
     local selected=section=="Modes" and state.selectedMode==banner.id
     local targetScale
-    if isPaid then
-      targetScale=(hoveredIndex==i) and (1.025+0.012*pulse) or 0.965
-    elseif hoveredIndex then
+    if hoveredIndex then
       targetScale=(hoveredIndex==i) and (1.052+0.028*pulse) or 0.945
     else
       targetScale=selected and 1.035 or 0.955
@@ -3004,9 +3002,7 @@ local function drawModuleBannerList(modules, section)
     local p2=vec2(x+drawWidth,y+drawHeight)
 
     local brightness
-    if isPaid then
-      brightness=(hoveredIndex==i) and 0.86 or 0.70
-    elseif not banner.enabled then
+    if not banner.enabled then
       brightness=(hoveredIndex==i) and 0.58 or 0.48
     elseif hoveredIndex then
       brightness=(hoveredIndex==i) and 1.0 or 0.72
@@ -3018,28 +3014,28 @@ local function drawModuleBannerList(modules, section)
     if banner.image then ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),nil,nil,ui.ImageFit.Fit) end
     if isPaid then
       -- Dim the artwork and keep every overlay element in its own vertical lane.
-      ui.drawRectFilled(p1,p2,rgbm(0.18,0.20,0.23,0.58))
+      ui.drawRectFilled(p1,p2,rgbm(0.12,0.14,0.17,0.42))
       local cx=(p1.x+p2.x)*0.5
       local h=drawHeight
       local lockW=math.max(24,math.min(34,h*0.25))
       local shackleR=lockW*0.31
-      local bodyTop=p1.y+h*0.315
-      local bodyBottom=p1.y+h*0.505
+      local bodyTop=p1.y+h*0.16
+      local bodyBottom=p1.y+h*0.35
       local shackleCenter=vec2(cx,bodyTop+shackleR*0.72)
       local lockColor=rgbm(0.93,0.95,0.97,1.0)
       local holeColor=rgbm(0.24,0.27,0.30,1.0)
       -- Proper U-shaped shackle, solid rounded body and a keyhole.
       ui.drawCircle(shackleCenter,shackleR,lockColor,24,math.max(2.5,h*0.022))
       ui.drawRectFilled(vec2(cx-shackleR-2,bodyTop),
-        vec2(cx+shackleR+2,bodyTop+shackleR+3),rgbm(0.18,0.20,0.23,0.58))
+        vec2(cx+shackleR+2,bodyTop+shackleR+3),rgbm(0.12,0.14,0.17,0.42))
       ui.drawRectFilled(vec2(cx-lockW*0.5,bodyTop),
         vec2(cx+lockW*0.5,bodyBottom),lockColor,math.max(2,h*0.025))
       ui.drawCircleFilled(vec2(cx,bodyTop+h*0.075),math.max(2,h*0.025),holeColor,16)
       ui.drawRectFilled(vec2(cx-h*0.012,bodyTop+h*0.075),
         vec2(cx+h*0.012,bodyTop+h*0.135),holeColor)
 
-      local paidMin=vec2(p1.x+8,p1.y+h*0.54)
-      local paidMax=vec2(p2.x-8,p1.y+h*0.68)
+      local paidMin=vec2(p1.x+8,p1.y+h*0.36)
+      local paidMax=vec2(p2.x-8,p1.y+h*0.46)
       local paidSize=math.max(8,math.min(16,h*0.11))
       if ui.dwriteDrawTextClipped then
         ui.dwriteDrawTextClipped("Paid version",paidSize,paidMin,paidMax,
@@ -3048,8 +3044,8 @@ local function drawModuleBannerList(modules, section)
         ui.drawTextClipped("Paid version",paidMin,paidMax,rgbm(0.96,0.97,0.98,1.0),vec2(0.5,0.5))
       end
 
-      local linkMin=vec2(p1.x+8,p1.y+h*0.685)
-      local linkMax=vec2(p2.x-8,p1.y+h*0.79)
+      local linkMin=vec2(p1.x+8,p1.y+h*0.47)
+      local linkMax=vec2(p2.x-8,p1.y+h*0.57)
       local linkSize=math.max(7,math.min(13,h*0.095))
       local linkColor=rgbm(0.35,0.72,1.0,1.0)
       if ui.dwriteDrawTextClipped then
@@ -3063,26 +3059,18 @@ local function drawModuleBannerList(modules, section)
     if isPaid then
       -- A restrained cyan frame makes paid modes read as premium cards.
       -- Hovering lifts the card and brightens the frame without hiding its artwork.
-      local frameAlpha=(hoveredIndex==i) and 0.98 or 0.62
-      ui.drawRect(p1,p2,rgbm(0.22,0.66,0.88,frameAlpha),
-        (hoveredIndex==i) and 3 or 2,ui.CornerFlags.All,2.0)
-      if hoveredIndex==i then
-        ui.drawRect(vec2(p1.x+3,p1.y+3),vec2(p2.x-3,p2.y-3),
-          rgbm(0.72,0.88,1,0.48),1,ui.CornerFlags.All,1.0)
-      end
+      local frameAlpha=(hoveredIndex==i) and 1.0 or 0.92
+      ui.drawRect(p1,p2,rgbm(0.0,0.58,1.0,frameAlpha),
+        (hoveredIndex==i) and 6 or 5,ui.CornerFlags.All,2.0)
     elseif selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
     elseif hovered then
       ui.drawRect(p1,p2,rgbm(0.88,0.92,1,0.72),2,ui.CornerFlags.All,1.0)
     end
 
-    -- Reserve a taller, bottom-safe title lane on paid cards. The previous
-    -- 0.835 start plus a fixed 5 px bottom inset left too little vertical
-    -- room for the 20+ px font on short banner cards (notably ARMAGEDDON).
-    local titleMin=vec2(p1.x+16,isPaid and (p1.y+drawHeight*0.80) or (p1.y+drawHeight*0.58))
-    local titleMax=vec2(p2.x-16,isPaid and (p2.y-2) or (p2.y-5))
-    local titleSize=isPaid and math.max(9,math.min(19,drawHeight*0.14))
-      or math.max(18,math.min(30,drawHeight*0.24))
+    local titleMin=vec2(p1.x+16,p1.y+drawHeight*0.58)
+    local titleMax=vec2(p2.x-16,p2.y-5)
+    local titleSize=math.max(18,math.min(30,drawHeight*0.24))
     if ui.dwriteDrawTextClipped then
       ui.dwriteDrawTextClipped((banner.label or banner.name),titleSize,titleMin,titleMax,
         ui.Alignment.Start,ui.Alignment.Center,false,rgbm(1,1,1,1))
