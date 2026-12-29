@@ -796,9 +796,6 @@ translateText = function(value)
   local cached = translationCache[key]
   if cached ~= nil then return cached end
   local result = translateTextUncached(value)
-  if language == "En" and string.find(result, "ELIMINATED!", 1, true) then
-    result = string.gsub(result, "^%s*[•%.]+%s*", "")
-  end
   if translationCacheCount >= 2048 then
     translationCache = {}
     translationCacheCount = 0
