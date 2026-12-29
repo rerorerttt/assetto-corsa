@@ -1,3 +1,7 @@
+## 2026-12-29 — Natural Armageddon career driver names (0.9.42)
+
+Replaced the full AI career name pool with 100 conventional male and 100 conventional female first-name/surname combinations. Removed unusual or stylized names (including Luca Ricci and similar entries). Kept the player slot and all driver IDs/order intact, so persistent career statistics remain attached to their existing roster slots. Portrait-to-driver assignments and gender metadata are unchanged. Source-level verification only.
+
 ## 2026-12-29 — Gender-correct Armageddon names and portraits (0.9.40)
 
 Working branch: `0.404`. Added explicit gender metadata to the 20-driver career roster and replaced four male-coded roster entries with clearly female names. The portrait loader now separates unsuffixed `portrait_N` assets (male) from `portrait_N_f` assets (female), and selects only from the speaker's matching gender pool. Male and female portrait rotation counters are independent; there is deliberately no cross-gender fallback. Renamed the female `portrait_4.jpg` asset to `portrait_4_f.jpg`. Updated the no-directory-scan fallback to the actual bundled portrait filenames. Gameplay/combat behavior is unchanged; source-level verification only.
