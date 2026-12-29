@@ -1425,7 +1425,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   end
   local boundaryBrake = 0.0
   if boundaryEmergency then
-    if hardBoundaryBreach or projection.distance > 6.0 or edgeRoom < 0.08 then
+    if hardBoundaryBreach or projection.distance > 6.0 then
       boundaryBrake = 1.0
     elseif timeToEdge < 0.80 then
       boundaryBrake = clamp((0.80 - timeToEdge) / 0.55, 0.0, 0.70)
