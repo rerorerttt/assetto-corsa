@@ -3153,7 +3153,7 @@ end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
-    ui.tabBar("RevDaemonTabs", function()
+    ui.tabBar("RevDaemonTabs", ui.TabBarFlags.NoTooltip, function()
       ui.tabItem("Режимы", ui.TabItemFlags.NoTooltip, function()
         drawModeBanners()
       end)
