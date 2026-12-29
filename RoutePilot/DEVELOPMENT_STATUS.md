@@ -400,3 +400,14 @@ Static source checks are required; actual recovery timing and convoy behavior st
 - FWD corner initiation has a separate short rear-handbrake pulse, limited to 8–32 m/s, a clear vehicle-footprint corridor, and an unestablished target slip angle; RWD/AWD retain power-over initiation. Rear grip reduction starts from a drivetrain-specific baseline and adapts to measured rear-tyre normalized slip when available; the wheelspin-based fallback remains for cars without valid physics measurements.
 - Existing route footprint/boundary protection, speed planning, convoy following, no-moving-car-overtake rule, and confirmed-stall recovery are retained.
 - Validation is source-level only. SDK fields and API contracts were checked against `lua-sdk/ac_apps/lib.lua`; no Assetto Corsa/CSP runtime is available here, so no in-game stability or all-car compatibility is claimed until tested with several drivetrain layouts and tyre types.
+
+
+## 2026-12-29 — Drift route-steering correction (0.9.27)
+
+Working branch: `0.402`. Corrected the steering command after reviewing the complete Drift path-following calculation against the Race controller. Drift already calculated a desired body heading from the recorded route, lateral recovery and target slide angle, but the final steering command ignored that heading error and instead combined independent rear-axle countersteer and drift-demand terms. Those terms could cancel the route objective, allowing cars to turn or slide without tracking the recorded line.
+
+The final steering command now uses pure-pursuit curvature from the desired body-heading error, with the existing yaw-rate feedback, per-car steering-lock/wheelbase normalization and front-tyre saturation protection. Rear-axle measurements remain available for slip-state feedback; they no longer override the route-following steering objective. Speed planning, footprint limits, convoy handling, drivetrain-aware wheelspin and confirmed-stall recovery are unchanged.
+
+SDK/API review: steering continues to use the documented `ac.overrideCarControls()` normalized steering/gas/brake interface. The pure-pursuit calculation follows the same geometry used by the app's Race controller. No new SDK calls or physics-loop/UI interactions were introduced.
+
+Validation is source-level only. The updated file was fetched back from GitHub and checked for balanced Lua blocks, delimiters, and the expected steering path. No Assetto Corsa/CSP runtime is available in this environment, so actual movement along the recorded line and stability still require an in-game run; this version is not represented as game-tested.
