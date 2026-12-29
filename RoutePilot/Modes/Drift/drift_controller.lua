@@ -944,6 +944,64 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
     end
   end
 
+  -- A recovery teleport is allowed only after a physical standstill is
+  -- confirmed over time. Route projection errors, drift angle and boundary
+  -- warnings are deliberately not sufficient. A nearby car means convoy
+  -- queueing, so the follower must wait rather than respawn.
+  p.stuckRetryTimer = math.max(0.0, safe(p.stuckRetryTimer) - dt)
+  local clearOfConvoyQueue = not lead or lead.gap > 20.0
+  local possiblePhysicalStall = projection ~= nil and speed < 1.0 and
+    clearOfConvoyQueue
+  if possiblePhysicalStall then
+    if p.stuckSampleX == nil or p.stuckSampleZ == nil then
+      p.stuckSampleX = safe(car.position and car.position.x)
+      p.stuckSampleZ = safe(car.position and car.position.z)
+      p.stuckSampleTimer = 0.0
+    else
+      p.stuckSampleTimer = safe(p.stuckSampleTimer) + dt
+      if p.stuckSampleTimer >= 2.0 then
+        local dx = safe(car.position and car.position.x) - p.stuckSampleX
+        local dz = safe(car.position and car.position.z) - p.stuckSampleZ
+        local moved = math.sqrt(dx * dx + dz * dz)
+        if moved <= 0.50 then
+          p.stuckTimer = safe(p.stuckTimer) + p.stuckSampleTimer
+        else
+          p.stuckTimer = 0.0
+        end
+        p.stuckSampleX = safe(car.position and car.position.x)
+        p.stuckSampleZ = safe(car.position and car.position.z)
+        p.stuckSampleTimer = 0.0
+      end
+    end
+  else
+    p.stuckTimer = 0.0
+    p.stuckSampleTimer = 0.0
+    p.stuckSampleX = safe(car.position and car.position.x)
+    p.stuckSampleZ = safe(car.position and car.position.z)
+  end
+
+  -- Require ten seconds of repeated near-zero movement (about twelve seconds
+  -- wall time including the first sample). Retry only if the forward recovery
+  -- callback cannot find a safe point. Successful recovery re-anchors progress.
+  if p.stuckTimer >= 10.0 and p.stuckRetryTimer <= 0.0 and
+      type(recover) == "function" then
+    local ok, rescued = pcall(recover, index, car, projection.seg, projection.t)
+    if ok and rescued then
+      if log then
+        log("DRIFT_STUCK_RECOVERY id=%d still=%.1f lead_gap=%.1f",
+          index, p.stuckTimer, lead and lead.gap or -1.0)
+      end
+      p.stuckTimer = 0.0
+      p.stuckRetryTimer = 5.0
+      return
+    end
+    p.stuckRetryTimer = 3.0
+    if log then
+      log("DRIFT_STUCK_RECOVERY_FAILED id=%d still=%.1f callback_ok=%s",
+        index, p.stuckTimer, tostring(ok))
+    end
+  end
+
   if lead and lead.speed < 0.75 then
     if p.stationaryLeadIndex == lead.index then
       p.stationaryLeadTimer = (p.stationaryLeadTimer or 0.0) + dt
