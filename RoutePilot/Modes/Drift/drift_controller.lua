@@ -1385,8 +1385,12 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   -- The yaw-rate feed-forward follows route curvature and the scheduled
   -- change of drift angle. Heading feedback only stabilizes the body around
   -- that target; it does not replace the velocity-path objective above.
+  -- Close the loop on measured body-to-velocity slip, not only the
+  -- scheduled angle. If the rear stops sliding, request more yaw; if the
+  -- measured slip exceeds target, catch it with the opposite yaw command.
+  local slipError = targetSlide - actualSlip
   local yawRateTarget = routeCurvature * speed - slideRate +
-    bodyHeadingError * 2.2
+    bodyHeadingError * 2.2 - slipError * 2.0
   local yawRate = -safe(car.localAngularVelocity and
     car.localAngularVelocity.y)
   local yawAlpha = clamp(dt / (0.10 + math.max(0.0, dt)), 0.0, 1.0)
@@ -1465,12 +1469,14 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   local spinTarget = safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget)
   local rpmCorrection = rpmLimiter > 1000.0 and
     clamp((0.82 - rpmNorm) * 0.65, -0.20, 0.18) or 0.0
-  local spinCorrection = clamp((spinTarget - p.drivenSpinFiltered) * 0.65,
-    -0.28, 0.20)
+  local spinError = spinTarget - p.drivenSpinFiltered
+  -- Torque is a feedback output: restore it when measured driven-wheelspin
+  -- falls below target and unload it progressively when wheelspin is excessive.
+  local spinCorrection = clamp(spinError * 0.90, -0.32, 0.34)
   local slideDeficit = math.max(0.0,
     math.abs(targetSlide) - math.abs(actualSlip))
-  local slideTorque = clamp(slideDeficit * 0.28, 0.0, 0.12)
-  local gas = clamp(0.90 + rpmCorrection + spinCorrection + slideTorque, 0.62, 1.0)
+  local slideTorque = clamp(slideDeficit * 0.36, 0.0, 0.16)
+  local gas = clamp(0.82 + rpmCorrection + spinCorrection + slideTorque, 0.58, 1.0)
   if p.dynamicsValid then
     local rearNdSlip = clamp(safe(p.vehicleDynamics.rearNdSlip), 0.0, 2.0)
     if rearNdSlip > 1.30 then
@@ -1528,16 +1534,25 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
       physics and physics.setGripDecrease and ac and ac.Wheel then
     p.gripUpdateTimer = p.gripUpdateTimer - 0.25
     local gripTarget
-    if p.dynamicsValid then
-      -- Learn rear-tyre saturation from the actual load-weighted tyre state,
-      -- not only wheelspin (which is absent on the rear axle of FWD cars).
-      local rearNdSlip = clamp(safe(p.vehicleDynamics.rearNdSlip), 0.0, 2.0)
+    local tractionType = safe(car.tractionType, -1)
+    if tractionType == 1 then
+      -- FWD wheelspin is measured at the front axle; rear tyre saturation
+      -- remains the feedback signal for the passive rear rotation axle.
+      local rearNdSlip = clamp(safe(p.vehicleDynamics and
+        p.vehicleDynamics.rearNdSlip), 0.0, 2.0)
       gripTarget = p.rearGripBase +
-        (DRIFT_PROFILE.rearNdSlipTarget - rearNdSlip) * 0.20
+        (DRIFT_PROFILE.rearNdSlipTarget - rearNdSlip) * 0.24
     else
-      gripTarget = p.rearGripBase +
-        (safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget) -
-          p.drivenSpinFiltered) * 0.55
+      -- For RWD/AWD, use BOTH measured driven-wheelspin and rear tyre load
+      -- slip. A valid dynamics sample must not mask a missing wheelspin signal.
+      local spinGrip = (safe(p.drivenSpinTarget, DRIFT_PROFILE.rearSpinTarget) -
+        p.drivenSpinFiltered) * 0.48
+      local tyreGrip = 0.0
+      if p.dynamicsValid then
+        local rearNdSlip = clamp(safe(p.vehicleDynamics.rearNdSlip), 0.0, 2.0)
+        tyreGrip = (DRIFT_PROFILE.rearNdSlipTarget - rearNdSlip) * 0.16
+      end
+      gripTarget = p.rearGripBase + spinGrip + tyreGrip
     end
     gripTarget = clamp(gripTarget, p.rearGripMin or DRIFT_PROFILE.rearGripMin,
       p.rearGripMax or DRIFT_PROFILE.rearGripMax)
