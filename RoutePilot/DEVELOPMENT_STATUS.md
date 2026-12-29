@@ -383,3 +383,10 @@ Working branch: `0.402`. Removed every automatic call from the Drift controller 
 Drift now keeps the vehicle at its physical world position and handles boundary departure through its existing steering, drift-angle cancellation and speed control. Projection-loss and no-progress states no longer respawn cars. The app-level rescue watchdog remains available to the normal Race/Driver mode; it is not called while Drift owns the controls. Initial AI spawn positioning is unchanged.
 
 Static source validation: no call to `recover(...)` remains in `drift_controller.lua`; the remaining recovery callback parameter is retained for call compatibility but unused. This change intentionally prioritizes eliminating unexplained mid-session teleports. It does not claim that a car can never leave the track; actual boundary recovery must be verified in Assetto Corsa/CSP.
+
+
+## 2026-12-29 — Drift confirmed-stall recovery (0.9.25)
+
+Working branch: `0.402`. Restored the existing forward-only recovery callback in Drift Mode, but restricted it to a confirmed physical standstill. A car must have a valid route projection, remain below 1.0 m/s, move no more than 0.50 m across repeated two-second samples, and satisfy that condition for at least ten accumulated seconds. A vehicle within 20 m ahead suppresses the timer so convoy followers wait instead of teleporting. Projection loss, centreline distance, boundary warnings, ordinary drifting, and temporary low speed do not trigger recovery. Successful recovery uses the existing safe-forward-point scan and re-anchors Drift progress; failed scans are retried after a short cooldown. Initial spawn placement and normal Race recovery are unchanged.
+
+Static source checks are required; actual recovery timing and convoy behavior still require in-game Assetto Corsa/CSP testing.
