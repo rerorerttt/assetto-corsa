@@ -1092,8 +1092,11 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
   local halfLength = math.max(1.5, safe(car.aabbSize and car.aabbSize.z, 4.5) * 0.5)
   local bodyToRoute = signedAngle(projection.tx, projection.tz, bodyX, bodyZ)
-  local bodyEnvelope = halfWidth * math.abs(math.cos(bodyToRoute)) +
-    halfLength * math.abs(math.sin(bodyToRoute)) + 0.25
+  local actualBodyEnvelope = halfWidth * math.abs(math.cos(bodyToRoute)) +
+    halfLength * math.abs(math.sin(bodyToRoute)) + 0.30
+  local commandedBodyEnvelope = halfWidth * math.abs(math.cos(targetSlide)) +
+    halfLength * math.abs(math.sin(targetSlide)) + 0.35
+  local bodyEnvelope = math.max(actualBodyEnvelope, commandedBodyEnvelope)
   local boundsSample = Geometry.sample(activeRoute, projection.s) or projection
   boundsSample.seg, boundsSample.t = projection.seg, projection.t
   boundsSample.tx, boundsSample.tz = projection.tx, projection.tz
