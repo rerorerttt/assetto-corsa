@@ -1367,16 +1367,14 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   -- the front wheels must point back toward the velocity vector to catch the
   -- sliding rear axle. The yaw-rate term damps rotation; it is not the whole
   -- steering command.
-  local rearAxleAngle = p.dynamicsValid and
-    safe(p.vehicleDynamics.rearAxleAngle) or -actualSlip
-  local desiredRearAxleAngle = targetSlide
-  -- A positive target slide means the rear axle velocity moves to the
-  -- positive local side while the body points away from the route tangent.
-  -- The demand therefore decays to zero as the measured axle angle reaches
-  -- that target, instead of continuing to steer harder past the target.
-  local driftDemand = (rearAxleAngle - desiredRearAxleAngle) *
-    DRIFT_PROFILE.driftDemandGain
-  local counterSteer = -rearAxleAngle * DRIFT_PROFILE.counterSteerGain
+  -- Follow the desired body heading with the same pure-pursuit geometry
+  -- used by the proven Race controller. The target already includes route
+  -- curvature, lateral recovery and the requested drift angle. Using rear
+  -- axle slip as a second independent steering command can oppose the path
+  -- objective and leave the car circling or driving away from the route.
+  local pursuitCurvature = 2.0 * math.sin(bodyHeadingError) /
+    math.max(6.0, lookAhead)
+  local pathSteer = pursuitCurvature * 4.5
   local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
   local steeringScale = 1.0
   if p.dynamicsValid then
@@ -1391,7 +1389,7 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover, pa
   local frontSaturation = frontSlipLoad > 1.05 and
     clamp(1.0 - (frontSlipLoad - 1.05) * 0.22, 0.62, 1.0) or 1.0
   local requestedSteer = clamp(
-    (counterSteer + driftDemand + yawCorrection) * steeringScale * frontSaturation,
+    (pathSteer + yawCorrection) * steeringScale * frontSaturation,
     -0.82, 0.82)
   local steerAlpha = clamp(dt / (0.09 + math.max(0.0, dt)), 0.0, 1.0)
   local steerStep = clamp(
