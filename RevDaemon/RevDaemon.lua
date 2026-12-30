@@ -124,7 +124,7 @@ local state = {
   armageddonMode=false, selectedMode="Race", customMode=nil, customModeId=nil,
   bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
   updateBusy=false, updateStatus="",
-  tutorialStep=1, tutorialWindowPending=false,
+  tutorialStep=1, tutorialVisible=false,
 }
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
 local TUTORIAL_STEPS_RU = {
@@ -192,24 +192,7 @@ local function writeTutorialCompleted()
   if not ok or not stored or type(stored.set)~="function" then return false end
   return pcall(function() stored:set(true) end)
 end
-local function getTutorialWindow()
-  if not ac.accessAppWindow then return nil end
-  if ac.setAppWindowVisible then
-    pcall(ac.setAppWindowVisible,"RevDaemon","tutorial",true)
-  end
-  local ok,window=pcall(ac.accessAppWindow,"IMGUI_LUA_RevDaemon_tutorial")
-  if ok then return window end
-  return nil
-end
-local function requestTutorialWindow()
-  state.tutorialWindowPending=true
-  local window=getTutorialWindow()
-  if window then
-    local ok=pcall(function() window:setVisible(true) end)
-    if ok then state.tutorialWindowPending=false end
-  end
-end
-state.tutorialWindowPending=not readTutorialCompleted()
+state.tutorialVisible=not readTutorialCompleted()
 
 local logger=nil
 local function invalidateArrowCornerCache()
@@ -1574,13 +1557,6 @@ local function ensureDriver()
   return true
 end
 function script.update(dt)
-  if state.tutorialWindowPending then
-    local window=getTutorialWindow()
-    if window then
-      local ok=pcall(function() window:setVisible(true) end)
-      if ok then state.tutorialWindowPending=false end
-    end
-  end
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
   local ok,err=pcall(function()
@@ -3056,6 +3032,10 @@ function windowTutorial(dt)
   local english=Locale.get()=="En"
   local steps=english and TUTORIAL_STEPS_EN or TUTORIAL_STEPS_RU
   local step=steps[state.tutorialStep] or steps[1]
+  if ui.button(english and "Close" or "Закрыть",vec2(84,24)) then
+    state.tutorialVisible=false
+    return
+  end
   if english then
     ui.header("REVDAEMON GUIDE")
   else
@@ -3086,8 +3066,7 @@ function windowTutorial(dt)
   else
     if ui.button(english and "Finish" or "Завершить",vec2(buttonWidth,30)) then
       writeTutorialCompleted()
-      local window=getTutorialWindow()
-      if window then pcall(function() window:setVisible(false) end) end
+      state.tutorialVisible=false
     end
   end
 end
@@ -3095,6 +3074,9 @@ end
 
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
+    if state.tutorialVisible then
+      windowTutorial(dt)
+    else
     ui.tabBar("RoutePilotTabs", ui.TabBarFlags.NoTooltip, function()
       ui.tabItem("Режимы", function()
         drawModeBanners()
@@ -3108,7 +3090,7 @@ function windowMain(dt)
         ui.popStyleColor(3)
         if tutorialClicked then
           state.tutorialStep=1
-          requestTutorialWindow()
+          state.tutorialVisible=true
         end
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
 
@@ -3412,6 +3394,7 @@ function windowMain(dt)
         if state.autoRoundStatus then ui.text(state.autoRoundStatus) end
       end)
     end)
+    end
   end)
   if not okDraw then
     if state.logsEnabled and logger then
