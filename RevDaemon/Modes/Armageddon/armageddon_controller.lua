@@ -453,20 +453,14 @@ end
 
 local function showCombatDialogue(speakerIndex, title, message, achievementKey, priority, duration)
   if not runtime.active or not runtime.round or runtime.round.phase ~= "playing" then return false end
-  priority = safe(priority, 1)
-  local current = runtime.dialogue
-  if current and runtime.time < current.startedAt + current.duration and priority < current.priority then
-    return false
-  end
-  if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
 
-  -- Achievement banners belong to the player and must not depend on career portraits.
-  -- Start the achievement asset independently so it remains visible even if dialogue
-  -- portrait assignment is missing or the speaker portrait pool is unavailable.
-  if achievementKey and speakerIndex == 0 then
+  -- The player never appears as a portrait or speaks through the AI dialogue panel.
+  -- Player-only achievements use the dedicated banner, without exposing the player's name.
+  if speakerIndex == 0 then
+    if not achievementKey then return false end
     local captions = {
       drift = "ЭФФЕКТНЫЙ ДРИФТ",
-      killer = "УНИЧТОЖЕНИЕ СОПЕРНИКА",
+      killer = tostring(title or "УНИЧТОЖЕНИЕ СОПЕРНИКА"),
       crash = "ЖЁСТКОЕ СТОЛКНОВЕНИЕ"
     }
     runtime.achievementBanner = {
@@ -475,20 +469,29 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
       startedAt = runtime.time,
       duration = 4.8
     }
+    runtime.dialogue = nil
+    runtime.dialogueCooldownUntil = runtime.time + 1.25
     startGifPlayer(achievementKey)
+    logEvent("ARMAGEDDON_PLAYER_ACHIEVEMENT type=%s caption=%s",
+      tostring(achievementKey), tostring(captions[achievementKey]))
+    return true
   end
 
+  local speakerCareerId = runtime.careerDriverByCarIndex and
+    runtime.careerDriverByCarIndex[speakerIndex]
+  -- A player career record must never be rendered as an AI portrait/name.
+  if speakerCareerId == Career.PLAYER_ID then return false end
+
+  priority = safe(priority, 1)
+  local current = runtime.dialogue
+  if current and runtime.time < current.startedAt + current.duration and priority < current.priority then
+    return false
+  end
+  if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
+
   local speakerCar = ac.getCar(speakerIndex)
-  local speakerCareerId = speakerIndex == 0 and Career.PLAYER_ID or
-    (runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[speakerIndex])
   local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex), speakerCareerId)
-  -- Combat dialogue may be omitted without a portrait; the achievement above remains.
   if not portraitKey or not runtime.gifAssetPaths or not runtime.gifAssetPaths[portraitKey] then
-    if achievementKey and speakerIndex == 0 then
-      runtime.dialogueCooldownUntil = runtime.time + 1.25
-      logEvent("ARMAGEDDON_ACHIEVEMENT_BANNER_ONLY type=%s", tostring(achievementKey))
-      return true
-    end
     return false
   end
   runtime.dialogue = {
@@ -497,15 +500,15 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
     title = tostring(title or "В БОЮ"),
     message = tostring(message or ""),
     portraitKey = portraitKey,
-    achievementKey = achievementKey,
+    achievementKey = nil,
     startedAt = runtime.time,
     duration = clamp(safe(duration, COMBAT_DIALOGUE_DURATION), 3.0, 10.0),
     priority = priority
   }
   runtime.dialogueCooldownUntil = runtime.time + (priority >= 5 and 1.25 or COMBAT_DIALOGUE_COOLDOWN)
   startGifPlayer(portraitKey)
-  logEvent("ARMAGEDDON_DIALOGUE speaker=%d title=%s achievement=%s",
-    speakerIndex, tostring(title), tostring(achievementKey or "none"))
+  logEvent("ARMAGEDDON_DIALOGUE speaker=%d title=%s achievement=none",
+    speakerIndex, tostring(title))
   return true
 end
 
@@ -629,8 +632,15 @@ local function awardRoundKill(killerIndex, victimIndex)
   end
 
   local destroyer = entry.killStreak >= 3
-  showCombatDialogue(killerIndex,
-    destroyer and ("РАЗРУШИТЕЛЬ  ×" .. tostring(entry.killStreak)) or "ЛИКВИДАЦИЯ",
+  local playerAchievementTitle = entry.killStreak >= 5 and
+    ("НЕОСТАНОВИМЫЙ  ×" .. tostring(entry.killStreak)) or
+    entry.killStreak == 4 and "ЧЕТВЁРТОЕ УБИЙСТВО ПОДРЯД" or
+    entry.killStreak == 3 and "ТРОЙНОЕ УБИЙСТВО" or
+    entry.killStreak == 2 and "ДВОЙНОЕ УБИЙСТВО" or
+    "УНИЧТОЖЕНИЕ СОПЕРНИКА"
+  local dialogueTitle = killerIndex == 0 and playerAchievementTitle or
+    (destroyer and ("РАЗРУШИТЕЛЬ  ×" .. tostring(entry.killStreak)) or "ЛИКВИДАЦИЯ")
+  showCombatDialogue(killerIndex, dialogueTitle,
     chooseDialogue(destroyer and {
       "Три подряд! Кто-нибудь вообще собирается меня остановить?\n",
       "Это уже не гонка, это зачистка трассы. Следующий!\n",
@@ -639,7 +649,7 @@ local function awardRoundKill(killerIndex, victimIndex)
       "Минус один соперник. Не сбавляем темп.\n",
       "Чистая работа. Кто следующий в списке?\n",
       "Он сам выбрал не ту траекторию.\n"
-    }), "killer", destroyer and 7 or 6, 6.8)
+    }), killerIndex == 0 and "killer" or nil, destroyer and 7 or 6, 6.8)
 
   logEvent("ARMAGEDDON_SCORE_KILL killer=%d victim=%d ai_vs_ai=%s duel_multiplier=%.2f points=%d streak=%d",
     killerIndex, victimIndex, tostring(aiVsAiKill), duelMultiplier,

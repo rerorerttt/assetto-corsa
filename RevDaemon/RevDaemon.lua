@@ -124,90 +124,7 @@ local state = {
   armageddonMode=false, selectedMode="Race", customMode=nil, customModeId=nil,
   bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
   updateBusy=false, updateStatus="",
-  tutorialStep=1, tutorialWindowPending=false,
 }
--- Each step is a complete task with a goal, an ordered procedure and a clear result.
-local TUTORIAL_STEPS_RU = {
-  {
-    title="Шаг 1. Запишите маршрут",
-    actions={
-      "Встаньте в место, где должен начинаться маршрут.",
-      "Выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
-      "Нажмите «Запись линии» и проедьте по нужному маршруту. Если вы сделаете полный круг и вернётесь в начальную точку, маршрут автоматически замкнётся."
-    }
-  },
-  {
-    title="Шаг 2. Настройте границы и маршрут",
-    actions={
-      "На записанной трассе можно менять ширину границ: остановитесь в нужном месте и выберите ширину трассы — «1 машина», «2 машины», «3 машины» или «4 машины».",
-      "Можно сохранить, загрузить или очистить существующий маршрут.",
-      "Чтобы перезаписать участок трассы, подъедьте к нужному месту и нажмите «Запись линии».",
-      "Кнопка «Скрыть линии» скрывает линию ИИ и границы. Кнопка «Большие границы» показывает широкие линии границ трассы и стрелки поворотов."
-    }
-  },
-  {
-    title="Шаг 3. Выберите режим",
-    actions={
-      "Выберите нужный режим в окне «Режимы». Переключать режимы можно прямо во время заезда.",
-      "Для каждого режима могут потребоваться машины определённого типа. Например, для режима «Дрифт» лучше подойдут специально настроенные дрифт-машины, а для режимов «Гонки» и «Армагеддон» — машины, настроенные для этих режимов."
-    }
-  }
-}
-local TUTORIAL_STEPS_EN = {
-  {
-    title="Step 1. Record the route",
-    actions={
-      "Stop at the point where the route should start.",
-      "Choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
-      "Click “Record racing line” and drive the desired route. If you complete a full lap and return to the starting point, the route will close automatically."
-    }
-  },
-  {
-    title="Step 2. Adjust boundaries and edit the route",
-    actions={
-      "You can change the boundary width along the recorded route. Stop where you want to change it, then choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
-      "You can save, load or clear the existing route using “Save”, “Load” or “Clear”.",
-      "To re-record a section, drive to the required point on the route and click “Record racing line”.",
-      "“Hide route lines” hides the AI racing line and boundaries. “Track boundaries” displays wider boundary lines and corner arrows."
-    }
-  },
-  {
-    title="Step 3. Choose a mode",
-    actions={
-      "Choose the mode you want in the “Modes” window. You can switch modes while driving.",
-      "Each mode may require a particular type of car. For example, cars specifically set up for drifting are best for “Drift”, while cars configured for those modes are best for “Race” and “Armageddon”."
-    }
-  }
-}
-local function readTutorialCompleted()
-  if not ac.storage then return false end
-  local ok,stored=pcall(ac.storage,"RP_TUTORIAL_COMPLETED",true)
-  if not ok or not stored or type(stored.get)~="function" then return false end
-  local readOK,value=pcall(function() return stored:get() end)
-  return readOK and (value==true or value==1 or value=="1")
-end
-local function writeTutorialCompleted()
-  if not ac.storage then return false end
-  local ok,stored=pcall(ac.storage,"RP_TUTORIAL_COMPLETED",true)
-  if not ok or not stored or type(stored.set)~="function" then return false end
-  return pcall(function() stored:set(true) end)
-end
-local function getTutorialWindow()
-  if not ac.accessAppWindow then return nil end
-  local ok,window=pcall(ac.accessAppWindow,"IMGUI_LUA_RevDaemon_tutorial")
-  if ok then return window end
-  return nil
-end
-local function requestTutorialWindow()
-  state.tutorialWindowPending=true
-  local window=getTutorialWindow()
-  if window then
-    local ok=pcall(function() window:setVisible(true) end)
-    if ok then state.tutorialWindowPending=false end
-  end
-end
-state.tutorialWindowPending=not readTutorialCompleted()
-
 local logger=nil
 local function invalidateArrowCornerCache()
   state.arrowCornerGroups=nil
@@ -1571,13 +1488,6 @@ local function ensureDriver()
   return true
 end
 function script.update(dt)
-  if state.tutorialWindowPending then
-    local window=getTutorialWindow()
-    if window then
-      local ok=pcall(function() window:setVisible(true) end)
-      if ok then state.tutorialWindowPending=false end
-    end
-  end
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
   local ok,err=pcall(function()
@@ -3048,48 +2958,6 @@ end
 
 local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
 
-function windowTutorial(dt)
-  ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.32,0.32,0.32,1),0)
-  local english=Locale.get()=="En"
-  local steps=english and TUTORIAL_STEPS_EN or TUTORIAL_STEPS_RU
-  local step=steps[state.tutorialStep] or steps[1]
-  if english then
-    ui.header("REVDAEMON GUIDE")
-  else
-    ui.header("РУКОВОДСТВО REVDAEMON")
-  end
-  ui.text(string.format(english and "Step %d of %d" or "Шаг %d из %d",state.tutorialStep,#steps))
-  ui.separator()
-  -- Fixed content height keeps the navigation controls anchored at the bottom.
-  local contentHeight=math.max(160,ui.availableSpaceY()-48)
-  ui.childWindow("##tutorial_step_content",vec2(0,contentHeight),true,ui.WindowFlags.None,function()
-    ui.header(step.title)
-    local actions=step.actions
-    for _,action in ipairs(actions) do
-      ui.textWrapped(action)
-    end
-  end)
-  ui.separator()
-  local footerWidth=ui.availableSpaceX()
-  local buttonWidth=120
-  if ui.button(english and "Back" or "Назад",vec2(buttonWidth,30)) then
-    state.tutorialStep=math.max(1,state.tutorialStep-1)
-  end
-  ui.sameLine(math.max(buttonWidth+8,footerWidth-buttonWidth),0)
-  if state.tutorialStep<#steps then
-    if ui.button(english and "Next" or "Далее",vec2(buttonWidth,30)) then
-      state.tutorialStep=math.min(#steps,state.tutorialStep+1)
-    end
-  else
-    if ui.button(english and "Finish" or "Завершить",vec2(buttonWidth,30)) then
-      writeTutorialCompleted()
-      local window=getTutorialWindow()
-      if window then pcall(function() window:setVisible(false) end) end
-    end
-  end
-end
-
-
 function windowMain(dt)
   local okDraw,errDraw=pcall(function()
     ui.tabBar("RoutePilotTabs", ui.TabBarFlags.NoTooltip, function()
@@ -3097,16 +2965,6 @@ function windowMain(dt)
         drawModeBanners()
       end)
       ui.tabItem("Карта", function()
-        local tutorialButtonColor=rgbm(0.24,0.24,0.24,1)
-        ui.pushStyleColor(ui.StyleColor.Button,tutorialButtonColor)
-        ui.pushStyleColor(ui.StyleColor.ButtonHovered,tutorialButtonColor)
-        ui.pushStyleColor(ui.StyleColor.ButtonActive,tutorialButtonColor)
-        local tutorialClicked=ui.button(Locale.get()=="Ru" and "Обучение" or "Tutorial",vec2(104,26))
-        ui.popStyleColor(3)
-        if tutorialClicked then
-          state.tutorialStep=1
-          requestTutorialWindow()
-        end
         ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
 
         -- Road-width presets are always the first control row.
