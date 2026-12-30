@@ -2055,13 +2055,40 @@ function Driver.update(carIndex, car, dt)
   calculateThrottle(p, speed, targetSpeed, dt)
   if p.projectionLost then p.gas=0; p.brake=1 end
 
+  -- A teleported or previously interrupted AI can retain CSP's internal
+  -- stop counter / gentle-stop state. Release it only when this controller
+  -- explicitly requests acceleration from a stationary car.
+  local wantsToLaunch = speed < 1.5 and targetSpeed > 2.0 and
+    p.gas >= 0.20 and p.brake < 0.15 and
+    not p.projectionLost and not p.offTrackRecovering
+  p.aiStopReleaseTimer = math.max(0, safeNumber(p.aiStopReleaseTimer) - dt)
+  if wantsToLaunch and p.aiStopReleaseTimer <= 0 then
+    if type(physics)=="table" then
+      if type(physics.setAIStopCounter)=="function" then
+        local stopOK,stopError=pcall(physics.setAIStopCounter,carIndex,0)
+        p.aiStopReleaseOK=stopOK
+        if not stopOK then H.log("AI_STOP_RELEASE_ERROR id=%d err=%s",carIndex,tostring(stopError)) end
+      end
+      if type(physics.setGentleStop)=="function" then
+        local gentleOK,gentleError=pcall(physics.setGentleStop,carIndex,false)
+        p.aiGentleStopReleaseOK=gentleOK
+        if not gentleOK then H.log("AI_GENTLE_STOP_RELEASE_ERROR id=%d err=%s",carIndex,tostring(gentleError)) end
+      end
+    end
+    p.aiStopReleaseTimer=0.5
+  end
+
   local ok, controls = pcall(ac.overrideCarControls, carIndex)
   local controlActive=false
   if ok and controls then
+    -- CSP requires the complete pedal set when combineAxis is disabled.
+    -- Explicitly release clutch and handbrake every frame, otherwise stale
+    -- values from a previous controller can keep an AI car stationary.
     controls.combineAxis = false
     controls.steer = steer
     controls.gas = p.gas
     controls.brake = p.brake
+    controls.clutch = 0
     controls.handbrake = 0
     if type(controls.active)=="function" then
       local activeOK, activeValue=pcall(controls.active,controls)
