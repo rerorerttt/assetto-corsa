@@ -34,6 +34,10 @@ local okDriver, Driver = pcall(function() return RaceMode and RaceMode.controlle
 if not okDriver or type(Driver) ~= "table" or type(Driver.update) ~= "function" then Driver = nil end
 local okGeometry, Geometry = pcall(require, "Core.route_geometry")
 if not okGeometry or type(Geometry) ~= "table" or type(Geometry.build) ~= "function" or type(Geometry.project) ~= "function" then Geometry = nil end
+local okAIBaseSpline, AIBaseSpline = pcall(require, "Core.AIBaseSpline")
+if not okAIBaseSpline or type(AIBaseSpline) ~= "table" or type(AIBaseSpline.update) ~= "function" then
+  AIBaseSpline = nil
+end
 local okDrift, Drift = pcall(function() return DriftMode and DriftMode.controller end)
 if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
 local okArmageddon, Armageddon = pcall(function() return ArmageddonMode and ArmageddonMode.controller end)
@@ -1594,6 +1598,12 @@ function script.update(dt)
     end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
+    -- On tracks without fast_lane.ai, assign each active AI car a route-derived
+    -- bootstrap spline before teleporting it onto the RevDaemon route.
+    if state.enabled and state.loaded and #state.nodes>=2 and not state.recLine and AIBaseSpline then
+      local splineOK, splineError = pcall(AIBaseSpline.update, sim, state.nodes, currentTrackTag, dt, writeLog)
+      if not splineOK then writeLog("AI_BASE_SPLINE_ERROR err=%s", tostring(splineError)) end
+    end
     if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode and not state.customMode then
       trySpawnTeleport(sim,dt)
     end
