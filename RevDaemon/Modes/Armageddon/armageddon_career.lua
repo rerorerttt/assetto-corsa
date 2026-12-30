@@ -158,6 +158,10 @@ local function sortDrivers()
   table.sort(order, function(a, b)
     local da, db = state.drivers[a], state.drivers[b]
     if da.rating ~= db.rating then return da.rating > db.rating end
+    if da.wins ~= db.wins then return da.wins > db.wins end
+    if da.streak ~= db.streak then return da.streak > db.streak end
+    if da.losses ~= db.losses then return da.losses < db.losses end
+    if da.kills ~= db.kills then return da.kills > db.kills end
     return a < b
   end)
   for rank = 1, #order do state.drivers[order[rank]].rank = rank end
@@ -229,8 +233,8 @@ local function initialize()
   state.lastReport = {
     rankBefore = clamp(tonumber(storageValue("report_rank_before", DRIVER_COUNT)) or DRIVER_COUNT, 1, DRIVER_COUNT),
     rankAfter = clamp(tonumber(storageValue("report_rank_after", DRIVER_COUNT)) or DRIVER_COUNT, 1, DRIVER_COUNT),
-    ratingBefore = storageValue("report_rating_before", 650),
-    ratingAfter = storageValue("report_rating_after", 650),
+    ratingBefore = storageValue("report_rating_before", 1485),
+    ratingAfter = storageValue("report_rating_after", 1485),
     ratingDelta = storageValue("report_rating_delta", 0),
     place = storageValue("report_place", 0),
     fieldSize = storageValue("report_field_size", 0),
@@ -239,7 +243,7 @@ local function initialize()
     detail = storageValue("report_detail", "Первый заезд определит вашу стартовую позицию")
   }
   for id = 1, DRIVER_COUNT do
-    local initialRating = id == PLAYER_ID and 650 or (1540 - id * 8 + ((id * 37) % 17) * 2)
+    local initialRating = id == PLAYER_ID and 1485 or (1540 - id * 8 + ((id * 37) % 17) * 2)
     local name = DRIVER_NAMES[id] or ("Гонщик " .. tostring(id))
     state.drivers[id] = {
       id = id, name = name, gender = DRIVER_GENDERS[id] or "male", style = id == PLAYER_ID and "Игрок" or styles[((id * 7) % #styles) + 1],
@@ -252,6 +256,28 @@ local function initialize()
       rank = id
     }
   end
+  -- One-time balance migration: the old career initialized the player at 650
+  -- while every AI opponent started around 1,400-1,540. Move only legacy
+  -- under-rated saves to the current AI median; preserve stronger player ratings.
+  if tonumber(storageValue("rating_balance_schema", 0)) < 1 then
+    local opponentRatings = {}
+    for id = 1, DRIVER_COUNT do
+      if id ~= PLAYER_ID then
+        opponentRatings[#opponentRatings + 1] = state.drivers[id].rating
+      end
+    end
+    table.sort(opponentRatings)
+    local middle = #opponentRatings / 2
+    local balancedRating = math.floor(
+      (opponentRatings[middle] + opponentRatings[middle + 1]) / 2 + 0.5)
+    local player = state.drivers[PLAYER_ID]
+    if player and player.rating < balancedRating then
+      player.rating = balancedRating
+      setStorage(driverKey(PLAYER_ID, "rating"), balancedRating)
+    end
+    setStorage("rating_balance_schema", 1)
+  end
+
   for i = 1, 8 do
     local item = storageValue("news_" .. i, "")
     if item ~= "" then state.news[#state.news + 1] = item end
@@ -274,6 +300,15 @@ local function persistDriver(driver)
   setStorage(driverKey(driver.id, "kills"), driver.kills)
   setStorage(driverKey(driver.id, "deaths"), driver.deaths)
   setStorage(driverKey(driver.id, "streak"), driver.streak)
+end
+
+function Career.setPlayerName(name)
+  initialize()
+  name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+  if name ~= "" then
+    state.drivers[PLAYER_ID].name = name
+  end
+  return state.drivers[PLAYER_ID].name
 end
 
 function Career.getDriverName(id)
@@ -814,20 +849,20 @@ function Career.completeRound(results, carToDriver)
     if driver then
       active[id] = true
       local performance = total > 1 and ((total - place) / (total - 1)) or 0.5
-      local placementDelta = (performance - 0.5) * 150
-      local strengthDelta = clamp((averageFieldRating - driver.rating) * 0.045, -32, 32)
-      local killBonus = clamp((result.kills or 0) * 3.0, 0, 30)
-      local survivalBonus = clamp((result.bestSurvival or 0) / 180 * 12, 0, 12)
+      local placementDelta = (performance - 0.5) * 190
+      local strengthDelta = clamp((averageFieldRating - driver.rating) * 0.06, -45, 45)
+      local killBonus = clamp((result.kills or 0) * 2.5, 0, 25)
+      local survivalBonus = clamp((result.bestSurvival or 0) / 180 * 10, 0, 10)
       local delta = math.floor(placementDelta + strengthDelta + killBonus + survivalBonus + 0.5)
 
       -- A win against a field of established drivers must visibly move a newcomer
       -- through the standings, rather than awarding a token number of rating points.
       if id == PLAYER_ID and place == 1 then
         local playerRankAtStart = previousRanks[PLAYER_ID]
-        local winFloor = playerRankAtStart >= 90 and 125 or
-          (playerRankAtStart >= 75 and 110 or
-          (playerRankAtStart >= 50 and 95 or
-          (playerRankAtStart >= 25 and 80 or 65)))
+        local winFloor = playerRankAtStart >= 16 and 110 or
+          (playerRankAtStart >= 11 and 95 or
+          (playerRankAtStart >= 6 and 80 or
+          (playerRankAtStart >= 3 and 65 or 50)))
         delta = math.max(delta, winFloor)
       end
       local maximumDelta = 150

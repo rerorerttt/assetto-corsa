@@ -198,14 +198,22 @@ local function newRoundState()
 end
 
 local function getDriverName(carIndex, car)
-  if carIndex == 0 then return Career.getDriverName(Career.PLAYER_ID) end
+  if carIndex == 0 then
+    if car then
+      local ok, name = pcall(function() return car:driverName() end)
+      if ok and type(name) == "string" and name ~= "" then
+        return Career.setPlayerName(name)
+      end
+    end
+    return Career.getDriverName(Career.PLAYER_ID)
+  end
   local careerId = runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex]
   if careerId then return Career.getDriverName(careerId) end
   if car then
     local ok, name = pcall(function() return car:driverName() end)
     if ok and type(name) == "string" and name ~= "" then return name end
   end
-  return carIndex == 0 and "Игрок" or string.format("Бот %02d", carIndex)
+  return string.format("Бот %02d", carIndex)
 end
 
 local function getDriverGender(carIndex)
@@ -218,7 +226,10 @@ end
 local function ensureRoundParticipant(carIndex, car)
   local scores = runtime.round and runtime.round.scores
   if not scores then return nil end
-  if scores[carIndex] then return scores[carIndex] end
+  if scores[carIndex] then
+    if carIndex == 0 then scores[carIndex].name = getDriverName(0, car) end
+    return scores[carIndex]
+  end
   local entry = {
     index = carIndex, name = getDriverName(carIndex, car),
     points = 0, kills = 0, heals = 0, deaths = 0, bestSurvival = 0,
