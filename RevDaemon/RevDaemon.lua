@@ -1595,12 +1595,15 @@ local function updateSimulation(dt)
     if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode and not state.customMode then
       trySpawnTeleport(sim,dt)
     end
-    -- Load the app's existing fast_lane.ai into CSP's live global AI spline.
-    -- This uses the same gameplay API as CSP's AI Spline Editor and takes effect
-    -- during the current session; no track-folder file or restart is required.
-    if state.enabled and state.loaded and #state.nodes>=3 and not state.recLine and AIBaseSpline then
-      local splineOK, splineError = pcall(AIBaseSpline.update, sim, state.nodes, currentTrackTag, dt, writeLog)
-      if not splineOK then writeLog("AI_FAST_LANE_LIVE_LOAD_ERROR err=%s", tostring(splineError)) end
+    -- Assign the bundled fast_lane.ai directly to every active native AI car.
+    -- CSP loads this per-car spline in the background; no track-folder writes,
+    -- generated spline or custom per-frame driving controller is involved.
+    if state.enabled and not state.driftMode and not state.armageddonMode and
+        not state.customMode and AIBaseSpline then
+      local splineOK, splineError = pcall(AIBaseSpline.update, sim, currentTrackTag, dt, writeLog)
+      if not splineOK then writeLog("AI_FAST_LANE_ASSIGN_ERROR err=%s", tostring(splineError)) end
+    elseif AIBaseSpline then
+      pcall(AIBaseSpline.release, sim)
     end
     -- Open routes are intentionally open: reaching their endpoint must not
     -- silently teleport AI back to the start. Only an explicitly closed route loops.
@@ -1673,59 +1676,14 @@ local function updateSimulation(dt)
       -- Armageddon owns its own AI and player-death control channels.
       -- Race and Drift controllers are not called while this mode is active.
       Armageddon.update(sim,dt)
-    elseif state.enabled and #state.nodes>=2 then
+    elseif state.enabled then
       if state.driftMode and Drift then
-        -- Drift remains the sole writer of steering, throttle and brake.
+        -- Drift Mode intentionally retains its dedicated control system.
         Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil,teleportHome)
-      elseif Driver and ensureDriver() then
-        local driveOrder={}
-        for i=0,sim.carsCount-1 do
-          local car=ac.getCar(i)
-          local shouldDrive=car and car.isActive and car.isAIControlled
-          if i==0 then shouldDrive=shouldDrive and playerAI end
-          if shouldDrive then
-            driveOrder[#driveOrder+1]=i
-          elseif state.p[i] then
-            releaseCar(i)
-          end
-        end
-        -- Resolve every car's lane and near-future traffic conflicts as one batch.
-        -- The coordinator runs before controls are written, so requests cannot
-        -- race against per-car update order.
-        if Driver.prepareTraffic then
-          local okTraffic,errTraffic=pcall(Driver.prepareTraffic,sim,driveOrder,dt)
-          if not okTraffic then writeLog("TRAFFIC_COORDINATOR_ERROR err=%s",tostring(errTraffic)) end
-        end
-        -- The coordinator has already resolved all lane decisions. Update cars
-        -- in deterministic route order; no per-car yield queue or pass handshake.
-        table.sort(driveOrder,function(a,b)
-          local pa,pb=state.p[a],state.p[b]
-          local priorityA=safeNumber(pa and pa.trafficPriority)
-          local priorityB=safeNumber(pb and pb.trafficPriority)
-          if priorityA~=priorityB then return priorityA>priorityB end
-          local progressA=pa and pa.routeProgress
-          local progressB=pb and pb.routeProgress
-          if progressA~=nil and progressB~=nil and progressA~=progressB then
-            return progressA<progressB
-          end
-          if progressA~=nil and progressB==nil then return true end
-          if progressA==nil and progressB~=nil then return false end
-          return a<b
-        end)
-        for _,i in ipairs(driveOrder) do
-          local car=ac.getCar(i)
-          if car and car.isActive and car.isAIControlled then
-            local rescued=updateRescueWatchdog(i,car,dt)
-            if not rescued then
-              local okc,erc=pcall(Driver.update,i,car,dt)
-              if not okc then
-                writeLog("DRIVER_ERROR id=%d err=%s",i,tostring(erc))
-                releaseCar(i)
-              end
-            end
-          end
-        end
       else
+        -- Normal traffic is driven by Assetto Corsa's native AI controller.
+        -- The bundled fast_lane.ai has already been assigned per car through
+        -- physics.setAISpline(); do not override native steering or pedals.
         for idx in pairs(state.p) do releaseCar(idx) end
       end
     else
