@@ -1288,11 +1288,30 @@ local function drawRoundResults(screen)
     vec2(panelX + panelWidth - 12, tableTop + 26 * scale),
     rgbm(0.24, 0.55, 0.34, 0.75), 1)
 
-  local maxRows = math.min(#results, 8,
+  local maxRows = math.min(8,
     math.max(3, math.floor((panelHeight - 390 * scale) / (31 * scale))))
+  local visibleResults = {}
+  local playerResultIndex = nil
+  for i = 1, #results do
+    if results[i].index == 0 then playerResultIndex = i; break end
+  end
+  local visibleCount = math.min(#results, maxRows)
+  if playerResultIndex and playerResultIndex > visibleCount then
+    for i = 1, math.max(0, visibleCount - 1) do
+      visibleResults[#visibleResults + 1] = { result = results[i], place = i }
+    end
+    visibleResults[#visibleResults + 1] = {
+      result = results[playerResultIndex], place = playerResultIndex
+    }
+  else
+    for i = 1, visibleCount do
+      visibleResults[#visibleResults + 1] = { result = results[i], place = i }
+    end
+  end
+  maxRows = #visibleResults
   local rowHeight = 31 * scale
   for row = 1, maxRows do
-    local item = results[row]
+    local item = visibleResults[row].result
     local y = tableTop + 31 * scale + (row - 1) * rowHeight
     if row % 2 == 0 then
       ui.drawRectFilled(vec2(panelX + 10, y),
@@ -1300,15 +1319,16 @@ local function drawRoundResults(screen)
         rgbm(0.10, 0.16, 0.12, 0.36), 3)
     end
     local cells = {
-      tostring(row), item.name,
+      tostring(visibleResults[row].place), item.name,
       tostring(item.kills), tostring(item.heals),
       tostring(item.deaths), tostring(item.points)
     }
     x = panelX + 12 * scale
     for col = 1, #headers do
       local width = headers[col][2]
-      local color = row == 1 and rgbm(0.55, 1.0, 0.64, 1)
-        or rgbm(0.92, 0.95, 0.93, 1)
+      local color = item.index == 0 and rgbm(0.35, 0.85, 1.0, 1)
+        or (visibleResults[row].place == 1 and rgbm(0.55, 1.0, 0.64, 1)
+        or rgbm(0.92, 0.95, 0.93, 1))
       ui.dwriteDrawTextClipped(cells[col], 12 * scale,
         vec2(x, y), vec2(x + width, y + rowHeight),
         col == 2 and ui.Alignment.Start or ui.Alignment.Center,
@@ -3136,7 +3156,7 @@ restartRound = function()
     local score = runtime.round.scores[carIndex]
     if score then score.name = Career.getDriverName(driverId) end
   end
-  runtime.round.scores[0].name = Career.getDriverName(1)
+  runtime.round.scores[0].name = Career.getDriverName(21)
   runtime.round.careerContract = Career.getActiveContract()
   local currentCareerView = Career.getView()
   runtime.careerNewsSnapshot = {}
@@ -3769,7 +3789,7 @@ function Armageddon.start(sim, helpers)
     local score = runtime.round.scores[carIndex]
     if score then score.name = Career.getDriverName(driverId) end
   end
-  runtime.round.scores[0].name = Career.getDriverName(1)
+  runtime.round.scores[0].name = Career.getDriverName(21)
   if #runtime.aiOrder == 0 then
     runtime.active = false
     runtime.cars = {}
