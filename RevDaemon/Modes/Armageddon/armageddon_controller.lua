@@ -1442,7 +1442,7 @@ local function drawCareerScreen(screen)
     vec2(panelX + panelWidth - 24 * scale, panelY + 52 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.55, 1.0, 0.65, 1))
   ui.dwriteDrawTextClipped(
-    string.format("ПОЗИЦИЯ   #%02d / 20   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
+    string.format("ПОЗИЦИЯ   #%02d / 21   РЕЙТИНГ   %d   ЗАЕЗДЫ   %d   КОНТРАКТЫ   %d   СЕРИЯ   %d",
       view.playerRank, view.playerRating, view.rounds,
       view.contractWins or 0, view.contractStreak or 0), 13.5 * scale,
     vec2(panelX + 24 * scale, panelY + 55 * scale),
@@ -1450,7 +1450,7 @@ local function drawCareerScreen(screen)
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(1.0, 0.83, 0.48, 1))
 
   local sectionY = panelY + 104 * scale
-  ui.dwriteDrawTextClipped("РЕЙТИНГ 20 СИЛЬНЕЙШИХ", 16 * scale,
+  ui.dwriteDrawTextClipped("РЕЙТИНГ 21 УЧАСТНИКА", 16 * scale,
     vec2(leftX, sectionY), vec2(leftX + leftWidth - 34 * scale, sectionY + 28 * scale),
     ui.Alignment.Start, ui.Alignment.Center, false, rgbm(0.64, 1.0, 0.70, 1))
   ui.dwriteDrawTextClipped("№ 1 — ВЕРШИНА", 10.5 * scale,
@@ -1462,11 +1462,11 @@ local function drawCareerScreen(screen)
   local listBottom = panelY + panelHeight - 66 * scale
   local listHeight = math.max(80 * scale, listBottom - listTop)
   local rowHeight = 76 * scale
-  local visibleRows = math.max(1, math.min(20, math.floor(listHeight / rowHeight)))
-  local maxFirst = math.max(1, 20 - visibleRows + 1)
-  local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 20)
+  local visibleRows = math.max(1, math.min(21, math.floor(listHeight / rowHeight)))
+  local maxFirst = math.max(1, 21 - visibleRows + 1)
+  local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 21)
 
-  -- The thumb represents an absolute championship position: #1 at the top, #20 at the bottom.
+  -- The thumb represents an absolute championship position: #1 at the top, #21 at the bottom.
   local trackX = leftX + leftWidth - 25 * scale
   local trackWidth = 19 * scale
   ui.drawRectFilled(vec2(trackX + 5 * scale, listTop),
@@ -1488,14 +1488,14 @@ local function drawCareerScreen(screen)
     mouse.y >= listTop and mouse.y <= listTop + listHeight
   if trackHovered or mouseInList then
     local wheel = ui.mouseWheel()
-    if wheel ~= 0 then focusRank = clamp(focusRank - math.floor(wheel * 4 + 0.5), 1, 20) end
+    if wheel ~= 0 then focusRank = clamp(focusRank - math.floor(wheel * 4 + 0.5), 1, 21) end
   end
   runtime.careerFocusRank = focusRank
 
   local firstRank = clamp(focusRank - math.floor(visibleRows * 0.5), 1, maxFirst)
   local thumbHeight = math.max(48 * scale, listHeight * 0.105)
   local thumbTravel = math.max(1, listHeight - thumbHeight)
-  local thumbTop = listTop + ((focusRank - 1) / 19) * thumbTravel
+  local thumbTop = listTop + ((focusRank - 1) / 20) * thumbTravel
   ui.drawRectFilled(vec2(trackX + 1 * scale, thumbTop),
     vec2(trackX + trackWidth - 1 * scale, thumbTop + thumbHeight),
     rgbm(0.18, 0.95, 0.38, 0.98), 6)
@@ -1506,13 +1506,13 @@ local function drawCareerScreen(screen)
     vec2(trackX - 2 * scale, listTop - 18 * scale),
     vec2(trackX + trackWidth + 2 * scale, listTop - 2 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.65, 1.0, 0.7, 1))
-  ui.dwriteDrawTextClipped("20", 10 * scale,
+  ui.dwriteDrawTextClipped("21", 10 * scale,
     vec2(trackX - 8 * scale, listTop + listHeight + 2 * scale),
     vec2(trackX + trackWidth + 8 * scale, listTop + listHeight + 18 * scale),
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.65, 1.0, 0.7, 1))
 
   local rowsRight = trackX - 12 * scale
-  for rank = firstRank, math.min(20, firstRank + visibleRows - 1) do
+  for rank = firstRank, math.min(21, firstRank + visibleRows - 1) do
     local item = view.ranking[rank]
     if item then
       local y = listTop + (rank - firstRank) * rowHeight
@@ -1691,7 +1691,7 @@ local function drawCareerScreen(screen)
     local plottedIndex = historyCount - i
     local fraction = historyCount > 1 and plottedIndex / (historyCount - 1) or 1
     local x = chartLeft + fraction * (chartRight - chartLeft)
-    local normalizedRank = (clamp(history[i], 1, 20) - 1) / 19
+    local normalizedRank = (clamp(history[i], 1, 21) - 1) / 20
     local y = chartLineTop + normalizedRank * (chartLineBottom - chartLineTop)
     local point = vec2(x, y)
     if previousPoint then
@@ -1707,7 +1707,7 @@ local function drawCareerScreen(screen)
     vec2(rightX + rightWidth - 28 * scale, chartLineTop - 8 * scale),
     vec2(rightX + rightWidth - 8 * scale, chartLineTop + 5 * scale),
     ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.72, 0.86, 0.76, 0.8))
-  ui.dwriteDrawTextClipped("20", 9 * scale,
+  ui.dwriteDrawTextClipped("21", 9 * scale,
     vec2(rightX + rightWidth - 34 * scale, chartLineBottom - 5 * scale),
     vec2(rightX + rightWidth - 8 * scale, chartLineBottom + 8 * scale),
     ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.72, 0.86, 0.76, 0.8))
