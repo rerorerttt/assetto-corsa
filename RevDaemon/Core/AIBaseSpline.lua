@@ -8,6 +8,8 @@ local activeTrackTag = nil
 local activeSignature = nil
 local activePath = nil
 local activeFileReady = false
+local fileRetryTimer = 0
+local fileErrorLogged = nil
 local assigned = {}
 local retryTimers = {}
 
@@ -40,6 +42,8 @@ local function resetForRoute(trackTag, signature)
   activeSignature = signature
   activePath = nil
   activeFileReady = false
+  fileRetryTimer = 0
+  fileErrorLogged = nil
   assigned = {}
   retryTimers = {}
 end
@@ -138,6 +142,7 @@ function AIBaseSpline.update(sim, nodes, trackTag, dt, log)
   local checkOK, hasTrackSpline = pcall(ac.hasTrackSpline)
   if not checkOK then return end
 
+  local frameDt = math.max(0, finite(dt, 0.016))
   local signature = routeSignature(nodes, trackTag)
   local normalizedTrackTag = tostring(trackTag or "track")
   if activeTrackTag ~= normalizedTrackTag or activeSignature ~= signature then
@@ -152,18 +157,26 @@ function AIBaseSpline.update(sim, nodes, trackTag, dt, log)
   end
 
   if not activeFileReady then
+    if fileRetryTimer > 0 then
+      fileRetryTimer = math.max(0, fileRetryTimer - frameDt)
+      return
+    end
     local fileOK, pathOrError = buildFallbackFile(nodes, normalizedTrackTag, signature)
     if not fileOK then
-      if log then log("AI_FALLBACK_FILE_ERROR reason=%s", tostring(pathOrError)) end
+      fileRetryTimer = 2.0
+      if log and fileErrorLogged ~= tostring(pathOrError) then
+        fileErrorLogged = tostring(pathOrError)
+        log("AI_FALLBACK_FILE_ERROR reason=%s", fileErrorLogged)
+      end
       return
     end
     activePath = pathOrError
     activeFileReady = true
+    fileErrorLogged = nil
     if log then log("AI_FALLBACK_FILE_READY points=%d", #nodes) end
   end
 
   if type(physics) ~= "table" or type(physics.setAISpline) ~= "function" then return end
-  local frameDt = math.max(0, finite(dt, 0.016))
 
   for carIndex = 0, sim.carsCount - 1 do
     local car = ac.getCar(carIndex)
