@@ -51,50 +51,16 @@ local PORTRAIT_NAME_POOL = {
   "Maya Whitmore"
 }
 local DRIVER_NAMES = {
-  "Player",
-  "Adrian Keller",
-  "Valentina Rossi",
-  "Viktor Sokolov",
-  "Freya Bergström",
-  "Dante Moretti",
-  "Emilia Falk",
-  "Leon Hartmann",
-  "Nadia Orlova",
-  "Rafael Costa",
-  "Sofia Bellini",
-  "Nikolai Volkov",
-  "Lara Voss",
-  "Axel Lindström",
-  "Isabella Conti",
-  "Mateo Alvarez",
-  "Yuna Mori",
-  "Elias Novak",
-  "Mila Dragunova",
-  "Damian Cross",
-  "Amara Diallo"
+  "Adrian Keller", "Valentina Rossi", "Viktor Sokolov", "Freya Bergström",
+  "Dante Moretti", "Emilia Falk", "Leon Hartmann", "Nadia Orlova",
+  "Rafael Costa", "Sofia Bellini", "Nikolai Volkov", "Lara Voss",
+  "Axel Lindström", "Isabella Conti", "Mateo Alvarez", "Yuna Mori",
+  "Elias Novak", "Mila Dragunova", "Damian Cross", "Amara Diallo", "Player"
 }
 local DRIVER_GENDERS = {
-  "male",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female",
-  "male",
-  "female"
+  "male", "female", "male", "female", "male", "female", "male",
+  "female", "male", "female", "male", "female", "male", "female",
+  "male", "female", "male", "female", "male", "female", "male"
 }
 
 local styles = {
@@ -198,8 +164,48 @@ local function sortDrivers()
   return order
 end
 
+local function migrateRoster()
+  if tonumber(storageValue("roster_schema", 0)) >= 1 then return end
+  -- Keep the existing career data while moving Player from slot 1 to slot 21.
+  local fields = { "rating", "wins", "losses", "kills", "deaths", "streak" }
+  local oldDrivers, oldRelations, oldOwners = {}, {}, {}
+  for id = 1, DRIVER_COUNT do
+    oldDrivers[id] = {}
+    local defaults = { rating = id == 1 and 650 or
+      (1540 - id * 8 + ((id * 37) % 17) * 2) }
+    for _, field in ipairs(fields) do
+      oldDrivers[id][field] = storageValue(driverKey(id, field), defaults[field] or 0)
+    end
+  end
+  local function mapId(id) return id == 1 and PLAYER_ID or id - 1 end
+  for a = 1, DRIVER_COUNT do
+    for b = a + 1, DRIVER_COUNT do
+      oldRelations[#oldRelations + 1] = {
+        a = mapId(a), b = mapId(b),
+        value = storageValue("relation_" .. a .. "_" .. b, 0)
+      }
+    end
+  end
+  for id = 1, DRIVER_COUNT do oldOwners[id - 1] = storageValue("portrait_owner_" .. id, "") end
+  for oldId = 1, DRIVER_COUNT do
+    local newId = mapId(oldId)
+    for _, field in ipairs(fields) do setStorage(driverKey(newId, field), oldDrivers[oldId][field]) end
+  end
+  for _, item in ipairs(oldRelations) do
+    local a, b = item.a, item.b
+    if a > b then a, b = b, a end
+    setStorage("relation_" .. a .. "_" .. b, item.value)
+  end
+  for id = 1, DRIVER_COUNT - 1 do setStorage("portrait_owner_" .. id, oldOwners[id] or "") end
+  setStorage("portrait_owner_" .. DRIVER_COUNT, "")
+  local rival = math.floor(tonumber(storageValue("last_announced_rival", 0)) or 0)
+  if rival >= 1 and rival <= DRIVER_COUNT then setStorage("last_announced_rival", mapId(rival)) end
+  setStorage("roster_schema", 1)
+end
+
 local function initialize()
   if state.initialized then return end
+  migrateRoster()
   state.initialized = true
   state.rounds = storageValue("rounds", 0)
   state.lastAnnouncedRival = storageValue("last_announced_rival", 0)
@@ -412,14 +418,16 @@ function Career.configurePortraitRoster(keys, gridCount)
   state.portraitKeyByDriverId = {}
   state.prepared = false
   local used, reserved = { [PLAYER_ID] = true }, { [PLAYER_ID] = true }
-  for id = 2, DRIVER_COUNT do
-    local owner = tostring(storageValue("portrait_owner_" .. id, "") or "")
-    if owner ~= "" then reserved[id] = true end
+  for id = 1, DRIVER_COUNT do
+    if id ~= PLAYER_ID then
+      local owner = tostring(storageValue("portrait_owner_" .. id, "") or "")
+      if owner ~= "" then reserved[id] = true end
+    end
   end
   keys = type(keys) == "table" and keys or {}
   local function allocate(gender, key)
-    for id = 2, DRIVER_COUNT do
-      if not reserved[id] and not used[id] and DRIVER_GENDERS[id] == gender then
+    for id = 1, DRIVER_COUNT do
+      if id ~= PLAYER_ID and not reserved[id] and not used[id] and DRIVER_GENDERS[id] == gender then
         used[id], reserved[id] = true, true
         setStorage("portrait_owner_" .. id, key)
         return id
@@ -432,9 +440,9 @@ function Career.configurePortraitRoster(keys, gridCount)
     local safeKey = key:gsub("[^%w_%-]", "_")
     local storageKey = "portrait_driver_" .. safeKey
     local id = math.floor(tonumber(storageValue(storageKey, 0)) or 0)
-    local owner = id >= 2 and id <= DRIVER_COUNT and
+    local owner = id >= 1 and id <= DRIVER_COUNT and id ~= PLAYER_ID and
       tostring(storageValue("portrait_owner_" .. id, "") or "") or ""
-    if id < 2 or id > DRIVER_COUNT or DRIVER_GENDERS[id] ~= gender or
+    if id < 1 or id > DRIVER_COUNT or id == PLAYER_ID or DRIVER_GENDERS[id] ~= gender or
         used[id] or (owner ~= "" and owner ~= key) then
       id = allocate(gender, key)
       if id then setStorage(storageKey, id) end
@@ -482,8 +490,8 @@ function Career.beginRound(gridCount)
     if id and not selectedSet[id] then selected[#selected + 1] = id; selectedSet[id] = true end
   end
   local reserve = {}
-  for id = 2, DRIVER_COUNT do
-    if not selectedSet[id] and not (state.reservedPortraitIds and state.reservedPortraitIds[id]) then
+  for id = 1, DRIVER_COUNT do
+    if id ~= PLAYER_ID and not selectedSet[id] and not (state.reservedPortraitIds and state.reservedPortraitIds[id]) then
       reserve[#reserve + 1] = id
     end
   end
@@ -530,7 +538,7 @@ function Career.beginRound(gridCount)
 
   local top = state.drivers[PLAYER_ID].rank
   local rival = nil
-  for id = 2, DRIVER_COUNT do
+  for id = 1, DRIVER_COUNT do
     if relation(PLAYER_ID, id) >= 35 then
       rival = getDriver(id)
       break
@@ -825,7 +833,7 @@ function Career.completeRound(results, carToDriver)
   end
 
   local pool = {}
-  for id = 2, DRIVER_COUNT do
+  for id = 1, DRIVER_COUNT do
     if not active[id] then pool[#pool + 1] = id end
   end
   for i = #pool, 2, -1 do
@@ -892,7 +900,8 @@ function Career.completeRound(results, carToDriver)
   setStorage("report_contract_message", state.lastReport.contractMessage)
 
   local movers = {}
-  for id = 2, DRIVER_COUNT do
+  for id = 1, DRIVER_COUNT do
+    if id ~= PLAYER_ID then
     local oldRank = previousRanks[id]
     local newRank = state.drivers[id].rank
     local change = oldRank - newRank
@@ -901,6 +910,7 @@ function Career.completeRound(results, carToDriver)
         name = state.drivers[id].name, oldRank = oldRank,
         newRank = newRank, movement = change
       }
+    end
     end
   end
   table.sort(movers, function(a, b)
@@ -977,7 +987,7 @@ function Career.getView()
   end
 
   local rivalries = {}
-  for id = 2, DRIVER_COUNT do
+  for id = 1, DRIVER_COUNT do
     local value = relation(PLAYER_ID, id)
     if value >= 15 then
       rivalries[#rivalries + 1] = { name = state.drivers[id].name, value = value }
