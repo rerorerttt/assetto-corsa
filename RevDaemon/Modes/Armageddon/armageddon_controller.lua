@@ -31,6 +31,7 @@ local MEDKIT_MAX_ACTIVE = 1
 local MEDKIT_HEAL_POINTS = 25
 local ROUND_DURATION = 180.0
 local KILL_POINTS = 100
+local DEATH_SCORE_PENALTY = 100
 local DOUBLE_KILL_WINDOW = 8.5
 local DOUBLE_KILL_BONUS = 50
 local TRIPLE_KILL_BONUS = 100
@@ -2721,7 +2722,8 @@ local function buildRoundResults()
     local survived = entry.aliveSince ~= nil
       and math.max(0, runtime.round.elapsed - entry.aliveSince) or entry.bestSurvival
     results[#results + 1] = {
-      index = entry.index, name = entry.name, points = entry.points,
+      index = entry.index, name = entry.name,
+      points = entry.points - entry.deaths * DEATH_SCORE_PENALTY,
       kills = entry.kills, heals = entry.heals, deaths = entry.deaths,
       playerKills = safe(entry.playerKills), revengeKills = safe(entry.revengeKills),
       bountyKills = safe(entry.bountyKills),
@@ -2730,6 +2732,7 @@ local function buildRoundResults()
   end
   table.sort(results, function(a, b)
     if a.points ~= b.points then return a.points > b.points end
+    if a.deaths ~= b.deaths then return a.deaths < b.deaths end
     if a.kills ~= b.kills then return a.kills > b.kills end
     if a.bestSurvival ~= b.bestSurvival then return a.bestSurvival > b.bestSurvival end
     return a.index < b.index
