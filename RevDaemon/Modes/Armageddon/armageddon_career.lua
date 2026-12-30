@@ -158,6 +158,10 @@ local function sortDrivers()
   table.sort(order, function(a, b)
     local da, db = state.drivers[a], state.drivers[b]
     if da.rating ~= db.rating then return da.rating > db.rating end
+    local rateA = da.deaths / math.max(1, da.wins + da.losses)
+    local rateB = db.deaths / math.max(1, db.wins + db.losses)
+    if rateA ~= rateB then return rateA < rateB end
+    if da.deaths ~= db.deaths then return da.deaths < db.deaths end
     if da.wins ~= db.wins then return da.wins > db.wins end
     if da.streak ~= db.streak then return da.streak > db.streak end
     if da.losses ~= db.losses then return da.losses < db.losses end
@@ -276,6 +280,22 @@ local function initialize()
       setStorage(driverKey(PLAYER_ID, "rating"), balancedRating)
     end
     setStorage("rating_balance_schema", 1)
+  end
+
+  -- Rebase legacy ratings once. Older builds allowed random inactive-driver
+  -- duels to create an excessive rating spread unrelated to race performance.
+  if tonumber(storageValue("rating_model_schema", 0)) < 1 then
+    local ratings = {}
+    for id = 1, DRIVER_COUNT do ratings[#ratings + 1] = state.drivers[id].rating end
+    table.sort(ratings)
+    local median = ratings[math.floor((#ratings + 1) / 2)]
+    for id = 1, DRIVER_COUNT do
+      local driver = state.drivers[id]
+      driver.rating = math.floor(clamp(1400 + (driver.rating - median) * 0.55,
+        1000, 1800) + 0.5)
+      setStorage(driverKey(id, "rating"), driver.rating)
+    end
+    setStorage("rating_model_schema", 1)
   end
 
   for i = 1, 8 do
@@ -744,22 +764,30 @@ function Career.completeRound(results, carToDriver)
   state.rounds = state.rounds + 1
   setStorage("rounds", state.rounds)
 
+  -- Sort first, then snapshot. The old order captured cached rank fields before
+  -- sorting, which could invert the displayed movement after rating changes.
+  local previousOrder = sortDrivers()
   local previousRanks = {}
   for id = 1, DRIVER_COUNT do previousRanks[id] = state.drivers[id].rank end
-  local previousOrder = sortDrivers()
   local previousLeaderId = previousOrder[1]
 
-  -- Rate this field relative to the strength of the drivers actually present.
-  local fieldRating, fieldCount = 0, 0
+  -- Build one immutable snapshot of the actual field. Every rating change is
+  -- calculated from these pre-round ratings, never from partially updated data.
+  local roundEntries, entryById, active = {}, {}, {}
   local playerResult, playerPlace, targetPlace = nil, nil, nil
   local contract = state.activeContract
   for place = 1, #results do
     local result = results[place]
     local id = result.index == 0 and PLAYER_ID or (carToDriver and carToDriver[result.index])
     local driver = id and getDriver(id)
-    if driver then
-      fieldRating = fieldRating + driver.rating
-      fieldCount = fieldCount + 1
+    if driver and not entryById[id] then
+      local entry = {
+        id = id, driver = driver, result = result, place = place,
+        oldRating = driver.rating
+      }
+      roundEntries[#roundEntries + 1] = entry
+      entryById[id] = entry
+      active[id] = true
       if id == PLAYER_ID then
         playerResult = result
         playerPlace = place
@@ -768,8 +796,6 @@ function Career.completeRound(results, carToDriver)
       end
     end
   end
-  local averageFieldRating = fieldCount > 0 and fieldRating / fieldCount or
-    state.drivers[PLAYER_ID].rating
 
   local contractBonus = 0
   local contractReport = nil
@@ -839,84 +865,65 @@ function Career.completeRound(results, carToDriver)
     end
   end
 
-  local active = {}
   local playerDelta = 0
   local total = #results
   for place = 1, total do
     local result = results[place]
     local id = result.index == 0 and PLAYER_ID or (carToDriver and carToDriver[result.index])
     local driver = id and getDriver(id)
-    if driver then
-      active[id] = true
-      local performance = total > 1 and ((total - place) / (total - 1)) or 0.5
-      local placementDelta = (performance - 0.5) * 190
-      local strengthDelta = clamp((averageFieldRating - driver.rating) * 0.06, -45, 45)
-      local killBonus = clamp((result.kills or 0) * 2.5, 0, 25)
-      local survivalBonus = clamp((result.bestSurvival or 0) / 180 * 10, 0, 10)
-      local delta = math.floor(placementDelta + strengthDelta + killBonus + survivalBonus + 0.5)
-
-      -- A win against a field of established drivers must visibly move a newcomer
-      -- through the standings, rather than awarding a token number of rating points.
-      if id == PLAYER_ID and place == 1 then
-        local playerRankAtStart = previousRanks[PLAYER_ID]
-        local winFloor = playerRankAtStart >= 16 and 110 or
-          (playerRankAtStart >= 11 and 95 or
-          (playerRankAtStart >= 6 and 80 or
-          (playerRankAtStart >= 3 and 65 or 50)))
-        delta = math.max(delta, winFloor)
+    local ownEntry = id and entryById[id]
+    if driver and ownEntry then
+      local expectedScore, actualScore, opponents = 0, 0, 0
+      for i = 1, #roundEntries do
+        local opponent = roundEntries[i]
+        if opponent.id ~= id then
+          opponents = opponents + 1
+          expectedScore = expectedScore + 1 /
+            (1 + 10 ^ ((opponent.oldRating - ownEntry.oldRating) / 400))
+          if ownEntry.place < opponent.place then
+            actualScore = actualScore + 1
+          elseif ownEntry.place == opponent.place then
+            actualScore = actualScore + 0.5
+          end
+        end
       end
-      local maximumDelta = 150
+      if opponents > 0 then
+        expectedScore = expectedScore / opponents
+        actualScore = actualScore / opponents
+      else
+        expectedScore, actualScore = 0.5, 0.5
+      end
+
+      -- Pairwise Elo compares each driver with the same real opponents.
+      -- K=64 keeps a strong finish meaningful without forced rank promotion.
+      local placementDelta = (actualScore - expectedScore) * 64
+      local killBonus = clamp((tonumber(result.kills) or 0) * 2.0, 0, 18)
+      local survivalBonus = clamp((tonumber(result.bestSurvival) or 0) / 180 * 8, 0, 8)
+      local deathPenalty = clamp((tonumber(result.deaths) or 0) * 9, 0, 45)
+      local delta = math.floor(placementDelta + killBonus +
+        survivalBonus - deathPenalty + 0.5)
+
       if id == PLAYER_ID then
         delta = delta + contractBonus
-        maximumDelta = maximumDelta + contractBonus
-      end
-      delta = math.floor(clamp(delta, -110, maximumDelta))
-
-      if id == PLAYER_ID then
         playerPlace, playerDelta = place, delta
-        if place == 1 then driver.wins = driver.wins + 1 else driver.losses = driver.losses + 1 end
+        driver.wins = driver.wins + (place == 1 and 1 or 0)
+        driver.losses = driver.losses + (place == 1 and 0 or 1)
       else
-        if place == 1 then driver.wins = driver.wins + 1 else driver.losses = driver.losses + 1 end
+        driver.wins = driver.wins + (place == 1 and 1 or 0)
+        driver.losses = driver.losses + (place == 1 and 0 or 1)
       end
-      driver.rating = math.max(300, driver.rating + delta)
+      delta = math.floor(clamp(delta, -90, 90 + (id == PLAYER_ID and contractBonus or 0)))
+      driver.rating = math.max(300, ownEntry.oldRating + delta)
       if delta > 0 then driver.streak = driver.streak + 1 else driver.streak = 0 end
       persistDriver(driver)
     end
   end
-
-  local pool = {}
-  for id = 1, DRIVER_COUNT do
-    if id ~= PLAYER_ID and not active[id] then pool[#pool + 1] = id end
-  end
-  for i = #pool, 2, -1 do
-    local j = math.random(i)
-    pool[i], pool[j] = pool[j], pool[i]
-  end
-  local virtualMatches = math.floor(#pool / 2)
-  for i = 1, virtualMatches do virtualDuel(pool[i * 2 - 1], pool[i * 2]) end
 
   local before = previousRanks[PLAYER_ID]
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
   local player = state.drivers[PLAYER_ID]
   local ratingBefore = player.rating - playerDelta
-
-  -- A race victory is a championship promotion, not merely a small rating gain.
-  -- If the normal rating calculation did not move the player up, promote them
-  -- above the driver who occupied the next position before this round.
-  -- This guarantees at least one real place gained for every race win.
-  if playerPlace == 1 and before > 1 and after >= before then
-    local promotionTarget = order[before - 1]
-    if promotionTarget and promotionTarget.id ~= PLAYER_ID then
-      player.rating = math.max(player.rating, promotionTarget.rating + 1)
-      persistDriver(player)
-      order = sortDrivers()
-      after = player.rank
-    end
-  end
-
-  -- Include the promotion adjustment in the race report and saved statistics.
-  playerDelta = player.rating - ratingBefore
   local movement = before - after
   local playerKills = playerResult and (playerResult.kills or 0) or 0
   local playerDeaths = playerResult and (playerResult.deaths or 0) or 0
