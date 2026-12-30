@@ -869,7 +869,7 @@ function Career.completeRound(results, carToDriver)
       local placementDelta = (actualScore - expectedScore) * 64
       local killBonus = clamp((tonumber(result.kills) or 0) * 2.0, 0, 18)
       local survivalBonus = clamp((tonumber(result.bestSurvival) or 0) / 180 * 8, 0, 8)
-      local deathPenalty = clamp((tonumber(result.deaths) or 0) * 9, 0, 45)
+      local deathPenalty = clamp((tonumber(result.deaths) or 0) * 5, 0, 25)
       local delta = math.floor(placementDelta + killBonus +
         survivalBonus - deathPenalty + 0.5)
 
