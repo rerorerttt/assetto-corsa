@@ -31,7 +31,7 @@ local MEDKIT_MAX_ACTIVE = 1
 local MEDKIT_HEAL_POINTS = 25
 local ROUND_DURATION = 180.0
 local KILL_POINTS = 100
-local DEATH_SCORE_PENALTY = 100
+local DEATH_SCORE_PENALTY = 75
 local DOUBLE_KILL_WINDOW = 8.5
 local DOUBLE_KILL_BONUS = 50
 local TRIPLE_KILL_BONUS = 100
@@ -50,7 +50,7 @@ local FLIP_RECOVERY_TIME = 10.0
 local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
 local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
-local BOT_VS_BOT_SCORE_MULTIPLIER = 0.65
+local BOT_VS_BOT_SCORE_MULTIPLIER = 1.0
 local EXPLOSION_KICK_DURATION = 0.30
 local EXPLOSION_LAUNCH_SPEED = 5.0
 local EXPLOSION_TORQUE_PER_MASS = 18.0
@@ -595,7 +595,7 @@ local function awardRoundKill(killerIndex, victimIndex)
   end
 
   -- Bot-on-bot eliminations remain meaningful but cannot snowball through streak bonuses.
-  local streakScale = aiVsAiKill and 0.25 or 1.0
+  local streakScale = 1.0
   if entry.killStreak == 2 then
     local bonus = math.floor(DOUBLE_KILL_BONUS * streakScale + 0.5)
     entry.points = entry.points + bonus
@@ -672,24 +672,21 @@ local function updateRoundSurvival()
       local survived = math.max(0, runtime.time - entry.aliveSince)
       entry.bestSurvival = math.max(entry.bestSurvival, survived)
       local isBot = carIndex > 0
-      local intervalAward = isBot and math.max(1, math.floor(SURVIVAL_REWARD_POINTS * 0.4 + 0.5))
-        or SURVIVAL_REWARD_POINTS
+      local intervalAward = SURVIVAL_REWARD_POINTS
       while survived >= entry.nextSurvivalReward do
         entry.points = entry.points + intervalAward
         entry.nextSurvivalReward = entry.nextSurvivalReward + SURVIVAL_REWARD_INTERVAL
       end
       if survived >= 30 and not entry.survival30Awarded then
         entry.survival30Awarded = true
-        local award = isBot and math.floor(SURVIVAL_30_BONUS * 0.4 + 0.5)
-          or SURVIVAL_30_BONUS
+        local award = SURVIVAL_30_BONUS
         entry.points = entry.points + award
         addRoundHighlight(string.format("%s продержался 30 секунд  +%d",
           entry.name, award), 3)
       end
       if survived >= 60 and not entry.survival60Awarded then
         entry.survival60Awarded = true
-        local award = isBot and math.floor(SURVIVAL_60_BONUS * 0.4 + 0.5)
-          or SURVIVAL_60_BONUS
+        local award = SURVIVAL_60_BONUS
         entry.points = entry.points + award
         addRoundHighlight(string.format("%s долго выживал — 60 секунд!  +%d",
           entry.name, award), 4)
