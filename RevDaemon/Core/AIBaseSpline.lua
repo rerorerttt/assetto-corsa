@@ -5,6 +5,7 @@ local AIBaseSpline = {}
 
 local ffiOK, ffi = pcall(require, "ffi")
 local activeTrackTag = nil
+local activeNodes = nil
 local activeSignature = nil
 local activePath = nil
 local activeFileReady = false
@@ -37,9 +38,10 @@ local function routeSignature(nodes, trackTag)
   return tostring(math.floor(hash))
 end
 
-local function resetForRoute(trackTag, signature)
+local function resetForRoute(trackTag, nodes)
   activeTrackTag = tostring(trackTag or "track")
-  activeSignature = signature
+  activeNodes = nodes
+  activeSignature = routeSignature(nodes, trackTag)
   activePath = nil
   activeFileReady = false
   fileRetryTimer = 0
@@ -143,10 +145,9 @@ function AIBaseSpline.update(sim, nodes, trackTag, dt, log)
   if not checkOK then return end
 
   local frameDt = math.max(0, finite(dt, 0.016))
-  local signature = routeSignature(nodes, trackTag)
   local normalizedTrackTag = tostring(trackTag or "track")
-  if activeTrackTag ~= normalizedTrackTag or activeSignature ~= signature then
-    resetForRoute(normalizedTrackTag, signature)
+  if activeTrackTag ~= normalizedTrackTag or activeNodes ~= nodes then
+    resetForRoute(normalizedTrackTag, nodes)
   end
 
   -- Preserve the track's original spline whenever it exists.
