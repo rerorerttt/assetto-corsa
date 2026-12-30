@@ -3511,6 +3511,19 @@ local function installTrackFastLane()
     if #targetData>=100*1024 then
       return
     end
+
+    -- Preserve the existing short file before replacing it.
+    local backupPath=targetPath..".bak"
+    local backupSaved=io.save(backupPath,targetData,true)
+    if not backupSaved then
+      state.status="Не удалось сохранить резервную копию fast_lane.ai: "..backupPath
+      return
+    end
+    local backupData=io.load(backupPath)
+    if type(backupData)~="string" or backupData~=targetData then
+      state.status="Проверка резервной копии fast_lane.ai не пройдена: "..backupPath
+      return
+    end
   end
 
   if not io.dirExists(aiDir) then
