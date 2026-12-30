@@ -3437,15 +3437,50 @@ local function installTrackFastLane()
     state.status="Для установки fast_lane.ai требуется полный доступ CSP к файлам"
     return
   end
+
   local tracksRoot=ac.getFolder and ac.FolderID and ac.getFolder(ac.FolderID.ContentTracks) or ""
   local trackID=ac.getTrackID and ac.getTrackID() or ""
-  local layout=ac.getTrackLayout and ac.getTrackLayout() or ""
   if tracksRoot=="" or trackID=="" then
     state.status="Не удалось определить папку текущей трассы"
     return
   end
-  local trackDir=tracksRoot.."/"..trackID
-  if layout~="" then trackDir=trackDir.."/"..layout end
+
+  -- Prefer CSP's full track ID with "/" as a separator: it includes the
+  -- selected layout folder, for example rt_lime_rock_park/no_chicane.
+  local trackDirs={}
+  local function addTrackDir(value)
+    if type(value)=="string" and value~="" then
+      value=value:gsub("\\","/")
+      local candidate=tracksRoot.."/"..value
+      for i=1,#trackDirs do
+        if io.arePathsEqual and io.arePathsEqual(trackDirs[i],candidate) then return end
+        if trackDirs[i]==candidate then return end
+      end
+      trackDirs[#trackDirs+1]=candidate
+    end
+  end
+
+  if type(ac.getTrackFullID)=="function" then
+    local ok,fullTrackID=pcall(ac.getTrackFullID,"/")
+    if ok then addTrackDir(fullTrackID) end
+  end
+
+  local layout=ac.getTrackLayout and ac.getTrackLayout() or ""
+  if layout~="" then addTrackDir(trackID.."/"..layout) end
+  addTrackDir(trackID)
+
+  local trackDir=nil
+  for i=1,#trackDirs do
+    if io.dirExists(trackDirs[i]) then
+      trackDir=trackDirs[i]
+      break
+    end
+  end
+  if not trackDir then
+    state.status="Не найдена папка трассы или её выбранного layout"
+    return
+  end
+
   local aiDir=trackDir.."/ai"
   local targetPath=aiDir.."/fast_lane.ai"
   if io.fileExists(targetPath) then return end
@@ -3469,10 +3504,10 @@ local function installTrackFastLane()
   end
   local saved=io.save(targetPath,data,true)
   if not saved or not io.fileExists(targetPath) then
-    state.status="Не удалось скопировать fast_lane.ai в папку трассы"
+    state.status="Не удалось скопировать fast_lane.ai в "..targetPath
     return
   end
-  state.status="fast_lane.ai установлен. Перезапуск Assetto Corsa..."
+  state.status="fast_lane.ai установлен в "..targetPath..". Перезапуск Assetto Corsa..."
   ac.restartAssettoCorsa()
 end
 
