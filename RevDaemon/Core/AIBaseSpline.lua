@@ -1,152 +1,104 @@
--- Reloads RevDaemon's bundled fast_lane.ai into CSP's live global AI spline.
--- This mirrors the official CSP AI Spline Editor: saveAs() calls
--- require('shared/sim/ai').spline.loadFast(destination) immediately after save.
--- No route generation, per-car spline assignment, track-folder writes or restart.
+-- Assigns RevDaemon's bundled fast_lane.ai to Assetto Corsa's native AI cars.
+-- CSP loads the spline per car in the background and uses it instead of the
+-- track's default spline. Native AI remains responsible for all driving.
 
 local AIBaseSpline = {}
 
 local activeTrackTag = nil
 local bundledPath = nil
-local loadFast = nil
-local loadedForTrack = false
-local retryTimer = 0
-local lastError = nil
+local assignedCars = {}
 local releasedCars = {}
+local retryTimer = 0
 
 local function reset(trackTag)
   activeTrackTag = tostring(trackTag or "track")
   bundledPath = nil
-  loadFast = nil
-  loadedForTrack = false
-  retryTimer = 0
-  lastError = nil
+  assignedCars = {}
   releasedCars = {}
-end
-
-local function report(log, message)
-  if message == lastError then return end
-  lastError = message
-  if log then log("AI_FAST_LANE_LIVE_LOAD %s", message) end
+  retryTimer = 0
 end
 
 local function resolveBundledSpline()
-  if type(ac) ~= "table" or type(ac.dirname) ~= "function" then
-    return nil, "CSP ac.dirname() is unavailable"
-  end
-  local ok, appDir = pcall(ac.dirname)
-  if not ok or type(appDir) ~= "string" or appDir == "" then
-    return nil, "cannot resolve RevDaemon application directory"
-  end
-
-  local path = appDir .. "/fast_lane.ai"
-  if type(io) ~= "table" or type(io.open) ~= "function" then
-    return nil, "CSP file I/O is unavailable"
-  end
-  local openOK, file = pcall(io.open, path, "rb")
-  if not openOK or not file then
-    return nil, "bundled RevDaemon/fast_lane.ai was not found"
-  end
-  pcall(function() file:close() end)
-  return path
-end
-
-local function resolveNativeLoader()
-  -- This is the same internal CSP gameplay API used by
-  -- app-csp-defaults/AISplineEditor/AISplineEditor.lua.
-  local ok, ai = pcall(require, "shared/sim/ai")
-  if not ok or type(ai) ~= "table" or type(ai.spline) ~= "table" or
-      type(ai.spline.loadFast) ~= "function" then
-    return nil, "CSP shared/sim/ai.spline.loadFast() is unavailable to this app"
-  end
-  return ai.spline.loadFast
-end
-
-local function loadBundledSpline(log)
-  if loadedForTrack then return true end
-
   if not bundledPath then
-    local path, reason = resolveBundledSpline()
-    if not path then
-      report(log, "WAIT: " .. tostring(reason))
-      return false
-    end
-    bundledPath = path
+    bundledPath = ac.dirname() .. "/fast_lane.ai"
   end
-
-  if not loadFast then
-    local loader, reason = resolveNativeLoader()
-    if not loader then
-      report(log, "FAILED: " .. tostring(reason))
-      return false
-    end
-    loadFast = loader
-  end
-
-  local ok, result = pcall(loadFast, bundledPath)
-  if ok and result == true then
-    loadedForTrack = true
-    lastError = nil
-    if log then
-      log("AI_FAST_LANE_LIVE_LOADED path=%s; CSP global fast spline replaced in memory",
-        bundledPath)
-    end
-    return true
-  end
-
-  local reason = ok and "CSP aiSpline.reload rejected the bundled fast_lane.ai"
-    or tostring(result)
-  report(log, "RETRY: " .. reason)
-  return false
+  return bundledPath
 end
 
-local function releaseExistingAI(sim, log)
+local function releaseStoppedState(carIndex, log)
   if type(physics) ~= "table" then return end
+  local calls = {
+    {"setAINoInput", false},
+    {"setAIStopCounter", 0},
+    {"setGentleStop", false},
+    {"setAITimeToStart", 0},
+    {"awakeCar"}
+  }
+  for _, item in ipairs(calls) do
+    local fn = physics[item[1]]
+    if type(fn) == "function" then
+      local ok, err
+      if item[2] == nil then
+        ok, err = pcall(fn, carIndex)
+      else
+        ok, err = pcall(fn, carIndex, item[2])
+      end
+      if not ok and log then
+        log("AI_NATIVE_RELEASE_ERROR id=%d api=%s error=%s",
+          carIndex, item[1], tostring(err))
+      end
+    end
+  end
+end
+
+function AIBaseSpline.update(sim, trackTag, dt, log)
+  if not sim or type(physics) ~= "table" or
+      type(physics.setAISpline) ~= "function" then return end
+
+  local tag = tostring(trackTag or "track")
+  if activeTrackTag ~= tag then reset(tag) end
+
+  retryTimer = math.max(0, retryTimer - math.max(0, tonumber(dt) or 0.016))
+  local canAssign = retryTimer <= 0
+  if canAssign then retryTimer = 1.0 end
+
+  local path = resolveBundledSpline()
   for carIndex = 0, sim.carsCount - 1 do
     local car = ac.getCar(carIndex)
     if car and car.isActive and car.isAIControlled then
-      if not releasedCars[carIndex] then
-        local function call(name, ...)
-          local fn = physics[name]
-          if type(fn) ~= "function" then return end
-          local ok, err = pcall(fn, ...)
-          if not ok and log then
-            log("AI_RELEASE_ERROR id=%d api=%s error=%s", carIndex, name, tostring(err))
+      if not assignedCars[carIndex] and canAssign then
+        local ok, accepted = pcall(physics.setAISpline, carIndex, path, nil)
+        if ok and accepted == true then
+          assignedCars[carIndex] = true
+          releaseStoppedState(carIndex, log)
+          releasedCars[carIndex] = true
+          if log then
+            log("AI_NATIVE_FAST_LANE_ASSIGNED id=%d path=%s", carIndex, path)
           end
+        elseif not ok and log then
+          log("AI_NATIVE_FAST_LANE_ERROR id=%d error=%s", carIndex, tostring(accepted))
         end
-        call("setAINoInput", carIndex, false)
-        call("setAIStopCounter", carIndex, 0)
-        call("setGentleStop", carIndex, false)
-        call("setAITimeToStart", carIndex, 0)
-        call("awakeCar", carIndex)
-        releasedCars[carIndex] = true
       end
     else
+      assignedCars[carIndex] = nil
       releasedCars[carIndex] = nil
     end
   end
 end
 
-function AIBaseSpline.update(sim, nodes, trackTag, dt, log)
-  if not sim then return end
-
-  local tag = tostring(trackTag or "track")
-  if activeTrackTag ~= tag then reset(tag) end
-
-  if type(nodes) ~= "table" or #nodes < 3 then return end
-  if loadedForTrack then
-    releaseExistingAI(sim, log)
-    return
+function AIBaseSpline.release(sim)
+  if not sim or type(physics) ~= "table" or
+      type(physics.setAISpline) ~= "function" then return end
+  for carIndex = 0, sim.carsCount - 1 do
+    if assignedCars[carIndex] then
+      pcall(physics.setAISpline, carIndex, nil, nil)
+    end
   end
-
-  retryTimer = math.max(0, retryTimer - math.max(0, tonumber(dt) or 0.016))
-  if retryTimer > 0 then return end
-  retryTimer = 1.0
-
-  if loadBundledSpline(log) then
-    -- The global fast spline is now live in CSP memory. The existing native
-    -- AI controller continues in this session; RevDaemon can override controls.
-    releaseExistingAI(sim, log)
-  end
+  assignedCars = {}
+  releasedCars = {}
+  activeTrackTag = nil
+  bundledPath = nil
+  retryTimer = 0
 end
 
 return AIBaseSpline
