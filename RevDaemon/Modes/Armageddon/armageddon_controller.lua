@@ -1338,7 +1338,7 @@ local function drawRoundResults(screen)
   end
   if #results > maxRows then
     ui.dwriteDrawTextClipped(
-      string.format("Показаны первые %d из %d участников", maxRows, #results),
+      string.format("Показаны %d участников из %d; результат игрока включён", maxRows, #results),
       10 * scale, vec2(panelX + 14, tableTop + 31 * scale + maxRows * rowHeight),
       vec2(panelX + panelWidth - 14, tableTop + 52 * scale + maxRows * rowHeight),
       ui.Alignment.End, ui.Alignment.Center, false, rgbm(0.7, 0.78, 0.72, 1))
