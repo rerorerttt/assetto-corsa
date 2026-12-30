@@ -69,6 +69,15 @@ local function buildFallbackFile(nodes, trackTag, signature)
   local path = appDir .. "/RevDaemon_Fallback_" .. safeTag .. "_" .. signature .. ".ai"
 
   local count = #nodes
+  if count > 3 then
+    local first, last = nodes[1], nodes[count]
+    local dx = finite(first.x) - finite(last.x)
+    local dy = finite(first.y) - finite(last.y)
+    local dz = finite(first.z) - finite(last.z)
+    if dx * dx + dy * dy + dz * dz < 0.01 then
+      count = count - 1
+    end
+  end
   if count < 2 then return false, "route has fewer than two points" end
 
   -- AC fast_lane.ai layout: 16-byte header, then 20 bytes per ideal-line
