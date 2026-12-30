@@ -1,1 +1,3567 @@
-local G={";\\n","6s7tBIISwlQO=","6zV==","673nTcGvrKV==";"6d8dL";";P=.(eBdEELQ3ESeYtF[\\8\\",";qN5HU*]";"6NXlxtHLF","6Ie==",";\\NUF(guL,[7+MH;H`28",";\"RM;IM#";";`&^@[c]$2,S-^hpkij8*Y(&T5aH_c\"W(mV-C-GSch\'foO9/]IhkI.(#c+RSGU5";";Y\"WCm\'0I]a",";^sC\"n!I7K-%1.,A<[";"6WNOB44gvuDH77vgbv/UpT1QgH75ezi7yPlaYGkeObozLjnYqOF4azM9S8/9Y3C41FoohEsM3XK5=",";\'!(@.4;<1+`IaVjOn8;";";aJ>95n24d\"r;",";HLkJe?t;EkLI6",";aW_cMDB/OHa3a2<",";]kZXrB5S_(f]";"6bGxBFsesBe==",";[?N?E";"66c==","6Vo3vQ8hN","6IttxrHd5f1N=",";d][_`##^3E^>d";";pWVuOcK6P>D[";";_S$*PD$*,H","6TIuHgLkQ",";.QQuPIXfX7eoUEsSLjS","65bM+mkSuccYpGPfncTq5P7EX1uUrBZPlIoBTFvldm6ucSL60/dkejTYryL32e8gFV4jDcNu3lehaBQLBgjLP2H3NeA9cGhIOlN1uxwN24pKeqqPHJ0nHT93nFiJ3BC9opu+4eV==";";/X%7k^7MmqJ&$Ba=OsN#k6",";q\'/GX7>Yd";";3Aj`l*POj!\"6","60afur696s7IodYb1eJFWYPC7GFWBt+Zecd9Ub8cLY4AfEY/kuqqoEML1odx4x9VytUuI7IWmjlPIitJbE/yJXwC31AHQcFB2IU0D/tKqmhXISbY=";";`,V!Z>LIC?*l=I3T[";";].HdM";"6nOonAUrb0EGBVJz35KL=";"6KuT2dvTv","6tdi8y2eRO8HRT9Wo5IH=",";DC9sC>f9p\\=L","6Uixl7mRvr6cgiRO=";"6TY+yt1E7rVWA6JP6";";t^d1h","64VcfPz1lvIR5AiUM6VmPFyak",";.AC16Zc:,*MN=";";X^i4&%ZgBMF$p";";eg/RF2!G+7=kC[","6Uc==";";$))/\")gVk?";";2MR8Z4E3dI$l1@L;]^T$\'V","6fSvJLTL=";"6LV==",";3)2jqSH","6GHlQTHY=",";k?h7$Ka;CI\":u1VJPS5Nf(9:Obj)*0Im\\NQKd3G-ZPAPXn$>";"6wsZXLUztcn0aU1b6x3QHnTtHAe==";"6np5bgt2aVBc=",";XV$?`","63OadBz5MrNL=";"6b8DcZ0l16DcHKkK63EIz9sqKL0uimjSQbPN/0jqmVIehrWn8+DgXfc65NViTw5FdABgQr1yLXFpyhEEzxNoNNldmM60+iySdP1ZvdO3Cu2J4vPesbNgeoMWtgOfRAPLttGRvTAS8y8lUmfbGXIIdUotiM2FwM+szS6I4MIV8V6Ls","6Crd7Re==",";I!.@5tQmKd]\\";";CCU!HlZ)9","6zgie2A4eYXwN",";\\(SL));YA9!n(";"64hTCoHq8of0RdC5qxkycM0zTkV==";";$eWL",";\'*t4M\'iuQt15",";?U-d&+Ha/a;B5!?dH,^OYTA","6PvFmRsN=";"6ejaW64yse3J+6EjQAZZyfImFaUhQGHXqX/qAR653rLAPsKdZWo+nLca7jEXqB7wMvBXd903N/Z+2mCK/EcQ07Ano";"6e2/jMzo8VrVATskfGyJrIZ+OnefdfhvgcMy8DUBdlPGEF9Q54xd0xw7dg9x2";";8$/j%C.Q)hE8V8$",";?kI\\0[nCRBk6";"6u/nXKPLyPEYPhe==",";I#q$),XtSWot";"62D1uZaazbxGX4AMbH1FK";"6a+T8I4V=";";Oa21LnF!9*^8!+(Npja@7#2N5?25YZ>JA.4c6qJ:hD?!aDNJI7**gNAinDosK8`VhUijdp";";n&FEdcB;cg_#",";d3:FVr/0";";`/_=(P5R#XZCp-5j(?";"6lXjiLe==";"6Hd==",";[&5\\+1L","64kUWud==",";.pc!+oBe!:($!#Q","6SaH0iWfoOlH=",";sIp[K>[QXS";";Q.2L)m+.\\FNW&j";";jM";"6Fblf3zWXpDd=";"6oF+xPPS=";";R=,YT;h\\c\"D*R+aR`K:tR7i(Z)t-\\TuR\'[ccu>","6uYA=","6bAEEjScRAagELYXIQd==","6AURgXYd=",";^tD[Ekg/]o%PC8Zft\"K",";<=TUfhuX\\\'0O0/",";N$BfO>+IFt";";Ocp*#";"6IV==";"6LpKOLYuHDVajj7pGae==";";!:2FIEHBSr<eQmA<[",";F/0\\BWgc.";"6ZxgOh3Buz3A4","6hc==";"613NHEKwJ3Gr=",";pP`>ld5";";#\\",";EoZr8a5WIP91k";";J]/m25r4lFI;ZCC9Me";";jY\\6(m5";"6Wu9tUV==";"6lucS7odB";";E9\'>L6+3\\2.>$";"68NZAwXU=","6KzOtLMJ6EGgu365FNd==",";BBiVIs%/cc(`;";"6YV==","6+uSPsL3Q8EMvWLe1cvDPxybSzZbzMkWZRYdZU65tvlt8Yb8cL936vSd594cObR1Q9fynOYArdJU4vKMdIVNWqokEKlhNFQf7hMmV";";g0Z/i\"bsY-9O`l^;f1";"6t8M9R0r=",";Ij<\\=OA","6ghiR9kN=","69e==",";RBOlP0gB:Z(ZLJJ","6/tVgazuiQtdQa9DZxSYMZd==","6iL+g",";e/.4]$F","6M2qNwqEDhy6S/p7YJxlaQIglSouG",";$(/U5D?$",";uUE+d7Xod";"6LBH5","60hm+d9BF5c==";"6rGuBV3SSA1e=";"6a0L8Qu3vOE2vI5i6wsUoGxMiOhIzOfj6kSVo8tM4n3yf";"6xZPEQvOD","6r7B5ee==",";YQS?&^nj%$?O5+\\P;N<?,Mh6FjPDc:",";DXPpDs`_A0",";E*2l(PifgYAnudH0Sg?0j/cAuEb",";FWD>VuJ\\,)";";EP(SeMNFl%";"6LQgPF1fUSTDLec==","6T5YLYSZ+rc==";";IlLHYAC77[C[","6WMk1Nc==";"6e1sGBOmy",";N@/$52n3S:O8Et",";#`6r","6GEkTSc==","63blX";";k.ehtO)R";"6WAsz3+4ykVweZtOGBbNA",";E!LPEQJ",";0A]c@n%jrf1L)D6JIN?";";:!VZUC`quO";";5l2Qp7+ldU?pY\\\\Ghk1ObJs\\d!C","67kfhz1WoDzilK4hW";";l#09";";0&kH","6LLU0dDfUyleg8JulYUrTyxuu","6xIBEXKWSrJ64GVqZda4LJV==",";J\'VV1>a2",";$o6*";";j;";";IBDhK<$qb.[pg";";+&l*uN@";"6szB0gaNAF5jyOBe=",";C)";"6v/TRG73Kqg5=";";lYM?3cnC","6OXnsw5ddFNNx";"6G4y2ycotCoUtbuCm";";8A\\>%fT";";%qSC&Xq5g2OOmGE";"6CGtL1fQwGc==","6Fx0IRPR0vkY=";";Z`ZVUX\\+L49Ta,tU%2u";";IhC0E]`D1[A\"(C[(lp8Hq\\J\\l];?]Q";"6ZIJmTfdZWJmrXjOh/e==";";Dgb&7L/6VmBA";"6hLI+VFS4Ye==","6ijKM48+EUqbaTv49HMLZ5IuKtvuTpgTM2XEybpm11p/smeJJBJryw8PwC7rFrwNKy/RcT62id43I";"628SWtdl08ur=","6HRuqld==";";6\\Z%%FQnSG","6bdtfqksqGC6GmggxS84oZEKji+FbDG79";"6llfVHwe5UbhXcLRZ2d==","6eIbhSyaZ27h7G0EJzAr=";";Fn";"67029yuTFUEgo11MfulQZc6MrWse8FPZaVVrT+uwDbd8R9p3VZhR3qrJnRDkkDy8CHgUOtF73Gxxj/Q368esABYMv3v5T7m+x";"6SkslLqk21VA=";";#^Nf#us*V";";8oZf,;9","6q3q9MoarmfiaPCAMhHNhwBFu";"6+jt3qU2kt2JvUQTmoR37+Td=","6G2mupuqL/hOgQ+cU/GZx1eMDkss+SoFn";"6G3c4xxnELx85HmLeWd==";";t:da3Hf";"6yuHZ",";11b,5b!L";";bTFS0\\0$d8U8i0o<2?eSM!Z\"&]b0`QW\"Y_4\\HA9/XQ9`";"6SJQm6lxYGEndNc/G88P=","67RAdic==",";g`\'EKKiQWM`U]9R[aRO\\",";#q,I","6O8ln9gS0rcImqxc=";"64ejm0w/hks3wjJ3Y";"6PbnTke==",";Hj0D";";n*4/7","6bgNF",";D\\a&fsEe9Gc3l\'";"6HV936x9DagM1","6Ptj2iRTxcvxsHXUDwgBITKRJd3e1AWffDbGeaphSHIr6VmylPLg+tqp/7dKd9kfrjHItMmNeeJc=";";E&Dh,2^5)FiMn:Y;rP";";]l4,WMP!`!%^c3.580@1K4T/d^%Tes";";,VaWH6%rh3+A";"60e==";";sHk2Yj.3B&",";jF>WUXnCQ",";T0mVPHN","6j71N","661vyRelskV==","6oTpecLYutudl4aPYLrV=";"6hKJ4CtYO";"6+V==";"6mr5ycSVp9WSWllzxlFw2KlmMqQnRJoOjKoK7te1lYN7nrW9bnwCqlpQd/+Pq9Kr65qvijkV=",";Mu7s%:SF$?","6VN8XXEw9KFUS";"68f8MyIVuOAq=",";7!L@hlb";";UgG\"IiT",";@P`QW\"T:";"6akQjZNARehN0Ha256dO9TrBIJMBq7R+9vxKjjkTjVjf85pwU1yvaFQrx59yayRA3tBmx1lxW93XbLu590+zHewq/ip6QPRMp4O1zNtTKY0XJsnL=";"6Sk4qid==";"6x6yWSAvMqclXYd==",";.nQH\"[$2B<#jW=";";)q2/:FGiR?",";0(;P*3;\\U9`N53=\\J)D[4fBB","67B2pQiKawEypkjobbAqp2bTtRIBS/J6ZmDs8hQ5IdA7CdEn2tYmCdHna64RRyN8nd7Er/gpQ",";.R1NU9AoSe=[+93R*Ju\\R8Lbt3kp`k\'`gPGFO#.h>e8)S]`BbdDJ<?t0sgh%sP2`t7:2YKa;@IX+5L64rAi[KK8$C$gV$<.\"8/7b`h3usm*+)FY&T+1",";8^`Ag=MJ:q";"6bFQsl+uTzPM0pc==",";?G8bCOJb7F";"67OoqWmw7IzcTZyisHle7BUk6+9SqGGVKD59A1SXAjTP5bd3liBmj6uFNuhA=";"6Gc==";";*1]Pr.(2p^nV";"6/qaCdRd1","6wSNmR1c=";"6ipqUop9UKiRIqJMmFvUG",";$#!KO","6x+J+X7O=";";72.OS8..-6MMcW]jf,e","6UUEqp7PzFOZl","6S6gU6z8RRN5DASq=","6xCDkG4j5Ya1kmx+6MFq=",";^u";";\"jYf%","6rV==",";#h\'WL",";i7-MWrLCq";";XKn?uJR1;Du7`",";X<8tk7Y/Oj!\"Csn<?nH5gY:";"69liHh/vl2VAr","6N7tOSfc2GplICuaTife+eE6Yf8ZQL/bhbh0XLTeGOHNRsV1LYOTi7Ju42A+9ci1bZYX7jf5UTDky45IJ8JChtTWBJQh+iv4UrpIWyT6f+OTBcQAzABMKLDc63yU59d0Tfrw6pEfth7dRDaJywEiDhzze";";B[#W*W_",";;8Gd=?6O",";A[Y_)Z*b@cALhCb","6ScAhUkpT","6x6QuT/YrGV==";"6i3z41BIcl3U=","6xvWq";";KCl^/Hf",";@D7c@o?>T8",";B5S%^","6f7ocGcfPBGTnC0P=";";$E.CqB6R]5?b@0p\'=:pCL:E5<rAarA!4@9@_.K458,N$UXnIOpNOr/ZsY$qZ$=6aom>AjMA#W-AjS,B(JiPe_A8*S8on$SMF]9",";+bKCu\'KPDLd_E+";";sP1[r;s/(-","6oUs8/0d=","6Brpxd7ZosP4V0Yy3csytQH9SwtN=","6Mc==";"66uVQBGr=","6ZQ9CZmFCl53ojD4lbl+SxrxapQpbjUKWxDUoUPkP9bSP6BEas0L3ta21v3Od+FKBff2EMBny2VrxT/m4X31RThhGJBbUEmcdQR4vNOQXCMa4/+MekHD5w/Orqq9ERK99/TTNUhCmVV==",";):k=h;G(",";a%=<B","65e==",";P\"c:\"U8VNmTDRP<\'BH`";"6jgNx0NTZSd==",";HTp(tOZT>","6kLdzklZsve==",";lbOf((RKsE<_[Z","6WAvCzV2n";"6C1nbXnlmj6ewhAJmRiA=",";QQ@;E";"6UTMm2+P=";";%t(/6(Ve]0ag-";";pb!/=X;","6OvWklXyg/UNl";";%-3?9O:g%;=;3?^pAolVbcGW1nG[MZGm@P],QF45mb`;2toN2pUuCeHK<6hH`eM$9oeuS]=L";"6RZv7BguVZhuQuklr19Y=",";_<lYBP;mMS";"6qv854c==";";6mj";"6cUMMwc==";";FS:T/k!";"6UdbDgbTdFz5+gTCVPoWSwAY=";"6RxrARf5=";";3>WG$3]DN[AE4ko3\\1[G2K`2]N/:jP%tc<Jm+5tBgkKU>[D?<!ckK\'";";7S:lI";";pbBbf2%tVr$7fV128+",";1n)QR[O]";";RB=nb";"6iF2v4lLGGe==";";u7$d1pMe","6jpTrly6QGcYS",";Dt2;A=.","6dOYl",";:]jq,";"6mV==";";46!Il",";_=j@JtDPR";"6OXZm24V=";"65+Q3KUA=";";]\\V,Rtec^n",";mYRm*(M-ln]\\";";k6.nis-7]E+&q``";";I\"]s]Q+uM!sA";"6rKTJBmMJVvY=";"63l5V5YNwKkJqKfRs+FT+Rx7uuc==";";+O!Q1MTD:e=9En<Eje&/>1LM","6WTyerKjhbx5=";";lQf/UZ?>cmjd8\"=jY:\"E+PE&fKTYl";";LGl-sYrW`XDo)4C=.","6SefSDq2eulYkLjk7os4/LCg51Z/tNmtsIKuBJK5=";";c1@7RbNUi_,u","6odqSsumG","6kTd=";"6k8uOne6Z","6Tje1CfIK/yO=",";]&#5[*50I+Y*_t`OVl","63d==","6EHfBhLL=","6Va88kzF9pAG/0h/OzLluQ0o3wgsNraS=",";IRbm[\'sX`r8-\"D;^%#Rs",";E]g)+ElJ\'WKWjLbU8Xa^";";+<)7$HnZMJ\'EXDcE8>obnXaB\\C;Xg=Gg_H^q&Ip&tj9B?)ds_B?:8Dt<Q-MBR5sOTrWuVJsda8#Ikid/4P%6G.NCgA8;\\PP6O1p77bGrJ:\\","62EuJhtMp",";OU!9JR-g1E>\\","6mXb+aFJgqd==","6SV==",";+\\<@-(hdmfFs/2,QN&";";`BYcj\";p>6h6j5",";3m)1-\'nHU\"<H";";lJ","6CTe2rV==",";1!fqWSED(1pb$R\'Qb=s";"6uFCTuV==",";6TWml";";H)eSLq&Yn[PM=MHQb","6agxwGbyjZwrx";"63YuwuyulLvK3";";JcJf^GjVe7[kOde*qmKMu]3N";";gT-Eft>",";7!UYcb/9(kLC","6mHZ3WsIM",";j:-8p^H)V)CHm*",";ek_6.m<pX[,Xd";";lffS/:[.YR+b`k.HkJ:HZSgMUOqS<8t8%<Isn,\"%*16[q";";*InUBtYS@roe+3d\"3&A";";=(24)ZnYSNo*k";";%%E!_H#;j\"$q%iPaED","6X835KwRgCss06V==";";)5&nOHQtAo",";S+sC!c:lYG";"6iOKArXnEsV==",";oXf:[1.";";qeSZWn%V%^cI\\$";";YKCr(beDlJiTm\"[>HgC","6kmlQgj5Rke==";"6dX4gnP8y/49S";"67OCN",";B%B0\"\\:>",";_oaZT\"/j[";"63c==",";%j?YKkd3VMU^@egt\\,q)","6CM9fuZy/nMIO",";]AloH\\FX>\'FQ+","6J0fLmEGlLd==","6vVoUSBjpIrEuldujhV==","6MhWJ","6Diq=",";\"SVbK)/F\'WLBoHm1ZGo","6h29OLfHUz5OBROsPZzlQdJS=","6oVmoXUR4mO75FFSpSI39";"6W0lnW1X9P+U70s1AG6pC";";DM;%Zm.";";t\\",";XSs-jmKu4-\'*#AQ4Mf&u3Ll9","6jPID3ogm",";38W^.nT+","6l8+WDbnvrm+XmMS=";";!$lEKfo<`==l?","6LoHUi1By/KH=","6Fd==",";>VpX,>/FP8@M6n;","63UU=";";_JdF\"^&)";";*<.nVQJ","6cM7ZVmnU4iHgtkeJsABQ2VY=";";Cfk.N<%8)/%9/Ecn!eb";"6r6FYNc==",";J2lGLKt*%\\b9";"6zcFwrEms33iO+kGjxV==",";7H","6YRaG","6Ut9avV==","6Jc3Cd7WVUXe=";";6+YWAPVa","6YcTV3RKajKp83JXelTFR";";M:_IYYA";";5Ojlm;hPZ`0O";";l;Iak_O4";";6H\'FS2>V0^<[";";,1P(9";"6KDY1WJjHjoJ47UBGArXM";"6pFcumQENTc==","6iujYoyAlDT6lne==",";SJoSn2R\'Wr(A0/6.i";"6FjHegWgb",";;GVbLI7=9A";"6ybjjRe==","6nSiOS8z45c==","6Y7W13Bsz9r6nfyQ8cu6nUBHt+XyZ4fVQ","6O13NhSRSdB67fc==","6/f5Qhd==";"60ZdgMk2YvJTK5c==";"6nc==";"6WiGLxc==",";f[&UZ?`cmZ1Uj+";"6gX11BaFuZeVq5omG+ZTQIboMeqV3";";RM/K7#_h!qp]eY:<RKc$?J&kYmHPZ",";BA";";BfnW\\f9&i,q2^Lr=\"I6t!?C5mBPq_2+g1^YjD)h_bRH<+[!o>l=ep";";6K2lICI&*8c9H","6ue==",";QAB)tt>","6+Qk6GUdWbnqrHake1yIS4G9MD+nz";"6zTuA/nh0lJ9ZeCvKKzn0R/XTfpvseUNNKJTURDoyZUojZMVS648nMG9rJTWVYaRfv9OvfIVGiLU=","6dsL8IjDioWWO",";I6fh_","6ViKvfbcl",";^B\\\"!3\"q3",";ao";"6AVCPOFQCUF9W","6xWpmZ4CR9ynh9rxdW77+ncT/ysgd10lE",";68<bgp2d(HBd]","63+Iy++4fcP3kJc==";"6JXf8k8wanO27Se==",";r=,]52rIH>jPW";";E6","6ouLWHYzmXyLrLui/IxPb0Cr=","6ugioq9V=";";5E6rh.nDp<0geb3$_,7S",";hMc&fJ$#$Nfcf%\\",";5+)Vcil\\";";n](1Aruuk4.%jN","6cCHH/YyqztyF++U+","6Zd==";";\\+TsJH8L*n]:";";F6\'/NO#S7P","6uR07gsH=";";f4E-";";2-/g-CWHjMaL","6JOV2NHOrlrTh";";t5DI=\"`l\\(I.";";;^uq=b^tO!","65ZwE8V==";";Jm4`o`ttoCXjo2Q9:)","6wVLI0xwn4e==",";l$\\/\"%[kL\"#@%\"pj]T%C(=js",";5sXAadU\\7";"6ZZjplV==";";2JHH[7*g","652MqtMU=","6TmuQBOQEBV==","6z1KqbLKo","6LRrQ4eXYtWHR0Dcs9OX/q/dJIc==";"6ud==",";>(k]n5SgtYC?ds,AtX?SrTS9-^J8:]XZ?=>107O";"6hx4f+2Tf",";BU\\\'","6bX9UEp1cWkTV8XBgqc==","69c==";";T#i)9","6a5UYYsbrsImmY/JE";";PBJ/k_jA&WEkD`Vjq<",";_3%&oN@",";X`J%\\<I/Xi4Y[";"6g5Czp1XOkhPUBV/Fpb5=",";,\\:*=4nN)*.Dou8<iW";";sgJu5pP#(*W68#Y";";<0.gYPfY";";iF2C.%oh1\'",";(VOI9+A",";N6oW?";"6Q7RM3GLNBF/dse==";"6rViCqce=",";.a(&P2]K3BnH%MN[33CSHjek";";Li#$\\1IF!?0c\\2N1;Sf#obX6",";a=U6OH[R\'","6PR8HkXfhjIyvNCLizsxLTe==","6rZHEbzQ2Nz1DVV==";"6f8806uR+tdFRFBSMkABN7NS/NSydQhGQOYSYLS6bQ81kGDc686bmnOMlRyIcbqJpw3NwIwh+iijJblwzocqFiA0DbTxBH3I6wYcnR3fSXCEtmE+NacdEL3jYj2//imMisXpAZiaX1ydrO/yIOqK3pV==","6ECtkXxOQ2GjaHbr=",";<0:LL^G7",";`_",";bjl\'";"6LuPosc==",";F+7uU.^4#H]\\","68U7SRARMjV3+uzc=";"6FXUGsVzvnd==";";LC",";4pKRTg\"D4SHWqmlQqC\\drVUk23;","60MzUKd18q3MB/+lOl1KZ9Xnhzy7sptWg";";E+qJm1DCZDPecYQ%[7";"6sa3FBJQsvkrr",";;$iUOn[c";";X5F-;*#ml,6CYH-jEA%@jpL";";\'OA+s<bf`gCQ`V7PO";"6jd==";";\"6";";YqHb_a[a7","6tTjA",";IF[B)KcJe\"kpn^s9O%a\\H2lp";";\'+*_MlJ0R/";";YQ;YG_0btJ",";[5rjSa6.4BjF*ib";";#B0e!pd@UAeff8KlBDM\"X\\Ki";"6LjJB1T2diXXu",";F\\";";i1NX8(3RN0H3]D";";@\"6Y\\C,EAADsZiEaJU";";i#E4,*Ck>F","60n8VXIKEInhOyV==";"6jdsotOXdMbRYW9sLY4tB7tTO+us4RgDG";";hR%LP9W3K\\:OR:3","6c4H+4SwxM2Y=";";f]";";hK+l[*bX";";1mK]D$j4",";DV","6VzCR0dd=",";r#X0?:]+i7#\\";"632YnIkzhknH=","6xZ9h85S=";";3Q\'>o*JZ=Rr$-1W<SYE0tbJ",";9XL%b\\%N?F[=I,X+EgO";";A(2Wj\"E&V9sK.-lbdhBuKe;]keQ-f7";"6l0yC0xL=",";W*c)#4jO1\"ZSgG!";";\"K#8[]lMfX8QbsRRSIK76g^P4=BUmA9P[:XcdN@J6/r6d2pK$`_q5McJS3RO;Dp7<14(Xn\\YgUo*#/M$k&sWg0!jm-Ul1.&DO:UVcST:kSiGksiNR8XbAEml1&T#DoO-N6R4eE6uf*QNi4F\'Hm47rN;laVMqk&UuR0g_>0SG.BD%F<S:>4FoJ.!O?Hb95%ZtHiYhQkingR,e[\'.t5;)L]-/m_3GEMB=n\\stK8gqLO3H\'2S==*s&3hbNCShn*YP90L%UKI6P#UiX657dL/k!a<(Y#9iT$-Sh,7&l2cdn/7`ZLaYh\\A<S1)hBG>";"61TlEVeOAmCHIqAscPHeQqGpdeApgGjYP";";3MH@QnSP5=FOJ3,WEHN,";"6PBPJq1X3N1XJc4kc","6qPv7iI7ERd==";"6HZZce16amnMNvQc=",";ISRJD::gamJQL",";JYeDK0/V&;Z<b3bfo>6C+2g3","6koKdtUUgsFu7YGyhXwEq2Fimzc==";";J]J/Dm?",";ZroMrfF",";;K;WgTVLm_",";n[",";\\dr]",";FC9a;ID3%jdFR\'F2s[C";";ZOlW,3F.*Kc:iVc+Z5EE4u";"6de==";"6RmxfVzA=","6EcgD";"6yMicGud=";"6re==",";c![%IE!",";PUcJ","6I1D+","6uEmbQHYEuNy5zc==",";70r%3#9RuM1<N=nNE>T6*nG5nFn";"61Ab2Io9DcGfP9n35";";7!/1";";a:ah+Jo`oVus";";[]","6gm4tmV==";"6oke+XZO8Be==",";Sc\\Tf";"6Pe==";";!fkJBu*","6BECqac==",";s@p/K","6KivSvmYoae==",";#t,*^C+,\\&jU/NH2(","6x6mT9b3X";";WIr/Z[MP$bQKdAP",";^)N!=\"Y+U]$BBMGZL\'\\N88";"6txpPKxdabbKe";";+A";";8\\!Zog]",";,7mdEpG=VMW?ft",";`;",";aqtk3smmc",";E`>\\F";"66b3Y","6hwtVLV==";"6DmMefuodN/d=",";%eIETLJH?3#Y>3MWAW\\[ZWa\'R+`Q9W.Ys_EPjBa2Z@u8",";99?:","60kw7Sz4umy33u9TLoU/CUUKZyUd6xEjeB0I6hlKEvi5s6aymPPLGmbCuX1nsdh1l+/E9/0avsMAJuUp0LRUh2SNyl1B9Q2XaRJkc+mYFmdudi01icw8VQX/ICd==";";nU$3[8:";"6JkYfGaO=","6NRUT1azj6qO=";"6Xcyg8Hfd";";J#","6yPPAfkvUIc==";";\':F?",";PYVb";"6sr+2vP1A11efQ8EXJHE5n7QFkUAcZQpbaAU18gQT4wYxp9U5bZ+BWNtjM/vE6wqGIQpuUhqdJs8bipqFHcfie1QtGjnmIR3fnXMp9tmzsONnnncqkcuXM64mNZ7V1Km6DkEozZrLqxO4wYbbWBDWgZGHnMk43rAlFS6bnkzjzywU61+F7e==","687ApAwMS+qeCkzV=";"6Nv+aWg6OzmsDP4nPlgN=","6qz/u1V==";"6Oe==";"6H7Zk";"6Rv4/iIo1YtQkPCzwLqXf",";YHT";"6/6sjLe==";"6U/I1ZG14mrfFVe==",";+#SB\"pO",";5G-i0:Y%TNlQ/+","6S3cNFM/kq/kvuYq=",";9\\";"6zsSRQV==","68s8Xo7C2I8j4ehvDdjo4FglCDkUEvOoU5LtXTijxUhWdtyD4nUwT948qAi726xOwpiqdn4AmRF7j6V==",";b@Fa-5a!L^i7jnRrIJec3MMPu;N?-%E5T:2dNC";"6ly0zQwbyHGH=";";1s(UY9mt6S^+edX\'0N^";"6vkchde==";"6yBagSmJvnfK8IbDBU4x0H7U=",";N]","65Rsn7Ti4",";mNm>1FAd","6y7Jlsd==",";J0K<&i[YB>m?","6MSHUNgY0dXo7bVf0xbihY3Z0s2VxhLMCMToI5hihRWkKS9wtqe==",";rZ!_`4@G(HkT_RstXZ/621B6Da+4o0e#nbX";"6Kl7SdOQUkk+PGtLpcLX1GV==","6HSCyUSvj","6DEc7FfmAtuoVbRowvV==";"656Zl/PL576tObzun",";NF";"6GAWiVkDzPoOHX6bwl3Xi";"6KGjI3GL=";"6U0l/4envVI9ipjJwVdRCIV==";"6vd09LkmNjq60ScpJDRDZ";"67vbn1F1MmU+vDUKTzar=";";E2,aI","630mpUfV=";"6alJ26mecKJU0KRN8Ubr=","6AZaA";";9^D*W0ct\">[D)l$";";;8&0*<V","6AmdpWOc5uMli",";7F]a6:kn<I?>r\"NW&m","6FcWLN27MQtU=","64cvnyUhfnc==","6ULX9eljt3AtpRgmUnArb4DZmE4PI";"6Q202MHgMqe==",";/pVUP%QuqX",";Z!","6PhWtvP5YFy1+";"63V==",";16#EdH5I#/2(";";(KOMA@>","6NhQMay/WFCc=";";rpBHcI\'RC8[]";"6kV==",";:G=7+;7",";R[-T";"6NUWpx1e=","6sOkpZO1q",";J(cA\'`;","6YuPbHEME+1N=","6ow6zBjA=",";R*";";NT8#\\ddd]Iso8";";pRb*sm<E4l5@DT)";";1lKepG0.f`BE]\'XpKdAQT\',iT)+-*-GCnE\'L\'LK\'\'\\1Ph:mH/^ZFmXOisFu\"2j7T=rY@<_A:8",";p!pbfHDZ^lEA^7$D[",";n7US<b4rY,<[";"64QHMN2H=","68I+m9kKBBnP=",";=TQ2iMcN",";7KU`JL9",";Ud@q+";"69qIy9ZQ4Qc==","60nuPueH=";";0JUHO/5&J:\'B","67DdE4yWaDvUUGfhAoLf19A3rYwCiiAAd3XFVzqavOGq=";"6APnB6jFu","68DWJgZ5Z","6Dd==";";\'*gR.1g6","6uGU=",";=aQ4[BQEVb+0=5","6OCjx6iGcbMXn6QkE1yO=";"6FV==";";_3L7=AK63\"iF","6Psbn";"69HZNr8H0";"6wKfTac==";";%l`,6CDs$,aYn","6KXi+CV==";"66VZfleKO70BPtf1LsE2uFoe+","6/Y9UYmReg4THcRHZcSARzmO=",";Fn]bm5C","6tgNWfxnpKe==";"6BDi6KeV=","6lPLVfdnBaPZImaP=","6KV==","6Fe==";"6Adh0tZe/";";;Ga*(qJCfe%`bk>n)","6OnwgPV==",";PA",";(,&eE$,tp2gc/Ph+Ws";"6HSijwMs4aUptv/PcwQmiOW+vkO7vMBv2wiPmZcS=";"6NiGR6Wic0t2y",";p/\\J9XDqe","63ccReV==";"6El+aPV==",";.\\Rt^kDu";";Pr3YR`+pbQ";";0@:","6FrKYfgO=",";(i",";dMQh_WN(2&gTd;r","6zagDZU5GvqBgRVNp";";fTR:;u^e!";"62KMA+Pkgsd==";";$-33Qhk\\m:";";dAKdc0)7*T+AW4","6OpVTxAHaepkRxtxaATyGoSyPje==",";;_cC",";h3Gu\"qYk5$o0mD/";";dZscO";"61+1U";"6TGXGGOWFdpMoHhMhGFU=",";2D+Bc5*6nV+om=j","65yosNc==","6/V==",";MEjG:b9eP^\'6VX-]F:";";h8;bg7)";";\\2NMZq*",";sg8%",";@7?#9EN\"$0Q!";"6Hpc/WIWWrc==",";Xo:N&URSMuk6","6O4RDswFfD2yyrl3rPW2ScV==","615IzWRL=","60PeKML/+jFO=";"6yc==";"6tewkEoOJ9fNZ",";t>,cF]1jtrs*Q8Ub?/7hI3M","685jIfi3bAtrLM36tuX5YfAq6hDntQK0iie==","6tnG1F26cF6vv";";br5`g;B8B_j#KP";";)+OcJQ&O5fg4#q@/gie9mFj]q_rS7qL92f&AN4_K`:!8dU*Ud&WhQpTHNr(rE78kdk?nZi8e_#A(kUNn4Hti\'0p7g;+qgs7N):LqPg:2&Hl9G$IeF)",";_V<Iqf[OD\'/L\'Q%";";jl!Z<(VP*_#FA++inbn7Q:lYrgYD\"@L<T1",";f9nhE%XU).]YTWOID1!";";_NP,_s5s0a";";\"T&<9CU`$6Ef\'V&\'e[Yr#aU8!:7V29s0.T*,@ZF\'Ga5GC3-0)&.Ve)getjYPJqHP5<P7rt",";><aSm^@a%E7IO*","6CaJn7nuuIV==";"6vUpB","6Ne==",";<s2B+","6OFPTvrbj4gzaT5J7EybYwGY=",";7E1]\'f9?l)%*";";JV:h";"67gylxlo6Sdul","68Adu8Ft2","6xd==","6Ze==";";K1)t1*:^D17Pk490lFbi%>2grfp(LV6b]DWU,O0_hc,bne(mKQNnh$eQYNW%pcDonE>V2`B;8GlWTs--B1\'lX_DBRii]","6V6QsS0DAvW9A";";l4\\WMAC&E5",";5YpuV4;",";fF",";!RLm-$]","6KZHaCI1Bee==";";F%DTlN@",";/?L;%Ks";"6KnzCH64pFDDY7uqA";";iF/TZHhsT-1.";";t<A@*6lT";"6Xd==","6xTr=","6ivIauFPvx5SPVa3hGQ8E",";57T=";"64COb/15fOlU2XIusoNI71i3w3V==","6s5/VsCqMRWh4HYIa5l/GNYP=";"6q4pVEALjSdrumV==","61+A=";"6nd==";";7%_6;=a,(";";6$",";K*HWsUc\'DhWl)","6P6xtQ25=","6YAT1mcYxQMcRTWKeV0tk4qXFFe==",";;?JXP","6JQbL7EZN";";u.C2E>\\",";<38#X^0I_L#NSd<4;","65Arjr/Mc+N+W";";ONq$ImH;Y^a%W,<ZSj\\#u>FedQEJ;>7)";"6JRY5U0xs7uGhI9Kzm85=";"63Qt+aXMGaomEGAwfWboQXn8+5xpSbnp3+uwZ5z5=",";rZQTr1&2YtC[";";iPrEc\"fc\'V";"6f+xESlElzfA=","6n75/";"6LWke";"6SPHD4OF5",";\\U<\\69/qb";"6QoE/LBh+FhnJEfc=","6tivzm/S=","66+9FAMMusV==",";kSNatN3VE\'LVU",";/:\"P#psP",";0J%k97=@pch&_.[7$@SC:O.lnS&a","6shRP7kn26DHvAd==";"6ac==","6oha7hwBS/baWlHOE/xZp0NqZVYKCjtZc9OhLsITNj2CyS5s6I+dYNn7R6HQlt2QvrklcSCh1+QutW0HbeiGGkOD62eRfDbpQ5RUXzgZkI3dJSeP=";"65g0yD0DJChp39qFgWkTt2Eo+kii/l+zEJVQq7TgUYSRXiZD2MJPdJ4fNm7O9GM/3MHOWJWH=","69L/+mEO+Jvkt";";;9","6byDfzHv8ccgVCABp67S=";"6207UKTU7hxKa";";65R6OLAQ,%YY0",";r-@9o*S2";";]qjqI:R\'IR#%G","6tZ5=";";Z$+;e[?:L\'G?5`",";I?";"6nWoYWmdO";";I/hXV]m#NMT[",";Fmjdi73_C<ZDI,NpQ[SQY0Y";"6POHFB6QL",";m=f]ilC[","6s8aqflel/8/citSL+oA=",";\'n0mM8OTXk$=H9`p!\"p47hr&@WZ_5Z","6nsDQZM9hcTlpcbrB",";?s","6cJ1GWb4/vc==";";5OEt8\\<";"6OV==","6bVURBuZ790q=",";Aj(l\\eo_tF(Q=%c!qY*`3FfN","6Jci0ML0entY4";"6aNYJNBMrN8rIbhz0WV==",";_C";";e.HWr",";tg.O`0f";"6QgngpzNIZhFjWFS=";"6dGS1Ffjt";";9N`GKf.V","6tHmnVfsXlqQKZV==";";cRUu4marSZjD,jpb#Y]X3?r<o=_:sQ[>NkB^*<q?O]3F_tNB\'/!\"NpVJt7n:A#)M5#\\jN6$Wmj^1/HBH9a!64:fQm","623OhLd/GX+v3";"65d==";";Oo\'p@Oq=","66VA=",";t#N;+^pIq1Tgt";";r;";"6ZPp4iVad0iXfyG7q";";8HE=2\'L&3\'`d8)";"65xti3uO=","6EfgRk8L=","6d6iKhPS4nZoUTtkKZITapl24dSRydEPOazEne44CPYqlmosbgE0eqY3TgN1XIawAcAyfgSNAbwfPr5q=";";HA","6iD9fUdH=","6l2G2ffsphd==";"6Xe==",";??D`O.I%:\\eRXkhAH[","6c6PSv9rs";"6nn3cJeLETaHN",";R(M$3ZC\'h\"[C\'H[J#","6KynoFe==",";uDDH!MsK70\\4^jVt.e(L0YG^=",";FXHDc",";!1Ra>mgcD4_9";"6oMDlTg5zIqAaE7GAm60m0LUWux8b";";/SgRf2iIKX2%%GtrZ?u5t6p]\\$e.W/";";>>","64ji4swOarkyI7sbMVQ/kN/RzzNmK/Dv5/bMieCl4WHjWSYv7ZiQ4eiRQBxbWH2s85Bs6JqL=","6a9qDfebZFHpi5T0IUW5gvJvzCHCwglD51Qq2bz6Nrd3SeWsY/mDzH1wxkRfB4ZkmzH5zrxWsK3hWn+VHAJGF2N7OzTGeyHLxQrXB6PAc6Xy4t2gaxfBhRK5tkuvjKs6G2SOEh2IpL7YUNMHRPpus7PhmKT4yctkvcjkd/0mtWmVVUyrPs7wtIBE+KSKjr5t9Jg+iZK5WXZ3ZOijRazjDBCwohU8KfM3wOAtf9hcbitXY+UTo1XpjDkP68lYkbbQ1i+mXO20EAPnEmrIARLSsk/G23zP6bHl/qO9VuqSdLuGGdUi9GUIQSFF1YtP7DyhxlasdmucyzevE7aWNcJxS32+98a9kBYu17Eioty1BGOo9IQI1WV==","6sc==";"6m+j+N6n7UJfC";";<H","6wbFPzc==";"6ukImcVT/bV==";"6XEX3YLNR",";@:9Re?\"LF*iL?";";uZGO[kl@R;2cP!Za5C-","6LedU";";;5Xqst\\\"jK?S$\'/8#b";";9od(-";"61Ad7iL+NaH+V";"68zqQbULF/zfDitvNiDN=";";r<Jkn>njYF@rc\\e";";U1cLAd$,Um)^=]`05#!";";e+MTF@>";";A#+3Pl67bk.YZcUW;";"6AfbK0DBGkR0wgkV=",";Xe];Q\"s2$d0Qt0JaDuHfMC",";J&q1";";P7mP]:n";"6QTQPvT+4TEU=",";rU_5`SEnqtG^;E]?EQ7uYiX";";E!4!BaK5XnH([;]k7]";";je=@L\\$K";";GN`*#h*0eI";";?Y9",";usbk";"6mdZw+b1rsBzczLWVYfvwoLii";"6Bd==",";*ec#L";";A.U.:#K*[`Y>9uNa.9cY#iTb:a>!))Imbt9um-2pglX2puCK_Z;1D9b!5;VLFAQT%)-lNpR;-g@?M7F<tH;iGKDb:1Q?3Uj5m!$C@ZD//LC8QCqVUpksn^7Vf0r0>?uU3&o+;#h,^(\"3Esj<&M+[(CD#7hMTrBt@/Lnq`6Z5%K.HmsYEYli8\"T&j;>f^[6ZC5o;X%?A[D5h#dENsM-/RnM=,je@g\\g69\"FF\\F1.PIs5&6:9nLBWE\'\'J5T(/!E1E<`[Zql+^kpH^g(o;\"$iYhY.\'br.ut.";";b,fJSoX!D=b]cI",";CT=ui";"6+MyJl3K6",";*H8\"`;]4+bZ^!M","6w4t0nd==";";KJS\">e5XLfE_9";";C`L;I5cLK3FbYO\\\\!XpDhqf&+I[O\\alD.q[EiD$:F7ZM3%Ri%QX1M%@,*]YV^=1O[)8RC(%=D2sS!RPC6H1%`YlEnWn]jOElb","6Kzy/yFP=";"65h1mVDq=";";Y[B5NJ9";"6V51OGGN2SI9j15oM16qD4Gcst+SiHOd3GgQ11IqQ9xkefQWgvye9jbWoWhFQhQNEI84KqmH0nZk5zLFe6e==";"6GUshpkN=";"6PpDYaixS/VRHoAo7THvsuwzNTWS61U4POg391Sga0YBd1UOSzdvaGblXdIESDWCZR8cvjQmT","6yRBTPd==",";m89:\"";"6VVXeFGG/BUZqUdVMme==";"6ShrR";"6/yKw8E6AmjPYMk5=";";MR`*)o>G\\dZ2_*-o#",";GmNoX<rX";";1?PiL<VJh=Z!";"6V2/yNCZq+BO3";";$F","67Cl3TF5=";"6Te==","6se==","62y8ZWbztnWAs5GI50h7K6TJGn4ZOWbYiHvm3hu1LRI5dKio1qaXr4Z9X20au6ppa/cMLFI2bFJVP9hOhh/T1GdK/y1nZXGOBKA//aESU";"6PVDoJFU=";"6KOhiXLbmOBRBzP/LYcO=";"6OYeDhb8WQeC1Lpsm9Qo8";";3sGh(0kW";"6PSre1DgyLCMj2DqW36mne7NAVSNvF5nb6l0kD2QRs0t2RV7U2bdfHrwAj47LlYsqUjUa4gqlyk7YDl9n7eKGpbG7W55P4F6Fi9m1vEyD3YSMnx+VO2iFTc==","6r2RCvhc6OwOY";";g%d3&/;p.o/cPH",";/9QB:.$",";Nat].\\6KpCm$0tjY$<f5";"62ZKVc0V2","6fFxH0RXalrBbbHtwCfia";";F00jeRmk`i\'Raf,";";as(d33/\'LJQb",";UMnIi";";6)uA^";"6teZ4etGFhvVN8pyXQeArrVcai+4vIEe=","6zD21UlTizO5=";"6t3YTjlIb2d==",";TH";";q,pnM",";^E(L&0=G_\"";";q=VH=[!#RI","6mwtvJe==","6TR8P";"6fqhXTV==",";iEA",";_jg*\"\\2LB:6k2:e0:.";"6ByFYT5hI8d==";"6ZJPATB5g4HhRAlbF4mr=",";qWhc(Bpa+@(ti,sj,g,b\"n\"j\'s[S&a\')b#\\#k,8#";"6uTOF";"6XW+e/G7OIDFZJh0LURTR","6b/FlHncUndnXMtx6mBin","6KKJAHvr=";"64V==",";)Z83\"KXOfEI?pW";"6Q53JTIOkVeL=";";@oM6L",";&jfc_n&=AO3l.La::";"60AkU7KbyJ58e";"6fwUPXe==";"6BYifIMwPMA9L2COJ/NSasc==","61IBjLK354V==";"66+lzpJdC5iP=";"6U+Go8NE4F7rH";"6dNObklfu";";^Rj:s",";QdAB%I]21RsLAR45SMa";";S\'oA","67tTkALSijbJSNXA=";"6oW6dyHVkFIu+T8L=",";mj;AHR#\'sF>)1IJM&^-d2qrepGeos?c24..o^?seohi]h_kmVh$&9=;numM5/91m!jsOI?a<tPp,\\ql,78tS\"okN";";:/e*Mm6-",";ho0:W[kbhUl,rL",";:YtsrN%2T>Ks";"6ya8n","6TTEMnV==";";>g_7q[F";"6+q303NvU5cj/GiqaBYV=",";=%ji51S&($4=J>rT)","6TWL/Iwb9",";)P<Z*d=&";"6/yGOXkdDC8O=",";E83<GGg`7L51Pm]Y*<\'g6)gk,q:%p(m(P";"6v2GfE+Dm0V==";"6OTCMohcD";";=`h2*Wr\'B_%*",";rlY\\Je.#?,";"6qn6b+WFnuOij",";4>R=+g]j=2/YFf5]j3_\"_j\'n=XCYeJ41\"!;E!";";Q).mg.=$C#Ec\"N4e>q[";";oue0";"60QaUF0Tn",";R]m+.tUs_c21`\"9o<ij*3$ql";";!poipN8L\'5#H?";"6dcKdn6X0ZeYUMe==","6hc7G","6VEtQ3zfniGKv5jfeKs/C2EH=";"6TV==","6Cu9YiK0LWd==",";d,?:";"6Y1gemaU=",";uVaaU_ilk3";"6jkKQI84jDIlmIE1uUhaML/GQ0e==";"6B4FyNP/NlGzK","62HKtlV==";"6F8EGxhtqKm0hqXL=","6lbF3FtP=";";kA,)+cjL;M146b&b?+h","6Fs7OuHyS+UrS/G32RbXZiJb01O9nJOc0WqG7UOZSSSdxK5P=";";IDC$P<;A1RUeP.8M9+",";H7L.ne45>WHl.m),rbc7Tb(","6Je==","6q4RN3qhC";";8bjX/9R)1iEH\'4s^>G","6oV7iN+A=";";h;&#);7.r%i\\$TS4A:lAYQgol\"qKUQS1=a*.0(`[%GOfZ_G&Y9<ieG3(aUQ7eB=",";*NXWt4De","6LQn/Wo67IMCi";"6qL22R1YTlo2kbYV/wc==","6/LQPoWgPEngQQ2EAwxO=",";@fGZ@",";]ZF:8",";u_`s";";H\"22hW_","63K9n51NtAj5=";";_HH`0",";^JN6cs<j:Ptl0XZHrR";";pgm^KsTu*qpA","6sTyy0vWwaTA5ID8/9lr=",";j\"/2rj;";"6UePG2fDlFYg7";"6xDAABDo09GmAHbA+6e==";";0N&?_%;BqU>sOO_ir\\/igF";"6MLRyqeoLZ1G9iXD4";"6Z8j+w22DHzHrraNUyTr=",";9eF87";"6Vc==",";B\\]FB36=e]5eb";";Km\"(ld\\C*>l/bcSQWsI;B-Y`2T8HrOhHY9``84Cl";";f%hX0N,EmC_\\\\\'5Eot\\","64GG4+QT9hc==","6r2ZLyzzL";"6OPZ1hWn5ziX/BL08",";Y`Xtp15",";kl9jH>C\\H2Ur1-%n9@)t<H",";FG4KV#Tsc8?u#+@N#K8,TV",";P)O#iu+NnOsqg7tOn3$HfT";";8g@S`";"6LI9LL3XQHfdLLHr2zY+l6d==","6ehFD0U9B",";7,\\!JZJ4`]#X%=W,S@T61L";"6g6OE8W0turDMBoGKD//J9F5Mwd==","6879HTvKM8YCdg5kehqY=";";[$!\'+rgT\"#Gd5H#)T-Ig2L[NMjM",";ODPH","6cF7WEpXuIi2h5uV=","6Qe==";";AlFlKdKW5mKd.&XGQfk]^g^/af(IJR3qGR>","6wd==";"6AIDYiVr6qN2C9Lb04/Jk1s0GGu7pvnIT2YpWcgtuX/eB/DaBZ47ZQZKzbuAl2dT1bhLRB/9l3Yap1emn4Lyc8yBfs5niyuyoLV==";";;c-b",";*(R.i3\'m";";mYTQ9bNASsiF";";rdYA4F-dh&hB","63SiqecAYvJo2wnzI+lL=",";9;#NILo/WP%*","60yUi";";$V_2?`>__+kNS+0";";M<)+Zr-W!Wd+K],1`;","6mKzmRhan";";X(iI.^$Vs(NF";";q&;qtC\\a\\",";dNTE:(F1QXr0%e0/7&g","65LgwNwO=",";YA","6POus4cP=";"6BaGyd0a1","68DOpCEq=",";H(]gU6DumAc/N8Go(b",";[F";";ES[ChO<E[^j_";"6ZQYtbH2dIDBUZSA=";"622ic/XSeyzuWye==",";aL";"6SKQ5UIbV33MR8vpmXM5EcDMFqqZf";";=,fKAEq9",";`$o[1DuAn\"J<:%DqJ<W/J%2na]+%Na#Gndna#ge\\LeUCmTbogUck5!VAk9p:GkA5U>c)7ki4<aZPLTk0rC;9G[<c&MNCcq&<*(IJ^O65lX_","6rAsENpGz8rL=","67geXikpv";";AH\\9@l2E";"6BioJ","6BNtqmQwTogt71Fqt/kPBYduOzJgRXvqqRu/2WIfo+4VTNHYKrm68tYfXMZudbpETN35/";"6/gP9zeAT",";B;]GKY(p6Qof1+T#\"R";"6tOHQ";"6fe==",";PH[a0m3G6QYo$",";!cqZ.nH]WU#ZX";"6bjAzMKFc2vT+IYZ9ke==";"6KhMLNPfn7FS=","6hLJHpskvWAsO+hHCksJPozbGqc==";";YO";"623RGdzF3ufqtu0H8Fid=",";@gW6I=jAo(a\\I@ih1Z=";";lC7X3\'3N=!",";UKt@\\j*:\\";";_#O1WRX2rJlr.h_.O0(ZH.sTW2h-)@#@*\'X5.9";";m5",";C]\"s/\"2*uj",";<s:K)n,FE";"6mX6XpkKz6xyNdRG13+JM","6rIyzYp7s";"6MV6fXlABtouGV5Gjelr=","6jIT878nkWVKVMwEv";"6Ue==",";_1FB044[q","6nGom3CtCsXDEcHhMFrMXzndWse==","6JfeoNe==";"6eXEL60HY4qN=",";cE8K";"6DBBr",";9;YShjR\'KG5E`r";";iA#";"6YZD/Mto1xWxXBLkj2SQZFY3Snc+AJ0HRcWWhspzxBUZJwNPB2F2VEjMKcy/kWXACS1zCWGYsA9o89IF1Po7VjKfMV4vSxgr/+cDU8UsFtboi/EVOHJBXLOZE","6nb0WHc==";"6iuONlhtTwK2hyfGIy7JIX1hZ","6x7Z8";";!%18_H6,4?X4:\"=eP1",";c!";"6hVhldMsPOcZkxYvIV9ckukc=";";i/M\'\\`li";";*/r9",";c*7XLQ)&5M`_",";)g/ji.=ILG!7",";,u","6azwXuH5=","6QtrMrYcnfU0gdvn5ob7TsLQBRW9gaJBetUUQljnHV4w96nIh9757vz5=";"6J/1cFutx","6atPnRsP=",";OmT<","6/uV=",";kE;<N/HJ8=meNU&*n+GS/J&c<Y6)L&/psJ<9uJ[n150H[hpiPfaI6/[d:T8\\46!@mG.","6qmBWIfuWVOV=";";f:brpm6J3%^)JcA";";U?";";KNdE60Lh=UWiL",";ZJFdo^IU*2=Xg/^.J7UQ";"6aGWbne==";"61qpmwxc=";"6kNsodjuEGxMg";";IUe!c;9";"6yyJG","66hCwJdA=",";q1i9qbY;D3\'Z#UiZ0KO\\_I771;Q0][RC_7(F=sh[\\Xcq7E^Wg(GU\"PHU!374\\1)Qh[g?L=7oNM#kGJT-HdTmRd)u3G9lJ%UL_<./+;(E21<=(";";5:PMhob>_QZF%832fZ","6wG71caiFuc==";";R:)5N^ZL",";ZSIM!)]t-(#C=^f0!\'!)O=`ccM&,58Fn",";X.\\YLkMTu";";b#",";.BMN:/H.S?sf";"6S/1UlPABRqVoq8KRPc==";";*.0Gdq#E@2AT","6fHVcOe==","6Wp25xaDbn525";"63VxU1MtIGfuVlx5=";"6k5CIUrWGzWlYIOdVeMm02jH=";";bg1s\'qp";"6/kIRerT4JX1ph8GznXuc9Uqp";"6sMDX",";\"W)Ad?$SQR",";MO#@\\dEm2]Eb","67+ngL+V/";";6%&gC(Th%Vh\'O`",";EEO.%#KLeIChL<Vl%Yc",";57",";IZ)G2\'IYl]e#p",";+<?D4*1t_$9r?7+K541?ruS0";";[hj.GDH",";!<J,.!=</.iF";"6MPCepw5c";"6e+vsEFP3TAJG6502fTc=";";9hA2p";";OI0Pe$IDFX0f","6jf6v",";Fl\',!SH=\"O4u";";1Aiptm]b";";/4QloCkj-L.<M9:OOpN",";U&SQ;:$(l/",";H&pj2b#.PKOi3<8",";h[",";&J1<I@0tJN57";"6plJwi2Q245PKWqggJlyHU8vKNd==";"6le5=","6Se==",";QMB9C[+CMM5C";";Y+]NMfBP3Z";";X!47cRo@59h`YtN]O^>c:jPmU6Kg__","6WjSodV==","6ZMm6wd==";";q$[9bhH","62dBiY/RD",";<VMc",";lLpeX","61e==",";j0\',t+7^ac<H";"6PncL7rGXYo5qmFrn6Oq=";";HYTM*";"6GnzFQe==";"6hNrl340m";";#t-j6M%#",";\']N[:]ck","6HoEmLTbR4t4T72n5qd==","697pnTXDK";";AOaIR5-QgCh)U";";D[";"6PDxdKzFKaJvMPqOUde==",";/B=UM%iDD?TngZPoc&`l]4sk[fj0]f7RmfsgLVnBh[WK@Q51A0$/.i[eKIS_;D$=hb/S","6md==","6u7IVnl2F";";%_ks7";";fGt&5]1nUE*oV@5`AK!n";"6Ab1ZuI7/oe==";";pGGQ?/\\BiA&6bP^C80PK!!Fd","6FxP=",";t\"CB=882b\'7%Cgdt3+165+\\U",";sg\\AQ+tjjjBA",";2aIhX(MG9%",";mL8;K!G1Fh<\"Z8J7\'g#>I1Sl,2E+5UTS2h[+YG+tdmf\'E:g8#(Cnb-QbV\\0j@YE\"6*F";";^pH/8;mtX0fdT)Y?4co<)jbu*QIa;)Uc#J!l1fVO7Y\'$E<J3rA8`qlhs_mkBqfu:L?9oT-Ad(@L4>s9W","6ve==","69JLfhD2nm84vE1wc";";pYf\'#:V#-,";"6oJfZjs1YhcHsa7H=";";gss:0,SIY";";e9mR!@\"h",";^ZMZWmX:","6jEZu";";r(q4-3X$[m","63zkVt+HNV1veRTc=","64dmYLd==","69gjFEtH9VAO=";"6X+kvVUdC",";:Lh^F5C";";Pr$]j\"S@XrN9[-Z=>af";"6MMMm5cN4w84Mhd==";";jDbPL14bC\'\\)n",";aO44B<(9cC";"6c9Mi6xjPjBbPyoO=","6BhbC3M8pqgJjbe==";"6B8JscFY=","6439APbO=";"6zh1+RhpkDV==","6P5AJq6kd3HkR0jc=","6sPPh5vA=","666BXTVcPBc==";"6nXGmWUor";"6d38XU4+omGy4MntKxYMDtsh0SMQrQp69MP7EhLn1hz6R3uzZ7PJIXcmVnEhHzyYin5fnE1OrQNws4oTx1cDc6FDk7LKSn5Ra/v9284jQ2TcYDTOk0Svb2NxkvrEljmFaLi3DJqAlEuNWHREhwbT6goya/WI8wv+VZQsdfN8ts9yIhyYgS+jIVGHQ+mOVfnzsNrEVb+cPluKLRdxQV2Jy0tcByJ06VaIUgNK+OVoiyKs4RjJnS6p3RbRZnJ8fEC+47ipOwcsEsxebA2s+bsv4uetu3pr2aHG0Gw827PXR5BKaTsVvEp869KhCPL6bO1xStqAa5IBP2OHmbA9lke3SdiCU7tba616H7HygrZkhrluKdtxD18F4dxdji1brQQg3dHEqabQPNdC2Y+ynVsDiyew17GRfpklesqb4t1Yn0J71i3QfHMc9kI/D7/VEph7h0t/OFwbu5M8OfhFbwOJ9cFZHnQMCqzrhje2fwqBd8gdZtEc8w0UJOu8JyGTC4aw4okxOxiq91sXgud3xOrECExzvfuRDpUQJ71JBy95=";"6c/RDse==","60d==","6s6D/5QA=",";C#2HRXmM;eC<hYj6]4W3+^nDD=Z+-Z$7\'dur;I\\H[_(<Op%0_`Zp>@D(\'2R]ANEiP#FR_:aN`KSY)t8*=0.7gf%H9a(i";"6lVusMtVESvs1PjyXrc==";"6kJmzHDIaMxTa";";sa[ns/D^c!U=k";";gN)W5fKk]-TH";";^=#Z:t>";";HN",";(+qY\'L#";"6I+cTkkRx","60nsr/lHb";"6iBrJvaUwOe==","699Tc/HWw3jy3sGIdhpP=";"6NNO3","653H=";";.PQF*`J\"GafjRZ\\rg@Oj(:Rp6DAN",";9PC,L;n<";";0qZS(WZF",";&agMl$m9*dp\"hX/,]GN$iuP";"6Gd==",";i<+t5FG\\O*,]%kG",";P=$",";+.*0rRXuT2Q_hm,^;h";"6GqFuohOuNHlxDqV=","6xWdMnM21uCL8GVsdRCafqGa+ywWr/Wx1",";,5]SIH5lc6t>^1knC*s";";\\NO_i:d,Am0U8P%;TV/`W-m)","63S+zAb6VcDazo5O2u79voALCQlVdAA9IASZfVyY6pYVpFiHuCSN0i4jNNjP/Id==";";n\'+W>",";eO&k$M#PR6YY;kU6oDu";";=BY>WG3<B";";D\\?dbh/!.$TUdDWb\\cjc[(WR@";"6cmMY",";=]MbQ[MR";"6wppXP10P";"6McFMFZyBkZ3Y0lAA3eA=","6v1kzYGvo9Ipj";"6hjx4qbN=";";:%eRG.(l\\.KkAW4r`qo",";15m-n2kb7";"66V==",";bD((.kn>Y",";4>I8^cH\\Z,Ge=Q68l3";";j.q(nS#)/$",";$6gstYi&tdK=)^c5LZ&r(Nc,9",";f0:J","6ZmsJFIR2iV==","64d==";"69NA/i3S94ybZALUwpw5=";"6";"6cUY7I9lid0RKZZ3LbLsdbtX1UKhi";"6Wie=",";HeqZ-PO7@5,\"g9ef*I$\"os:?gf<l","6vWyxAHfLM99HU43aQGeE4xpp544q","6Yi6G";"6beRtqelIbJuNPmA=";"6F7XhJtInmV==",";`QDQN7/@f-hV";";c6",";s[mG92>N&79:";";a4%:5#``c(","6EChAeuHc1R3xfvy4vsuo5fsTkV==";";7RE:KAZkMtT`H#","6utTLVbSlJc==","6G9X6k4q1bvRPyIz+","6fzTpag5fduVcz++XCYLQcsqHBc==",";$/n;G","62cKccFWgur2CU3kT7Qo61sZ/ZlZs5z1iSWoKRlANWKdOhKSPFeyLdpnHPnkjb04GaLbFpAGu2jl8vzhtmkQSSyPSUx0S0KzvsUgWS+lv";"6EBUYxZDN7e==";"6joXrlXeRVx14R0wM+pGpcQ+lU3yZWTATqTFcgYDrRc==","68bEe820Sy2kxuwlQ","6Lc1JLNJGgdHCnV==";";LM:$([@@D)isW&u";"6vNXR890qTlvba/2v1tIGmRVhie==";"6pd==",";>4P9\"IYq",";d5gY;";";Fl]T\'>:";"6TzEUMQumHwuCjkz1tV==";";=M;X/L.G,SN`JW";"6iWnu6UQi";"6zGf0rkUY1sa5Nr0fpe==","6essye37e0s5=";";&$c\\N_8@Dg%re`&+tVnUot";";HWqJmaP\\Vm";";fE8?Tm8Dh*\'4I_Xo#t`]r)<^";"6VV==";"6De==";"6aI790PH=";"6JqKU9TagK+ygLaxwRDsjpoIGHkk1svhV";"6YZ22+CJD7V==";"6fV==";";#7%*4\\<";"62/L5qcirCGG00k4lDVkfSc==";"6B1RfiT0hEsbvAXXiKRLdgnhvPMEI/KjpsqySaWjKnbh/LQRM1yuSakEjfuu5lgxBPfr=";"6WhvftV==";"69/jDtSq=";"6jgwsmzs4";";=Z3B";"6fUXHXnJsLgC6YvdG77Le","6qNJ1hkxVsUzYEN/hlTZc4TOKopoLAe2aCMMPzEqKCWh+y3ZNUJ6Cy9BKv7KhCpoL8RB/Qi9+Nvz2sXha7DrEEY8aqZZEtIFJ",";$@";"6D2ScXH+6tUwHSSq=","6kssz2c==";";u?/9MW;";"6ILIowYi3hEVq";"6F8oLDV==";"6mKAlRpeGyFztkwYwEvLnvcdPc+2Xz5Y04zzPlxJdSAWOsBpiBcEVvd==";"6Qe7xhc==","66eth3LFVH/xBoM9jKtupLf9vot8eUu4jTqHQ","6ES4dD3prqHd268le";";>%-@,SYfa_HiuM0Pbn9Fq,Zi9S\"a>Fln(^2,XM]nni7Z>kH0:K($W[A\'TL`","6TxU=";";a-K5><Qd)af[DZ<\\./u","6rPFEdpwkod==";";O\'j3t!W%--";";*]",";`?Wc`aS7+XbW*9P@>";";444",";M\"dQB%*";"6hc1+pRfQtU1v";";#O^Pi";"6kPTHo0I8tP2q8r35FRAf",";r\'\'NK+d$";"6/L9Xuah9VjV=","6Q2rX/z51Aj9HvTBSwJUHDzBVULLXeQydZe==";"6P9aelIyGxzEQu2Usk3HYnPuMCJALVqY31AL779Y7uGj+xTWyKjfMxEwPJjVixcmpFPIbsaEQayKkiBZzGY7MMLHGNB3YvCK7RIb9xJrjvV==",";(6\"KQlb",";N+8qfo%A","6zzZr6V==";"6s74oRc==","6kJk/072cDca4QfO=","61b5aFQRt","6a/GkyV==";";Z\"RZU51@nhTL7Lb";";H2oR5iT","6R0lMK0X8tHxa42S=","6sV==",";Ef_W1P(FurFaqf?BCr4";"62uhxmozkJg9Dkm8ggc==",";G5>\'?";"6eq867dxPdoZupNhWCzc=",";XM",";Xb1\\j,h-\'>2/9","6u+n50Cz5","6zqe+oXc/0v786sAiiUWQpePhPEU8e+qyxd==";";[&Z]][]";";\\3h@-BaVuN>9X6",";p#6A^Q4jI,d5";";?&Wl5GXD%;oW4Sg;\"G","62vEw",";PO";"6yFeM/DaVSFsZwY2rpCyXYUwOsV==",";d[s+]_3&Z3.oXrl1\"uM","6tpRPO070VzwO3Qfk","6VkvhAd==","65LkAPonvyxZsye==";";@(Jd%<l;";";/Z=\"KhY<8VNZ^n";"6DoQW06Yn6bH=","6Xs+xzNo6cdCMFc==";";8ICA=5C","6FoGy4BzlXowsJ8A=";"6H0t8pe18UCS=",";egcMgH,LqTf]";";^<^d*C6Q_I","6B5NYL5wGfOJd","6kOyNI6QaqVe=";"6bo9HYaO=";"6yy+u";"6QbDgUc==","6IgK0AKN=","6NAJVH5SVksHEBMxU/V0ORPZfVmzaQqfD",";DOlZ&C*K;","6fRBfOe==",";?cCUL\'H";"6+11J97L=",";SH";"6qd==";"69QvdSEFBKZO=",";]00";"6LMbCqhewsGQ+Gc==","6dEG10HEC";"6nLiPGmMDLYdE29O0SBV5gc==",";lhuo7fcsL5d@Lk?";";1%EuLmZUd+0A";"6tSS=";";=&IZJ;eTm-uFB<8(.>1E>!#I";"6jDP0xV==",";hamAIQO5Rni^*]0ZM8:dI_\"CgXcD;b";"6CgEkxFx0kNC3eIH=",";hM9\'c5j`";";dE=Y",";KE^G[saX?UOM::N^\'AL-g]";"6mc==",";c(";";g6H/<2W!8C59","6ge==";"6yisUU8ORMt7cS8fG",";#3p*)1MnREoaH$Hgqf4[R1/+\'Gu5s>X/A%`9;_Os#i%;eshG$\'Qj1C5gt@oa7L=F*XTn7,9WA";";B\\HHBn50",";up^KVLO-NjGmRsdf=qofMX;J";"6qZzTl84I9RADE9QIwd==";"6SURkGc==";";f$!@q\'O&-[nH";";mUW:@+O","6yd==",";ON","62XsVareOLd==",";.1Om)OJ;!";";]b*lKho.kC6!0VBOQ\'K","6iJyvwrJekBd=";";P7:*Mb#";"6q8RLJAfAxpZHwPwNtJrB",";FG?5","6xV==","6U2aE3GWS",";E\'6f+G+Dc>30Nqi","6sxD2bwBGNc==";"6JNap4keHV5qNFe==","6KPyDd5V6";";;K&IHDV",";`4!0TKYg*OlrY!i`=?g","6NV==",";hH",";QV>nV3/Ul[\'Y%)lf0Pnp";"6UNTH";"6drn2UJnK8NQFn8A=";";`\'5oC3AM";";iCsGo6A`2;KB5q.\'n!go.DL4^7T<W9_aLWW=d/?9J@:mTWnrH?9N?c\'AF^AHqicnN#Mk3N+#*C(F3N`?sL[QMpL2%D:>=$E0bXoP/d$;\"4;YZ(!\\)84[L3lm7\'$1A2AgMR0A","6Y6Anp1c=";";/GP^Y",";K1gep,UT","6L4PuKV==","6pWkaXc==","6dWTSQr2MylNit9r=";";T)";";2S2&Q";"6Ld==";"6WZSzBxH=";"6Nd==";";AS";";#:",";5Wp_C:B0V`fE.";";Bf";"6oqEEy5tBgGxc";";[6gI\\Br$4O]ZSDgShX";"6ICZQ";";S)",";j0eflNtX\"m\"(F";";D^r!Cbm!@";";=<bc\"jJH",";]3`FQu=>E",";(RYINmK\"VLt:";";.`TRab)7\'%WU9]Y","6K2wk9d9VV1ZPUZI7Bhbv+dSYeBDg2qbF+fF6KQBYEsIKRrb0SP6sJ6LhfyfMXny/e5qMUNW8+Ye=","6C+5w7GB4YDTK",";r[fq6sqJsWqZCJ@EM35",";h4X";"6MVWe9bUNzV==";";P%J1ribgS!(Db^!Eu#RR6.<AuRN.TU<9ee-9N88eK4;/ef:$GBiYb<R\'>q_7BKt64m,ZeFf#k;JP&g!&!7D]=B<@mKU3\\Lkdh+.*\\*RA-TD$t%kGFiiE&)h\"`)-%\'fsf>GBHBftlmCJhg.k?/Cd--SOH1asb,?.>i\'G@:b$f8B*5!e)Y;O!r#DuV;X!Vee!/CS9mP%";"6BlLO7r2XWnB0",";_Fp;k0;XuC\')DADd\'IN";";2>\\_4d2\"[";";5.[\\+Gb8&4o#",";]\\>joON\\4sb#";"6V5gJS1PDSRCe";";U2LFHG?";"6DIXhp/dk6Xd=";"6JNZvkn3icek7/V==",";#%@TE";";49+uKqQ#.Igr#";"6F9hURXixFc==","6ymL1EB0tpHdPQe==";";9Ig:aj%6h8jJ-lk",";LG#1";"6aO7FwISzsmt6uJ5=";"6+RlY+ozC16S=",";D#O+H>QtP";";E!/e^\'Mn?VF6\\=e?=\"\"IUZV#","6EJJkSmA=";";3bas_l1L9m",";Uli>e","6rb2wT8SJ23mVsIU=";"6ucDoUrQjW5lX",";4QZ%Q","6WLEw";";gf#Ycr#<QaDH";";f9I=o*Z)lVB$eUspO","6Sw335V==","6wc==","6sPG/ce==";"6TF48L33hFwL79MS16c==","6I3KWjc==";"6sQk9vYKGRYlB","6g/5=";";tD-XF)NI]r@\\";"6AkybM3o5SrSyDksoVtVOTaShxuF5+/nlXRqRyUCXnb80j1aDuQ3dnSHfp7eDw6qc+ECUHTn9+b6VmsYhL7Cm2e==";";%E(_s","6qzQL5s5=";"6nn+ZAf435WY=";";U!WW;c&,jn+Mbb#","6iIpRr2omYvNLcd==","6rxM4tKO=",";ju]D",";UjJ<,)3(+GXHgZSq]6l]7`Qd",";u%up@QW4Z?B_\"?9PO";";*D\\[gW;";"6WJ6CHd==";";eb";";p@TcH$i%9u95%Tp(*";"6RxZa6QRY6o3k";"6Rhno8mjL4ZEf",";,lC-)sP0`eq/7QX$R/M7oe;&up]I9uL.AHB6N0+d0f3`Dq-.K\"p\'88Pi#r$M]n7JmG[int?YO7`FtRI5^p(US5T=`)nkFiWMh\\^G,8V>Ork:d(KX/jNAF-\"74sdb1^F`9$s2-(b@X,t20hN;:p*7P","64tSx8YRMnFAE";"6EmnV+rCYld/IldhqfvO=",";$hAqd(%3X;X$G,4<t;#*Pi[u5^CuOV*45&T:F$1@q<PF/d):V=84sffTYD;%)TQ5Z9eBee?4]MIT637uh2BEi#UQE-CbCto7Fh(o+S/EIWB;CjY8^me%2bkeCN!3mW[f@\\\'756.IPVJ[Z3mI5F=8\'n1mB7\'rkaQFINM7*BlsfaqG88U_)fH%T^*]TYtQ$Q*l\'W.]/cObM:**\':ZYk/%VAA#//S\'R/mtT*\"EmOaCa<XmAHW\'<GdRSB3O#","6aH7DVYYJT05=","6i31uGFQSCc7tSgFu","6YV5LUw83";";J9","6dee=","6gx4BkOk2";"6VAouEN1rZpq=";"6ZJEwoc==",";[\"e+3\'5+R,P_>9WeK3T1>_nl\\/k;=CmEu]+Dp+k5^7Mjk2nOZp";";5;7!QbZW";"65/SleGTYo2H=","6lDWH3vovVDok";"63x5w2GiIfRKcnpf1aCAvaG7MK9k/cc==",";ql]:s9)2:&n1C0Y%ll5KH@B",";7m0T#WDU=bs*G";";)T","6FSeOEFERmmMHTc==";"6+wr3JlOXbod=";"6GZrYY46hzhAHTil7","6ELJdplW7NUv1uc2/NM18PlFIb6jS7ilSQuolAc+FDTGyzsUtEtfMIc==",";SM$0$DB","6OlcgjklIkOsbo5c=",";\'V";";.@%$\\n[";"64uQZ";"6Y3B2BeH1Bc==","6uyh8Nt3jX4Tt";"610ON+6bc1I0A+Psb7mjb2d==";"6IQRg3xkYx8mKj0vlvwT/nv1yxGC9ZH14JjeK0qhTdzs7aagz0zh0EWITcsu53r8+6Mc1w9YV4WUZmNMl5m+SiPhK/kElwC514Jsf+jQgoY+/WFu3JJJ4DZLO9ZwFDM9aS1Am2GQTsQuB8UPOn6y1xrF9MXudlwBY+fmw4Z3V9FYCz5f8X889tsU=",";reo\\8Bp*J7]^\\s",";BmF].9:","6+4H21exXRcvQIWn2","6dd==";";;\"^*ij5sJm\'tX";"6V8Xb2c==";"6RsaGg8O=";"66iPOOVOAwz5ueauU+SjK6rj1JWjDSPDmbTngHpqcCcRJsmV=",";0fr<5Zoprt/(?&<;6W4Z/L";";3fn&>",";q)3\"8UZ(Z8%relV.ANtqs`W/",";t,`<a<Wc","6vk8k52wEIz3I";";&tjhM@Jj",";e`)LVB2#=V","6lc==";"63QalJ9eW42mO","6AV==",";28tPI\'.L";";$S<ihupapb&6.BDD%L<?udI(","6+c==";";pMe";";2!",";^o5gXkthO";";RuD<NRAgCn";"66i6eTUSPqdKC",";1j:%sh!R>3QL9Q]F9V";";[qo@)\\HhZO(f8IZYN=",";QgPC=";"6RhS00FkoFH6dMXVYE3ft";"67e==";"6QOqiFTuSMvaoXe==";"6smZmP41vmbyCVmYa6Txfb5N=";"6O4mk/Xf2Ue==";";P2`i.T9m";"6T2rAsXWLStwx0babJB3VxZH=";"6fd==";"6n4o+Xq5JyUXLvV==";";SX#+",";sQ\\EA",";Qc=:,SOX&l","69CBnhHjRlV==",";U40sFt>",";dhP:",";p:;e0";"6g2Hz9RP4BPdj","6pqRBdxPckxwr","6UNeal8AkRB0ZGJu7xNyV";";2W/oq\"07[E\"4\"Z-",";1m^","6GzfGtV==",";/UBuA",";r)A?H.uQ/\\af8Zu;qo\'0MjE_JW+aqZu\'gS/5bnJ1k]QM:i9hB.3bY*f^qT/CcY[j$9KLpicr7cRt?sn:T:TD4Ff:DC<FqToge-?9$A8B@qmV&^C\\(Y`l!@WJa9ng7;L@NfO7f+k8Zgko=hB--a(*\"htM(rRa@tX6fg,7;op,&",";R\\UY@PtWC";"6wI2S8d==";";L5i$[0<*8UA]";";CW^Ek",";XRL&^>;t05m)l#","6NQNPTGI5crIcGtI4gyP=";";@bI5Si3q&+opG",";/<`d9Fp4`";"69V==";"67/l236y/TjOH9FfzmV==","6DV8ft0TKFb9UNOajf1t2jzU=";"6rx+dboL=","67lc0";";r=ZuN0@[a0/D#b0";"6riD7vbJPJkmRTlep","6eSZS5iD0FHwr1d==";";3>b+2","6C+VvmNQ6ZfM0Pk9+sGly1Ex3jg+Yq25W","6sBxzWex5WV==";";atquAmF1:a\\\\",";_UCQ6gEi\\G.R;>Ij8IP,bo#B2HWTCp<rt4C^%eh!l_2!,1BAdn3@Tf,(VlQ.:FC\"N.Tfe$QOTD6*#1/I^C*&rN!8iQN>A+E5/(:L";";o^pbe#OH/,d;u/MFj2n";"67A153JclVlH=";";i?SUjHkL;F)TN7=s)_ePnaD";";aZJ&B6i";"6lJ5pIdJShXZDRFJQ";"6tiq=","6z+ysKpDHISH1j8gDybBJxgzfIDln","690XHRc==","6oyjgdyWhcc==","6wMvHIIUcj13EroPzu/7e","6iLXz9e==";"6gFlwBxszec==";";br?e5]TB$n::";"6lsUh/U61Z8Qu8ZY=","6Ud==","6l8v+QOO=","6kU7+k8yY","6DVvo0BBbPtvUzNRGkeL5ff4ueZX+MeP=",";%c\\@s74C59I1VY";";cer>1#.E";";8E@/E",";$fFQ`kVm","6Um8iO+gZV97jmZ8DYUXBN+Xa8qcdu5Ub8ef57WBMEoxB","6GG8UCxS=",";As!I*>>",";FRR56";"6Ckw9GLO=";";QaL!$2$G",";!-tq]26",";%pFl^%p@0U","6x3xuFEelRSg356S=",";F\"p61","6n+WQrMeajGZdQV==";";Epmt\\\\Sb5S8:","6oCe3ZfE0Uc==","6F4ND";";ltj3.Bupcj",";Xe&gc<+%ZCru",";\',hj[pju";"69rSfwzsVL2//S8+Cvq9uSV==";";hE9`","6Td==",";L5`i%gn4\\27QA9u]SXJ+H>F^u","65JFsSPyWQVw7rZQSRrORfJc90V==";"6BasLf/G91CmM",";3Q9b&(q/k6[T","6gOtOwMwX";";S^cg*umH?aCC*Jteh$hedM[I]c]KQr>7=Ymp!2qBdZ6`$GmP?g+X9:*/[F2&(Rt7^;=M1kp*XMr",";f`+Qm5(5deXgf";";a5";";e6","6QC778V==","6XNiY3e==";"6am3Rrp/pDQL=",";;(ntiOA",";##Qt%bK&*`%6<",";1)<<","6RBU10Ec=";";f:DVk\"7Iar","6cjFC8veArqodLkbcp2tPeHFStCXb7dUN1enS";"6XMghy5V=",";q*`<Q$nENXUg6*<",";e6$&jaqcDL[DM,8QNr,5NZcV","6KoCFLGLGxarhIFhiUkA=",";?fX3:";";>@;r_^A;GKF2HX+nrR\'GtEQ]R",";;a2YP4<gt2Tla\'",";LkEm-khau:t:";";<#/2kb,&kFt<M",";T.9Qm]MJ[=1.",";Q2P>?SY,B\\*Yg/KbAUi\'\'*#";"6NIgN/d5=",";9o\"GBj1d";";A#*3?2^l,E",";f4SZ/j]+0s>o.!CK%\'q",";\"CUkKfF","6eMtTbERhbfvfqe==";";4;\'k@leEhb/r6","60MfDid==";"63s1G";";3,]*o";";&oFdIR;0^","6Cd==","6XU9SrhAkwc==",";eEJ9iude1",";UfZWmW8=/XEA:\\ouetZ@W!68>_^+@9uYYMTasQY.PX#^;)5t?+/5Ek5O^#s92U)P;8X5,faTe=Wg_7f+otJ4gT9\\9#jN8;oS\\9FJHAZr>!+I*[!N,Le+Ma\'h:kB%3!Q3<Q@sa)`)NfPF2\"FOB1e@Bc:\"#-:Qaa,SfY(AXHa\'oL5\"7P3g4P1M>$b\\6gQq.e\'X,sBUejD,):Q5290FX78\'Vimrf9:^g[Ntk3C<&1B?lAnHC4=UthtW!<&!<G\\^t&=5bPp/";"6ltMclgep7wWB9sGO";"6t0eXAEV=";";HMT3ndJ20r>A$A";";M0S.CG+!",";L\"t[>sW-","6SDQc5ULHSuOXcC3MhV==";";N8-p\\";"6+ALaad==";";XlfD=,LoSjMn<";"6k6DglYq4ye==","6O4RZ8f5Yrg344eiFd93a3hresHBrXHTyIFpY6MOLHO+tJCXv1V==";"6KRDpoVT3SxjzjFuI",";ZH:b^MSBKZ45%L",";rcD$O@0@M";"6xnIjX1N/r4EcUAmy";"6huyKPohlZlR/";";G+:jMfs]";"69ZtIzNLDDDpIhYHEqV==";";A(>449lA)usA";";OK4";";dC=Dj1iNhPG(O*I4&]1rHQP`fSDhS.GdMijR`jS<\\E$M02\"?aVf,n38\']\'RWSAJ*W6i","6JRzP9dFTUu4XGmexsKr=","6+e==","6cw/O8AkoYELq9FhKsV==",";=.";"6LCBXc3shcY5qBKY+WogJJc7CBA7C";"6qF0wUML=";"6UlKih4qud3sC";";b$\'96W2FE","6RDijUZL=";"6fAgLRoFk6zr=",";8\\";";GTh)W",";cJs@P\\n","6DSLITrO=";"6h9OdEXrv","6zfBGR5oGl29D0wAmEH5=";";fCNr%hWH^fmRV4k8=f";";59;\\H>4F0d@\\";";1Kc]f,n#@\\*Xc";"6LzYdEqjokmkIDkc=","6j7/u2dxO3pfrzSEOG/S=";";P6_`;kRb";";J^<l?+?0l!NQqO";";X!J]c[beK\'nK`X]musIRJSH!_).h2^WDf]XWk27F?QW2&;FjJ5jP,M[?5P1W7DCVTDY3.,\\<",";E+f4j\\OOS@","6ftp1+VVKFck5x1Hy";"6DRW60d4sSwXeYFgprmO=";"67+0cMfzuiuH=",";`M","6bxbu+GOIDxZ9JHA=","6Qg0ea21Kcyogqwv/mmY=",";Q3.1Kpb`/?B@9(HSTQ\"$l-Xd+<#!)u\"\"IUkiZAXuc!",";&g7&`L9",";`MWlci*\'=>C_,C(#tQ-uDWCa","667+2rUc=";";nnIfYD\"#$Jj_";"6C+41miiKMO5F";";!gg1<Pem","6MlQeOazVuDCVARtjR4uEf5HSBe==","6eGp3lkH=",";PNe_E+K$*QEE6\"M_t@O-CH",";+omcUXH!<F";"61V==";"6gkdV6V==";";?1\'R5TTL&%]\'2iA`IA:9Q!","6oDxuUMS=";";mk[9=`<K";";cH?,Zr;=\'5t1c";"6GV==","6msHigmGBOkwFWlCW",";Ms>YT8\\";";hj?`&,knB";";hMe)DMTo?jQfA\">F.:l\\/%21","6QeeyYysI96/KH4eg4fLyfNcHUSu098hcClEA2qB/aYEpLHwLAuTd2JGgzztNucsUeHPQrnYM4vg1";";A??%r\\\\";"6sOCfFjYmFHn0";"6mH1onYTFF6O=","6hgOapiXSopaLhtYlr1yN";"6dCBw2c==",";sSmRepj]c";";fi\"1qsZ4";"6HMze0yU=","6gV6wUVoRc77v";"6Z/ejfOPWWc==";";W1f!DI.","6g7LfLfYD4kd=",";_@\\JOk*6fI7OTuT",";U5";"6XV==","6TwhkwP2e6juCNrkp0V==";";M#",";U7ifj";";(s","6RQsXeDL=","6UdFHwohTENV=";"6CvJR85LFKsU4DKoGqMVZdk7I/V==";";)r\"S+?Z5V";";g[s.dDDG2+";";<\'s4[]\\jofOs(","6pIK51d==",";UX):$Rp";"697cGn0UwSc==",";@G37m>daj7";";EgsOjS)","6dV==","6INq95dU=","6og8zD/mbBmgEZIHhEerURZd=";"6UdX7JLjA8C/r",";@f(O-BN","6NNNK/e6uX90RonFNjV==";"6n9Lh","6a/cqWV==";";M[V3C#:*IEc&HDqh!=dE";"6hNWzUHYMsN3C8ilOYQO=";";IR\"kpQ4A@NthUW&";"6RgbL9s8NjMjA","6aZ6Xsu3OUCiHRfwvcd==";"6lRfSdLABtd==",";.-!>-F+cB","6LAYs";"6kuELPX3WOY46UbneWVe=";"6ze==";";AACpW",";bhUV0SUYK5o5;";";m5o(",";h[^MG*,:+",";hE8Ons\\h2VGtKg:f^7F_!#S",";JH\"/1YQX9e`IB06","6lZUQcxoDFQPvvdny/4+hzCcrGV==";"6pWxDQV4/Okr=","67S/0bplWAe==",";oS5MC+Tf\"Cib\\?u=fLIM?6V)!d465j\'3dPBD+9-eW$:d";";Q!";"6k3b2Oxw+Kc==",";DDp+",";\\#?sjGnge<C9#5+)W-f";"64Yd=";";)d<[$7Y91&7U?ee\\Q?Bm<2Wtri_r\\4X8meZtY9>^]:SQ4k+T.3,%\'g#3b=ab_(iZ3\"ms__Bt(reA2b\'aP5cEji+/E:",";>E,\"$i7=\"\\p[;qhHie";"6/OHdnDdWPp0u",";;%<gT%.ioBfT",";Oa!Nt@gM7oO#863a8)>E2=0O";"62yIni2B3mjbh7jP=","69CS6ORzm+VD1j1IG",";TPq12u\'I4+(n&","6QHv7GebWz9q=","6Bh4dEnCiIe==";";f<[<\'>:",";</WrGJ#","6VPRIwNSD1zlCoHLFj2A=";"64Yk4NVCaqOWI",";4K=>^0gQ;ka\\/3","6a+Vjuwr=","6CVJhQBwnRc==","6aHCVP96ZTX9VXaKcgC0qpHiO0d==","6f0fKMp7Z3U8RCvTGaAQ/uI7Gd+mf0Cb3",";p#Z:Huh-OYk\\4)/u.t\\P0+`7/FC/DP)ZHe__Hra:9<#Z61[<82YnbeLmmp&b_R0H\\opD-Q#Y,OeBO-)rD.T;X^g.W;/#%[fio9;Pc)JOT0+(/($qZ;6pGj0";";MF_-\\&uH6Ga@#3uC)",";9[#fc6H.-V[\\sZcY/E%","6PlXhatGZXZsv";";N`q0UZ\\X8W@o(-;j&\"";";W!Ui";";ie7d]X[>&";";2F`QY$@",";cM65A","6NhIJ2BS=";"6u3cmNjZR","6fQZoxVTcac==","6chMGa7tkie==",";o#";"6w/Wc84n7rGXVLOKxhFN=";"6F4HY4X0/21JvVPjAVc0aaVS=","6B+Zz";"62c==",";k9n^k6Ur;H]hd0qL$k";"6VO0757eaK1W/uLvDId==",";r_","6FYRt3X8BX5fR5/KCGd==",";,CEC-[=Quh)d1R2nk\"9b<5&Z",";T<oiSlct";"6LBpQP3Gh";"6wV==",";;ls$<6h&OP\\SS(cW[^I4lR#";";J1[\'>E2RC>CWAkk>>";"6R/CMVcijUV==";";#iU4","65V9j9yNlSPp7";";n1P7\\#3#IndO%MC#`qWnmL?[beb",";_!;)M1L",";W8,LG$]";"6Ke==";";#49]\\7!H","6xc==","60v5pbOPhI5HnwLB7Ie==",";/INA",";.HhsH";";.^B*-=Zf,n>=ae`p\'\'-m8C1Q?[)q??N,e?4\'F>7qt[1;j#5:$c_:fR5Al&OAFbaAe^OqNT!Z_0bfWbbgu@XY!hH_]Y3[=DK^NA!*USQr(4l,)7Zjh*]A@$-[ongbn052D#]R`gjnUpp4fq=ENq#8*FE)\\rE%F2-(qma#@?udQKH/;CJ1k5.r1QUs\'\'4V$dbq9qeE@Kq";"6eV==";";O\'ie","6f7RnM7LH+rY=",";)Y0kZ^Jg]utRo01,%]s[>>,&ZN9+[/\\Hf8Gsdt.s",";QP[?O88",";rM64i","6Sc==";"6Z98h8TOgqN35";"6NNNb+6V=";"6GEVU09emfV==";"6mTZ9jkI9+7RK",";87gPB8fZP","6CV6EAc==";";+?<K";"6nV==",";h.0fD1AT0g<[","6njHgQd==";"6V+S=",";2(","6ZHmYXalNy7yOWe==";"6mRP=";"60UWWZ399mqqnUJo2";";k=fNrc(";";Bm*?nA+-j_";"6ij37AQpn3TFo+4IV",";s*nI",";\\8*J\\6Y4:lqA(","6OqneQnIg7zl3rZ05pvUvLqX+DS/lcZczDf1mCN7aFB8MiudMSRewS5LJkcbCGhapnm6TpHj8LjU=";"6uTO2ac==";";7I>&#(G]1hh\\bd?k(ck\'/U6n$(e&SAu`)iG(e_o=u?qLsF+Od()LM.6.816uT2Hq0OkUY,R#;cC,#&D0&Z>c?k#.\"1.tu>#jGD",";@$M_4@UUC)n(T0TC46oMoYf\"p#]uPooo)eOoN\'#*O^O+K#p6(/nV";";WT.oZ,kBGTr_",";\\-jO*hKsLf#A_eN";"6MXnFe4bHvkR5EQWl";";==;pPu:8=56\\?IWT9Y\"\"",";(-2&AtKg8@=h[","6PU2QMldJR4EL2YAp";"606/HdGHGaHApo3Xp/z0xlzCE",";+f";"6/x7PWV3YXzueuAVlO24vUDl9OGG35jtI","6aAE3W17a";"6AEU=";";#a+\'PNi,_YsX\'","6HC+fhZ6M4/zl","6XeKF6chwj+gk";"6Kc==",";*Q-KotTt<B]hS>h?uYM","6cSJ4jbY1",";sF:k)SH";"6RhwcTERXg1DxOe==";";mXmo4mhotW\"l0DlF+;mTJZc8J!C";"6zsVdX0e=","6z/Ku5vX+5FN3";";FZVZhdElisC[","6KjSC3V==";"6NTuyQXz+OHU=","63UJn/pNdMe==";"6WwrWYDU=","65hD9mUw/dU00EgCk";";NQ@fg","6IXcMBAquK8kim50a",";\"g6&1gRe6F?@##]","6q5Vz/yH7CYJXEGrmCeGbkWyq";"6q2m16IA3",";3ZP\\HcZe","6oc==",";r9j/";";4i,O9Nis=SD\\U\\CRsR,js\"kSHOtDbmsI@O>7;E5Wsn4@CZ(/H=2FT_b3sN";"6PWDVLep8","6FVVxQSqDje==","6e6TRITC5ytDZSWGVQZbV";";q^3iLNl8RIOSs","6wH5QqyjS",";qY\"jL^p/A/","64HDg9TWAxsp+Ba8O+5Ww3xH70YH=";"6yY7riR3mHhh+tbhuCV==";";9,M7.LfT5";";;Q6B,6q<",";tI`BnEb",";=&84=O+jq";"6o6EsYbnmfSd=";"6UZN64GYUkmWO+d==";";\"@-iWIDg-G3!@m4.S-KV!:(:",";d@F/&<o]Y\'\\cCL<C[";"6LCwxrWOztV==";";3t=-";"6b+17IP93";"62+Qi7vlM",";iT";";uKu*dbEg\'";";*DrYlB<eD_EAa@?",";k>1H3]M]b&h9:Fla-8:,Qt7)F9mD>pkB\\r2`/s$WSPq(0[;4\":DMp$O!^AqKQ*\"","6kwoVKd==",";CO1LMfL,fODW\\[kU=@s8/Bee.F-oLo";";.E\'oIKBjhX\\u9U!";";gF";"6i97HdjzW";";t3<c%";";]jM=k=qas$oksLr.Lt1K<i+\'";"6dxuqEGxZ",";g$iVZc2gf;Of";"6s98PNT48","6BtF5Dgzp","6YZ5hfz7X";";Mhp[64X0k=oQjj=>mNC=C?PDfHap?]\\U?jmI5!r(";";Dl,65Je>=PE=@$#>nJq;3GMF%Wu","67UBl6zIJEEUuCkMprZko";"6ele=";";MhBc-n.t<F,Z69;","6DrupglsfXxpQEBR0vLH0LTdr4nOrJmfuWwO=",";Z^$(>A/@s=oSB*fRDg",";,,BR9pf";"6Gbg7bpoBMV==",";@K(k#u`X)`;=uX(\"F*$Rt9?MP","6JFv/y3O=","6ag49nBWr9ON=";";n*p3/>>";";!aME17L#=`#EM]K";"6wIsQLlQP5qnrPe==";"69aEiG92hZzTbxTC0453tC3HIC6AA";";G%l@/2jMbtE;Gjk\'S?Y","6L9VBQ9c=",";@\\",";9*Cu8=l>1O","6/iw9dV==",";<IBf`7V";"69S2GGfgebyd=","69yIRxY1xF/+kkAnIH1i5u3q=";";1^G*k,\"4EL.BPX#7RQ-3OGb","6X0XFPdqdhL3sJWncqZCm";"6Od==";"6LH741+S=";"6O7UbqBPwx4xJ5d==",";S$E4CgE9";";$)&anenV;deP\'Or05HI\'Bb^ea#>",";+0!csr;#:+j_";"6MdfUGMA1mYBoB+lIce==";"64XMwehwT6lPtLoY=";";o!!CZ","6nscvgKY=",";)9n#6LI%0",";%)4c";"6lNSM6WCaTnefWzN=",";EpR@lc!",";E!eG)AW&";";jNg)h<H","6ycaLFF0PFLG+sd==";";*5\\gkLI^Ml>/rS;@FTL8";"6FPTNiDSu/FeIBe9YT9Um",";57GA.0hX+",";91.<o9[8WKhF$m9$hWltEA3C","6P13HAw5=";"6hj2+m9NNa0CsY6FrXNsTEaEzTxpO3ic=";";h>DQf)#jY>Wu";";AI>(]6@t","60gFTe4zud46tY6In";";\\\\";"6/7lJjdrJ",";_aO?aj_";";G:1S4Oj7Q?o#V3)m1X?";";?%@Arp[#C%Xj?.","6+QWc3JSz20hV2jaMXJPgdIkzSjGY",";(FS+%(s";"6JvRved==",";fQ4;PJXhNPOd<Z^#>",";JD0&neMS`decEB?Oo3[2al\'g","6LvuBlWALbptd";";4jTDf`&>sbXPYbj1Hts^OgE",";QiA-H(DA:","6A2Kna9akiQnKH+bhs2uAE7JrjUiL7hl+Yc==";"6rL1UnqVk0Zl52zPb9yP7j1My0Ns5n8YxmzqNgwzt/ep9JWIIuFJ5bY8GEWye01vbPQBlZc==";";Z=M+KT7pjq/SX15noFu#$m$H]X</>q*I\'KI4i@pI\'SEutH]B",";:gMTIGe&dfkEPmd/*q","6KCuuIAP=",";Pr*!Gn\"pU";";/%H,BJ2).";";<51:)k6YO[sA";"6GRW/nSrL4cEUZg7p9mS=",";n(]i(g/:!DD\'-\"d\"mm)";"6kvkBHtnU/vQp0e==";"6tVYKdM7KFBL2VY37qINIj5auxxVN650jGm8NPRFNT3GicVrT2/lEjzZoZHHMYs5xRoUTjhOo74+4OChomsPecOzCmdz7wvJXsr9jIyvBFGA3VKs6xb3rLLthdk6a0Q1N6R/6nB1pTaS1gPW1taHZ2/sD2TXjDOUeHkX44Q9E14BRm+9CfHjbTjkGsd2+GZIObP2YRg5n/WqtSNV58fmOr9nL7jS9HtA9NxA5q91WQdDG9jmwEkZkbyGSdPJt1HbINNLO2W50PAFRK5EVamJIrOrm6nA7AjhOWBBkMCHCY5Qe+xLNRFtnCXOACPptUuYms80BcewqfJqMjdETh4zvyoIOxqBzLzvVi9ZaUdoqGe==";";,MpPP+CI?1","67mDnsyTVO/YvsVakRzZGzRdEbx/eUV==";";P0<_n56G^kjj=_m:\\","6yAvf9j7zogev0q+zxhM5";";L_)pdk7N0";";N4b^Z<PU8t";";0mbM]Y+g\'L$/f7","6pX3jJSqKfE1SVIP+39vJosc=","6qPnhOsfeMmyqfbEC";"6ATgf0c==";"6C8Yt8hS=","62AlR5ts2qV==";"6qmkjGEPz0cU=";"6vz5ooBYeizN4","62G8HQpH=","6YFL0db/8flGZVtk+4d==";";=*D5V+mp\"tWd.33di-0q+Q.^EOS)JS!,J`!K,\"2>E\"J&HMLbS\"K$XQXSgqH",";MShb2RR?";";TS11^Z-L/S/!OAn(g,EV%&Q<-iM7tj%)4EL:\"BH\"OSF,cO%\\NkH\\FQik(^7R$&`(Z)Tk>;LH0a5\"sJt\\U\"U3C>S^FeC=33j\\\"i,JeQF0>;)ii5YrEih=>raS_i\\X/k9^A3e63+Gp]kg",";BTpW\\CUR:lBa)","6qHX8QVaK3wSSyP/iaXe=";"6YL2j56EhUBq=",";gf-5pI&kXsb(1Q",";cikb5bT\'";"6SArQmthKkDYsiDV=";"6qzJrzxc=","6hgIu9UKZ";"6h/i4iiWvdd==",";BGl0&X=k(Tk%Z0qf7i-";"659VEoLBn",";lf?A+GW.tJ:(r/";"6wsV+BUTYawePYdlhHx5=",";o.V>/nUKCak>5gf";"6rRYf3ZPDIiWZsIAp";"6sMrWgHehI9fY32KkYvVl0qdVQMiziMFa3c==";"6234FJndwI1lK4/d=";"6+E2JzfktgjBUhIYkZnNZ",";2u=80",";BN",";jC#W^MlaMh+qE";";dL)iII`/;C!M)hd","6UCQPQXKR0c==",";*e*s3>Wr4#fQQ%?TV";"6V0/lgiFoUx3lHV==";";#GiM+UIORDR?*fpE!";";U*[PY\"VWk`n*Mo;HF4q>LC3LTG/lU0";"6f2pfYW+SFe==";"6HvfET/nXfi8k4YL=";"6c74kW9ht","6fE0eOc==","6A+teM25=","6XxHMC4nmHasFHBSJqc==";"604GOah3F1yGC","6zt28jd==",";E\"4#4F6T;J";";X$j[u57",";\"^TXe/.",";G%h1iR*";";eRc2uKQWPgd:p_rs!\"<)AT","6HL0F7mmNw6jM";";(:u$(@VsTc<n]^5iO)";";4%eHS2uA13M3mUELLb";"6QgwrNb5C",";N>V*3`N4j+`_",";,n/?),;";";X%Ge=h.f;F","69a436bzmyzH=";";![6V4/#V4+";"6/R5kwLqfxlia59Y=";"66H6ul1S=";"6YsQauZXP2e==",";+nFI<jEE?N6iF&Y",";b53B_tU=oo_#",";XCg\"Dq3ubC";";#o:Z;iA@*XH,n",";Hg(qR8[?H\'),k,fR[3bO34<&/8oLK\'";";#^;";"6j+dO2fdWlucSQiau","6wizhRk/Qgc==","65gHt/FvQG586jq77VLiOljOp/VP3+qHCvc==";";GYud>]4n";"658QbJsUa",";#YpZ-fQHXREj5$sX;","6h/TGKc==",";+NY\',%AB",";7.276dL";";\'*A0)6!e5.n8*`X7[";"6OSVzOdcWMYeHigkA82cw";";@U%\\J[Xjd#FK\"Nd";";q>B@J",";[Ahk-6ddA",";*YiY&#.XX6,u";";pI-`dQ/H4qiFo+dq*";"6aAOBDYiHmxQQuXMSHSqkOIsZxIgz";"6sRd5lDQ0SVBnObP0Nq5=";";Ip[4gOU^.E)]","6fNQkw1L=",";Yh2kH\"9-2\\\\;S;*5FGc:r2YZ",";<AArm$\\ocVps\'s=","65107GhKV5CdItML=";"6nm1m7jRV3iV=";"6NN4oiyxWfsVgfC7B3ydw0ZG2",";ke\"(\\rTnAJ[R:B=AjogA;`E]b=K;(";";`fV%Q]ML+`=O%!Sb\')]+.QK+]hF6_5(\"hM;IR3KD,2%)ZCRD%","6xxcc2njHDS1O2tYE","61aKdKp9GnqZjBo2QnrDm+JjcQAc2jXz3";"6PGb/Kuqkyc==";"66e==";";iTJ_Q:[L=0;(Bh2E;8%%ZKt";"6tc==";";iF","6YVpMIsA=";"6AcPdD42IM8oehR2wpst8Xytu",";42`?CG.",";/h,\'p4r07a0(k";";W0X1nDML4ZhH","6JwaklYYz";"6+aazkDO=";"6UnJg0d==","6m6b8tbVHRu2r";"6xgUz7w7cdN9s9bDZDV==";"6gdPMjSwQ8cy5+Y8F0P9Gu+2YislY3jBq6pwhlXucGC+f15dUVeiPGuPURwhpSIeNeXTHeZr=","6V7B+dDKZgwae2lV/Nrq=","6k9iJQoLGcqVQ25LdmUD3mIyDJzCVqgHMpEqgMOThrBs9jyh22zs2xQ6LjuHzhe7HM++t5z1kGbadxtNhDKHvoFnJ";";^\\sLb<V";";P\"0.";"6df3q1SI30ORA2RuPnXIPIuUB";"6+t/CBmQ0J8VvgR6AKtAj8qwFsVUlY1I8ZgVaqWQXq+ms2yXgWjcgkS4XOZC1RTv5Uyaf7CJnhlZT53vvV6P5gwQDpNL97Og0sOi3zA/wkipkGRgrXBAgOkqMzSDBeUj6eNKROjzeHUQXOOQuK+MTjtf0W8g5C9+I0wmQDErl0fZImLF6wOTjtob0MCZHUYDO4JEQyzjdy0S727ju",";=/1AO\"oF";";$R1,s:V#A8iF","6O6yl3FU=";";p!m4n>\\";";it;GAkh9s]fV,(D73;W8PcBMh!\"15WFoH%06?AYf]N\"Hfb#XY2Qn&>\\>W;<t]Woth";";NQ9gi4TdaRCm+D2[]",";aiF3=eb";";7[",";H7P?";"6umECa54TOaV=","6toPo","66g9i";"6pV==";"6zoZGcU4LQWcAwEO=";"6JVQC","6bgfYVc==";"6d44NoOg6","6RxB7gke=",";IC<qmcrg%2QL(7d=#d_+4AOP>1alXm";"6KQFlOc==";"6he==","65WHyAoRQfaA7WqGeSUoljKpIwbcx/lcPDc==";"6BKq4LftUS0V=",";m!e>Q%YWg#J#","6R8kkubsaSn6p";"6whEnPr9H",";pr7";";q.^fH4kSN7AH*33l^\"\\c:n";";8>",";bopV,";"6/d==";";F)Bs@",";QPgq557";";n)\\8>D&qKBc#..W:hO_,KDh\\IQJ","6NiNJ0e==";";(3$";";2QHFdUs:",";/rPLU\'luhb;,!9f68gW+c;N\"<sPl";"636lXv7A=",";\";$qbSWg\\@1)f9?+D*9Lg#``","6/QqgAA4SHlCz0d==",";Jm>\"Br;?gl!7";"63UdXD/DyOJ3a3c==";"6M6Nbqv4O7gcWyhS8";"6s3jPz9FbKF8OZYGT",";AOr^/2B0)3WtoR!";";X\'K8","6tGIS","6p4Am";";k+NZjGclJo()R/s47Kb",";Zs#eRnc3eeLYX,JKFV24/(fXN6?H\"[M[ZC",";rq]o";";\'H]]\"A([.\"nV_^4qNnE+;Ie/UhO\'&J3_";";%s";"6DsBlOxq5BIV0";"6VnJ62bS=",";$*R2<=>Ji,r_";"6WC0ghQ5=";"6D9QE";"6iGZBryCG",";a-&#1(`Of[<T;4&[>\'uhO[0(",";X>Dmmg\\Ec8=l*q",";s2Q9lF/S[#PA","6uHvsd5FF",";D1.g>F4WC*F!SnQ,C_917Jr<unFSi0OPf,r",";I5hUunVEk";";*W_";"6Mak5PCuhD6hp",";[]4smWKOq@Q$cH$E2DP";";L#";";HH*[kHW46g^_";"6y3xu6KLouRQ/0e==","6mS48yqXi/4CVl4OO",";:W=L?\\n",";EQY1_88";"6NXjSPDpgcc==";"6IbH62OP=";";e!";"6s5hJ/f0voqPY0rbcoxAqo+Ycj4Ho32o/USWGHFLvHbIq08nh3M3il2R+s7uPo72lcWibLhA9r7h+SXH8nfzI76odz4c20LdoggcjNW0LXPtUJVr=","6OH5kg22J3eNMYgeuEFLdZmOe+Bpy3sPFZMWJ16CH8T524u4coVahNaxb9hd/FF3LWvI/QyTMkB245h4rkY9zFNrlEVJiAoTqjWVgRazru+TYeXEpgUC/eTDyxx7Htj+svQhhKyhcroHeC1S9yfZd/j3nUAYoCb2/K/FzkDm52H51oYt/pAbnGJw1FhmubH1hPwgroh17K/yQRu/9cGFWAnUjOFbWUueKc0EPD5HNkuK+J6vE8nXgseJX";"6fRZgxc==","6L+o9BJE9IV==",";pr;L4W$%*-nft\'";";o?\\",";uKD$ar;",";P+<]*>dYdUDH";"6zb2CDHO0";";2AUMEf@FB2NuI@=\'r4";";XBi1;*\"TZ\\tR/ZZps9)lHq\\e\'8P.Qpp(T@SmA4u`JE^cuc!",";lN?^QL^aYk^\'$(","6q77ttLA=",";_Hi^T[1e";"6hN62gErc";";]`m6\"i9od5W\\,",";k!CL)+*CGVi=+";"62+s4jc==",";<[*Fr*jNJ6m6;nT";";Rs";"6U6Y2bOyf5xbcmpkLcuRwrrdCUN4WNRT67YoWrlrRCRLaj8lFQpkKNreQCYm8CemafGdXqdrkIPn5+w64++GJja0eX3AIkjOslGWpy/ddEuh13p08b+fLgJFpSs7loBaZXpmAXVsHnM+h3fKAPVbxme6aK4B0TgDTQLamNu4+SSkf/qieOL1svG3uxx6aEkDDiLIcLywGoMhFTYID8vPmd1agyWEFG4ofUyu/EiD3F0y9WjN=";";P:gHI`[#s+t:","6kWlFgcbB","66+BiehMiPVCjcy6pFPDLW1rfzd==";"6Gd5ht7q=";";Gus>3";";nKQCi\'<;-;B;&","6kjUcmDFo3d==";"6Cc==","65k2zsc0CWe==","6DAOxd0KtMnaPTJ5UZQO=","6FNHdEMj/21z2ckY8w7rzj8cuUaL5VNdOBDdrFgTfJq/zSKY=","6sirGod==",";smR]k`M";"6Bb8l";"6MyF8MC+W4xU3uJoCNrd8goxPPc==";";Zb","6AA3mMvN=",";sN";"6//loswgF4dxc";";GlJ!eNF",";=gfS71EI,Y1h05\"pju``YZ0JHAc&KHJi=<d%9.ng0u!`k7LHk)ImQuQld>bmLJIt#o9";";lkp%roLM",";Qo5TM;NdU+",";S\\f-_baG[s>1nQ6hi$";"6Bspgh9mpwX7d","6jeSPmDxoUostbd==",";*T";";[66C*\\@f",";^s>ig;i.iQSS]oH>9BWMQQU]&H5a,&8;P.#tYW65K2bRe*l!]aG(X\\:Ik#-^02J>",";sS,5->p3;GK6ZsIFo2",";uo*D/qp";"6KF6gGOc=",";N\\/`3X-\';.930CX?K6C;",";[f(0)/*J8E%?eYDJ#",";o[._d";";9i+R5Y-rO","62Yx1elQPD3CLqd==";";uc9N!s_4\\N";"6Md==";"6uCARxgN=",";c.M","6Pd==",";Zi8D1",";]U9N)",";SP60","6kXHfTgB6Sitk2ZkqBnBb";";]n";"6Yn7x","67eqpA0K2UXGd","6naRs/9cz4Ejv","6AQyrnfZ09XC8wE19OOsFAx0O9V==",";:AKoa,MI1slu)7u?9\"\\_HA";"6n5JZDFGE+Y4YWE5=",";Sb8iP!5DEH8\\","6cfbHoRa0j7Y=";"6VJJn","6xe==","6xPHO",";N8-S6f]";"64rIA1fhSbTqLJwZ7H72W",";kI8s";"6wRsjL2oKLe==";";iZ&l:;DPt@";";=JeN]T7-F=*?Ep",";Kf*H#D>BEFIs.>";";C[";"6BPqCqL1rjxH=";"6j7ZGRvc=";"6rL/m7oIMirg2DNN8tg0FS8yeMUmRfa2HuT5H";";[=\"b,2\'mURID1@aKZ+S";";otm4fPB=W_";";\\<";";Zi=>keG\\qD;h5>Yru","6id==";"6UIQwQ/Ta4ZH=","6M/j2hLc=",";4XN4A+pEa]j_",";\',ZPqUmem?;;R3XirY8I",";heu_h";"6zIrviwVG+vePB0oJ";";)\"TMRjjTF;4p2F-";";KZd*J\"!";";bEaV1;4nrM",";/jQK&/WR[0H/##Di\\HksP;e;^Npur:5ASjX6i";"6y/1lz+O6a2Qq/e==","6R3DTwFtvGKYrFhZvSV==";"6+dVCEeGMu8EIovq=","6kOPhSi7uDwd=";"6we==";"6ipSv+aZW9rh2GzV=","6y+ViAKq0EbAdlV==";";ok\\fh";";\"bqFq",";\"\"(,.XCkB\\G?",";hB";"6uI2lHvyoxB8289zREjWv0Kc=";";K66p4K2E_p\"3\"=rm5";";3m*.4*8(mp+e5!knV",";?;C=a#:","6MCeSRGnOHKZ30ls7vITyCV==";";M`<@]b/@Q@;I!2\'00ih?%i";";>&%";";`,(=5.*";"6QsNzoLw2kmtZbgS+ja3o1QoevV==",";G,!)K[F","6Ap2Tepc9Te==";"6c7TzMwiCC7IB3PNuekecRK7s4g4zcMe3";"6RTKE/HRfQpP=","6u5amr3M+Dd==";";G^i9PRVD2$g-)h,",";cNu<o8FiT";"6kGoDRnJjq7UVW5c=";"62AMR0K7H0aZg","6mqV=",";Q)/p,o/d@",";K_e8i.hM^H<J@Mj",";\'F;![NF",";:\\",";OH^aMhZ;QJ:aH@G1/UY5UnblVqnX=l/gCH=80(","64QZ/YHURw0nQ3BtpACuhqd==","6fsEsb6HOm7rztZdJ3RtqJe==";";Bse<K0XqPuG)1^!@H[_Up`Y","62hHJ/0BOakwCMsnooCLCiadbhyPiShU=";";DjSTEs+X>";"61UDhAsJl5d==","6P0wmX4N=","6mAzNt1xA","67uxxZMpZXLH/Izw/IZjW";"6mljpeWkoeJO=","6gNzGvAr=","6J+z1DqbZ",";0[X3u/S>)",";Ojdl","6M4U0L4Y=";";K.!:WM6q2k",";B-\"7`E,md<u=-t`","6TsN/QgnFPyBUDSP=",";m>g";";(+6";"6q+yMjWqQax0L";";88",";Nam\\?_5hB\"oH^";";1Z4kOpO","630/8TlU2fJ+QP8ypmbyQyZPiKsKzjMKUhHVt0th+nUDKLdIfTWDf";"6jj4oHQhYPcFsn/1jHGWx","6mgVZnGyr";";hC9,u?Rn:AEuspTW@PE","6P+6AkVTVMe==";"60+cJc7q=";"6OuKkeBe=";";Ej#68u2EToK1^8R2(ulP";"6q/etFe==","6Z6QQpS6JavvLYas7ram28X8acDzFmtP=","6cdjBdGhbctRe","6XTEP/d==","6rmyxXbCMac==","6wpR5xjahp53qCbfxTQr=";"64mSRHZH1g3cMPxU=",";2[-&kTK\'g-#k-D20UN";";R3kTl1eS:a67I";";m;YM,+)W#RQ\\-5uinV/2o9";";d5";"6/xzl";";i$lo;!\'2L-:\\",";^?oXfCSXD$Q6V_[>P5A^";";rR:+@Dg-G!J#",";>_;R%HN","6ZAYGIHP=","6KjFjEpvtadP=";";D=$O","6sItf+TZ8il8/","6EP+std==",";A_lC@s>Y?e,I%,P<QT9b_i,",";f#dd8[X$t",";Sq!A/^-W<+",";2>c4G*oVJ","6yP9qjQc4FOjDOgsR","6pl3nGsdTod==","6OF7aAKbDsjcWoYN=","6mwHchIqH+zc1OV==";";ipmKGEr4C=o&=_Jg$t";"6dxCvUT9LM1d5IetN";";!`J*lo>*5";"6Qd==",";\\r<FG",";8=i=Q=?#_\\CL%3^#M8Gt";";+eDIFF60I&1Sahpsf",";Op.IIhH";";*l9=-:s&ec";"6rfo/bQWdKTjl","6zJSuMK9uWmEfYqLFEy94","6fdCCUvJ6Gc==","6aHKiFsV=";";[J/jeplU565GuIc2tAH5*=9/Zh\\Zqnum,G>%*","6od==";";F!1m8[d9Vd";";d(o6W%oa",";8tolVaMB<\"Kp";"6FVzqrl2H4ZP=";"6ytB1",";.ckGe=fJ\"!m?";";E2$ReJqcGPt:","6e8CawMN3j47NFVLz9fxaJdA=",";8\'3f73G$Rbdlp_dFkEe9","6Zx/k";";Zm[_?e\\q)HXK\'kLtoeFqh[&N";";\'Jh;V:(sS1o)=0f_MM";";[=.[Q",";A%/@=i&:@",";uC8K","6HQnRaiEwkZ9L","6MeHaDbS73MM2LBfUHJV=";"6h4Gf63Cg4d==",";WNPA5X33";";2qcar1>-BcWu";"6aV==",";.IE#p32!";";iQH%Si)^*(/6ULm","6WwxMu9EcEMIX";";r7%7/kZFbeZ!#4OWRN(TI."}for x,S in ipairs({{1;2640};{1;635},{636,2640}})do while S[1]<S[2]do G[S[1]],G[S[2]],S[1],S[2]=G[S[2]],G[S[1]],S[1]+1,S[2]-1 end end local function x(x)return G[x+15458]end do local x={A=56,x=50,B=17,t=51,d=16,["9"]=46;V=32;Z=14,M=18,I=61;J=49,D=57,f=3,L=36;q=52,c=48;o=26,["2"]=23;["/"]=47,j=6,b=5;v=59,["5"]=28;e=0,g=43,k=39,C=11;N=60,W=63;P=20;H=8;["8"]=35;F=7;y=53;n=45;R=38,l=13,S=24;E=15,O=40;Q=42;i=25,["6"]=62;Y=12,p=1;s=21,T=55,["0"]=9,["3"]=33,U=4,["+"]=31;K=10,r=44,X=22,h=34;z=58;u=30;["4"]=37;["1"]=2;w=54,m=29;a=41;G=19,["7"]=27}local S=G local d=string.sub local Y=table.concat local p=string.char local D=string.len local o=math.floor local Q={D=71;O=20,["2"]=67;["<"]=53;o=6;k=58;g=3;H=2,["]"]=72;W=73,R=68,K=77,s=11;c=76;j=10,G=70;m=61;X=1,["@"]=18,["&"]=82;["#"]=36;N=21;L=33;Z=22;b=42;t=9,["7"]=35,["="]=34,Q=4,["["]=57,d=16,F=45,["+"]=65;e=49,p=38,["?"]=32,J=15,B=29,a=7;I=79;[")"]=30;[";"]=78,n=26;["*"]=66,f=48,["`"]=19;["6"]=14;r=55;["4"]=64;P=56,q=59;["\'"]=80;M=24,["\""]=40;["%"]=50;["."]=5,["!"]=69;["^"]=37,u=23;["8"]=0,C=8;["$"]=12,h=62;E=31,["0"]=47;A=75,S=44;U=52;_=51;["3"]=28,["("]=41,T=17;i=39,["-"]=83,["5"]=60;["\\"]=81,[":"]=54;[","]=46,[">"]=27;["9"]=63,Y=74;["1"]=43,V=84,["/"]=25;l=13}local V=type local j=table.insert for G=1,#S,1 do local y=S[G]if V(y)=="string"then local V=d(y,1,1)if V=="6"then y=d(y,2)local Q=D(y)local V={}local v=1 local M=0 local q=0 while v<=Q do local G=d(y,v,v)local S=x[G]if S then M=M+S*(64^((3-q)))q=q+1 if q==4 then q=0 local G=o(M/65536)local x=o((M%65536)/256)local S=M%256 j(V,p(G,x,S))M=0 end elseif G=="="then j(V,p(o(M/65536)))if v>=Q or d(y,v+1,v+1)~="="then j(V,p(o((M%65536)/256)))end break end v=v+1 end S[G]=Y(V)elseif V==";"then y=d(y,2)local x=D(y)local V={}local v=1 while v<=x do local G=(x-v)+1 local S=G>=5 and 5 or G local Y=0 local D=S>1 for G=0,4,1 do local x if G<S then local S=d(y,v+G,v+G)x=Q[S]if not x then D=false break end else x=84 end Y=Y*85+x end if D then local G=o(Y/16777216)%256 local x=o(Y/65536)%256 local d=o(Y/256)%256 local D=Y%256 if S==5 then j(V,p(G,x,d,D))elseif S==4 then j(V,p(G,x,d))elseif S==3 then j(V,p(G,x))elseif S==2 then j(V,p(G))end end v=v+S end S[G]=Y(V)end end end end local S,d do local G={}local Y=0 local p=math[x(-15456)]local D=2 local o=table[x(-14172)]local Q=math[x(-14944)]local V={}local j=string[x(-13225)]for G=1,256,1 do V[G]=G end repeat local x=p(1,#V)local S=o(V,x)G[S]=j(S-1)until#V==0 local y={}local function v()if#y==0 then Y=((Y*65+26027345421895))%35184372088832 repeat D=(D*7)%257 until D~=1 local G=D%32 local x=13-((D-G))/32 local S=(Q(Y/2^x)%4294967296)/2^G local d=Q((S%1)*4294967296)+Q(S)local p=d%65536 local o=((d-p))/65536 y={p%256;((p-p%256))/256;o%256,((o-o%256))/256}end local G=#y local x=y[G]y[G]=nil return x end local M={}S=setmetatable({},{[x(-12911)]=M,[x(-12865)]=nil})function d(S,d)local p=M if(p[d])then return d else y={}local o=G Y=d%35184372088832 D=d%255+2 local Q=#S p[d]=x(-13465)local V=20 local j=x(-13465)for G=1,Q,1 do V=(((string[x(-14584)](S,G)+v())+V))%256 j=j..o[V+1]end p[d]=j end return d end end local Y,p=pcall(require,S[d(x(-13620),16882121484147)])if not Y or type(p)~=S[d(x(-14588),25155771167892)]then p={[S[d(x(-13784),25515287488691)]]=function()return S[d(x(-13089),11121959778713)]end,[S[d(x(-15093),6277834165089)]]=function() end;[S[d(x(-14676),33891779578208)]]=function() end}end local D,o=pcall(require,S[d(x(-14154),27730823490985)])if not D or type(o)~=S[d(x(-13751),4296460057515)]then o=nil end local Q,V=pcall(require,S[d(x(-14862),14297840368323)])if not Q or type(V)~=S[d(x(-14502),29227354915051)]or type(V[S[d(x(-14935),3341401676268)]])~=S[d(x(-13604),1451105358890)]then error(S[d(x(-13178),8668137796161)]..tostring(V))end local j,y=pcall(require,S[d(x(-14836),35040327907083)])if not j or type(y)~=S[d(x(-13422),11907618931481)]or type(y[S[d(x(-14334),34591699794430)]])~=S[d(x(-13144),32832075365477)]then y=nil end local v=V[S[d(x(-14678),10562697790337)]](S[d(x(-15115),28001417499683)])local M=V[S[d(x(-14739),8012571248843)]](v,S[d(x(-14341),7918092204262)])local q=V[S[d(x(-13749),3159054264491)]](v,S[d(x(-14213),16323134947776)])local k=V[S[d(x(-14313),34888749699416)]](v,S[d(x(-15099),16693240687424)])local U,m=pcall(function()return M and M[S[d(x(-14361),30433560756267)]]end)if not U or type(m)~=S[d(x(-13071),20176228839500)]or type(m[S[d(x(-15306),23107914469412)]])~=S[d(x(-13835),18692861443236)]then m=nil end local E,N=pcall(require,S[d(x(-12894),34645698047783)])if not E or type(N)~=S[d(x(-13934),21440249410462)]or type(N[S[d(x(-14511),33584942573466)]])~=S[d(x(-14765),34821282445678)]or type(N[S[d(x(-14253),30441023269041)]])~=S[d(x(-13533),30553419808634)]then N=nil end local e,u=pcall(function()return q and q[S[d(x(-15369),21315263419435)]]end)if not e or type(u)~=S[d(x(-14160),20137337186114)]or not u[S[d(x(-12979),26579090425606)]]or not u[S[d(x(-14050),31277107090232)]]then u=nil end local w,J=pcall(function()return k and k[S[d(x(-14776),24931783939642)]]end)local R=nil if not w then R=tostring(J)J=nil elseif type(J)~=S[d(x(-15442),6471904477780)]or type(J[S[d(x(-14705),12023110971975)]])~=S[d(x(-14628),26499299838875)]or type(J[S[d(x(-14707),2851559798375)]])~=S[d(x(-12922),26637366175398)]then R=(k and k[S[d(x(-13171),2419941490416)]])or S[d(x(-15137),9682156447115)]J=nil end local r={[S[d(x(-13373),21290743454086)]]=10;[S[d(x(-14176),19000699000674)]]=.55;[S[d(x(-15454),19937458697767)]]=10,[S[d(x(-14164),3276038607263)]]=85,[S[d(x(-15337),2041674847229)]]=4.5;[S[d(x(-13378),15172961040622)]]=1,[S[d(x(-13181),13128746449612)]]=4.5,[S[d(x(-13240),21131266896768)]]=.08;[S[d(x(-13645),12636303115982)]]=12,[S[d(x(-14990),34762362114742)]]=8.5,[S[d(x(-13102),8727914589765)]]=95;[S[d(x(-14994),30508742488374)]]=.002,[S[d(x(-14681),12659102241665)]]=.45;[S[d(x(-15101),3338330847837)]]=.6,[S[d(x(-15394),34474559049811)]]=1,[S[d(x(-14137),4075252985372)]]=1,[S[d(x(-14711),1354816436781)]]=.09,[S[d(x(-13861),24945369133855)]]=.45,[S[d(x(-15040),22875568910828)]]=8;[S[d(x(-13782),31106655065116)]]=(4*math[S[d(x(-14008),25192561355782)]])/180;[S[d(x(-14429),18936622091760)]]=.1,[S[d(x(-14825),30754310378047)]]=.28;[S[d(x(-15424),27894535393487)]]=.88;[S[d(x(-13726),35128706841535)]]=1.25;[S[d(x(-13106),28042355765499)]]=.22,[S[d(x(-14748),27033594191653)]]=25,[S[d(x(-15367),19475478212463)]]=14,[S[d(x(-13730),9716025075927)]]=.35,[S[d(x(-14262),33446011974681)]]=8;[S[d(x(-14866),33711914251220)]]=1;[S[d(x(-14255),17466523318641)]]=50000,[S[d(x(-14896),6662485480776)]]=3;[S[d(x(-13896),10823633893771)]]=9,[S[d(x(-15400),10798347756373)]]=100,[S[d(x(-14997),7335812964628)]]=3,[S[d(x(-13892),17828339973010)]]=8;[S[d(x(-14759),5114120371639)]]=205,[S[d(x(-13341),25131671881526)]]=6,[S[d(x(-14631),9466553939442)]]=10}local L={3;7,11,15}local T={[S[d(x(-13672),11571815328484)]]=false,[S[d(x(-13271),22627233028025)]]=true,[S[d(x(-13449),14761232044681)]]=false;[S[d(x(-15239),2455979096691)]]=false,[S[d(x(-15345),30477238443989)]]=false,[S[d(x(-14956),3206408881965)]]=2;[S[d(x(-14317),7563698995586)]]=1,[S[d(x(-14907),30432652899247)]]=.015,[S[d(x(-12962),30654042714909)]]=.015;[S[d(x(-13354),19998437713530)]]=6}local I=T if ac[S[d(x(-14687),1209749754540)]]then local G,Y=pcall(ac[S[d(x(-14717),27237712719663)]],T,S[d(x(-14632),12289886797207)])if G and type(Y)==S[d(x(-14202),32816518241241)]then I=Y end end if I[S[d(x(-15195),23774691902756)]]==nil then I[S[d(x(-14883),7369504614917)]]=I[S[d(x(-13737),412971705829)]]~=false end I[S[d(x(-15408),31607784519665)]]=I[S[d(x(-13241),7638175236782)]]~=false if I[S[d(x(-14295),31824324370271)]]~=true then I[S[d(x(-14212),4595328150089)]]=false I[S[d(x(-12820),18615490954033)]]=true end I[S[d(x(-15201),91396848559)]]=I[S[d(x(-15308),23785407981242)]]==true local function z(G,x,S,d)local Y=tonumber(I[G])if not Y or Y~=Y then Y=x end if Y<S then Y=S elseif Y>d then Y=d end return Y end local a=rgb(z(S[d(x(-12938),5603527815989)],1,0,1),z(S[d(x(-15418),7180526868410)],.015,0,1),z(S[d(x(-15229),16611378001906)],.015,0,1))local b=z(S[d(x(-14557),34388653282216)],6,0,100)local g=math[S[d(x(-13899),26040126295195)]](tonumber(I[S[d(x(-14953),2210918279941)]])or 2)if not L[g]then g=2 end local i={[S[d(x(-13619),10660461431860)]]=true;[S[d(x(-14851),8834499207969)]]=false;[S[d(x(-14047),16987065888907)]]=false,[S[d(x(-15024),1555510096452)]]=true;[S[d(x(-13318),25703925926730)]]=false,[S[d(x(-14457),15348736163248)]]=8,[S[d(x(-13609),11419459252254)]]=g,[S[d(x(-13968),11881617953235)]]=a,[S[d(x(-13212),8839296864403)]]=b,[S[d(x(-15323),32232403669958)]]={},[S[d(x(-13400),10822765017737)]]={};[S[d(x(-12906),17605355618223)]]={},[S[d(x(-13543),19253311080751)]]=0;[S[d(x(-14797),6483127026886)]]=nil;[S[d(x(-15249),10397747209556)]]=0,[S[d(x(-14946),12676176282432)]]={},[S[d(x(-14002),9618048932945)]]={},[S[d(x(-14936),23146881669973)]]={};[S[d(x(-14250),23859265273100)]]=nil;[S[d(x(-13389),25332931075938)]]=nil,[S[d(x(-14842),2928035781247)]]=nil;[S[d(x(-13401),964528281521)]]=nil,[S[d(x(-13568),28763742133963)]]=I[S[d(x(-14157),12785276556714)]]==true;[S[d(x(-13017),32224384298132)]]=I[S[d(x(-13018),22464284811319)]]==true,[S[d(x(-14458),12578126909199)]]=false;[S[d(x(-13854),21231769274774)]]=false;[S[d(x(-14930),8614688783732)]]=0,[S[d(x(-14304),34156790409837)]]=0,[S[d(x(-13304),3418789787918)]]=S[d(x(-13465),34332166113426)];[S[d(x(-13629),13081208891475)]]={};[S[d(x(-15139),8644690930543)]]={};[S[d(x(-15385),8916017817654)]]={},[S[d(x(-13880),14782045539348)]]=S[d(x(-13525),24384364157665)];[S[d(x(-13819),26507809102522)]]=0,[S[d(x(-14480),21891542168205)]]=false;[S[d(x(-14488),5625602081617)]]=false;[S[d(x(-12866),3104447165323)]]=I[S[d(x(-13313),34116987899949)]]==true;[S[d(x(-13541),533284347745)]]=I[S[d(x(-14379),25892628790691)]]==true;[S[d(x(-13886),25593916562689)]]=false;[S[d(x(-12833),13659482923185)]]=nil,[S[d(x(-14756),17840309915910)]]={},[S[d(x(-13778),20260672620512)]]=1;[S[d(x(-14456),10639770938579)]]=nil;[S[d(x(-14817),8547394016762)]]=nil,[S[d(x(-14124),30632697336822)]]=nil,[S[d(x(-13321),7350520084028)]]=nil;[S[d(x(-12852),6037758669987)]]=nil;[S[d(x(-14663),21921188595896)]]={},[S[d(x(-15278),28681037136414)]]=false,[S[d(x(-13959),11064146494919)]]=S[d(x(-13043),33812548297870)];[S[d(x(-13877),15942920415768)]]=nil;[S[d(x(-14551),6941122384516)]]=nil;[S[d(x(-13735),2437944627480)]]=0,[S[d(x(-14064),16845821193159)]]={},[S[d(x(-13981),27056697231203)]]=false;[S[d(x(-14320),12697344487281)]]=false;[S[d(x(-12864),15684847529981)]]=S[d(x(-13465),19385803063352)],[S[d(x(-13404),19789221859953)]]=1,[S[d(x(-12983),21469827100660)]]=false}local s={{[S[d(x(-14737),822214314315)]]=S[d(x(-15420),2770226521647)],[S[d(x(-14549),34127513165074)]]={S[d(x(-13851),20754316778697)];S[d(x(-14762),11833631189210)];S[d(x(-15270),29250287733814)]}};{[S[d(x(-12923),27779912701482)]]=S[d(x(-13872),28173381780096)],[S[d(x(-13083),3731102114549)]]={S[d(x(-13915),2375243466890)];S[d(x(-14554),9904476569508)];S[d(x(-15451),21772627021716)];S[d(x(-14257),10319616865519)]}};{[S[d(x(-12855),11320867150505)]]=S[d(x(-15053),31858950898867)],[S[d(x(-13475),8331232843229)]]={S[d(x(-13254),26095165684863)],S[d(x(-13517),16977775484804)]}}}local W={{[S[d(x(-15051),25015093788610)]]=S[d(x(-13342),29538308201861)];[S[d(x(-12924),12891524224827)]]={S[d(x(-15253),24406038281443)];S[d(x(-13095),19337588596793)];S[d(x(-15142),20623719711383)]}};{[S[d(x(-13574),31490134052409)]]=S[d(x(-14574),22669297451097)];[S[d(x(-13306),18494200202910)]]={S[d(x(-15043),9200562152585)];S[d(x(-14203),24643332065260)],S[d(x(-14792),9711719590774)];S[d(x(-13116),421119454409)]}};{[S[d(x(-14536),9673255992665)]]=S[d(x(-13461),25970064454834)];[S[d(x(-14497),31780611580928)]]={S[d(x(-13621),14765930586313)];S[d(x(-13009),26221775323849)]}}}local function K()if not ac[S[d(x(-15381),3359193839101)]]then return false end local G,Y=pcall(ac[S[d(x(-12928),35072743457997)]],S[d(x(-15108),23947929645030)],true)if not G or not Y or type(Y[S[d(x(-13103),24076611072235)]])~=S[d(x(-13093),10550009564792)]then return false end local p,D=pcall(function()return Y:get()end)return p and((D==true or D==1 or D==S[d(x(-13917),26229044438134)]))end local function C()if not ac[S[d(x(-13776),7312651073150)]]then return false end local G,Y=pcall(ac[S[d(x(-14599),25057300060392)]],S[d(x(-14691),6588990031298)],true)if not G or not Y or type(Y[S[d(x(-15083),21116559923045)]])~=S[d(x(-13773),5780214950399)]then return false end return pcall(function()Y:set(true)end)end local function X()if not ac[S[d(x(-13376),33975899199590)]]then return nil end local G,Y=pcall(ac[S[d(x(-13907),3736759004447)]],S[d(x(-14167),14786883408761)])if G then return Y end return nil end local function B()i[S[d(x(-13690),28892784083561)]]=true local G=X()if G then local Y=pcall(function()G:setVisible(true)end)if Y then i[S[d(x(-15331),18896918167359)]]=false end end end i[S[d(x(-14232),21240151081644)]]=not K()local f=nil local function A()i[S[d(x(-14425),29419754869491)]]=nil i[S[d(x(-14641),12723281144469)]]=nil i[S[d(x(-14378),4073929101725)]]={}end local function F()if not i[S[d(x(-13168),17688708608344)]]or f or not o or type(o[S[d(x(-13832),12927314975687)]])~=S[d(x(-14821),16593640549070)]then return f~=nil end local G,Y=pcall(function()local G=o[S[d(x(-13680),33899874620960)]](S[d(x(-13052),10025828081015)],6000)G:init()return G end)if G then f=Y end return f~=nil end if i[S[d(x(-14441),15701632088858)]]then F()end local function c(G,...)if not i[S[d(x(-14452),4429185336521)]]or not f or not f[S[d(x(-12835),14468674532670)]]then return end pcall(f[S[d(x(-14755),9987382362591)]],f,G,...)end local function n()if not i[S[d(x(-14352),3209865555315)]]or not f or not f[S[d(x(-15065),22286713687024)]]then return end pcall(f[S[d(x(-12902),1577076766760)]],f)end local function P()return{[S[d(x(-13758),15364589644447)]]=function()return ac[S[d(x(-13263),13144324387625)]]()end;[S[d(x(-12941),21559322764822)]]=function(G)return ac[S[d(x(-15349),8545598968334)]](G)end,[S[d(x(-13246),7748052223898)]]=function()return i[S[d(x(-14476),17694709952749)]]end,[S[d(x(-13050),28153161279875)]]=function()return i[S[d(x(-15275),27882327272513)]],i[S[d(x(-14867),25735302729757)]]end;[S[d(x(-13555),25032752414289)]]=function()return i[S[d(x(-14746),31706308299371)]]end,[S[d(x(-13143),15684413754255)]]=function(G)i[S[d(x(-15221),12817277241263)]]=tostring(G or S[d(x(-13465),6326613852817)])end;[S[d(x(-13015),19685347395284)]]=c}end local function O(G)local Y=i[S[d(x(-15271),11333553508741)]]if not Y then return end i[S[d(x(-13026),10625680171484)]]=nil i[S[d(x(-14323),11857277004835)]]=nil if type(Y[S[d(x(-14871),20587995336258)]])==S[d(x(-13788),21228090314639)]then local p,D=pcall(Y[S[d(x(-13359),11903588483873)]],G or S[d(x(-13473),6050432336388)],P())if not p then c(S[d(x(-13994),18918520569132)],tostring(D))end end if i[S[d(x(-13661),3156677031471)]]~=S[d(x(-14786),19787971602903)]then i[S[d(x(-14076),6692640422822)]]=S[d(x(-13841),27433815008373)]end end local function H(G)G=G==true if i[S[d(x(-13897),17976841862249)]]==G then return end i[S[d(x(-14931),17996573861567)]]=G I[S[d(x(-13693),28927000253900)]]=G i[S[d(x(-14763),5665829259350)]]=0 if not G then if f then f[S[d(x(-12904),7555002806613)]]={}f[S[d(x(-14131),31475425228501)]]=false end i[S[d(x(-14426),18146947655816)]]=nil for G,Y in pairs(i[S[d(x(-14376),680922804065)]])do Y[S[d(x(-15267),5895614016293)]]=nil Y[S[d(x(-15147),27012699239497)]]=nil Y[S[d(x(-14753),13810565762947)]]=nil end return end F()c(S[d(x(-15341),19446906309550)])n()end local function Z(G)if not i[S[d(x(-15397),29949421281965)]]then return end i[S[d(x(-13061),10678717950893)]]=false i[S[d(x(-15236),32453572815984)]]=S[d(x(-14533),8280587558445)]if u then u[S[d(x(-15304),18472792983645)]]()end i[S[d(x(-14128),29114006599391)]]={}i[S[d(x(-13947),13381873128099)]]={}i[S[d(x(-13794),10285862652238)]]=G or S[d(x(-15346),19657883032487)]c(S[d(x(-14682),25781044507448)],tostring(G or S[d(x(-13611),34336009703376)]))n()end local function l(G)if not i[S[d(x(-13479),19964290636793)]]then return end i[S[d(x(-15273),29645848880900)]]=false if J and J[S[d(x(-14180),19320660698652)]]then pcall(J[S[d(x(-13448),2989672255448)]])end local Y=V[S[d(x(-13411),19732163865505)]](v,i[S[d(x(-13316),33977484070185)]])if i[S[d(x(-14695),32540156835958)]]==S[d(x(-14127),2904375889166)]or(Y and Y[S[d(x(-14932),5644831774966)]]==S[d(x(-14747),32193010681323)])then i[S[d(x(-14126),31506151429507)]]=S[d(x(-13042),6054962851665)]end i[S[d(x(-15041),16100354680272)]]=G or S[d(x(-13826),6838145378197)]c(S[d(x(-14849),26026373982964)],tostring(G or S[d(x(-14001),29834944267289)]))n()end local function h()if u and u[S[d(x(-13476),5216692476191)]]then u[S[d(x(-15092),10535272771495)]]()end i[S[d(x(-13606),3928793345738)]]=false end local function t(G,Y,p)return math[S[d(x(-14403),34380366823295)]](Y,math[S[d(x(-12897),9328098649335)]](p,G))end local function Gi(G,x,S)return G+((x-G))*S end local function xi(G,Y)local p,D=Y[S[d(x(-14106),30539791173387)]]-G[S[d(x(-13319),34665047964212)]],Y[S[d(x(-13738),10942927946382)]]-G[S[d(x(-13660),19950437988630)]]return math[S[d(x(-13815),9032801972572)]](p*p+D*D)end local function Si(G,Y)local p=math[S[d(x(-14524),26213939697163)]](G*G+Y*Y)if p<1e-05 then return 0,1 end return G/p,Y/p end local function di(G,Y)if type(G)~=S[d(x(-13370),16248931028747)]then return Y or 0 end if G~=G or G==math[S[d(x(-14387),6790484468126)]]or G==-math[S[d(x(-13921),15815145739308)]]then return Y or 0 end return G end local function Yi()local G=(ac[S[d(x(-14448),22910313061304)]]and ac[S[d(x(-14009),35125448223830)]]())or S[d(x(-13875),5910671067775)]local Y=(ac[S[d(x(-14710),25789243712029)]]and ac[S[d(x(-13902),23195081322843)]]())or S[d(x(-13465),30225965845025)]if Y~=S[d(x(-13465),11053313599913)]then return tostring(G)..(S[d(x(-14573),19915075378166)]..tostring(Y))end return tostring(G)end local function pi(G)return S[d(x(-14831),32481795312664)]..tostring(G or Yi())end local function Di(G)if not ac[S[d(x(-15371),7039048953837)]]then i[S[d(x(-13457),8117453203495)]]=true return end local Y,p=pcall(ac[S[d(x(-15191),5716196668956)]],pi(G),true)if Y and(p and type(p[S[d(x(-13054),21187914095553)]])==S[d(x(-14955),25625664951526)])then local G,Y=pcall(function()return p:get()end)if G then i[S[d(x(-14493),28210052661043)]]=not((Y==false or Y==S[d(x(-13153),24061284415942)]or Y==0))end end end local function oi()if ac[S[d(x(-13264),25082602136544)]]then local G,Y=pcall(ac[S[d(x(-13135),541206557079)]],pi(i[S[d(x(-13765),27558836861488)]]),true)local p=false if G and(Y and type(Y[S[d(x(-14235),12071324135056)]])==S[d(x(-13578),20933559117963)])then p=pcall(function()Y:set(i[S[d(x(-13973),2369953952097)]])end)end if not p then c(S[d(x(-14728),13351643963023)],tostring(i[S[d(x(-14525),20911491350343)]]))end end c(S[d(x(-14484),34505731463254)],tostring(i[S[d(x(-13740),2293764906794)]]),tostring(i[S[d(x(-14299),18362727125545)]]))end local function Qi()local G=S[d(x(-13465),30285870688815)]if ac[S[d(x(-14555),3604820236209)]]and ac[S[d(x(-12946),1629927664395)]]then G=ac[S[d(x(-12867),26629983592053)]](ac[S[d(x(-14138),12501203701761)]][S[d(x(-13294),11759774462721)]])or S[d(x(-13465),9264336862828)]end local Y=string[S[d(x(-13074),1168840208498)]](Yi(),S[d(x(-13793),20854711168191)],S[d(x(-14822),9898552851428)])if G~=S[d(x(-13465),5359930335820)]then return G..(S[d(x(-13405),17299754554405)]..(Y..S[d(x(-13486),8403195525030)]))end return S[d(x(-15390),9540957146777)]..(Y..S[d(x(-14225),10767836797186)])end local function Vi()local G=S[d(x(-13465),8840776732407)]if ac[S[d(x(-13350),31572232068655)]]and ac[S[d(x(-14246),20859231680932)]]then G=ac[S[d(x(-14345),24262039506286)]](ac[S[d(x(-14415),23607195150696)]][S[d(x(-15403),24185729605027)]])or S[d(x(-13465),19879171474002)]end local Y=string[S[d(x(-14082),21739171002350)]](Yi(),S[d(x(-13542),1696997056843)],S[d(x(-13912),20623292757155)])if G~=S[d(x(-13465),33370458632956)]then return G..(S[d(x(-15376),31950262543184)]..(Y..S[d(x(-13114),3042516838074)]))end return S[d(x(-14713),27489207255606)]..(Y..S[d(x(-13567),11277042784588)])end local function ji()return string[S[d(x(-13739),14452399685239)]](Qi(),S[d(x(-13022),5707382660728)],S[d(x(-14252),3266075711835)])end local function yi()return string[S[d(x(-13571),33994405866647)]](Vi(),S[d(x(-14081),21975696022033)],S[d(x(-14071),27457984774902)])end local function vi(G,Y)local p={}for Y=1,math[S[d(x(-13895),4746818696518)]](#G,Y or#G),1 do local D=G[Y]p[#p+1]=string[S[d(x(-13852),34868586988018)]](S[d(x(-14518),29812226880966)],D[S[d(x(-14245),34434358698000)]],D[S[d(x(-14051),26364826036269)]],D[S[d(x(-12826),19571205605283)]])end return table[S[d(x(-12966),18420209247465)]](p,S[d(x(-14464),3108471450232)])end local function Mi(G)if type(G)~=S[d(x(-13565),25375051018516)]or G==S[d(x(-13465),21776388147656)]then return nil end local Y={}for G in string[S[d(x(-13909),8976344153525)]](G,S[d(x(-13982),26648508157549)])do local p,D,o=string[S[d(x(-14875),562942538497)]](G,S[d(x(-13420),3473270683971)])local Q,V,j=tonumber(p),tonumber(D),tonumber(o)if Q and(V and(j and(Q==Q and(V==V and j==j))))then Y[#Y+1]=vec3(Q,V,j)end if#Y>=r[S[d(x(-14433),10217294230429)]]then break end end if#Y>=2 then return Y end return nil end local function qi()local G=math[S[d(x(-13654),25680446703745)]](#i[S[d(x(-13418),19789173665512)]],i[S[d(x(-15357),33182588706241)]]or#i[S[d(x(-14238),24038528162483)]])if G<2 then return end local Y={}for G=1,G,1 do Y[#Y+1]=string[S[d(x(-13195),15301452607969)]](S[d(x(-14803),24616731908952)],di(i[S[d(x(-13987),4913402148791)]][G],-1.5),di(i[S[d(x(-14918),1299793945295)]][G],1.5))end local function p(p,D)for D,o in pairs(D or{})do if type(D)==S[d(x(-14016),6125523875171)]and(D>=1 and(D<=G and type(o)==S[d(x(-14771),21570917850528)]))then local G,Q=tonumber(o[S[d(x(-14077),5598681783805)]]),tonumber(o[S[d(x(-14376),31156842983128)]])if G and Q then Y[#Y+1]=string[S[d(x(-13618),5379361066852)]](S[d(x(-14474),8131583834957)],p,D,G,Q)end end end end p(S[d(x(-14630),24715865850204)],i[S[d(x(-13551),22012097660073)]])p(S[d(x(-12959),15302690844341)],i[S[d(x(-14294),16581771071979)]])local D=i[S[d(x(-14879),30076924622643)]]if D and(D[S[d(x(-15255),27665471664636)]]and D[S[d(x(-15020),33758185333260)]])then local G=D[S[d(x(-14517),26716348182840)]]local p,o,Q,V=G[S[d(x(-15430),11219343749163)]],G[S[d(x(-15106),27050242150735)]],G[S[d(x(-13328),28395767672132)]],G[S[d(x(-14427),23355226914458)]]if p and(o and(Q and V))then Y[#Y+1]=string[S[d(x(-13725),7657118246366)]](S[d(x(-13688),29803024616792)],D[S[d(x(-13871),13910307124620)]],D[S[d(x(-15362),3773280185740)]]or 0,p[S[d(x(-14287),14441792552280)]],p[S[d(x(-14007),30341609720657)]],p[S[d(x(-14325),31758013421254)]],o[S[d(x(-13718),17723637046409)]],o[S[d(x(-12875),25575683554871)]],o[S[d(x(-13679),2948824411642)]],Q[S[d(x(-15328),33058976266083)]],Q[S[d(x(-13467),1509794564)]],Q[S[d(x(-13559),3420597929237)]],V[S[d(x(-13308),27458584072636)]],V[S[d(x(-14381),21771215828417)]],V[S[d(x(-15088),18897153490661)]],D[S[d(x(-14109),21450651796791)]]or 0,D[S[d(x(-13634),267903257351)]]or 1,D[S[d(x(-14929),29076788051307)]]or 0)end end if io and io[S[d(x(-14858),26791127601019)]]then local p,D=pcall(io[S[d(x(-13381),28122497807163)]],ji(),S[d(x(-13667),22026132757067)])if p and D then pcall(function()D:write(table[S[d(x(-15382),14715217055476)]](Y,S[d(x(-15129),20771390339896)]))D:close()end)c(S[d(x(-15316),1203792371349)],G)end end end local function ki()local G=#i[S[d(x(-14314),22024377501497)]]if G<2 then return false end if io and io[S[d(x(-14736),10274053827107)]]then local Y,p=pcall(io[S[d(x(-13406),13714549110539)]],ji(),S[d(x(-13372),2167771300544)])if not Y or not p then Y,p=pcall(io[S[d(x(-13159),6805815501146)]],yi(),S[d(x(-14814),17455144105939)])end if Y and p then local Y,D=pcall(function()local G=p:read(S[d(x(-14227),25646188511905)])p:close()return G end)if Y and(type(D)==S[d(x(-13150),28978671812618)]and D~=S[d(x(-13465),14291966041891)])then local Y,p,o,Q={},{},{},{}local V=nil for G in string[S[d(x(-12841),26383766429924)]](D,S[d(x(-15364),11830855358559)])do local D={}for G in string[S[d(x(-13945),20907414629520)]](G,S[d(x(-13482),3331152359299)])do D[#D+1]=G end if D[1]==S[d(x(-13652),4721538670681)]and((#D==17 or#D>=18))then local G={}local Y=true for p=2,#D,1 do local o=tonumber(D[p])if not o or o~=o or o==math[S[d(x(-13232),12685231348052)]]or o==-math[S[d(x(-12885),15498534898054)]]then Y=false end G[#G+1]=o end if Y and((#G==16 or#G==17))then V={[S[d(x(-15339),30084846083842)]]=G[1];[S[d(x(-13695),29552098216145)]]=G[2],[S[d(x(-14722),32018092026102)]]={[S[d(x(-14014),22357461606444)]]={[S[d(x(-15001),19908619437007)]]=G[3],[S[d(x(-15159),5069047642652)]]=G[4];[S[d(x(-14925),30237612274836)]]=G[5]},[S[d(x(-13334),1341352829117)]]={[S[d(x(-14651),25661166738306)]]=G[6];[S[d(x(-15159),15510023237925)]]=G[7],[S[d(x(-13319),28458335695203)]]=G[8]},[S[d(x(-13147),31732855383652)]]={[S[d(x(-14162),22977983115443)]]=G[9];[S[d(x(-15412),10096453200005)]]=G[10],[S[d(x(-12826),12617770185189)]]=G[11]};[S[d(x(-15058),30067578192084)]]={[S[d(x(-12920),34886050839974)]]=G[12],[S[d(x(-14029),5001782132257)]]=G[13],[S[d(x(-15444),13208509459020)]]=G[14]}},[S[d(x(-14079),18802470236722)]]=G[15],[S[d(x(-13402),35162283345850)]]=G[16];[S[d(x(-13396),30261926443882)]]=G[17]or 0}end else local D,V,j,y=string[S[d(x(-15184),16178906430536)]](G,S[d(x(-13546),6013365239821)])if D then local G=D==S[d(x(-13151),19563893693018)]and o or Q G[tonumber(V)]={[S[d(x(-14211),26665741066341)]]=tonumber(j)or 0,[S[d(x(-14237),10172985242836)]]=tonumber(y)or 0}else local D,o=string[S[d(x(-14692),8754080425239)]](G,S[d(x(-12876),25691389080433)])if D and o then Y[#Y+1]=tonumber(D)or-1.5 p[#p+1]=tonumber(o)or 1.5 end end end end if#Y==G then i[S[d(x(-13659),25486811954485)]],i[S[d(x(-14073),22445429174624)]]=Y,p i[S[d(x(-15042),16799838406314)]]=V and(V[S[d(x(-15393),15663462651263)]]>=2 and(V[S[d(x(-13508),931261664879)]]<=G and V))or nil i[S[d(x(-13998),9222701445440)]]=nil i[S[d(x(-14694),3522069087631)]]=nil i[S[d(x(-13808),6550112984778)]]=i[S[d(x(-14796),34485868153021)]]i[S[d(x(-14284),29004397938374)]],i[S[d(x(-13490),33169111364177)]]=o,Q A()c(S[d(x(-14890),14814324347474)],G)return true end end end end i[S[d(x(-14443),31676305229703)]],i[S[d(x(-12874),25574875280651)]]={},{}i[S[d(x(-13186),10148417979004)]]=nil i[S[d(x(-15183),7545808093164)]]=nil i[S[d(x(-15416),23477146438673)]]=nil i[S[d(x(-14399),28692253943875)]]=nil i[S[d(x(-13235),32923531964709)]],i[S[d(x(-14603),1135423533401)]]={},{}A()local Y=L[i[S[d(x(-14543),27687382995158)]]]/2 for G=1,G,1 do i[S[d(x(-14226),6732913147056)]][G]=-Y i[S[d(x(-15034),33997429871682)]][G]=Y end c(S[d(x(-15224),1473264609667)],G)return false end local function Ui()if not i[S[d(x(-15350),839650338933)]]or#i[S[d(x(-13368),17535582316028)]]<3 or i[S[d(x(-14633),11205752220073)]]then return false end local G=i[S[d(x(-13639),19724626705158)]]local Y=#G local p,D=G[1],G[Y]local o,Q=G[Y-1],G[2]local V,j=p[S[d(x(-15320),11507129305391)]]-D[S[d(x(-13507),2559816166260)]],p[S[d(x(-14214),34897284785343)]]-D[S[d(x(-14181),34916101562877)]]local y=math[S[d(x(-15434),21629568080197)]](V*V+j*j)i[S[d(x(-14623),16023638614248)]]=Y if y<.08 then G[Y]=vec3(p[S[d(x(-13667),3563072759269)]],p[S[d(x(-14651),23779630470765)]],p[S[d(x(-12977),5041173906665)]])i[S[d(x(-15149),9496452603272)]]=nil i[S[d(x(-14878),31761956898573)]]=nil i[S[d(x(-13361),6980463202757)]]=nil i[S[d(x(-14408),27706790544594)]]=nil i[S[d(x(-14624),26116238869377)]]=nil i[S[d(x(-13397),7538301351217)]]=nil return true end local v,M=V/y,j/y local function q(G,Y)local p=math[S[d(x(-15391),21081620079242)]](G*G+Y*Y)if p<1e-05 then return v,M end G,Y=G/p,Y/p if G*v+Y*M<.15 then return v,M end local D,o=G*.72+v*.28,Y*.72+M*.28 local Q=math[S[d(x(-15353),12339679034745)]](D*D+o*o)if Q<1e-05 then return v,M end return D/Q,o/Q end local k,U=q(D[S[d(x(-12919),17559845608530)]]-o[S[d(x(-13860),4825699472019)]],D[S[d(x(-14731),18987773977125)]]-o[S[d(x(-14468),28833771932625)]])local m,E=q(Q[S[d(x(-14023),1927308257747)]]-p[S[d(x(-13914),14892158141806)]],Q[S[d(x(-13299),28032072226375)]]-p[S[d(x(-14969),3583327082688)]])local N=math[S[d(x(-14195),25980367991159)]](18,math[S[d(x(-14614),34780748944440)]](1,y*.45))local e,u=k*N,U*N local w,J=m*N,E*N local R=math[S[d(x(-13210),245043712601)]](128,math[S[d(x(-13364),5389073376225)]](2,math[S[d(x(-14616),21063419466123)]](y/1.75)))local r,L=di(i[S[d(x(-14286),32380197213531)]][Y],-3.5),di(i[S[d(x(-13813),3872610923871)]][Y],3.5)local T,I=di(i[S[d(x(-14865),8951137215352)]][1],-3.5),di(i[S[d(x(-14366),16098443576661)]][1],3.5)for Y=1,R-1,1 do local o=Y/R local Q,V=o*o,(o*o)*o local j=(2*V-3*Q)+1 local y=(V-2*Q)+o local v=-2*V+3*Q local M=V-Q local q=((j*D[S[d(x(-14738),2064413811068)]]+y*e)+v*p[S[d(x(-14029),12117000335211)]])+M*w local k=((j*D[S[d(x(-14141),16956997257513)]]+y*u)+v*p[S[d(x(-14029),14606909172728)]])+M*J local U=D[S[d(x(-14712),15952646445797)]]+((p[S[d(x(-14925),16350660724520)]]-D[S[d(x(-14106),7173288094339)]]))*o if xi(G[#G],{[S[d(x(-14270),13806952772509)]]=q;[S[d(x(-13291),14744259262047)]]=k})>.08 then G[#G+1]=vec3(q,U,k)i[S[d(x(-14096),29914871881452)]][#G]=Gi(r,T,o)i[S[d(x(-14220),16242429505144)]][#G]=Gi(L,I,o)end end c(S[d(x(-13217),19288162977968)],Y,#G-Y,y,R)i[S[d(x(-15286),17663599574252)]]=nil i[S[d(x(-14159),32023885342257)]]=nil i[S[d(x(-14161),12011749737232)]]=nil i[S[d(x(-13252),31821004991010)]]=nil i[S[d(x(-14216),6279865959949)]]=nil i[S[d(x(-13898),9300269977962)]]=nil i[S[d(x(-15161),29599320615344)]]=false return true end local function mi()local G=i[S[d(x(-13425),12661535233280)]]if not G then return false end for G=#i[S[d(x(-14119),30177438430392)]],G+1,-1 do i[S[d(x(-15214),250051474946)]][G]=nil i[S[d(x(-15179),6354007837118)]][G]=nil i[S[d(x(-12823),26862553455759)]][G]=nil end i[S[d(x(-13960),5257065586049)]]=nil i[S[d(x(-13208),19830351236817)]]=nil i[S[d(x(-13847),28568071105618)]]=nil i[S[d(x(-14261),29823136940284)]]=nil i[S[d(x(-15291),2228920556240)]]=nil i[S[d(x(-14034),8090511695980)]]=nil i[S[d(x(-14809),2120063735498)]]=nil i[S[d(x(-15322),13202064125695)]]=false return true end local Ei local function Ni()if i[S[d(x(-14989),10913617664564)]]then Ei()end if#i[S[d(x(-13211),14622372381940)]]<2 then i[S[d(x(-13940),29308091513021)]]=S[d(x(-14618),3538952677185)]return end if i[S[d(x(-14469),17685642166093)]]then i[S[d(x(-14056),17698872885551)]]=false i[S[d(x(-15140),23728480648482)]]=false i[S[d(x(-14260),28440605663319)]]=nil i[S[d(x(-13971),19989956309930)]]=#i[S[d(x(-13040),256012188512)]]>=3 oi()end if i[S[d(x(-12900),31287637908328)]]then Ui()else mi()end local G=vi(i[S[d(x(-14059),24929716552769)]],i[S[d(x(-15164),17905265539263)]])local Y=false if io and io[S[d(x(-13592),21237057724093)]]then local p,D=pcall(io[S[d(x(-13281),10183419312636)]],Qi(),S[d(x(-15064),3760816526006)])if p and D then Y=pcall(function()D:write(G)D:close()end)end end if ac[S[d(x(-13540),2600258479902)]]then pcall(ac[S[d(x(-15242),28861034931235)]],S[d(x(-14704),28401082978510)]..Yi(),G)end qi()if Y then i[S[d(x(-15078),13178142353559)]]=string[S[d(x(-12973),26116704871095)]](S[d(x(-14685),30961236725809)],#i[S[d(x(-13091),10920570170345)]])c(S[d(x(-13922),20339711902365)],#i[S[d(x(-13506),4545540784338)]])n()else i[S[d(x(-14649),21530621023072)]]=S[d(x(-12956),4545983159227)]end end local function ei()O(S[d(x(-14508),20178687562365)])if i[S[d(x(-13711),4755614860247)]]then Ei()end l(S[d(x(-14629),33526118647128)])Z(S[d(x(-12870),20400028284374)])h()local G=nil if io and io[S[d(x(-13277),22116741444738)]]then local Y,p=pcall(io[S[d(x(-15396),14661809194381)]],Qi(),S[d(x(-12939),21124770300355)])if not Y or not p then Y,p=pcall(io[S[d(x(-14083),31795510514994)]],Vi(),S[d(x(-12831),3262195352030)])end if Y and p then local Y,D=pcall(function()local G=p:read(S[d(x(-13833),4294184608861)])p:close()return G end)if Y then G=Mi(D)end end end if not G and ac[S[d(x(-14528),33244120881588)]]then local Y,p=pcall(ac[S[d(x(-14860),7251386217729)]],S[d(x(-13226),18296501531195)]..Yi())if Y and p then G=Mi(p)end end if G then i[S[d(x(-15372),18210250084373)]]=G i[S[d(x(-13105),29466097272927)]]={}i[S[d(x(-13488),16703596836327)]]=nil i[S[d(x(-15190),13292303739671)]]=nil i[S[d(x(-13310),6283459332989)]]=nil i[S[d(x(-14393),28628009868180)]]=nil i[S[d(x(-14363),13643488596866)]]=nil i[S[d(x(-14562),24249351739984)]]={}i[S[d(x(-14576),20987818611593)]]={}i[S[d(x(-15177),21697546082243)]]=nil i[S[d(x(-13628),27939706032237)]]=nil i[S[d(x(-15351),16413001225888)]]=true i[S[d(x(-14010),6058254114028)]]=1 i[S[d(x(-13953),26211028191174)]]=nil i[S[d(x(-14772),13231789609727)]]=nil i[S[d(x(-13558),6001422368072)]]=nil i[S[d(x(-13392),23237711248410)]]=nil i[S[d(x(-14070),7387053417908)]]=nil i[S[d(x(-12853),5794174863905)]]={}if not i[S[d(x(-14276),27538051225623)]]then i[S[d(x(-15406),30122400357282)]]=false i[S[d(x(-13202),30573515030264)]]=0 i[S[d(x(-14613),16822686957426)]]=0 i[S[d(x(-13767),24467087047762)]]=S[d(x(-13465),15155695767229)]end i[S[d(x(-14411),26994962519788)]]=string[S[d(x(-14303),32530366026252)]](S[d(x(-13072),715659323098)],#G)c(S[d(x(-13786),30092929202716)],#G,Yi())ki()Ui()n()return true end i[S[d(x(-15082),20007340198309)]]=S[d(x(-14924),29267895541704)]i[S[d(x(-14684),14323194376726)]]=false return false end local function wi()if i[S[d(x(-12952),34859155085577)]]then return#i[S[d(x(-14116),27909976782982)]]end return math[S[d(x(-14189),13270397974464)]](0,#i[S[d(x(-14410),1611317412587)]]-1)end local function Ji(G)local Y=#i[S[d(x(-15023),23400571569905)]]if i[S[d(x(-14760),25304147456628)]]then return i[S[d(x(-14139),30515048062334)]][(G%Y)+1]end return i[S[d(x(-13848),17067980104542)]][G+1]end local function Ri(G,Y,p)local D=wi()if D<1 then return nil end local o=G local Q=Y local V=p for G=1,D+2,1 do local Y=i[S[d(x(-13234),24828923861563)]][o]local p=Ji(o)local j=xi(Y,p)if j>=.0001 then local G=j*((1-Q))if G>=V then local G=((j*Q+V))/j return vec3(Gi(Y[S[d(x(-14111),14769816693115)]],p[S[d(x(-14224),12964226683312)]],G),Gi(Y[S[d(x(-12945),16309573830358)]],p[S[d(x(-13151),25617890528662)]],G),Gi(Y[S[d(x(-13363),19222212020865)]],p[S[d(x(-14464),24010050464736)]],G)),o,G end V=V-G Q=0 end if i[S[d(x(-14454),1966275975661)]]then o=(o%D)+1 elseif o<D then o=o+1 else return nil end end return nil end local function ri(G)local Y=i[S[d(x(-14926),23053512473059)]]local p=#Y if p<5 then return 0 end local D=4 local o,Q,V=G-D,G,G+D if i[S[d(x(-13903),26340602172624)]]then o=(((o-1))%p)+1 Q=(((Q-1))%p)+1 V=(((V-1))%p)+1 else if o<1 or V>p then return 0 end end local j,y,v=Y[o],Y[Q],Y[V]local M,q=y[S[d(x(-14848),4144244304563)]]-j[S[d(x(-15004),35073777025574)]],y[S[d(x(-14827),18511524957097)]]-j[S[d(x(-14731),22927051936921)]]local k,U=v[S[d(x(-14774),20929255068247)]]-y[S[d(x(-14902),18876979980379)]],v[S[d(x(-13979),4513384965499)]]-y[S[d(x(-12831),11976249897097)]]local m=math[S[d(x(-14209),4724985422292)]](M*M+q*q)local E=math[S[d(x(-13438),34210957028154)]](k*k+U*U)if m<.5 or E<.5 then return 0 end local N=t(((M*k+q*U))/((m*E)),-1,1)local e=math[S[d(x(-13878),30642166608997)]](N)if e<.02 then return 0 end return e/math[S[d(x(-12883),1834215297684)]](.1,((m+E))*.5)end local function Li(G,Y,p,D,o,Q,V)local j=i[S[d(x(-13066),18314096072670)]]local y=wi()if y<1 then return 1,0,0 end local v,M=G[S[d(x(-13979),27357310714818)]],G[S[d(x(-13165),21703538851645)]]local q=t(Y or 1,1,y)local k,U=q,0 local m,E=math[S[d(x(-15122),20632656751147)]],math[S[d(x(-12843),6866946641147)]]local N,e=nil,nil if D and(type(D[S[d(x(-14468),33594841238906)]])==S[d(x(-15378),9985900691694)]and type(D[S[d(x(-13308),23749287296321)]])==S[d(x(-13434),33347408656649)])then N,e=Si(D[S[d(x(-13148),3541948970357)]],D[S[d(x(-13320),20405168711981)]])end local function u(G)local Y=j[G]local p=Ji(G)local D,Q=p[S[d(x(-14111),17867360999436)]]-Y[S[d(x(-15444),13165920451118)]],p[S[d(x(-15294),6464541541664)]]-Y[S[d(x(-15111),16102371938451)]]local V=D*D+Q*Q if V<1e-05 then return end local y=t(((((v-Y[S[d(x(-13821),34306828773792)]]))*D+((M-Y[S[d(x(-12826),32391910935090)]]))*Q))/V,0,1)local q,u=Y[S[d(x(-14738),17196235148326)]]+D*y,Y[S[d(x(-13912),11165955554339)]]+Q*y local w,J=v-q,M-u local R=w*w+J*J local r=R if N then local G,Y=Si(D,Q)local p=N*G+e*Y if o then p=math[S[d(x(-13800),7871733890903)]](0,p)else p=math[S[d(x(-13866),13803066583448)]](p)end r=r+12*((1-p))end if r<E then E=r m=R k=G U=y end end local w=o and 12 or 5 local J=o and 48 or math[S[d(x(-13684),31411605841792)]](20,math[S[d(x(-15402),8080140002161)]](y*.25))local R=math[S[d(x(-13623),109547565478)]](math[S[d(x(-15133),34392630801203)]](0,math[S[d(x(-12859),26582763809250)]](Q or w)),y-1)local r=math[S[d(x(-13775),29105749821014)]](math[S[d(x(-15365),9782913305332)]](0,math[S[d(x(-13622),2323859337020)]](V or J)),y-1)for G=-R,r,1 do local Y if i[S[d(x(-14602),26982763642484)]]then Y=((((q-1)+G))%y)+1 else Y=q+G if Y>=1 and Y<=y then u(Y)end Y=nil end if Y then u(Y)end end if p==true or(p~=false and m>225)then for G=1,y,1 do u(G)end end return k,U,math[S[d(x(-14683),5280048041685)]](m)end local function Ti(G,Y,p)local D=wi()if D<1 then return 1,0,0 end local o,Q=nil,nil if p and(type(p[S[d(x(-14350),19403936004707)]])==S[d(x(-14794),11762459863544)]and type(p[S[d(x(-13337),26589294568088)]])==S[d(x(-13682),31192991514379)])then o,Q=Si(p[S[d(x(-13274),26089124024292)]],p[S[d(x(-12984),8999078183721)]])end local V=t(Y or 1,1,D)local j,y=V,0 local v,M=math[S[d(x(-14509),993653032799)]],math[S[d(x(-13385),6692631100845)]]local function q(Y)local p=i[S[d(x(-13068),31547929218907)]][Y]local q=Ji(Y)if not p or not q then return end local k,U=q[S[d(x(-14330),26387480319628)]]-p[S[d(x(-14499),2530053058047)]],q[S[d(x(-15405),21831713139057)]]-p[S[d(x(-14111),33952892778183)]]local m=k*k+U*U if m<1e-05 then return end local E=t(((((G[S[d(x(-12939),32617168545654)]]-p[S[d(x(-14093),6874291821426)]]))*k+((G[S[d(x(-14093),24422843469325)]]-p[S[d(x(-14296),28812716702773)]]))*U))/m,0,1)local N=G[S[d(x(-13559),26564554991620)]]-((p[S[d(x(-13413),7852767195565)]]+k*E))local e=G[S[d(x(-15016),14202625412350)]]-((p[S[d(x(-14288),24934786850443)]]+U*E))local u=N*N+e*e local w=1 if o then local G,Y=Si(k,U)w=math[S[d(x(-14818),5124649755160)]](0,o*G+Q*Y)end local J=math[S[d(x(-14880),5930916789589)]](Y-V)if i[S[d(x(-13082),20852761020895)]]then J=math[S[d(x(-14069),22702841579884)]](J,D-J)end local R=(u+(64*((1-w)))*((1-w)))+math[S[d(x(-15130),7390646901765)]](J,100)*.015 if R<M then M=R v=math[S[d(x(-14175),29782111035601)]](u)j=Y y=E end end for G=1,D,1 do q(G)end return j,y,v end local function Ii(G,Y)local p=i[S[d(x(-14311),18201028627239)]][Y]local D=Ji(Y)local o,Q=Si(D[S[d(x(-14593),17276239794461)]]-p[S[d(x(-14245),2377634332657)]],D[S[d(x(-12984),28665617276776)]]-p[S[d(x(-13467),896600624726)]])return((G[S[d(x(-13914),14582647977691)]]-p[S[d(x(-14977),13997147197278)]]))*-Q+((G[S[d(x(-14655),35183807205725)]]-p[S[d(x(-12834),29779753364681)]]))*o end local function zi(G)local Y=#i[S[d(x(-13079),18691745063668)]]if Y<1 then return-1.5,1.5 end local p=G if i[S[d(x(-14742),6828769797139)]]then p=(((p-1))%Y)+1 elseif p<1 or p>Y then p=t(p,1,Y)end return di(i[S[d(x(-12890),5172578326695)]][p],-1.5),di(i[S[d(x(-13172),2183354310027)]][p],1.5)end local ai local function bi()if not N or#i[S[d(x(-15158),22868667473644)]]<2 then return nil end if i[S[d(x(-14326),32703702196326)]]and(i[S[d(x(-14355),30480355080663)]]==#i[S[d(x(-14876),21991515356752)]]and(i[S[d(x(-15266),22676337945769)]]==i[S[d(x(-14369),9526705782802)]]and i[S[d(x(-14983),14603141110835)]]==i[S[d(x(-14115),32471527623854)]]))then return i[S[d(x(-12830),19771680097573)]]end i[S[d(x(-13924),12144747722100)]]=N[S[d(x(-13410),17814793720938)]](i[S[d(x(-14729),29162760795054)]],i[S[d(x(-13348),15705786945)]],8,i[S[d(x(-13920),2783248200127)]])i[S[d(x(-14906),4333486754060)]]=i[S[d(x(-15254),21934270810433)]]and i[S[d(x(-15314),23980789950034)]][S[d(x(-14240),3116979251525)]]or 0 i[S[d(x(-15010),26669150479976)]]=#i[S[d(x(-14752),29758576135477)]]i[S[d(x(-13489),4071195406707)]]=i[S[d(x(-14903),18621572063992)]]i[S[d(x(-15272),21872608634957)]]=i[S[d(x(-14782),28643834809007)]]return i[S[d(x(-14390),5635629790012)]]end local function gi(G,Y)local p=G and G[S[d(x(-13468),9876880688892)]]if not p or#p<2 then return{}end local D={}local o=math[S[d(x(-15029),2257961097)]](1,math[S[d(x(-12916),30402809720504)]](((#p-1))/math[S[d(x(-13590),749988411445)]](1,Y or 4000)))for G=1,#p,o do D[G]=true end D[#p]=true local function Q(G)local Y,o=1,#p+1 while Y<o do local D=math[S[d(x(-15212),17540262949528)]](((Y+o))*.5)if D<=#p and p[D][S[d(x(-14656),5540210748209)]]<G then Y=D+1 else o=D end end local Q=Y while Q<=#p and p[Q][S[d(x(-14982),10654338423096)]]==G do D[Q]=true Q=Q+1 end end local V=G[S[d(x(-13200),12958896401482)]]or#i[S[d(x(-15152),18913351289579)]]local j=G[S[d(x(-13057),13606262060092)]]or 0 if j>=2 then for G=math[S[d(x(-15090),30490739000054)]](1,j-1),math[S[d(x(-15309),17098289837810)]](V,j+4),1 do Q(G)end end if i[S[d(x(-14648),30967554086525)]]then for G=1,math[S[d(x(-13469),32853838701714)]](4,V),1 do Q(G)end for G=math[S[d(x(-14244),17272365069715)]](1,V-4),V,1 do Q(G)end end local y={}for G in pairs(D)do y[#y+1]=G end table[S[d(x(-12944),8137853588728)]](y)return y end local function ii(G,Y,p)local D,o=Si(Y[S[d(x(-14950),30182001884967)]][S[d(x(-13317),31913903616284)]],Y[S[d(x(-14100),29789529705972)]][S[d(x(-13224),741696603013)]])local Q=ac[S[d(x(-14507),4026460223)]]()if not Q then return nil,nil,nil end local V,j,y=nil,nil,nil for Q=0,Q[S[d(x(-15284),12122880288055)]]-1,1 do if Q~=G then local G=ac[S[d(x(-13417),3950662378299)]](Q)if G and G[S[d(x(-14200),19838337327898)]]then local v=G[S[d(x(-13233),13263197421489)]][S[d(x(-14655),26191508031911)]]-Y[S[d(x(-14976),20370078408198)]][S[d(x(-13194),11595949712855)]]local M=G[S[d(x(-14548),5084375443390)]][S[d(x(-14655),5881706758295)]]-Y[S[d(x(-15370),6170267827134)]][S[d(x(-13012),33972540328559)]]local q=v*D+M*o if q>0 and q<90 then local Y=math[S[d(x(-13708),6298874282828)]](v*o-M*D)if Y<=((p or 5))then if not V or q<V then V=q j=math[S[d(x(-15094),19771330033220)]](0,di(G[S[d(x(-14819),26119482140900)]]))y=Q end end end end end end return V,j,y end local function si(G)if not i[S[d(x(-12968),30133081365404)]]then return end local Y=false for G=0,G[S[d(x(-13757),23051284592836)]]-1,1 do local p=ac[S[d(x(-13323),24156663349716)]](G)local D=i[S[d(x(-13132),28434775082841)]][G]if p and(p[S[d(x(-15204),30977431912623)]]and(p[S[d(x(-13141),20213475055475)]]and D))then if m and m[S[d(x(-12891),29853084814231)]]then c(m[S[d(x(-13512),13361684236702)]](G,p,D))end Y=true end end local p=ac[S[d(x(-12950),1872180085841)]](0)local D=i[S[d(x(-13415),34576433733628)]]if not i[S[d(x(-13495),12363429684937)]][0]and(#i[S[d(x(-14546),391852922293)]]>=2 and(not i[S[d(x(-13255),18300306505213)]]and(p and(p[S[d(x(-15448),8781633429007)]]and(D and(m and m[S[d(x(-12824),12928487974817)]]))))))then c(m[S[d(x(-13867),24890591071517)]](0,p,D))Y=true end if not Y and(f and f[S[d(x(-13049),11469448190585)]])then pcall(f[S[d(x(-13811),24779595313810)]],f,S[d(x(-14453),26689011563142)]..(tostring(#i[S[d(x(-14646),32207511009985)]])..S[d(x(-12957),23048721583284)]))end n()end local function Wi()local G=#i[S[d(x(-13338),33549784865762)]]if G<2 then return nil end local Y=wi()local p={}local D=0 for G=1,Y,1 do local Y=i[S[d(x(-14894),12933537394459)]][G]local o=Ji(G)local Q=xi(Y,o)if Q>.05 then p[#p+1]={[S[d(x(-14278),23388054145333)]]=Y;[S[d(x(-14464),2481328936287)]]=o,[S[d(x(-13523),11974955339716)]]=D,[S[d(x(-15293),25204572279883)]]=Q;[S[d(x(-14398),928180290410)]]=G}D=D+Q end end if#p<2 or D<r[S[d(x(-15218),13736628974288)]]*2 then return nil end return{[S[d(x(-13536),12297194382245)]]=p;[S[d(x(-14784),28593632332530)]]=D,[S[d(x(-15216),16160822913207)]]=i[S[d(x(-13641),33128734774944)]]}end local function Ki(G,Y,p)local D,o,Q=math[S[d(x(-15287),4170304372300)]],math[S[d(x(-13244),25515661406863)]],0 local V,j=nil,nil if p then V,j=Si(p[S[d(x(-14715),11028006137515)]],p[S[d(x(-14499),23939479666787)]])end for p=1,#Y[S[d(x(-13586),10961267469223)]],1 do local y=Y[S[d(x(-14734),4062516883589)]][p]local v,M=y[S[d(x(-13151),28342681291699)]],y[S[d(x(-14651),18874056172550)]]local q,k=M[S[d(x(-13673),15675904614152)]]-v[S[d(x(-14421),18076830056091)]],M[S[d(x(-13630),3655964370012)]]-v[S[d(x(-14136),15715207468184)]]local U=q*q+k*k if U>.0001 then local Y=t(((((G[S[d(x(-14211),30361835033392)]]-v[S[d(x(-14330),30277930764464)]]))*q+((G[S[d(x(-12945),25996699983240)]]-v[S[d(x(-13266),6476655792823)]]))*k))/U,0,1)local p,M=v[S[d(x(-13044),2577573128881)]]+q*Y,v[S[d(x(-13045),31736317684715)]]+k*Y local m,E=G[S[d(x(-13372),24583825470601)]]-p,G[S[d(x(-13763),18549606489321)]]-M local N=m*m+E*E local e=N if V then local G=1/math[S[d(x(-14498),30621010132710)]](U)local Y=(V*q)*G+(j*k)*G e=e+(100*((1-Y)))*((1-Y))end if e<D then D=e o=N Q=y[S[d(x(-14356),10053176977257)]]+y[S[d(x(-14396),9064320592680)]]*Y end end end return Q,math[S[d(x(-13627),28621313386271)]](o)end local function Ci(G,Y)if G[S[d(x(-13753),28379855786774)]]then Y=Y%G[S[d(x(-14332),3210580336708)]]else Y=t(Y,0,G[S[d(x(-15049),2563282711915)]])end for p=1,#G[S[d(x(-14636),9829479273729)]],1 do local D=G[S[d(x(-14589),26054789276398)]][p]if Y<=D[S[d(x(-15200),22586021191692)]]+D[S[d(x(-15246),19995270769145)]]or p==#G[S[d(x(-14401),3938180150087)]]then local G=t(((Y-D[S[d(x(-14626),28964059536720)]]))/D[S[d(x(-15296),5543041176723)]],0,1)local p,o=D[S[d(x(-14128),5662470621326)]],D[S[d(x(-15294),25127812135915)]]local Q=vec3(Gi(p[S[d(x(-12945),15054051453212)]],o[S[d(x(-13955),28297172871156)]],G),Gi(p[S[d(x(-13456),17256781061301)]],o[S[d(x(-13153),26592511852898)]],G),Gi(p[S[d(x(-14800),4598878137046)]],o[S[d(x(-14007),11322649597300)]],G))local V=vec3(o[S[d(x(-13837),28441418618252)]]-p[S[d(x(-13413),33696787184181)]],o[S[d(x(-13363),23440954302556)]]-p[S[d(x(-12875),23228419538306)]],o[S[d(x(-14464),790548609833)]]-p[S[d(x(-13266),7395283842046)]])if V:length()<.0001 then return nil,nil end V:normalize()return Q,V,D[S[d(x(-12982),19299605081659)]],G end end return nil,nil,nil,nil end local function Xi(G,Y)local p=ac[S[d(x(-13004),22874845265761)]]()if not p then return true end for p=0,p[S[d(x(-13511),31466888231992)]]-1,1 do if p~=Y then local Y=ac[S[d(x(-13539),18117443460519)]](p)if Y and Y[S[d(x(-14714),11839653714779)]]then local p=Y[S[d(x(-13430),26770550410020)]][S[d(x(-13556),18687537247001)]]-G[S[d(x(-13857),3254529213542)]]local D=Y[S[d(x(-13065),27682516181486)]][S[d(x(-13427),33256534185590)]]-G[S[d(x(-13205),19972683007715)]]if p*p+D*D<r[S[d(x(-13764),34488795302864)]]*r[S[d(x(-13092),14343085241579)]]then return false end end end end return true end local function Bi(G,Y)if i[S[d(x(-14785),26502313518738)]]or i[S[d(x(-14397),24198615669369)]]or not i[S[d(x(-14619),33563724886592)]]or#i[S[d(x(-13859),22412143303778)]]<2 or type(physics)~=S[d(x(-14984),34015881120810)]or type(physics[S[d(x(-14965),35076128069525)]])~=S[d(x(-12960),4429612253548)]then return end i[S[d(x(-15172),23586664593855)]]=i[S[d(x(-13327),21531723770253)]]or{}local p=i[S[d(x(-14566),30027345256776)]]if not p or i[S[d(x(-13149),11883523640510)]]~=#i[S[d(x(-13930),18967265382246)]]or i[S[d(x(-15388),31777324626337)]]~=i[S[d(x(-13509),16892498595708)]]then p=Wi()i[S[d(x(-14642),31669662759925)]]=p i[S[d(x(-14766),7236552240820)]]=#i[S[d(x(-13034),28408050759671)]]i[S[d(x(-13024),30435283098672)]]=i[S[d(x(-12970),14108894974831)]]end if not p or p[S[d(x(-13904),11210301906521)]]or p[S[d(x(-13056),17949516135633)]]<25 then return end local D=i[S[d(x(-15026),3635914816807)]][#i[S[d(x(-15325),1710571995037)]]]local o=i[S[d(x(-15124),14597208362872)]][#i[S[d(x(-14768),8114757151231)]]-1]local Q,V=Si(D[S[d(x(-14373),24002937985822)]]-o[S[d(x(-14245),7236561960057)]],D[S[d(x(-13146),3891611201392)]]-o[S[d(x(-13544),7242414057564)]])for G=0,G[S[d(x(-14438),1135931956771)]]-1,1 do local j=ac[S[d(x(-13663),2440602136439)]](G)if j and(j[S[d(x(-13992),15187129270342)]]and j[S[d(x(-13110),34427571018827)]])then local y=math[S[d(x(-14208),17220943971930)]](0,((i[S[d(x(-13209),31442251954649)]][G]or 0))-Y)i[S[d(x(-14939),30634294830696)]][G]=y if y<=0 then local Y,y=D[S[d(x(-14499),8006518287505)]]-o[S[d(x(-13337),3850393412538)]],D[S[d(x(-13276),22830289770342)]]-o[S[d(x(-13319),268391318637)]]local v=Y*Y+y*y local M=0 if v>.0001 then M=t(((((j[S[d(x(-14130),28496036662620)]][S[d(x(-14925),11289763445088)]]-o[S[d(x(-13975),13702885996289)]]))*Y+((j[S[d(x(-14730),565283092157)]][S[d(x(-14499),33295938321213)]]-o[S[d(x(-14214),29344749511728)]]))*y))/v,0,1)end local q,k=o[S[d(x(-15450),17673462804146)]]+Y*M,o[S[d(x(-14532),6629570056445)]]+y*M local U,m=j[S[d(x(-13351),20438644055163)]][S[d(x(-13914),5168771432923)]]-q,j[S[d(x(-14591),34579845837899)]][S[d(x(-14029),13608369841282)]]-k local E=math[S[d(x(-13129),5845905475056)]](U*U+m*m)local N,e=Si(j[S[d(x(-15038),29430901540560)]][S[d(x(-13336),20859796744437)]],j[S[d(x(-14721),25120481559593)]][S[d(x(-13630),29787623216895)]])local w=N*Q+e*V if M>=.88 and(E<=8 and w>=.15)then local Y=false for D=12,96,6 do local o,Q,V,j=Ci(p,D)if o and(Q and(V and(j and Xi(o,G))))then local p=vec3(o[S[d(x(-14414),5752361773867)]],o[S[d(x(-13377),26255783922920)]]+.15,o[S[d(x(-12826),30633506019404)]])local y,v=pcall(physics[S[d(x(-13814),2030148360553)]],G,p,vec3(-Q[S[d(x(-13660),26131807974213)]],0,-Q[S[d(x(-14005),15558224566897)]]))if y and v~=false then if i[S[d(x(-15398),409833598481)]]and(u and u[S[d(x(-14915),4233150855949)]])then u[S[d(x(-14667),6715193588445)]](G,V,j)else i[S[d(x(-13183),21274634302002)]]=i[S[d(x(-15047),32360698144208)]]or{}i[S[d(x(-14233),29235356470774)]][G]={[S[d(x(-15199),29850764523750)]]=V;[S[d(x(-13027),19048052402610)]]=j}end i[S[d(x(-15455),4388602265547)]][G]=nil i[S[d(x(-13582),3548042974699)]][G]=3 i[S[d(x(-14781),27468070141374)]]=i[S[d(x(-13865),15337702204471)]]or{}i[S[d(x(-14417),10789561008869)]][G]={[S[d(x(-13666),22877228903888)]]=2}c(S[d(x(-14045),9082736199893)],G,D,p[S[d(x(-12919),18555297864218)]],p[S[d(x(-15044),3052749624920)]],p[S[d(x(-12834),30158172923149)]])Y=true break end end end if not Y then i[S[d(x(-15081),29488821996925)]][G]=.5 end end end end end end local function fi(G,Y)if i[S[d(x(-14292),21567858572565)]]then return end if not i[S[d(x(-14328),20417841947714)]]or i[S[d(x(-14117),1936357065646)]]or#i[S[d(x(-13346),28768926816490)]]<2 then return end i[S[d(x(-13113),22524981812345)]]=i[S[d(x(-15018),16407506038832)]]+Y local p={}for G=1,G[S[d(x(-13976),9704196872307)]]-1,1 do local Y=ac[S[d(x(-13790),13403258279798)]](G)if Y and(Y[S[d(x(-13041),26175045993703)]]and Y[S[d(x(-14478),27459546615314)]])then p[#p+1]=G end end local D=table[S[d(x(-13314),1544000485687)]](p,S[d(x(-13151),31324964124602)])if#p==0 then if i[S[d(x(-13789),16881664407396)]]>=r[S[d(x(-12825),8609557297384)]]then i[S[d(x(-14877),15672056658342)]]=true end return end if D~=i[S[d(x(-14188),4425307768774)]]then i[S[d(x(-12930),14479627603138)]]=D i[S[d(x(-13535),29527112361410)]]=0 return end i[S[d(x(-13459),10543492854494)]]=i[S[d(x(-13521),22211393009517)]]+Y if i[S[d(x(-13820),30788580784137)]]<r[S[d(x(-13608),32908304587295)]]then return end if type(physics)~=S[d(x(-13956),20777931508390)]or type(physics[S[d(x(-13289),23437947464827)]])~=S[d(x(-12862),21024517050467)]then i[S[d(x(-14872),34484469762403)]]=true return end local o=Wi()if not o then i[S[d(x(-13478),3182835386417)]]=true return end local Q=#p local V=math[S[d(x(-13130),8599820600796)]](r[S[d(x(-13579),13439857352362)]],o[S[d(x(-14268),28833564088789)]]/((Q+1)))if V<r[S[d(x(-13743),31793724577235)]]then i[S[d(x(-14142),25309290925750)]]=true return end local j=0 if o[S[d(x(-15445),616550640282)]]then local G=ac[S[d(x(-14912),22087764902008)]](0)if G then local Y,p=Ki(G[S[d(x(-13839),13881096355111)]],o,G[S[d(x(-13326),1624793159400)]])j=Y+V c(S[d(x(-12934),15546521233595)],Y,p,G[S[d(x(-14067),16795947190518)]][S[d(x(-13467),32314543643808)]],G[S[d(x(-15000),23213393324994)]][S[d(x(-13107),15564358659889)]])else j=V end end local y,v=0,0 for G=1,Q,1 do local Y=p[G]local D,Q,M,q=Ci(o,j+((G-1))*V)if D and Q then local G,p=pcall(physics[S[d(x(-12895),16584524282314)]],Y,D,vec3(-Q[S[d(x(-14702),32797939445428)]],-Q[S[d(x(-12875),7658989095181)]],-Q[S[d(x(-13151),9055944460952)]]))if G and p~=false then y=y+1 i[S[d(x(-15294),20056661143582)]][Y]=nil if i[S[d(x(-13220),32962565272031)]]and(u and u[S[d(x(-14852),24935223549638)]])then u[S[d(x(-14423),18001912029979)]](Y,M,q)else i[S[d(x(-13908),8052838652060)]][Y]={[S[d(x(-13734),5274501797475)]]=M;[S[d(x(-14520),1066655777795)]]=q}end c(S[d(x(-15421),1946589056417)],Y,D[S[d(x(-15436),16421369826034)]],D[S[d(x(-12945),28102790076888)]],D[S[d(x(-14141),20709000278479)]],Q[S[d(x(-13474),10048180602266)]],Q[S[d(x(-13273),15862814646682)]],M,q)else v=v+1 end else v=v+1 end end i[S[d(x(-13862),23975320513859)]]=true c(S[d(x(-13407),28933260944064)],y,v,V)n()end local function Ai(G,Y,p,D)local o=wi()if o<1 then return nil end local Q=G local V=Y local j=p for G=1,o+2,1 do local Y=i[S[d(x(-13302),11329390350457)]][Q]local p=Ji(Q)local y=xi(Y,p)if y>=.0001 then local G=D>=0 and y*((1-V))or y*V if G>=j then local G=((y*V+D*j))/y return vec3(Gi(Y[S[d(x(-13679),14396755741924)]],p[S[d(x(-13413),2178987398357)]],G),Gi(Y[S[d(x(-14173),4987580334220)]],p[S[d(x(-15001),26983434384923)]],G),Gi(Y[S[d(x(-14237),2030596160221)]],p[S[d(x(-13615),868842755647)]],G)),Q,G end j=j-G if D>=0 then if i[S[d(x(-13203),10691698571364)]]then Q=(Q%o)+1 elseif Q<o then Q=Q+1 else return nil end V=0 else if i[S[d(x(-13993),3881975487079)]]then Q=(((Q-2))%o)+1 elseif Q>1 then Q=Q-1 else return nil end V=1 end else if D>=0 then if i[S[d(x(-13952),24150106769854)]]then Q=(Q%o)+1 elseif Q<o then Q=Q+1 else return nil end V=0 else if i[S[d(x(-12993),28059533186852)]]then Q=(((Q-2))%o)+1 elseif Q>1 then Q=Q-1 else return nil end V=1 end end end return nil end local function Fi(G,Y,p,D)if type(physics)~=S[d(x(-15003),6496111148644)]or type(physics[S[d(x(-14892),31806344100289)]])~=S[d(x(-13471),21844080597947)]then c(S[d(x(-14375),31714821722086)],G)return false end if#i[S[d(x(-15244),18990507032039)]]<2 or not Y or not Y[S[d(x(-13750),4710865984934)]]then return false end local o,Q,V if p and(D and(p>=1 and p<=#i[S[d(x(-13873),28777048670619)]]))then o,Q,V=p,t(D,0,1),0 else local p=i[S[d(x(-13860),26948794681629)]]and i[S[d(x(-13640),20547816361178)]][G]local D=p and p[S[d(x(-13538),19424634957234)]]or 1 local j=not((p and(p[S[d(x(-14277),29180816779272)]]and p[S[d(x(-13188),1898149155775)]])))o,Q,V=Li(Y[S[d(x(-14988),18922333464295)]],D,j,nil)if not j and V>15 then o,Q,V=Li(Y[S[d(x(-14600),25601659764643)]],D,true,nil)end end local j=1 if V>250 then c(S[d(x(-15014),31438092217801)],G,V)return false end for Y=20,320,10 do local p,D,y=Ai(o,Q,Y,j)if p then local o=Ai(D,y,3,j)if o then local Q,v=Si(o[S[d(x(-13667),23068392110569)]]-p[S[d(x(-15328),13461863610183)]],o[S[d(x(-14971),23933132472297)]]-p[S[d(x(-13053),25646781393383)]])local M=vec3(p[S[d(x(-14228),12325364056809)]],p[S[d(x(-13398),25935233975709)]]+.15,p[S[d(x(-13967),10479957890781)]])if Xi(M,G)then local p,o=pcall(physics[S[d(x(-14943),12867529257389)]],G,M,vec3(-Q,0,-v))if p and o~=false then if i[S[d(x(-12990),5185091456894)]]and(u and u[S[d(x(-13702),5165549507154)]])then u[S[d(x(-13292),8690795505325)]](G,D,y)else i[S[d(x(-13598),14462451451223)]]=i[S[d(x(-14251),29562998254102)]]or{}i[S[d(x(-13245),3593575534160)]][G]={[S[d(x(-12861),8972083149137)]]=D,[S[d(x(-14169),7064893043490)]]=y}end i[S[d(x(-12984),12312725711092)]][G]=nil i[S[d(x(-13006),5439513283596)]]=i[S[d(x(-13383),28084136893801)]]or{}i[S[d(x(-12958),19709141868641)]][G]={[S[d(x(-14795),18954555218370)]]=3}c(S[d(x(-14305),28233592772225)],G,Y,V,j,M[S[d(x(-13914),11833924388978)]],M[S[d(x(-14468),6473730275893)]],M[S[d(x(-14365),4559628260373)]])n()return true end c(S[d(x(-13759),13828516777904)],G,Y,tostring(o))end end end end c(S[d(x(-14751),27644810419382)],G,V)n()return false end local function ci(G,Y,p,D)if not Y or not Y[S[d(x(-13191),15191970388863)]]or not Y[S[d(x(-14700),16790746099218)]]then if i[S[d(x(-13452),17976866073011)]]then i[S[d(x(-13769),24567744904761)]][G]=nil end return false end i[S[d(x(-13367),3014463637449)]]=i[S[d(x(-12856),17113520745250)]]or{}local o=i[S[d(x(-12996),15933645285738)]][G]if not o then o={[S[d(x(-14279),12001403402991)]]=0;[S[d(x(-15274),11193221367946)]]=0;[S[d(x(-14018),28199063978810)]]=vec3(Y[S[d(x(-13355),13755085692013)]][S[d(x(-13132),9419467942519)]],Y[S[d(x(-12913),29235413287362)]][S[d(x(-14601),27520336715385)]],Y[S[d(x(-13303),18154345744736)]][S[d(x(-15405),27737743620007)]]);[S[d(x(-14409),32338558264398)]]=Y[S[d(x(-14643),15555043526336)]][S[d(x(-14358),29016004407151)]];[S[d(x(-14882),19133762202038)]]=Y[S[d(x(-14080),17761147585336)]][S[d(x(-14404),19060496062752)]];[S[d(x(-13761),30130140021522)]]=0,[S[d(x(-13390),29559388711133)]]=0}i[S[d(x(-15128),28939878571423)]][G]=o end o[S[d(x(-15203),2969596355333)]]=math[S[d(x(-13779),2915479617731)]](0,((o[S[d(x(-12905),1200992102756)]]or 0))-p)if o[S[d(x(-14773),24366713236203)]]>0 then o[S[d(x(-14492),34920814748357)]]=vec3(Y[S[d(x(-14315),21528456026485)]][S[d(x(-13276),13146990007022)]],Y[S[d(x(-12878),19436564412490)]][S[d(x(-14241),23743412796355)]],Y[S[d(x(-13021),2271333006112)]][S[d(x(-14468),18057663858795)]])o[S[d(x(-14105),3902397570327)]]=0 o[S[d(x(-15256),3918789310740)]]=0 return false end local Q=Y[S[d(x(-13193),7315260877597)]]and di(Y[S[d(x(-12989),30638073266407)]][S[d(x(-15027),11425667763256)]],1)or 1 if Q<.55 then o[S[d(x(-15074),20311366599555)]]=o[S[d(x(-13591),19034426238703)]]+p else o[S[d(x(-14031),6370079078777)]]=0 end local V=di(Y[S[d(x(-14239),19040136533535)]])local j=math[S[d(x(-13267),7987142055862)]](di(Y[S[d(x(-15060),8741615889770)]]))local y=i[S[d(x(-15113),9520867129178)]]and i[S[d(x(-14434),31939255358223)]][G]local v=(D and D[S[d(x(-14061),3448044959247)]]==true)or(y and((di(y[S[d(x(-13133),22132633407003)]])>0 or y[S[d(x(-15136),2288575018032)]]==S[d(x(-12961),12800585524366)])))o[S[d(x(-14563),9498179370368)]]=di(o[S[d(x(-14447),965035610435)]])+p if o[S[d(x(-13797),2994615147740)]]>=1 then local G=Y[S[d(x(-13656),17855189633815)]][S[d(x(-13695),3391316058682)]]-di(o[S[d(x(-12836),31422349914040)]],Y[S[d(x(-14144),9199617109581)]][S[d(x(-13640),16769843859478)]])local p=Y[S[d(x(-13197),4495501069295)]][S[d(x(-14696),13922130119473)]]-di(o[S[d(x(-15114),34036668044747)]],Y[S[d(x(-15324),27099864848718)]][S[d(x(-14015),18161729777750)]])local D=math[S[d(x(-13118),32416854031175)]](G*G+p*p)if not v and(V>=.55 and D<.5)then o[S[d(x(-12981),4497972123365)]]=o[S[d(x(-14140),21265090024548)]]+o[S[d(x(-13722),20576791285616)]]else o[S[d(x(-13614),11665720191887)]]=0 end o[S[d(x(-15262),12953998405926)]]=Y[S[d(x(-13399),24968525724985)]][S[d(x(-12945),54865025990)]]o[S[d(x(-12943),20345150917387)]]=Y[S[d(x(-15377),22529901379884)]][S[d(x(-14214),17881623993167)]]o[S[d(x(-15033),34370361404459)]]=0 end o[S[d(x(-14861),26256139899077)]]=vec3(Y[S[d(x(-14388),10909428078803)]][S[d(x(-13299),2722784585696)]],Y[S[d(x(-14686),1175564408595)]][S[d(x(-13224),17296159706262)]],Y[S[d(x(-14041),33432056586866)]][S[d(x(-13423),12848899282616)]])local M=math[S[d(x(-13990),10340186972757)]](di(y and y[S[d(x(-15150),34184212985429)]]),di(D and D[S[d(x(-13707),27528025956615)]]))local q=nil if o[S[d(x(-13218),23666757380632)]]>=10 then q=S[d(x(-14068),32499770780733)]elseif M>=10 then q=S[d(x(-13033),15717937294218)]elseif o[S[d(x(-14639),5746428015630)]]>=10 then q=S[d(x(-14331),7309950408829)]end o[S[d(x(-13644),6883666034503)]]=math[S[d(x(-14153),23607543353681)]](0,di(o[S[d(x(-14668),2397680008633)]])-p)if q and o[S[d(x(-13282),23098730687113)]]<=0 then local p=Fi(G,Y,D and D[S[d(x(-14596),25480835207847)]],D and D[S[d(x(-13997),19579817082223)]])c(S[d(x(-13285),21482789988981)],G,q,tostring(p),o[S[d(x(-13709),2101366417601)]],M,o[S[d(x(-14344),31655156295096)]],j,V)if p then i[S[d(x(-15222),29090305250351)]][G]={[S[d(x(-13347),26406502565073)]]=3}return true end o[S[d(x(-13686),1290712591826)]]=2 end return false end local ni=4 local function Pi()local G=#i[S[d(x(-12860),16139015709806)]]local Y={}local p=0 for D=1,G,1 do Y[D]=p local o=D<G and D+1 or(i[S[d(x(-14150),19542507217372)]]and 1 or nil)if o then p=p+xi(i[S[d(x(-15446),1011816944962)]][D],i[S[d(x(-14372),26272737120601)]][o])end end return{[S[d(x(-15048),26626244202127)]]=Y;[S[d(x(-12974),20114461548468)]]=p,[S[d(x(-15299),19255238958697)]]=G;[S[d(x(-13554),26511653255841)]]=i[S[d(x(-13227),35097532804480)]]}end local function Oi(G,Y,p)if not p or p[S[d(x(-14455),29939372943161)]]<2 then return 0 end G=t(G,1,p[S[d(x(-13534),20608491441472)]]and p[S[d(x(-14053),17691282850306)]]or p[S[d(x(-13477),28609971342127)]]-1)return((p[S[d(x(-13560),5568354713759)]][G]or 0))+xi(i[S[d(x(-13520),4806217643513)]][G],Ji(G))*t(Y or 0,0,1)end local function Hi(G,Y,p)p=math[S[d(x(-13059),22218577769841)]](.25,p or ni)local D=t(((G-((Y-p))))/((p*2)),0,1)return(D*D)*((3-2*D))end local function Zi(G,Y)if not Y or#Y==0 then return L[i[S[d(x(-13806),21581741909592)]]]end local p=Y[1][S[d(x(-13731),34777628378366)]]local D=Y[1]for o=2,#Y,1 do local Q=Y[o]local V=math[S[d(x(-13537),9533110275900)]](ni,math[S[d(x(-13989),16725510881933)]](.5,((Q[S[d(x(-14015),18457184055337)]]-D[S[d(x(-13290),16652453884893)]]))*.45))p=Gi(p,Q[S[d(x(-15030),34294018256288)]],Hi(G,Q[S[d(x(-14093),15581910019162)]],V))D=Q end return p end local function li()local G=0 local Y=t(i[S[d(x(-14870),19353662650363)]]or 1,1,math[S[d(x(-14037),12101950782423)]](1,#i[S[d(x(-15138),23807591906949)]]))local p=di(i[S[d(x(-13964),7211573518607)]],0)for D=1,#i[S[d(x(-15012),10749240375332)]],1 do if D>1 then G=G+xi(i[S[d(x(-15067),30209880517303)]][D-1],i[S[d(x(-14521),7889930574280)]][D])end if D>=Y then local Y=Zi(G,i[S[d(x(-14856),11874426078408)]])i[S[d(x(-14937),16643525031546)]][D],i[S[d(x(-15276),15259669842843)]][D]=p-Y*.5,p+Y*.5 end end A()end local function hi(G,Y)local p=G[S[d(x(-15228),17101149599277)]][S[d(x(-12969),2576769953611)]][Y]or 0 if G[S[d(x(-13236),13203780401397)]][S[d(x(-14801),29641122730324)]]then local Y=G[S[d(x(-13552),19687880686666)]][S[d(x(-14078),16184427160315)]]while p-G[S[d(x(-13705),3040470167960)]]>Y*.5 do p=p-Y end while p-G[S[d(x(-13602),20731378243694)]]<-Y*.5 do p=p+Y end end return p end local function ti(G,Y,p)local D,o=G[S[d(x(-15213),16670471621762)]][Y]or-3.5,G[S[d(x(-14247),16223632908280)]][Y]or 3.5 local Q=hi(G,Y)local V=G[S[d(x(-15180),28127960857405)]][1]local j=G[S[d(x(-14945),17785871838216)]]or ni local y=Hi(Q,G[S[d(x(-14815),27234610692604)]],j)local v=Gi(D,-V[S[d(x(-14060),1740193267514)]]*.5,y)local M=Gi(o,V[S[d(x(-12942),19052224171564)]]*.5,y)local q=V for Y=2,#G[S[d(x(-15110),16446400400618)]],1 do local p=G[S[d(x(-13576),19081637595985)]][Y]local D=math[S[d(x(-12888),25848445149314)]](j,math[S[d(x(-14301),1098477201209)]](.5,((p[S[d(x(-14738),5890968813241)]]-q[S[d(x(-14822),5238965745548)]]))*.45))local o=Hi(Q,p[S[d(x(-13194),12005206145753)]],D)v=Gi(v,-p[S[d(x(-13697),22770310641000)]]*.5,o)M=Gi(M,p[S[d(x(-15334),4094082999915)]]*.5,o)q=p end if p then local Y=Hi(Q,G[S[d(x(-15326),3770160081543)]],j)v=Gi(v,D,Y)M=Gi(M,o,Y)end i[S[d(x(-15066),18531189669306)]][Y],i[S[d(x(-15310),19824309663787)]][Y]=v,M A()end local function GR(G,Y,p)local D=#i[S[d(x(-14122),22512264022281)]]if D==0 then return end if p then for x=1,D,1 do ti(G,x,true)end return end for p=-5,5,1 do local o=Y+p if G[S[d(x(-13296),6880683696893)]][S[d(x(-13770),3225846010835)]]then o=(((o-1))%D)+1 end if o>=1 and o<=D then ti(G,o,false)end end end local function xR(G,Y,p)local D=G[#G]if D and math[S[d(x(-15095),13770273539407)]](D[S[d(x(-14902),7565091675141)]]-Y)<2 then D[S[d(x(-13580),428347227408)]],D[S[d(x(-13745),26645517163108)]]=Y,p elseif not D or math[S[d(x(-14234),26582460871043)]](D[S[d(x(-14698),8054950492761)]]-p)>.01 then G[#G+1]={[S[d(x(-15072),16087888793827)]]=Y,[S[d(x(-15277),30372911853965)]]=p}end end Ei=function()local G=i[S[d(x(-13295),23688766017132)]]if not G then i[S[d(x(-14993),27279415207537)]]=false return end G[S[d(x(-14674),35113859583114)]]=math[S[d(x(-14987),34960430885531)]](G[S[d(x(-15185),13510577568816)]],G[S[d(x(-15269),27537210454270)]])G[S[d(x(-13204),33532804836739)]]=math[S[d(x(-13288),16464804766972)]](ni,math[S[d(x(-12846),28766864373528)]](.5,((G[S[d(x(-13280),6808056253270)]]-G[S[d(x(-13733),18126822214818)]]))*.25))GR(G,1,true)i[S[d(x(-13261),18296642124630)]]=false i[S[d(x(-14312),5457826477662)]]=nil i[S[d(x(-13442),19723547225799)]]=0 h()qi()i[S[d(x(-15125),28495281153308)]]=S[d(x(-13633),27575147968666)]c(S[d(x(-13932),7430544563043)],G[S[d(x(-13637),33902835270469)]],G[S[d(x(-13344),27701442007969)]],#G[S[d(x(-14300),5038296042242)]])n()end local function SR(G)if#i[S[d(x(-15205),12796605216693)]]>=r[S[d(x(-13170),33212236428306)]]then i[S[d(x(-13060),15700622768262)]]=false i[S[d(x(-13048),4919696789007)]]=S[d(x(-13189),7499951664559)]return end local Y=0 if#i[S[d(x(-14135),23288483918737)]]>0 then Y=xi(i[S[d(x(-13339),30525239893048)]][#i[S[d(x(-14909),11432504181866)]]],G)local p=i[S[d(x(-14769),19929496752945)]][1]local D=xi(p,G)if#i[S[d(x(-14347),25500786815629)]]>=math[S[d(x(-13933),21185344698136)]](r[S[d(x(-13919),21128663839586)]]/r[S[d(x(-13485),16800304130978)]])and(i[S[d(x(-13502),20230000762903)]]>=r[S[d(x(-13088),27098666566744)]]and D<=r[S[d(x(-13728),21165237080773)]])then if Y>=.25 then i[S[d(x(-14967),17796001299821)]][#i[S[d(x(-13999),32545383882584)]]+1]=vec3(G[S[d(x(-12838),26585252076751)]],G[S[d(x(-13456),3039245345390)]]+.1,G[S[d(x(-14106),33029154949332)]])local p=Zi(i[S[d(x(-13142),28971321858863)]]+Y,i[S[d(x(-14405),22325573778649)]])local D=di(i[S[d(x(-14290),25957569043761)]],0)i[S[d(x(-13484),1588123505949)]][#i[S[d(x(-12933),457530976236)]]],i[S[d(x(-14834),12407263628966)]][#i[S[d(x(-13701),33891270829535)]]]=D-p*.5,D+p*.5 end i[S[d(x(-14716),1163700147344)]]=true i[S[d(x(-15338),1368629126992)]]=false Ui()i[S[d(x(-13481),11081411982177)]]=#i[S[d(x(-15039),31558379307664)]]>=3 oi()Ni()i[S[d(x(-14504),22968228110081)]]=S[d(x(-13447),13245921331875)]return end if Y<r[S[d(x(-14665),1475378642183)]]then return end i[S[d(x(-13492),4471740036726)]]=i[S[d(x(-14107),19299009727860)]]+Y end i[S[d(x(-13104),20519742689630)]][#i[S[d(x(-13007),34864854638784)]]+1]=vec3(G[S[d(x(-13307),9106741028910)]],G[S[d(x(-14859),29424439651914)]]+.1,G[S[d(x(-15405),13593084055315)]])i[S[d(x(-15187),4003806077609)]]=nil i[S[d(x(-14615),9620637699243)]]=nil i[S[d(x(-13121),13799629683377)]]=i[S[d(x(-13913),20139856507451)]]i[S[d(x(-15211),12238771583841)]]=nil i[S[d(x(-13375),15180796913924)]]=nil local p=Zi(i[S[d(x(-14087),28405550351419)]],i[S[d(x(-12832),31298992322597)]])local D=di(i[S[d(x(-14625),12780352860456)]],0)i[S[d(x(-14529),14811001879363)]][#i[S[d(x(-13874),9388469970158)]]],i[S[d(x(-13957),31322405820420)]][#i[S[d(x(-14155),13915789852697)]]]=D-p*.5,D+p*.5 end local function dR(G)l(S[d(x(-14125),14290919547655)])Z(S[d(x(-13315),29912039538029)])h()if#i[S[d(x(-14621),26110387256358)]]<2 then i[S[d(x(-13386),13171076317234)]]=S[d(x(-13403),14713607370551)]return end local Y,p=Li(G[S[d(x(-13632),12041060295651)]],1,true,G[S[d(x(-13881),3104377617364)]])local D=Pi()local o=Oi(Y,p,D)local Q,V={},{}for G=1,#i[S[d(x(-14523),32736221217412)]],1 do Q[G]=di(i[S[d(x(-13424),2510625166943)]][G],-3.5)V[G]=di(i[S[d(x(-14392),11529551564394)]][G],3.5)end local j={[S[d(x(-13522),30236010201236)]]=D;[S[d(x(-13890),21680526993548)]]=o;[S[d(x(-14072),14640137631451)]]=o,[S[d(x(-14810),2615713658718)]]=o;[S[d(x(-13703),16503458947227)]]=Y,[S[d(x(-14640),12876275281284)]]=.5,[S[d(x(-13247),28513954906537)]]=Q;[S[d(x(-14003),21308543632284)]]=V;[S[d(x(-13117),24315994927640)]]={{[S[d(x(-14532),503762058489)]]=o;[S[d(x(-13774),2096356270535)]]=L[i[S[d(x(-14652),6611730374135)]]]}}}i[S[d(x(-13109),3039230025582)]]=j i[S[d(x(-15297),16084027679285)]]=true i[S[d(x(-12880),14097312747319)]]=Y GR(j,Y,false)i[S[d(x(-15207),33852360868815)]]=S[d(x(-12851),21054034035824)]c(S[d(x(-15166),4365712322120)],Y,o,L[i[S[d(x(-13601),32446230478832)]]])n()end local function YR(G)local Y=i[S[d(x(-13510),30015130004086)]]if not Y then return end local p,D=Li(G[S[d(x(-13454),2654111738129)]],Y[S[d(x(-14919),13058730988727)]]or i[S[d(x(-14662),20337804312159)]],false,G[S[d(x(-14670),34506499610163)]])local o=Oi(p,D,Y[S[d(x(-14210),1261667501304)]])local Q=o-Y[S[d(x(-14634),32017020570847)]]if Y[S[d(x(-13262),16895275082566)]][S[d(x(-14368),14271137762549)]]then if Q<-Y[S[d(x(-13305),17660618104133)]][S[d(x(-13514),2850958830663)]]*.5 then Q=Q+Y[S[d(x(-14627),12582907406335)]][S[d(x(-14598),20156185494567)]]elseif Q>Y[S[d(x(-12999),17692192036153)]][S[d(x(-15219),13064343800116)]]*.5 then Q=Q-Y[S[d(x(-14981),34769650711885)]][S[d(x(-15336),3817995459398)]]end end if Q>=0 then Y[S[d(x(-14342),8828804606122)]]=Y[S[d(x(-14275),22244428545828)]]+Q end Y[S[d(x(-13562),16115982498862)]]=math[S[d(x(-13655),9081047607912)]](ni,math[S[d(x(-14843),15894868492190)]](.5,((Y[S[d(x(-13812),31544492929036)]]-Y[S[d(x(-15021),17519945610899)]]))*.25))Y[S[d(x(-15335),22304272516631)]]=o Y[S[d(x(-14830),2103598568279)]]=p Y[S[d(x(-13099),32139235854048)]]=Y[S[d(x(-14052),26088243777752)]]i[S[d(x(-13008),24633148544722)]]=p GR(Y,p,false)end local function pR(G)if not L[G]then return end local Y=i[S[d(x(-14607),10164546373078)]]i[S[d(x(-14775),11254978234901)]]=G I[S[d(x(-13279),2861257579067)]]=G local p=L[G]if i[S[d(x(-13828),14511730722150)]]then if#i[S[d(x(-13174),19775959009897)]]==0 then i[S[d(x(-15227),7910436320557)]]={{[S[d(x(-14136),10626776238525)]]=0,[S[d(x(-13207),31388844585739)]]=p}}else xR(i[S[d(x(-14622),1460650819266)]],i[S[d(x(-12971),15007091441680)]],p)li()end c(S[d(x(-13683),15483544700819)],G,p,i[S[d(x(-14065),29569630275281)]])elseif i[S[d(x(-15435),26648278367465)]]and i[S[d(x(-15431),8918633207414)]]then local Y=i[S[d(x(-15226),1712382012657)]]xR(Y[S[d(x(-13923),3934852098128)]],Y[S[d(x(-14575),32492715644376)]],p)GR(Y,Y[S[d(x(-12882),22273953422676)]]or i[S[d(x(-14963),5960060497426)]],false)c(S[d(x(-14592),14607165298180)],G,p,Y[S[d(x(-14854),5558548844788)]])else c(S[d(x(-15022),24000067774411)],G,p,Y)end end local function DR(G)local Y,p=pcall(ac[S[d(x(-12912),29219986538421)]],G)if Y and p then p[S[d(x(-13435),5607432979286)]]=false p[S[d(x(-14223),17263414832863)]]=0 p[S[d(x(-14104),12838915449383)]]=0 p[S[d(x(-13948),27063890589947)]]=0 p[S[d(x(-14565),21750938256139)]]=0 end i[S[d(x(-12834),29546452110520)]][G]=nil end local oR=false local function QR()if oR or not m then return m~=nil end if type(m[S[d(x(-14496),1860597702092)]])~=S[d(x(-15327),16819556380874)]then return false end m[S[d(x(-14744),18112561616886)]](r,i,{[S[d(x(-14163),23774542019009)]]=wi,[S[d(x(-14571),22571672815729)]]=Ji;[S[d(x(-14914),7869056442319)]]=Ri;[S[d(x(-13466),24612710173931)]]=Li,[S[d(x(-14889),25244995442323)]]=Ii,[S[d(x(-13180),17355535001454)]]=zi,[S[d(x(-14049),5786384126297)]]=ri;[S[d(x(-13901),25772374977649)]]=ii,[S[d(x(-13330),2045302369204)]]=Fi,[S[d(x(-13345),3837365823208)]]=c})oR=true return true end function script.update(G)if i[S[d(x(-15176),31937403713266)]]then local G=X()if G then local Y=pcall(function()G:setVisible(true)end)if Y then i[S[d(x(-14680),15439943396722)]]=false end end end if not G or G<=0 then return end G=math[S[d(x(-15144),20535381892267)]](G,.05)local Y,p=pcall(function()local Y=ac[S[d(x(-14799),11754647677584)]]()if not Y then return end local p=ac[S[d(x(-14657),5589959191346)]](0)local D=Yi()if i[S[d(x(-14322),30481610873886)]]~=D then if i[S[d(x(-15056),9585043239992)]]then Ei()end O(S[d(x(-13817),573636318068)])l(S[d(x(-15423),22964561550726)])Z(S[d(x(-14370),21737222130652)])h()i[S[d(x(-15209),12120969812127)]]=D Di(D)i[S[d(x(-14028),33389023665328)]]={}i[S[d(x(-14970),24029536610608)]]=nil i[S[d(x(-14307),6886574623675)]]=nil i[S[d(x(-14793),31731474958132)]]=nil i[S[d(x(-13785),18010621449365)]]=nil i[S[d(x(-13453),6626046128460)]]=nil i[S[d(x(-14741),25907824828988)]]=false ei()c(S[d(x(-15077),1056971706751)],D,tostring(i[S[d(x(-14675),27598014962627)]]))end if i[S[d(x(-12845),29386192514067)]]and p then SR(p[S[d(x(-13154),2824755999139)]])end if i[S[d(x(-13548),13362831207678)]]and p then YR(p)end if i[S[d(x(-13086),9238109656328)]]and(i[S[d(x(-13926),16932525085280)]]and(#i[S[d(x(-13275),31108795229603)]]>=2 and(not i[S[d(x(-13662),32804993743494)]]and not i[S[d(x(-15155),8666321076279)]])))then fi(Y,G)end if u and(not i[S[d(x(-13268),15527446112066)]]and(not i[S[d(x(-14706),20259806348978)]]and(#i[S[d(x(-15173),29593609090467)]]>=3 and(not i[S[d(x(-13127),11343734306401)]]and(not i[S[d(x(-13603),27826270191740)]]and(not i[S[d(x(-15413),23268401373360)]]and not u[S[d(x(-14490),29212295163633)]]()))))))then i[S[d(x(-14099),21619043617872)]]=true local G,p=u[S[d(x(-12819),22794638694306)]](i[S[d(x(-14248),33573647103551)]],i[S[d(x(-14911),15118998693788)]],i[S[d(x(-14934),25862218098913)]],i[S[d(x(-14590),34592238227194)]],Y)if G then c(S[d(x(-13715),34196312716392)],#G[S[d(x(-14644),34815244141685)]],G[S[d(x(-14913),23265954203815)]],di(G[S[d(x(-14243),33322596653547)]]),di(G[S[d(x(-15097),23277660451862)]]))else i[S[d(x(-15238),6735757127819)]]=p c(S[d(x(-13445),31885435937658)],tostring(p))end n()end local o=p and(p[S[d(x(-13675),32088612834719)]]and p[S[d(x(-13995),18881863044291)]])if o then i[S[d(x(-13587),19988132713257)]]=nil elseif i[S[d(x(-14582),14415403761354)]]and(#i[S[d(x(-14513),22521000430428)]]>=2 and(not i[S[d(x(-14802),13454643542115)]]and(not i[S[d(x(-14824),12679648430854)]]and(not i[S[d(x(-12858),4136359854420)]]and(not i[S[d(x(-15379),2260290445611)]]and(m and QR()))))))then if p and(p[S[d(x(-14264),22915148215026)]]and m[S[d(x(-12850),10523736532463)]])then local Y=0 if ac[S[d(x(-14920),31387591654911)]]then local G,p=pcall(ac[S[d(x(-14486),17535022120790)]])if G then Y=p end end local D,o=pcall(m[S[d(x(-13222),28688725329970)]],p,G,Y)if not D then i[S[d(x(-14462),8627070709078)]]=nil c(S[d(x(-14959),32090606006439)],tostring(o))end end elseif i[S[d(x(-13929),1035630497813)]]or not i[S[d(x(-14979),29874398003512)]]then i[S[d(x(-13301),12236382112749)]]=nil end local Q=i[S[d(x(-13665),33428770176010)]]and(#i[S[d(x(-13894),12919447046928)]]>=2 and(not i[S[d(x(-14349),5168496491728)]]and(not i[S[d(x(-15208),32438682515265)]]and(not i[S[d(x(-14703),17063432458149)]]and(m and o)))))or false if Q and not i[S[d(x(-13597),6892406924505)]]then c(S[d(x(-14750),11751948715331)])elseif not Q and i[S[d(x(-13051),8357566709666)]]then c(S[d(x(-13098),19361957101649)])end i[S[d(x(-14420),4369075484736)]]=Q==true if i[S[d(x(-13692),23751465340797)]]then local p=i[S[d(x(-14677),27524477365685)]]if type(p[S[d(x(-13573),10151390159686)]])==S[d(x(-13187),22688588410462)]then local D,o=pcall(p[S[d(x(-15015),15209870163134)]],Y,G,P())if not D then c(S[d(x(-14168),15721144021315)],tostring(i[S[d(x(-14749),6891988075094)]]),tostring(o))O(S[d(x(-15098),21720686619777)])i[S[d(x(-13518),16300429555677)]]=S[d(x(-13557),30138233206376)]end end elseif i[S[d(x(-15019),10539594493284)]]and J then J[S[d(x(-12927),29424675865889)]](Y,G)elseif i[S[d(x(-15076),31514315311708)]]and#i[S[d(x(-15259),5093648731556)]]>=2 then if i[S[d(x(-14503),24919054824152)]]and u then u[S[d(x(-12932),15114446865729)]](Y,G,i[S[d(x(-14039),30145916903640)]]and c or nil,Fi)elseif m and QR()then local p={}for G=0,Y[S[d(x(-12951),3255479460582)]]-1,1 do local Y=ac[S[d(x(-14110),26625013702477)]](G)local D=Y and(Y[S[d(x(-13687),1268043361655)]]and Y[S[d(x(-15013),18655376103485)]])if G==0 then D=D and o end if D then p[#p+1]=G elseif i[S[d(x(-15328),21582634373468)]][G]then DR(G)end end if m[S[d(x(-14319),33418083914522)]]then local D,o=pcall(m[S[d(x(-14595),22002739458556)]],Y,p,G)if not D then c(S[d(x(-13736),23771683977896)],tostring(o))end end table[S[d(x(-15260),24381177621405)]](p,function(G,Y)local p,D=i[S[d(x(-13958),32456204734893)]][G],i[S[d(x(-13272),15507959672798)]][Y]local o=di(p and p[S[d(x(-14724),3125460461703)]])local Q=di(D and D[S[d(x(-13853),18257510593885)]])if o~=Q then return o>Q end local V=p and p[S[d(x(-12898),27712258228559)]]local j=D and D[S[d(x(-14485),650416344411)]]if V~=nil and(j~=nil and V~=j)then return V<j end if V~=nil and j==nil then return true end if V==nil and j~=nil then return false end return G<Y end)for Y,p in ipairs(p)do local D=ac[S[d(x(-14690),18011983599444)]](p)if D and(D[S[d(x(-14980),22291812758611)]]and D[S[d(x(-13905),1822710200439)]])then local Y=ci(p,D,G)if not Y then local Y,o=pcall(m[S[d(x(-15347),24615785973514)]],p,D,G)if not Y then c(S[d(x(-15120),14897161057950)],p,tostring(o))DR(p)end end end end else for G in pairs(i[S[d(x(-14774),28556928434600)]])do DR(G)end end else for G in pairs(i[S[d(x(-13937),34601558680594)]])do DR(G)end if u then u[S[d(x(-13100),4817907125813)]]()end end if i[S[d(x(-15263),1126036041325)]]then i[S[d(x(-13893),21730102256732)]]=i[S[d(x(-13128),9247686658986)]]+G if i[S[d(x(-15132),6714353583533)]]>=r[S[d(x(-13732),31430309728723)]]then i[S[d(x(-14664),34938003834890)]]=i[S[d(x(-14121),16619060474538)]]-r[S[d(x(-14281),19313750309769)]]si(Y)end else i[S[d(x(-13547),89936678169)]]=0 end end)if not Y then if i[S[d(x(-13719),1384757579331)]]and f then c(S[d(x(-14992),7501624607710)],tostring(p))n()end end end local function VR(G,Y,p,D)local o,Q=Y[S[d(x(-14330),7831490864070)]]-G[S[d(x(-13955),31039236537645)]],Y[S[d(x(-14532),14323479313536)]]-G[S[d(x(-13646),33557333744342)]]local V=math[S[d(x(-13384),5778967132590)]](o*o+Q*Q)if V<.015 then return end local j,y=((-Q/V)*D)*.5,((o/V)*D)*.5 render[S[d(x(-13283),29177747641410)]](vec3(G[S[d(x(-14421),19911667265485)]]+j,G[S[d(x(-14573),34599326345742)]],G[S[d(x(-12886),2922592284833)]]+y),vec3(Y[S[d(x(-15160),30084425943504)]]+j,Y[S[d(x(-13138),9808065866088)]],Y[S[d(x(-14106),30626013756701)]]+y),vec3(Y[S[d(x(-14770),32313521144595)]]-j,Y[S[d(x(-12986),9824206998544)]],Y[S[d(x(-14211),25113324091859)]]-y),vec3(G[S[d(x(-13646),23890756843353)]]-j,G[S[d(x(-14373),14053621606245)]],G[S[d(x(-12939),34057859494683)]]-y),p,nil,true)end local function jR(G,Y)if i[S[d(x(-15407),9879789018981)]]then return(((G-1))%Y)+1 end return t(G,1,Y)end ai=function(G,Y,p,D,o)local Q=G..(S[d(x(-13950),5232308973167)]..tostring(Y))local V=i[S[d(x(-14098),12781457258143)]][Q]if V and(math[S[d(x(-13906),4063161445527)]](V[S[d(x(-13337),1133571965729)]]-p)<.02 and(math[S[d(x(-14012),33778609704130)]](V[S[d(x(-14245),25324550822982)]]-o)<.02 and math[S[d(x(-14693),21014105780628)]](V[S[d(x(-14757),6174019349624)]]-D)<.2))then return vec3(p,V[S[d(x(-14954),27813432373131)]],o)end local j=D+.05 if physics and physics[S[d(x(-12921),5245119464176)]]then local G=vec3()local Y,Q=pcall(physics[S[d(x(-15429),2029083739957)]],vec3(p,D+2,o),vec3(0,-1,0),6,G,false,false)if not Y or type(Q)~=S[d(x(-13480),5791403916174)]or Q<0 then Y,Q=pcall(physics[S[d(x(-15069),33809939853854)]],vec3(p,D+100,o),vec3(0,-1,0),500,G,false,false)end if Y and(type(Q)==S[d(x(-13073),14323098710334)]and Q>=0)then j=G[S[d(x(-14774),16092671446059)]]+.15 end end i[S[d(x(-13742),11791204098480)]][Q]={[S[d(x(-13646),3082841178230)]]=p,[S[d(x(-13928),18550595713999)]]=o,[S[d(x(-13970),4641972034105)]]=D;[S[d(x(-13363),28711972330211)]]=j}return vec3(p,j,o)end local function yR(G)local Y=i[S[d(x(-14938),24050993301817)]][G]return ai(S[d(x(-15348),3340035556863)],G,Y[S[d(x(-13914),34956974215034)]],Y[S[d(x(-14005),15014831892810)]]+.05,Y[S[d(x(-14077),9403671910825)]])end local function vR(G,Y)local p=#i[S[d(x(-15057),14101106396659)]]local D=jR(G,p)local o=i[S[d(x(-15399),5120038882982)]][jR(D-1,p)]local Q=i[S[d(x(-15084),27172639387623)]][D]local V=i[S[d(x(-13798),29715539996072)]][jR(D+1,p)]local j,y=Si(V[S[d(x(-14696),23060237183645)]]-o[S[d(x(-12917),7821814769376)]],V[S[d(x(-12915),21086375845548)]]-o[S[d(x(-15405),32612761590251)]])if xi(o,V)<.001 then j,y=Si(V[S[d(x(-14088),13685393640139)]]-Q[S[d(x(-13317),23502454157630)]],V[S[d(x(-13975),21100621599719)]]-Q[S[d(x(-15231),10158394366949)]])end local v,M=zi(D)local q=Y==S[d(x(-13516),23745830720351)]and v or M local k,U=Q[S[d(x(-15450),20127243158435)]]-y*q,Q[S[d(x(-14404),16345074318272)]]+j*q return ai(Y,D,k,Q[S[d(x(-13307),21142819912988)]]+.05,U)end local function MR(G,Y,p,D,o)local Q,V=o*o,(o*o)*o local function j(G,x,S,d)return.5*(((((2*x)+((-G+S))*o)+((((2*G-5*x)+4*S)-d))*Q)+((((-G+3*x)-3*S)+d))*V))end return vec3(j(G[S[d(x(-12903),27589800794726)]],Y[S[d(x(-14270),2183113742440)]],p[S[d(x(-14245),11026607213143)]],D[S[d(x(-14827),29016202549586)]]),j(G[S[d(x(-14028),2965549595977)]],Y[S[d(x(-14296),9599494444008)]],p[S[d(x(-13507),30262099731938)]],D[S[d(x(-14969),13757909282130)]]),j(G[S[d(x(-14365),11320122897838)]],Y[S[d(x(-14228),1141705545539)]],p[S[d(x(-13679),24099520608635)]],D[S[d(x(-13584),3592518967880)]]))end local function qR(G,Y,p)local D,o=Si(Y[S[d(x(-14267),12815227894574)]]-G[S[d(x(-14062),18292519569533)]],Y[S[d(x(-14143),26594227729111)]]-G[S[d(x(-14088),2573470741830)]])local Q,V=Si(p[S[d(x(-14350),858205360942)]]-Y[S[d(x(-15405),27339944219618)]],p[S[d(x(-14111),5494738218127)]]-Y[S[d(x(-13599),15849587508036)]])return math[S[d(x(-15031),17596049760586)]](t(D*Q+o*V,-1,1))end local function kR(G,Y,p,D,o,Q)local V=vR(G-1,p)local j=vR(G,p)local y=vR(Y,p)local v=vR(Y+1,p)local M=math[S[d(x(-14660),15937434264670)]](qR(V,j,y),qR(j,y,v))local q=1 if Q<100 then q=t(math[S[d(x(-13374),4336681203889)]](M/(((8*math[S[d(x(-13969),19191417717582)]])/180))),1,4)end local k=j for G=1,q,1 do local Y=G/q local p=MR(V,j,y,v,Y)p[S[d(x(-13132),35109056349600)]]=Gi(j[S[d(x(-14181),33705929539793)]],y[S[d(x(-14573),11661606933705)]],Y)if G==q then p=y end VR(k,p,D,o)k=p end end local function UR(G,Y,p)local D=G and G[S[d(x(-14505),30770176710158)]]local o=G and G[S[d(x(-13712),21713325078597)]]or#i[S[d(x(-15103),2517149636917)]]if not D or o<2 then return{}end local Q={}local V=i[S[d(x(-14055),23882576203813)]]and o or o-1 for G,Y in ipairs(Y)do local j=D[Y]local y=t(math[S[d(x(-13426),11529303029817)]](j[S[d(x(-15425),21834511051526)]]or 1),1,V)local v=y<o and y+1 or(i[S[d(x(-14465),240586560794)]]and 1 or o)local M=t(j[S[d(x(-14651),20376527704796)]]or 0,0,1)local q,k=zi(y)local U,m=zi(v)local E=Gi(q,U,M)local N=Gi(k,m,M)local e=Y-1 local u=Y+1 if i[S[d(x(-13625),12615212689868)]]then if e<1 then e=#D-1 end if u>#D then u=2 end else e=t(e,1,#D)u=t(u,1,#D)end local w=D[e]local J=D[u]local R=J[S[d(x(-13777),201386376362)]]-w[S[d(x(-13885),15788810514357)]]local r=J[S[d(x(-13570),22615457321568)]]-w[S[d(x(-13640),21129983122400)]]if R*R+r*r<1e-08 then local G,Y=j[S[d(x(-15044),27688106498134)]]-w[S[d(x(-13146),10109497776486)]],j[S[d(x(-14948),27520208275981)]]-w[S[d(x(-14092),9412494837889)]]local p,D=J[S[d(x(-14655),16528741762293)]]-j[S[d(x(-13317),5255459185739)]],J[S[d(x(-14029),1084705122573)]]-j[S[d(x(-13955),26889343996651)]]if G*G+Y*Y>=p*p+D*D then R,r=G,Y else R,r=p,D end end if R*R+r*r<1e-08 then local G=i[S[d(x(-15329),5674562303936)]][y]local Y=i[S[d(x(-14024),7062751579537)]][v]R,r=Y[S[d(x(-15072),30049518729427)]]-G[S[d(x(-14077),29175512308257)]],Y[S[d(x(-14088),21829491089529)]]-G[S[d(x(-13738),31128319310272)]]end if R*R+r*r<1e-08 then R,r=j[S[d(x(-13500),33633411366283)]]or 0,j[S[d(x(-13463),12600104958453)]]or 1 end local L,T=Si(R,r)local I=j[S[d(x(-14986),25100427186163)]]-T*E local z=j[S[d(x(-14302),25069627040383)]]+L*E local a=j[S[d(x(-13857),31606057847655)]]-T*N local b=j[S[d(x(-13053),13278975628336)]]+L*N local g=j[S[d(x(-13278),560427960576)]]+.05 if p then g=(ai(S[d(x(-13298),29321377878805)],Y,j[S[d(x(-14381),11793064440898)]],j[S[d(x(-14477),22845751907688)]]+.05,j[S[d(x(-13456),23462970420895)]]))[S[d(x(-13273),12211044399700)]]end Q[Y]={[S[d(x(-15126),21004657962888)]]=vec3(I,g,z),[S[d(x(-12953),117802854150)]]=vec3(a,g,b)}end return Q end local mR=1.85 local ER=.8 local NR=1.1 local eR=1.6 local uR=15 local wR=220 local JR=-0.5 local function RR()local G=#i[S[d(x(-13855),25091629246529)]]local Y=math[S[d(x(-13239),11435739353577)]](1,math[S[d(x(-15068),18707110165034)]](G*.5))local p=G>0 and i[S[d(x(-14495),9649223864022)]][1]or nil local D=G>0 and i[S[d(x(-15311),7545290905286)]][Y]or nil local o=G>0 and i[S[d(x(-13284),16571053670226)]][G]or nil local Q=i[S[d(x(-14174),33388139365197)]]if Q and(Q[S[d(x(-13353),6522143620097)]]==G and(Q[S[d(x(-13223),19852810400996)]]==i[S[d(x(-13329),9098398617193)]]and(p and(D and(o and(Q[S[d(x(-12827),6706179307392)]]==p[S[d(x(-14770),3466416040328)]]and(Q[S[d(x(-13532),5055088185664)]]==p[S[d(x(-15001),14264458815821)]]and(Q[S[d(x(-15163),34937872694786)]]==D[S[d(x(-15129),476896440791)]]and(Q[S[d(x(-13011),24119422265098)]]==D[S[d(x(-14051),25295480330236)]]and(Q[S[d(x(-12948),23609344373005)]]==o[S[d(x(-15444),4538659811765)]]and Q[S[d(x(-14961),33865031333500)]]==o[S[d(x(-13146),2095934509957)]]))))))))))then return Q end local V=i[S[d(x(-14395),27612910264696)]]and G or math[S[d(x(-14032),24233253320753)]](0,G-1)local j,y={},{}local v=0 for Y=1,V,1 do j[Y]=v local p=Y<G and Y+1 or 1 local D=xi(i[S[d(x(-13126),23936241817621)]][Y],i[S[d(x(-15086),13942660459772)]][p])y[Y]=D v=v+D end if not i[S[d(x(-14754),22272215727910)]]then j[G]=v end Q={[S[d(x(-14900),8365619343183)]]=G,[S[d(x(-15192),18796276925019)]]=V;[S[d(x(-15061),1719535064616)]]=i[S[d(x(-13366),34488585416786)]],[S[d(x(-14359),20863686163922)]]=j;[S[d(x(-14689),8260859821622)]]=y;[S[d(x(-14653),32475837403387)]]=v,[S[d(x(-13810),12092225880621)]]=p and p[S[d(x(-12838),3088746416674)]]or 0,[S[d(x(-13803),154654868681)]]=p and p[S[d(x(-15450),13626997920682)]]or 0,[S[d(x(-14074),14433392567956)]]=D and D[S[d(x(-13146),22949187736302)]]or 0,[S[d(x(-14530),18758544351087)]]=D and D[S[d(x(-14036),3900809591731)]]or 0,[S[d(x(-13177),21443285693465)]]=o and o[S[d(x(-14925),27996111947811)]]or 0,[S[d(x(-14812),34006731017357)]]=o and o[S[d(x(-15405),2743718092624)]]or 0}i[S[d(x(-13136),11999202657862)]]=Q return Q end local function rR(G)local Y={}local p=nil local D=nil local o=10 local Q=30 local V=(24*math[S[d(x(-15409),24365144841897)]])/180 local j=.004 local y=o*mR+.05 local function v(Y)if G[S[d(x(-14222),20863550859222)]]then return(((Y-1))%G[S[d(x(-14133),29166881991439)]])+1 end return t(Y,1,G[S[d(x(-14129),19581928556214)]])end local function M(G)local Y=i[S[d(x(-14855),2669867175818)]][v(G-2)]local p=i[S[d(x(-14263),2988592889990)]][v(G+2)]return Si(p[S[d(x(-13931),9899682341310)]]-Y[S[d(x(-13423),25733640480974)]],p[S[d(x(-13182),3429376878646)]]-Y[S[d(x(-13885),28007834276243)]])end local function q()if p then local G=p[S[d(x(-14732),26591356077301)]]>.001 and p[S[d(x(-13455),8371008515730)]]/p[S[d(x(-13111),22781666224380)]]or 0 local D=p[S[d(x(-14853),34094845918951)]]>=V and(p[S[d(x(-14094),12924545554060)]]>=y and(G>=j and#p[S[d(x(-14197),1919916406566)]]>=o))if D then if#p[S[d(x(-15223),9720142363820)]]>Q then local G={}for Y=1,Q,1 do G[#G+1]=p[S[d(x(-14558),21801070245513)]][Y]end p[S[d(x(-15036),10276431525645)]]=G end Y[#Y+1]=p end end p=nil end for Y=1,G[S[d(x(-14152),24741204525289)]],1 do local o=Y<G[S[d(x(-12926),34990972334865)]]and Y+1 or(G[S[d(x(-13221),28881975119392)]]and 1 or nil)local Q=G[S[d(x(-15318),31449875446116)]][Y]or 0 if D and Y~=D then q()end if o then local D=i[S[d(x(-12975),22320434152785)]][Y]local V=i[S[d(x(-13437),21619256380716)]][o]local y,v=Si(V[S[d(x(-13559),32553792361689)]]-D[S[d(x(-13515),6431973119877)]],V[S[d(x(-13679),22440306419408)]]-D[S[d(x(-13080),13252175824404)]])local k,U=M(Y)local m,E=M(o)local N=k*E-U*m local e=t(k*m+U*E,-1,1)local u=math[S[d(x(-15220),15941649685123)]](e)if N<0 then u=-u end local w=G[S[d(x(-14895),19748703277840)]][Y]or 0 local J=math[S[d(x(-13720),11109117438401)]](u)local R=J/math[S[d(x(-14066),12360532666657)]](.1,w)local r=u>=0 and 1 or-1 local L=J>=.003 and(R>=j and w>.05)if p and(J>=.001 and p[S[d(x(-13842),3512495620637)]]~=r)then q()end local T=p and(p[S[d(x(-13911),19850291389299)]]==r and(J>=.001 and w>.05))if L or T then if not p then p={[S[d(x(-15438),33371914022461)]]=r;[S[d(x(-12877),9565562756632)]]={},[S[d(x(-14310),11008399143214)]]=0;[S[d(x(-13412),1662334930722)]]=0,[S[d(x(-15415),10451392736502)]]=Y;[S[d(x(-13610),3282606421087)]]=o;[S[d(x(-13433),991462291523)]]=Q,[S[d(x(-13352),7592268544531)]]=Q;[S[d(x(-13595),18074344540595)]]=0;[S[d(x(-15234),1249890981358)]]=0;[S[d(x(-13436),23688376828109)]]=R,[S[d(x(-13801),32108723061501)]]=Y,[S[d(x(-14354),7599533339063)]]=Q+w*.5;[S[d(x(-15127),10723828685801)]]=string[S[d(x(-13563),25094866452456)]](S[d(x(-15135),28149890705542)],Y,r)}end p[S[d(x(-13816),723715118520)]]=o p[S[d(x(-13287),32873620912813)]]=0 p[S[d(x(-15170),10097210146286)]]=Q+w if L then p[S[d(x(-13250),253932448535)]]=p[S[d(x(-12848),15754476013283)]]+J p[S[d(x(-13882),7375508810747)]]=p[S[d(x(-15059),31063418600003)]]+w if R>p[S[d(x(-12985),28779603061467)]]then p[S[d(x(-12991),2102966880685)]]=R p[S[d(x(-13771),21334641356528)]]=Y p[S[d(x(-15237),34288807553795)]]=Q+w*.5 end end local G=vR(Y,S[d(x(-14118),16911167947647)])local j=y*((G[S[d(x(-13428),2215571387885)]]-D[S[d(x(-14881),8709773098212)]]))-v*((G[S[d(x(-13917),14420535893954)]]-D[S[d(x(-14996),5354067878125)]]))local M=r*j<0 and S[d(x(-14221),19028890553995)]or S[d(x(-14321),8194719403943)]local q=vR(Y,M)local k=vR(o,M)local U,m=Si(k[S[d(x(-15455),20113822685230)]]-q[S[d(x(-13044),29064751771737)]],k[S[d(x(-14241),8882157457873)]]-q[S[d(x(-13679),7090272432112)]])if U*y+m*v<0 then U,m=-U,-m end local E=xi(q,k)if E>.05 then while p[S[d(x(-13658),27991951457598)]]<E do local G=math[S[d(x(-13300),33622786753016)]](0,p[S[d(x(-13032),28381616410934)]])local Y=t(G/E,0,.999)local o=Gi(q[S[d(x(-14365),12111219875633)]],k[S[d(x(-14373),21708244235873)]],Y)local j=Gi(q[S[d(x(-12915),9322375325328)]],k[S[d(x(-13278),24482687686328)]],Y)local M=Gi(q[S[d(x(-12959),6153428170231)]],k[S[d(x(-13928),23099003464678)]],Y)p[S[d(x(-13616),21699940516449)]][#p[S[d(x(-15258),16376881345144)]]+1]={[S[d(x(-13985),5352056634616)]]=vec3(o,M,j);[S[d(x(-15002),26832610774663)]]=U;[S[d(x(-15193),16806395358567)]]=m,[S[d(x(-14348),10376686737634)]]=r;[S[d(x(-15009),30734093480138)]]=Q+Y*w;[S[d(x(-14182),23538779152467)]]=vec3(Gi(D[S[d(x(-14560),28575565506847)]],V[S[d(x(-13955),16720568673760)]],Y),Gi(D[S[d(x(-14330),28082137663427)]],V[S[d(x(-13941),2114865456577)]],Y),Gi(D[S[d(x(-14848),4415282601825)]],V[S[d(x(-14051),30350550451985)]],Y));[S[d(x(-13010),4134635447859)]]=y;[S[d(x(-13503),5708186922501)]]=v}p[S[d(x(-14837),34709023392277)]]=p[S[d(x(-14580),17052920114710)]]+mR end p[S[d(x(-14280),11567852537188)]]=p[S[d(x(-15102),6718534731432)]]-E end elseif p then local G=p[S[d(x(-14046),22646644845810)]]+w if G>uR then q()else p[S[d(x(-15440),13646164502724)]]=o p[S[d(x(-14885),33816788915461)]]=G p[S[d(x(-14108),31695704684460)]]=Q+w end end else q()end if G[S[d(x(-14336),32604784237799)]]and Y==G[S[d(x(-13395),12319116704476)]]then q()D=nil else D=o end end q()return Y end local function LR(G,Y,p)local D=G[S[d(x(-13613),34510202619786)]]or(p[S[d(x(-13972),33790772851878)]][G[S[d(x(-14451),6903738787492)]]]or 0)local o=G[S[d(x(-15313),7071862556492)]]or(p[S[d(x(-13980),14862286490020)]][G[S[d(x(-13589),4484480172385)]]]or D)local Q=o-Y local V=Y>=D and Y<=o if V then return 0,true,Q end local j=D-Y if j<0 then if p[S[d(x(-13831),21904580984635)]]and p[S[d(x(-14553),31052305192793)]]>.001 then j=j+p[S[d(x(-14022),34327979527505)]]else return math[S[d(x(-14506),2651784619568)]],false,Q end end return j,false,Q end local function TR(G)for G,Y in ipairs(G)do local p,D=0,0 for G,Y in ipairs(Y[S[d(x(-13145),32183015030474)]]or{})do p=p+Y[S[d(x(-13888),28403991128291)]]D=D+Y[S[d(x(-14941),32921368777146)]]end local o=math[S[d(x(-14951),4586228001810)]](p*p+D*D)if o<.001 then local G=Y[S[d(x(-13156),30790337169214)]]or Y[S[d(x(-13000),9057610571818)]]local o=G and i[S[d(x(-14539),3454574985105)]][G]or nil local Q=G and Ji(G)or nil if o and Q then p,D=Si(Q[S[d(x(-14477),26471825781772)]]-o[S[d(x(-13467),22722757758123)]],Q[S[d(x(-13716),24808867668982)]]-o[S[d(x(-14029),32461582706163)]])else p,D=0,0 end else p=p/o D=D/o end Y[S[d(x(-15073),27982485553864)]]=p Y[S[d(x(-15330),4260038956891)]]=D end end local function IR(G,Y,p,D)local o={}local Q=i[S[d(x(-14146),9139225938794)]]or{}local V={}local j=i[S[d(x(-12914),3371941222873)]][Y]local y=Ji(Y)local v,M=Si(y[S[d(x(-12838),35127725249693)]]-j[S[d(x(-13691),32927907762634)]],y[S[d(x(-13507),2059883646848)]]-j[S[d(x(-13107),673468444067)]])local q=D[S[d(x(-15361),27607969647991)]][Y]or xi(j,y)local k=((D[S[d(x(-14901),11637740274472)]][Y]or 0))+q*t(p or 0,0,1)for G,Y in ipairs(G)do local p,V,j=LR(Y,k,D)local y=Q[Y[S[d(x(-14985),8290436451957)]]]==true local q=((Y[S[d(x(-13257),24297324853904)]]or v))*v+((Y[S[d(x(-15380),30999098369376)]]or M))*M local U=q<=JR if y and j>=0 then o[#o+1]={[S[d(x(-12818),13238851226734)]]=Y,[S[d(x(-13635),25308065418579)]]=V and 0 or math[S[d(x(-14058),31651932406604)]](0,p);[S[d(x(-14826),8544853115902)]]=true}elseif V then o[#o+1]={[S[d(x(-14097),18963200248713)]]=Y,[S[d(x(-13643),26985061075545)]]=0;[S[d(x(-14132),20793954576628)]]=true}elseif not U and p<math[S[d(x(-15232),25624420492121)]]then o[#o+1]={[S[d(x(-14587),15543823393788)]]=Y;[S[d(x(-14671),17444735211387)]]=p;[S[d(x(-14594),15813508531148)]]=false}end end table[S[d(x(-14156),18301824938864)]](o,function(G,Y)return G[S[d(x(-14285),22200006688905)]]<Y[S[d(x(-14998),5732552591982)]]end)local U={}for G,Y in ipairs(o)do U[#U+1]=Y[S[d(x(-15011),8460342598443)]]V[Y[S[d(x(-13215),7562759218896)]][S[d(x(-13714),32810175963988)]]]=true end i[S[d(x(-13721),2222724140655)]]=V return U end local function zR(G,Y)local p,D=G[S[d(x(-15433),20505220181660)]],G[S[d(x(-14904),23468693637566)]]local o=G[S[d(x(-13636),3903315607201)]]local Q=o[S[d(x(-14077),25692915291661)]]+eR local function V(G,Y)local p=Y[S[d(x(-13615),27804251445740)]]-G[S[d(x(-13456),7935869694295)]]local D=Y[S[d(x(-14969),34627498548313)]]-G[S[d(x(-14537),32895491778434)]]local o=math[S[d(x(-14460),10988519510193)]](p*p+D*D)return-D/o,p/o end local j={[S[d(x(-14859),30281626798690)]]=-ER;[S[d(x(-13700),34360211339062)]]=NR}local y={[S[d(x(-15159),27382199491390)]]=ER,[S[d(x(-13967),28921520430234)]]=0}local v={[S[d(x(-14278),10527241063937)]]=-ER,[S[d(x(-13317),5338837223059)]]=-NR}local M,q=V(j,y)local k,U=V(y,v)local m,E=M+k,q+U local N=m*M+E*q if math[S[d(x(-14995),9860864884080)]](N)<.001 then return nil end local e=((Y*.5))/N local u,w=m*e,E*e local function J(G,Y,V)return vec3(o[S[d(x(-13975),18267714903241)]]+p*((G+u*V)),(Q+Y)+w*V,o[S[d(x(-14601),16403214242107)]]+D*((G+u*V)))end local function R(G,x,S,d)return{J(G,x,1);J(S,d,1);J(S,d,-1),J(G,x,-1)}end return{R(j[S[d(x(-13917),15863898015572)]],j[S[d(x(-13928),32664724096334)]],y[S[d(x(-14092),31010227614618)]],y[S[d(x(-12920),16143337614796)]]);R(y[S[d(x(-14800),1885537258093)]],y[S[d(x(-13320),3261470591214)]],v[S[d(x(-15134),10575278724219)]],v[S[d(x(-13857),6321947580196)]])}end local function aR(G,Y,p)local D=G[S[d(x(-14666),14940680645118)]]local o=G[S[d(x(-14466),16452375317489)]]if not D or not o or not p then return end for G=1,2,1 do local Q=D[G]local V,j,y,v=Q[1],Q[2],Q[3],Q[4]local M,q,k=j[S[d(x(-14350),12102652334705)]]-V[S[d(x(-15044),23732891945770)]],j[S[d(x(-13615),3819949016313)]]-V[S[d(x(-15121),11099866700148)]],j[S[d(x(-14036),17285291893665)]]-V[S[d(x(-14651),26414021569964)]]local U,m,E=y[S[d(x(-13151),34361327230341)]]-V[S[d(x(-13274),31430591550365)]],y[S[d(x(-13205),17514639198785)]]-V[S[d(x(-13319),24449735331125)]],y[S[d(x(-12920),8809075536955)]]-V[S[d(x(-13276),30917357277432)]]local N,e,u=q*E-k*m,k*U-M*E,M*m-q*U local w=((((V[S[d(x(-14029),30943381382206)]]+j[S[d(x(-14774),18182089604002)]])+y[S[d(x(-13165),28658669557543)]])+v[S[d(x(-15436),20214973422252)]]))*.25 local J=((((V[S[d(x(-13599),272818173273)]]+j[S[d(x(-13337),9393590323917)]])+y[S[d(x(-13138),23653096815669)]])+v[S[d(x(-14325),27911135258836)]]))*.25 local R=((((V[S[d(x(-14720),914985222837)]]+j[S[d(x(-13885),14401602161579)]])+y[S[d(x(-14499),8117016025120)]])+v[S[d(x(-13917),23419004631435)]]))*.25 local r=(N*((o[S[d(x(-13044),30309049448166)]]-w))+e*((o[S[d(x(-14005),30000608737387)]]-J)))+u*((o[S[d(x(-12977),6969027225965)]]-R))local L=(N*((p[S[d(x(-12838),2294771821703)]]-w))+e*((p[S[d(x(-14173),8852270976403)]]-J)))+u*((p[S[d(x(-14007),29528014328161)]]-R))if r*L>0 then if r>0 then render[S[d(x(-13727),19964250761782)]](V,j,y,v,Y,nil,true)else render[S[d(x(-14383),860265523302)]](V,v,y,j,Y,nil,true)end end end end render[S[d(x(-14515),27044099841923)]](S[d(x(-13462),20326586625266)],function()local G=#i[S[d(x(-13531),25308715294702)]]if G<2 then return end local Y=i[S[d(x(-14339),29162369627857)]]or i[S[d(x(-14483),33417822693853)]]if not((i[S[d(x(-12987),662061684944)]]or i[S[d(x(-13062),23923833025013)]]or Y))then return end local p=pcall(function()local p=ac[S[d(x(-15363),22809764422921)]](0)if not p then return end render[S[d(x(-15414),19983869161166)]](render[S[d(x(-14470),34356221719775)]][S[d(x(-14840),25088287542678)]])local D=rgbm(1,.85,0,1)local o=rgbm(.6,.05,.05,1)local Q=0 local V=wi()local j=i[S[d(x(-12940),25142733937833)]]and{}or nil local y=ac[S[d(x(-14791),5894779340409)]]and ac[S[d(x(-13724),28908707404526)]]()or p[S[d(x(-13335),4240426009756)]]local v=1 if j and not Y then v=select(1,Li(p[S[d(x(-14271),24526424996120)]],1))local Y={}local function D(x)if x and(x>=1 and(x<=G and not Y[x]))then Y[x]=true j[#j+1]=x end end local o=v local Q=0 local y=0 while Q<wR and y<V do local Y=o<G and o+1 or(i[S[d(x(-15315),11001485721053)]]and 1 or nil)if not Y then break end D(o)Q=Q+xi(i[S[d(x(-12955),7437923617314)]][o],i[S[d(x(-15292),23576946069532)]][Y])o=Y y=y+1 end local M=v>1 and v-1 or(i[S[d(x(-12868),2740067394194)]]and G or nil)local q=0 y=0 while M and(q<wR and y<V)do local Y=M<G and M+1 or(i[S[d(x(-14085),23372010215533)]]and 1 or nil)if not Y then break end D(M)q=q+xi(i[S[d(x(-14850),12600697201994)]][M],i[S[d(x(-13343),297193628705)]][Y])M=M>1 and M-1 or(i[S[d(x(-14949),6970428128359)]]and G or nil)y=y+1 end end local M=1 while((Y or i[S[d(x(-13974),27066498179621)]]))and Q<V do local p=M<G and M+1 or(i[S[d(x(-12925),1544517884344)]]and 1 or nil)if not p then break end Q=Q+1 local V=i[S[d(x(-14940),11524094476954)]][M]local v=false if(j and Y)or(not i[S[d(x(-14958),9161362038946)]]and((Y or i[S[d(x(-14149),24747810682227)]])))then v=xi(y,V)<wR end if j and(Y and v)then j[#j+1]=M end if Y or i[S[d(x(-12887),10679820735837)]]then render[S[d(x(-13747),26395564065534)]](yR(M),yR(p),D)end if not i[S[d(x(-13529),23376705424825)]]and(((Y or i[S[d(x(-13593),11376458814860)]]))and v)then local G=vR(M,S[d(x(-13084),7558941163479)])local Y=vR(p,S[d(x(-15452),11809661370288)])local D=vR(M,S[d(x(-14095),17610098264407)])local Q=vR(p,S[d(x(-15145),542345724311)])render[S[d(x(-12857),29101119323365)]](G,Y,o)render[S[d(x(-13122),19276684659704)]](D,Q,o)end M=p end if i[S[d(x(-14386),23608718701932)]]then local Y=i[S[d(x(-13549),5343025672398)]]or 1 local D,Q if i[S[d(x(-15368),18080756924205)]]then D,Q=Li(p[S[d(x(-14868),2340567786829)]],Y,false,p[S[d(x(-15008),32550387785088)]],true,48,96)else D,Q=Li(p[S[d(x(-14206),19282275234443)]],Y,true,p[S[d(x(-13087),16219234498467)]],true)end i[S[d(x(-15285),12921180961122)]]=D local V=D<G and D+1 or(i[S[d(x(-13787),17397999108032)]]and 1 or G)local j,y=zi(D)local v,M=zi(V)local q=Gi(j,v,Q or 0)local k=Gi(y,M,Q or 0)local U,m=Si(p[S[d(x(-13311),32914035000372)]][S[d(x(-13763),21986753603357)]],p[S[d(x(-13809),29237524784088)]][S[d(x(-13646),8188025295384)]])local function E(G,Y)local D=(p[S[d(x(-14798),20440761084365)]][S[d(x(-13107),29561279205232)]]-m*G)+U*Y local o=(p[S[d(x(-14968),1076670850609)]][S[d(x(-13474),26878937202672)]]+U*G)+m*Y local Q=p[S[d(x(-15215),26851412144490)]][S[d(x(-13290),2016944167821)]]+.15 if physics and physics[S[d(x(-15045),27936699610250)]]then local G=vec3()local Y,V=pcall(physics[S[d(x(-13101),31592311117507)]],vec3(D,p[S[d(x(-14581),8285203950506)]][S[d(x(-15455),26740306286465)]]+3,o),vec3(0,-1,0),12,G,nil,false,false)if Y and(type(V)==S[d(x(-14482),6577164626871)]and V>=0)then Q=G[S[d(x(-15035),28673856614066)]]+.15 end end return vec3(D,Q,o)end render[S[d(x(-14364),13940432993884)]](E(q,1.5),E(q,20),o)render[S[d(x(-14606),21900683822110)]](E(k,1.5),E(k,20),o)end if i[S[d(x(-13333),32882707593451)]]then local Y=p[S[d(x(-15358),22896248462128)]]local D=p[S[d(x(-13991),20070937768131)]]if D and D[S[d(x(-13967),24766885079955)]]*D[S[d(x(-15432),19137207729182)]]+D[S[d(x(-13640),24765093803793)]]*D[S[d(x(-13584),34163403776118)]]>16 then Y=D end local o,Q=Li(p[S[d(x(-14972),35075693349980)]],i[S[d(x(-14357),34847106075576)]]or 1,nil,Y,true)i[S[d(x(-13431),8550372154887)]]=o local V=RR()local v={}if V[S[d(x(-14962),24025953157143)]]>0 then if i[S[d(x(-13918),35145685799177)]]~=V then local G=rR(V)TR(G)for G,Y in ipairs(G)do for G,Y in ipairs(Y[S[d(x(-13097),663683972465)]])do Y[S[d(x(-15109),16179833699683)]]=zR(Y,.36)end end i[S[d(x(-12901),9621104058389)]]=G i[S[d(x(-15123),30734877854771)]]=V end v=IR(i[S[d(x(-14242),12448553955995)]]or{},o,Q,V)end local function M(Y)for p=1,#j,1 do local D=j[p]local o=D<G and D+1 or(i[S[d(x(-14491),21777701276183)]]and 1 or nil)if o then local G=i[S[d(x(-15305),5481039871542)]][D]local p=xi(y,G)kR(D,o,S[d(x(-13112),8750211211212)],Y,.36,p)kR(D,o,S[d(x(-15288),34529914122534)],Y,.36,p)end end for G=1,#v,1 do local p=v[G]for G=1,#p[S[d(x(-14439),23582903570104)]],1 do aR(p[S[d(x(-12840),8069861182139)]][G],Y,y)end end end local q=t(i[S[d(x(-13046),12116558473101)]],0,100)*.01 render[S[d(x(-15165),26599276314328)]](render[S[d(x(-14572),19656051883894)]][S[d(x(-13527),18378510951156)]])M(rgbm(i[S[d(x(-14978),4748447405390)]][S[d(x(-14848),14788339872133)]],i[S[d(x(-13076),11226873392643)]][S[d(x(-13274),14601090569563)]],i[S[d(x(-14723),13812435624077)]][S[d(x(-14136),16983498443386)]],math[S[d(x(-13501),18001118273924)]](.18,q)))render[S[d(x(-13260),17373161316679)]](render[S[d(x(-13152),4395700381216)]][S[d(x(-14863),15914036164907)]])end render[S[d(x(-14254),20638047133825)]](render[S[d(x(-14026),30011289444445)]][S[d(x(-14113),26890992605370)]])end)if not p then render[S[d(x(-14780),34620491753935)]](render[S[d(x(-13850),25259269676383)]][S[d(x(-12909),17468119524901)]])render[S[d(x(-13120),30331777968492)]](render[S[d(x(-13694),11147855062042)]][S[d(x(-14897),5828083911650)]])c(S[d(x(-14351),12680466848172)])n()end end)local function bR(G,Y,p)local D,o,Q,V=math[S[d(x(-13014),8534720620226)]],-math[S[d(x(-13949),26419625169329)]],math[S[d(x(-14964),15733417502026)]],-math[S[d(x(-13206),34595100440572)]]local j=G and G[S[d(x(-13251),9348127346197)]]if not j then return nil end local function y(G,x)if G<D then D=G end if G>o then o=G end if x<Q then Q=x end if x>V then V=x end end for G,Y in ipairs(Y)do local D=j[Y]local o=p and p[Y]y(D[S[d(x(-13507),7234889786790)]],D[S[d(x(-13274),26593557452611)]])if o then y(o[S[d(x(-14561),11923476370487)]][S[d(x(-14092),19628510929453)]],o[S[d(x(-13069),6472451180734)]][S[d(x(-14573),251602426026)]])y(o[S[d(x(-12899),10600181245092)]][S[d(x(-13718),16131566077744)]],o[S[d(x(-13309),20145375073022)]][S[d(x(-14774),19893321308506)]])end end if D==math[S[d(x(-12976),32798398042355)]]then return nil end return{[S[d(x(-13868),23999266197914)]]=D,[S[d(x(-14324),20908603433077)]]=o;[S[d(x(-13419),31348250608210)]]=Q,[S[d(x(-13818),31882869405968)]]=V}end local function gR(G,Y)local p=bi()local D=p and p[S[d(x(-15374),25689600155661)]]if not D or#D<2 then return end local o=gi(p,4000)local Q=UR(p,o)local V=bR(p,o,Q)if not V then return end ui[S[d(x(-15175),4773625911631)]](G,Y,rgbm(.08,.08,.1,1),4)ui[S[d(x(-15202),24385855966184)]](G,Y,rgbm(.3,.3,.35,1),4)local j=math[S[d(x(-15453),14120538132831)]](1,V[S[d(x(-14891),2862483643653)]]-V[S[d(x(-14708),22648538556907)]])+r[S[d(x(-13451),3751422965270)]]*2 local y=math[S[d(x(-15449),3893063115396)]](1,V[S[d(x(-13566),7749732137855)]]-V[S[d(x(-15151),24334441935308)]])+r[S[d(x(-14333),25887336231001)]]*2 local v=math[S[d(x(-14873),25567193872433)]](((Y[S[d(x(-14330),33763713437172)]]-G[S[d(x(-14859),14662237467576)]]))/j,((Y[S[d(x(-14028),12357109156039)]]-G[S[d(x(-14270),15818699246442)]]))/y)local M=((V[S[d(x(-14207),8514235502288)]]+V[S[d(x(-13393),11663737069213)]]))*.5 local q=((V[S[d(x(-13190),26944180143678)]]+V[S[d(x(-12908),19130993919270)]]))*.5 local k=((G[S[d(x(-12984),20724450092399)]]+Y[S[d(x(-14925),2381079167302)]]))*.5 local U=((G[S[d(x(-13146),9803707726458)]]+Y[S[d(x(-13272),26572451464916)]]))*.5 local function m(p,D,o,Q)return not((p<G[S[d(x(-13917),18399175899768)]]and o<G[S[d(x(-13640),7600478958828)]]))and(not((p>Y[S[d(x(-14028),23510559147189)]]and o>Y[S[d(x(-13270),15636118267818)]]))and(not((D<G[S[d(x(-13148),1727516514330)]]and Q<G[S[d(x(-15231),18403342327037)]]))and not((D>Y[S[d(x(-13914),15576464875312)]]and Q>Y[S[d(x(-13151),23462428453373)]]))))end for G=1,#o-1,1 do local Y=Q[o[G]]local p=Q[o[G+1]]if Y and p then local G=vec2(k+((Y[S[d(x(-13030),2785945586906)]][S[d(x(-13646),11652138108664)]]-M))*v,U+((Y[S[d(x(-14170),17951251062580)]][S[d(x(-13914),27466651699074)]]-q))*v)local D=vec2(k+((p[S[d(x(-14764),15569938019073)]][S[d(x(-12838),31800987334542)]]-M))*v,U+((p[S[d(x(-14761),28904458360414)]][S[d(x(-13763),18431156934673)]]-q))*v)local o=vec2(k+((Y[S[d(x(-14725),22685051015018)]][S[d(x(-13440),20921748736257)]]-M))*v,U+((Y[S[d(x(-13524),5309356982446)]][S[d(x(-15457),18640489186409)]]-q))*v)local Q=vec2(k+((p[S[d(x(-13760),21480981138884)]][S[d(x(-14241),19137227746808)]]-M))*v,U+((p[S[d(x(-14201),2030876022627)]][S[d(x(-15025),34961976660602)]]-q))*v)if m(G[S[d(x(-15025),22228074893697)]],G[S[d(x(-13272),32438700914962)]],D[S[d(x(-12875),8727133693816)]],D[S[d(x(-13950),29242033533522)]])then ui[S[d(x(-12978),25857845013052)]](G,D,rgbm(.55,.05,.05,1),3)end if m(o[S[d(x(-12984),11772821116561)]],o[S[d(x(-13544),12669389746247)]],Q[S[d(x(-13175),34027051007734)]],Q[S[d(x(-13679),28860211925350)]])then ui[S[d(x(-13058),34706022797496)]](o,Q,rgbm(.55,.05,.05,1),3)end end end do local G=nil for Y,p in ipairs(o)do local o=D[p]local Q=vec2(k+((o[S[d(x(-13917),20211112021936)]]-M))*v,U+((o[S[d(x(-13858),19410410004513)]]-q))*v)if G and m(G[S[d(x(-13224),1882152675424)]],G[S[d(x(-14288),13982025824274)]],Q[S[d(x(-12875),26562778279474)]],Q[S[d(x(-14007),30388821547796)]])then ui[S[d(x(-12931),8549325517021)]](G,Q,rgbm(1,.85,0,.95),3)end G=Q end end if i[S[d(x(-13942),34679010506583)]]and u then local G=u[S[d(x(-13036),24129021783044)]]()local Y=G and G[S[d(x(-13823),29790939714649)]]if Y and#Y>=2 then local G=math[S[d(x(-14669),2435913250691)]](1,math[S[d(x(-14516),9998935253976)]](#Y/600))local p=nil for D=1,#Y,1 do if D==1 or D%G==0 or D==#Y then local G=Y[D]local o=k+((G[S[d(x(-14902),6115390354193)]]-M))*v local Q=U+((G[S[d(x(-13495),32514901502972)]]-q))*v if p and m(p[S[d(x(-13423),32349442814892)]],p[S[d(x(-13413),5232289126047)]],o,Q)then ui[S[d(x(-14733),8058812240999)]](p,vec2(o,Q),rgbm(0,.85,1,.95),2)end p=vec2(o,Q)end end local D=Y[#Y]local o=Y[1]local Q=k+((D[S[d(x(-14381),22938474586701)]]-M))*v local V=U+((D[S[d(x(-15385),323991591953)]]-q))*v local j=k+((o[S[d(x(-14062),26700052706101)]]-M))*v local y=U+((o[S[d(x(-13695),2431218050825)]]-q))*v if i[S[d(x(-13253),29076209364749)]]and m(Q,V,j,y)then ui[S[d(x(-14577),7870001796197)]](vec2(Q,V),vec2(j,y),rgbm(0,.85,1,.95),2)end end end local E=ac[S[d(x(-14316),15057524687859)]]()if E then for p=0,E[S[d(x(-15117),13500284972413)]]-1,1 do local D=ac[S[d(x(-13689),8248386467164)]](p)if D and D[S[d(x(-15169),9996839886500)]]then local o=vec2(k+((D[S[d(x(-12910),15836712236132)]][S[d(x(-14373),29443324212131)]]-M))*v,U+((D[S[d(x(-15427),26695156894144)]][S[d(x(-13630),31137099656246)]]-q))*v)if o[S[d(x(-13336),9729047615332)]]>G[S[d(x(-12920),26329251862035)]]and(o[S[d(x(-12984),33719153047539)]]<Y[S[d(x(-14028),22410211114532)]]and(o[S[d(x(-14376),27757666071903)]]>G[S[d(x(-14601),13409066339832)]]and o[S[d(x(-14181),33070842377615)]]<Y[S[d(x(-14925),9660194176723)]]))then if p==0 then ui[S[d(x(-14166),23735998578166)]](o,5,rgbm(0,.8,1,1),12)else local G=i[S[d(x(-12917),19552965457471)]][p]if G and G[S[d(x(-14645),28577130427108)]]~=0 then ui[S[d(x(-13553),2741192237926)]](o,4,rgbm(.2,1,.4,1),10)else ui[S[d(x(-13331),8301523341239)]](o,4,rgbm(1,1,1,.95),10)end end end end end end end local function iR(G,Y,p)if p then ui[S[d(x(-14467),4856612483440)]](ui[S[d(x(-14274),7353553841982)]][S[d(x(-14291),11068825341703)]],rgbm(.62,.045,.045,1))ui[S[d(x(-13696),31445912747977)]](ui[S[d(x(-13371),18031975669918)]][S[d(x(-13864),12718992840728)]],rgbm(.82,.075,.075,1))ui[S[d(x(-13829),1015719291818)]](ui[S[d(x(-14101),25790192603227)]][S[d(x(-13844),24746774668398)]],rgbm(.42,.025,.025,1))end local D=ui[S[d(x(-13846),27209779749418)]](G,Y)if p then ui[S[d(x(-14787),26546158176204)]](3)end return D end local sR=2.3146666666666667 local function WR(G)if G==S[d(x(-15046),3958103464510)]then O(S[d(x(-13827),24225563378004)])l(S[d(x(-15235),22382546307057)])Z(S[d(x(-13617),2145092492264)])i[S[d(x(-15342),20093445031960)]]=S[d(x(-14380),9716167963095)]i[S[d(x(-14165),24636730049873)]]=S[d(x(-15089),20610264938183)]c(S[d(x(-15167),2313976038052)])n()return true end local Y=V[S[d(x(-13836),3631404452250)]](v,G)if Y and Y[S[d(x(-15441),3393224400383)]]then local p=WR(Y[S[d(x(-12889),6062015998847)]])if p then i[S[d(x(-15181),2433015512220)]]=G i[S[d(x(-14120),13408386961619)]]=tostring(Y[S[d(x(-14402),8312701567380)]])..S[d(x(-14857),25737108141534)]c(S[d(x(-13766),32260927001629)],tostring(G),tostring(Y[S[d(x(-13242),2539244460587)]]))end return p end if G==S[d(x(-13678),22498891096733)]then O(S[d(x(-13483),33270104990453)])if i[S[d(x(-15340),30591088178341)]]then i[S[d(x(-14217),3835663142061)]]=S[d(x(-14805),19923489689045)]return true end if i[S[d(x(-14790),28236031266172)]]then i[S[d(x(-15189),26152707502006)]]=S[d(x(-14637),5895856471833)]return false end if i[S[d(x(-14758),30377249102273)]]then Ei()end Z(S[d(x(-14605),24968430007123)])for G in pairs(i[S[d(x(-13274),12474531909747)]])do DR(G)end i[S[d(x(-14731),3405581765478)]]={}if not J then local G=R or S[d(x(-15091),25709316976037)]i[S[d(x(-13439),34692645951057)]]=S[d(x(-15146),28770095935007)]..G c(S[d(x(-14179),26094200856439)],G)n()return false end local G,Y,p=pcall(J[S[d(x(-13162),17824204390949)]],ac[S[d(x(-14829),7792309142496)]](),{[S[d(x(-13185),18091874701794)]]=Wi;[S[d(x(-13055),1172764530769)]]=Ci,[S[d(x(-14043),24641381132009)]]=Ki;[S[d(x(-13231),13110794832055)]]=Xi,[S[d(x(-14283),33093378355735)]]=zi,[S[d(x(-14196),17745977024405)]]=c})if not G then p=Y Y=false if J[S[d(x(-15422),34010325097595)]]then pcall(J[S[d(x(-14835),24861604801999)]])end c(S[d(x(-14450),31634026535930)],tostring(p))end if Y then i[S[d(x(-15217),20757227176656)]]=false i[S[d(x(-13710),32790219824331)]]=true i[S[d(x(-13360),27300482347129)]]=S[d(x(-15037),24340738335827)]i[S[d(x(-14916),33805557080182)]]=S[d(x(-14899),23565542434781)]c(S[d(x(-13496),22156885676259)])n()return true end i[S[d(x(-14335),6158562886133)]]=S[d(x(-15389),21015540634481)]..tostring(p or S[d(x(-15279),31785129784762)])c(S[d(x(-14114),13590298887964)],tostring(p))n()return false end if G~=S[d(x(-13019),7017924951249)]then local Y=V[S[d(x(-14888),10234124914174)]](v,G)local p=Y and Y[S[d(x(-14374),21283285515579)]]if not Y or not Y[S[d(x(-14038),16727493345430)]]or type(p)~=S[d(x(-14893),8303924720994)]or type(p[S[d(x(-12937),29080673630763)]])~=S[d(x(-15119),12029637198063)]or type(p[S[d(x(-13963),10693974219782)]])~=S[d(x(-14874),7629767864902)]or type(p[S[d(x(-14191),8657723941367)]])~=S[d(x(-14444),27911394548469)]then i[S[d(x(-14526),4763782830118)]]=S[d(x(-13668),20645270885943)]..tostring(Y and Y[S[d(x(-13657),9852496391040)]]or G)return false end if i[S[d(x(-13090),23116429268809)]]==G and i[S[d(x(-14382),22557927090250)]]then return true end if i[S[d(x(-14308),19090840000078)]]then i[S[d(x(-13685),7655304015713)]]=S[d(x(-14519),15256876672666)]return false end if i[S[d(x(-13123),1783280121340)]]then Ei()end l(S[d(x(-14027),23719074537289)])Z(S[d(x(-13513),7651482289571)])O(S[d(x(-15268),30066717889344)])for G in pairs(i[S[d(x(-14954),19734260609676)]])do DR(G)end i[S[d(x(-12919),34493040105742)]]={}local D=P()local o,Q,j=pcall(p[S[d(x(-14020),34484997988984)]],D,ac[S[d(x(-14419),14154017146606)]]())if not o then j=Q Q=false end if not Q then if type(p[S[d(x(-14611),22331140298268)]])==S[d(x(-14650),3494462451134)]then pcall(p[S[d(x(-13140),5290123653765)]],S[d(x(-15295),34057598329825)],D)end i[S[d(x(-13498),10926262812922)]]=S[d(x(-13717),3510300847856)]..(tostring(Y[S[d(x(-15112),16814341871820)]])..(S[d(x(-14727),8694740510394)]..tostring(j or S[d(x(-13161),11114506628111)])))c(S[d(x(-14767),20933613099963)],tostring(G),tostring(j))return false end i[S[d(x(-14654),31393131853932)]]=p i[S[d(x(-13450),2175721359201)]]=G i[S[d(x(-15096),14812843374057)]]=G i[S[d(x(-15188),5521330361218)]]=tostring(Y[S[d(x(-14559),16525945397636)]])..S[d(x(-14923),23487533615455)]c(S[d(x(-14538),8346611052109)],tostring(G))return true end O(S[d(x(-13671),10406590545985)])l(S[d(x(-14808),3216139295756)])if i[S[d(x(-13249),31096215779434)]]then i[S[d(x(-14413),5780702276895)]]=S[d(x(-14697),3790477341469)]return true end if not u then i[S[d(x(-14112),25395420380328)]]=S[d(x(-13325),1182704220878)]c(S[d(x(-14510),8541317063475)])n()return false end if i[S[d(x(-14887),29161827215767)]]then i[S[d(x(-14586),17945761532449)]]=S[d(x(-12964),6322349821613)]return false end if i[S[d(x(-13965),11368752350360)]]then Ei()end local p=u[S[d(x(-14479),4783390521031)]]()local D=nil if not p then p,D=u[S[d(x(-14266),23542462397579)]](i[S[d(x(-13607),32778142209874)]],i[S[d(x(-15007),1426676144466)]],i[S[d(x(-13446),2593534177229)]],i[S[d(x(-15197),9947194067522)]],ac[S[d(x(-13134),24722111815209)]]())i[S[d(x(-15283),34749141961638)]]=true end if p then for G in pairs(i[S[d(x(-13950),32761875958828)]])do DR(G)end i[S[d(x(-13413),32687007325921)]]={}i[S[d(x(-13064),15806444965606)]]={}i[S[d(x(-12892),17023855215503)]]=true i[S[d(x(-13585),32460743098314)]]=S[d(x(-15319),34836260431818)]i[S[d(x(-15050),24627013910559)]]=string[S[d(x(-13762),18157408452018)]](S[d(x(-13638),14800000246020)],#p[S[d(x(-14435),25778685333852)]])c(S[d(x(-13804),18312913610139)],#p[S[d(x(-12980),10513764865590)]],p[S[d(x(-13699),32679887198734)]],di(p[S[d(x(-14424),15091015661187)]]),di(p[S[d(x(-14647),13639542596812)]]))n()return true end i[S[d(x(-13157),11933669625288)]]=S[d(x(-14659),29359597081962)]..tostring(D)c(S[d(x(-13792),9632077374742)],tostring(D))n()return false end local KR={}local function CR()for G=1,#v,1 do local Y=v[G]if not Y[S[d(x(-14258),23366988998019)]]then local G=((type(Y[S[d(x(-13869),16680286054662)]])==S[d(x(-13594),2060694128134)]and Y[S[d(x(-14514),23293395251311)]]~=S[d(x(-13465),8696132623490)]))and(Y[S[d(x(-13216),2450531712985)]]..(S[d(x(-13763),17912571245586)]..tostring(Y[S[d(x(-13966),16066013426208)]]or S[d(x(-12863),17523832521726)])))or nil local p=nil if G and(io and type(io[S[d(x(-14463),15866575071355)]])==S[d(x(-14148),90408112237)])then local Y,D=pcall(io[S[d(x(-14635),2027901829469)]],G)if Y and(type(D)==S[d(x(-14171),22577939628848)]and#D>0)then p=KR[D]if not p then local G=nil if ui[S[d(x(-13491),29168523371921)]]then local Y,p=pcall(ui[S[d(x(-15290),22049045990369)]],D)if Y and p then G=p end end local Y=G local o=vec2(0,0)if Y and ui[S[d(x(-15071),14343425393479)]]then local G,p=pcall(ui[S[d(x(-13269),7873316560948)]],Y)if G and p then o=p end end if((not o[S[d(x(-13615),1865741577000)]]or o[S[d(x(-13559),1290629782836)]]<=1 or not o[S[d(x(-13917),9139471531172)]]or o[S[d(x(-15134),33047516609556)]]<=1))and(Y and ui[S[d(x(-13631),9596333771174)]])then pcall(ui[S[d(x(-14272),3017506073442)]],Y)if ui[S[d(x(-14432),29177116883722)]]then local G,p=pcall(ui[S[d(x(-15085),8907148733278)]],Y)if G and p then o=p end end end local Q=((o[S[d(x(-14224),4473545922828)]]and(o[S[d(x(-14111),25289561460446)]]>1 and(o[S[d(x(-13660),27173617619675)]]and o[S[d(x(-14820),3110577711835)]]>1))))and(o[S[d(x(-14051),29150120758413)]]/o[S[d(x(-14655),31391286788043)]])or sR p={[S[d(x(-14570),33637586344947)]]=Y,[S[d(x(-13962),22741922060166)]]=Q,[S[d(x(-12995),30526805148355)]]=G~=nil}KR[D]=p end end end if p then Y[S[d(x(-14816),16625063262951)]]=p[S[d(x(-13822),7421122909949)]]or G Y[S[d(x(-14199),5930866936670)]]=p[S[d(x(-14471),11923469207853)]]Y[S[d(x(-13669),18068149411109)]]=p[S[d(x(-13013),23842002180918)]]else Y[S[d(x(-12842),28196808920063)]]=nil Y[S[d(x(-15055),12140734409724)]]=sR end Y[S[d(x(-14933),4461998305418)]]=true end end i[S[d(x(-15104),2788526770760)]]=true end local function XR(G,Y)if#G==0 then ui[S[d(x(-14500),14912847429489)]](S[d(x(-14472),32873139048912)])return end CR()local p=ui[S[d(x(-14215),31499309702399)]]()local D=math[S[d(x(-14437),8106271785927)]](1,ui[S[d(x(-14013),26755008252573)]]())local o=12 local Q=8 local V=7 local j=math[S[d(x(-14910),5450689870057)]](1,D-o*2)local y=j local v=p[S[d(x(-14141),7724723696264)]]+((D-y))*.5 local M=p[S[d(x(-14028),21765700483962)]]+Q local q=ui[S[d(x(-14090),23345132765090)]]()local k=nil local U={}local m={}local E=0 for Y=1,#G,1 do local p=G[Y]local D=y/math[S[d(x(-13605),3131334395344)]](.1,p[S[d(x(-14534),17425824404844)]]or sR)U[Y]=D m[Y]=M if q[S[d(x(-14464),19315756510854)]]>=v and(q[S[d(x(-14468),34382564040829)]]<=v+y and(q[S[d(x(-14325),32107766057220)]]>=M and q[S[d(x(-14228),6929266308259)]]<=M+D))then k=Y end E=E+D M=(M+D)+V end local N=t(di(ui[S[d(x(-13744),27101067112418)]](),.016),0,.05)if k then i[S[d(x(-13845),16439409487063)]]=i[S[d(x(-14807),17495143753379)]]+N else i[S[d(x(-14973),412954319741)]]=math[S[d(x(-14230),18692075336692)]](0,i[S[d(x(-14898),23745054126134)]]-N*2.5)end local e=((math[S[d(x(-12873),18011153769193)]](i[S[d(x(-14813),34098955920046)]]*5.2)+1))*.5 local u=1-math[S[d(x(-12822),12171812668780)]](-N*12)local w=1.08 for D=1,#G,1 do local o=G[D]local Q=Y==S[d(x(-13070),20159026817853)]and i[S[d(x(-12997),26779843804375)]]==o[S[d(x(-15075),22818553208695)]]local j if k then j=(k==D)and(1.052+.028*e)or.945 else j=Q and 1.035 or.955 end local M=Y..(S[d(x(-13580),4732265397692)]..o[S[d(x(-13939),26281861194758)]])local q=i[S[d(x(-13494),24650481030396)]][M]if not q then q=j end local E=q+((j-q))*u i[S[d(x(-13213),7608933085203)]][M]=E local N=(y*E)/w local J=N/math[S[d(x(-14608),17652926376909)]](.1,o[S[d(x(-15153),22531115984754)]]or sR)local R=U[D]local r=v+((y-N))*.5 local L=m[D]+((R-J))*.5 ui[S[d(x(-13394),13985818082583)]](vec2(v,m[D]))local T=ui[S[d(x(-13530),10975714499302)]](S[d(x(-15303),411554199757)]..(Y..(S[d(x(-13372),19437103598422)]..o[S[d(x(-13830),21428778907195)]])),vec2(y,R))local I=ui[S[d(x(-15052),34379470369120)]]()local z=vec2(r,L)local a=vec2(r+N,L+J)local b if not o[S[d(x(-14430),8786521302276)]]then b=(k==D)and.58 or.48 elseif k then b=(k==D)and 1 or.72 else b=Q and 1 or.76 end ui[S[d(x(-14886),30556336220566)]](z,a,rgbm(.025,.03,.04,1))if o[S[d(x(-14184),23734431263359)]]then ui[S[d(x(-15210),15276774310416)]](o[S[d(x(-14422),18043025071880)]],z,a,rgbm(b,b,b,1),nil,nil,ui[S[d(x(-15005),23665957257786)]][S[d(x(-15384),29557795455720)]])end if Q then ui[S[d(x(-12963),17069722678390)]](z,a,rgbm(1,1,1,1),2,ui[S[d(x(-13879),22157906712381)]][S[d(x(-14661),4956263644683)]],2)elseif I then ui[S[d(x(-15264),21696328769586)]](z,a,rgbm(.88,.92,1,.72),2,ui[S[d(x(-15245),30311121649237)]][S[d(x(-13752),33828109452118)]],1)end local g=vec2(z[S[d(x(-14822),19994978382612)]]+16,z[S[d(x(-14350),6724203060763)]]+J*.58)local s=vec2(a[S[d(x(-14198),24369409834459)]]-16,a[S[d(x(-14296),33948522369510)]]-5)local W=math[S[d(x(-13572),20269304984202)]](18,math[S[d(x(-14346),18887295716580)]](30,J*.24))if ui[S[d(x(-15289),32729974228089)]]then ui[S[d(x(-14371),9253948927476)]]((o[S[d(x(-13768),22905544445507)]]or o[S[d(x(-13001),5327309199697)]]),W,g,s,ui[S[d(x(-13248),10812004946704)]][S[d(x(-14442),29562990574463)]],ui[S[d(x(-14123),30114433456176)]][S[d(x(-14367),10678921994752)]],false,rgbm(1,1,1,1))else ui[S[d(x(-15404),32962385779285)]]((o[S[d(x(-14567),11213509498404)]]or o[S[d(x(-13650),26000955782397)]]),g,s,rgbm(1,1,1,1),vec2(0,.5))end if T then if o[S[d(x(-14638),16782926803601)]]then WR(o[S[d(x(-13550),34704980609819)]])else i[S[d(x(-15317),9991722614836)]]=S[d(x(-14178),1470144532408)]..tostring(o[S[d(x(-14461),16902251791402)]])end end ui[S[d(x(-12821),30024825955070)]](vec2(p[S[d(x(-15160),17980636843134)]],(m[D]+R)+V))end local J=(((p[S[d(x(-13107),26482263333460)]]+Q)+E)+V*((#G-1)))+Q ui[S[d(x(-15087),21636836050140)]](vec2(p[S[d(x(-14712),33414818330555)]],J))end local function BR(G,x)XR(G,x)end local function fR()BR(v,S[d(x(-13023),23681578918023)])end function windowTutorial(G)ui[S[d(x(-14617),24075207301756)]](vec2(0,0),ui[S[d(x(-13265),9714975910473)]](),rgbm(.32,.32,.32,1),0)local Y=p[S[d(x(-13173),6110041496425)]]()==S[d(x(-13219),29200629360736)]local D=Y and W or s local o=D[i[S[d(x(-15360),13411458001630)]]]or D[1]if Y then ui[S[d(x(-15410),23297602167391)]](S[d(x(-14569),32193414519307)])else ui[S[d(x(-13286),31246578832041)]](S[d(x(-15447),23717232211826)])end ui[S[d(x(-13408),4046137395994)]](string[S[d(x(-15105),14204860292668)]](Y and S[d(x(-13003),14628271201814)]or S[d(x(-14942),22567956210423)],i[S[d(x(-14231),17276395479067)]],#D))ui[S[d(x(-15174),14285487123785)]]()local Q=math[S[d(x(-13228),145245272835)]](160,ui[S[d(x(-14531),22446380924331)]]()-48)ui[S[d(x(-13081),7387797201235)]](S[d(x(-15298),27964572763695)],vec2(0,Q),true,ui[S[d(x(-13028),7956883924334)]][S[d(x(-14544),23006316748410)]],function()ui[S[d(x(-14552),5893937642265)]](o[S[d(x(-12907),25912740891569)]])local G=o[S[d(x(-14297),34564718065996)]]for G,Y in ipairs(G)do ui[S[d(x(-13526),12795499803773)]](Y)end end)ui[S[d(x(-14406),4758009401290)]]()local V=ui[S[d(x(-13900),12804846172538)]]()local j=120 if ui[S[d(x(-13005),21007943074719)]](Y and S[d(x(-15186),22408084504435)]or S[d(x(-14431),12594472424802)],vec2(j,30))then i[S[d(x(-15417),25834748751669)]]=math[S[d(x(-15131),352312755304)]](1,i[S[d(x(-13196),15878877309840)]]-1)end ui[S[d(x(-15257),662425406487)]](math[S[d(x(-14501),9962857845037)]](j+8,V-j),0)if i[S[d(x(-13297),31643404919597)]]<#D then if ui[S[d(x(-13946),22475755784884)]](Y and S[d(x(-14035),27056276481773)]or S[d(x(-15006),14457618122303)],vec2(j,30))then i[S[d(x(-14735),19832403394158)]]=math[S[d(x(-14833),34531293155884)]](#D,i[S[d(x(-12994),31018267472024)]]+1)end else if ui[S[d(x(-13713),21489736408762)]](Y and S[d(x(-15354),4380265558302)]or S[d(x(-13184),20092939845754)],vec2(j,30))then C()local G=X()if G then pcall(function()G:setVisible(false)end)end end end end function windowMain(G)local Y,D=pcall(function()ui[S[d(x(-13783),33236671749578)]](S[d(x(-13746),30322148606881)],ui[S[d(x(-13802),17692992959384)]][S[d(x(-15118),20631524192103)]],function()ui[S[d(x(-14006),31623044124957)]](S[d(x(-15333),798548135912)],function()fR()end)ui[S[d(x(-14021),15569436805915)]](S[d(x(-13039),14297981873674)],function()local G=rgbm(.24,.24,.24,1)ui[S[d(x(-13748),21508132861171)]](ui[S[d(x(-14391),29614278530192)]][S[d(x(-15387),8118724293108)]],G)ui[S[d(x(-13927),14502637812742)]](ui[S[d(x(-15070),16851027875587)]][S[d(x(-14219),3033112270702)]],G)ui[S[d(x(-12847),28508264478730)]](ui[S[d(x(-15401),6901152845701)]][S[d(x(-13936),4282526586178)]],G)local Y=ui[S[d(x(-13561),32693000801167)]](p[S[d(x(-14547),14549161502717)]]()==S[d(x(-14905),24254036344606)]and S[d(x(-14839),29089178831738)]or S[d(x(-14282),6881046774276)],vec2(104,26))ui[S[d(x(-15225),20501509535782)]](3)if Y then i[S[d(x(-15392),33692277186517)]]=1 B()end ui[S[d(x(-13002),32153549073737)]](string[S[d(x(-13075),30019456564259)]](S[d(x(-14489),29167044742642)],#i[S[d(x(-13379),13881688198739)]],i[S[d(x(-13382),24521997068956)]]))local D=4 local o=math[S[d(x(-13807),10015971905305)]](1,((ui[S[d(x(-12872),1680978867268)]]()-D*3))/4)for G=1,4,1 do if G>1 then ui[S[d(x(-13889),9672374857042)]](0,D)end local Y=string[S[d(x(-13357),22833949127157)]](S[d(x(-15307),31586941358640)],G,G==1 and S[d(x(-12893),23414730869807)]or S[d(x(-13741),7559242995513)])if iR(Y,vec2(o,26),i[S[d(x(-13986),29637597665113)]]==G)then pR(G)end end local Q=4 local V=math[S[d(x(-14327),32300336708344)]](1,((ui[S[d(x(-15182),15583875880079)]]()-Q))*.5)if iR(S[d(x(-13077),2447719713063)],vec2(V,26),i[S[d(x(-13108),21428701580501)]])then if not i[S[d(x(-13910),8195129500205)]]then O(S[d(x(-13094),31544574248729)])l(S[d(x(-14040),32023969705726)])Z(S[d(x(-13259),13007196584384)])h()end i[S[d(x(-14337),23196409895428)]]=not i[S[d(x(-14928),29033885099913)]]if i[S[d(x(-15301),26390951907905)]]then if i[S[d(x(-15419),17034736721029)]]then Ei()end local G=ac[S[d(x(-13588),34535202994119)]](0)local Y=#i[S[d(x(-14917),10176864197756)]]if Y>=2 and G then mi()local Y,p=Ti(G[S[d(x(-13834),18733353848665)]],i[S[d(x(-12947),30173517516165)]]or 1,G[S[d(x(-13575),13366502832384)]])local D=i[S[d(x(-14699),24198192243550)]]local o,Q=i[S[d(x(-13791),16049008351549)]],i[S[d(x(-12839),28349339897953)]]local V=bi()local j=V and N[S[d(x(-15230),4895843181102)]](V,Y,p)or nil local y=j and N[S[d(x(-12854),22557609528049)]](V,G[S[d(x(-15196),4379111409346)]],j,G[S[d(x(-13163),15791857644595)]],0,0,true)or nil local v=y and N[S[d(x(-14389),18299836588406)]](V,y[S[d(x(-15355),23776686494541)]])or nil local M=v and v[S[d(x(-13825),13824640916018)]]or nil local q=v and v[S[d(x(-14434),25155733935345)]]or nil local k=y and y[S[d(x(-14847),20376169484442)]]or math[S[d(x(-13799),4033692802296)]]if not v or not M or not q or k>2.5 then i[S[d(x(-13458),19983162012607)]]=false i[S[d(x(-15240),28778301958686)]]=string[S[d(x(-15386),17702383642116)]](S[d(x(-13651),8634283671714)],k)c(S[d(x(-12988),30247767012695)],tostring(j),k)return end local U=V[S[d(x(-13409),18930528302806)]]or#D local m=M<U and M+1 or(i[S[d(x(-15154),26046280653185)]]and 1 or math[S[d(x(-14134),32068426702865)]](M+1,#D))local E=vec3(v[S[d(x(-13182),26264190853964)]],v[S[d(x(-14464),11502130910779)]],v[S[d(x(-14477),20165708834731)]])local e=Gi(di(o[M],-3.5),di(o[m],-3.5),q)local u=Gi(di(Q[M],3.5),di(Q[m],3.5),q)local w,J,R={},{},{}for G=1,M,1 do w[#w+1]=D[G]J[#J+1]=di(o[G],-3.5)R[#R+1]=di(Q[G],3.5)end local L=math[S[d(x(-13322),24086806415184)]](.75,r[S[d(x(-13139),11226818308913)]]*.5)if xi(w[#w],E)>L then w[#w+1]=E J[#J+1]=e R[#R+1]=u else w[#w]=E J[#J]=e R[#R]=u end c(S[d(x(-13856),5527228885147)],M,q,k,tostring(j),L)i[S[d(x(-14709),14458199294629)]],i[S[d(x(-15265),35144966619861)]],i[S[d(x(-14869),24342953820456)]]=w,J,R i[S[d(x(-15206),10717806324352)]]=nil i[S[d(x(-12954),26673057856395)]]={}i[S[d(x(-14273),17035651892469)]]={}i[S[d(x(-15028),22025535014708)]]=nil i[S[d(x(-15054),672752054003)]]=0 for G=2,#w,1 do i[S[d(x(-14604),15225126930358)]]=i[S[d(x(-13681),21511052079290)]]+xi(w[G-1],w[G])end i[S[d(x(-14556),33268753316592)]]=#w i[S[d(x(-15168),4123115956490)]]=((e+u))*.5 i[S[d(x(-14353),15872221965316)]]=false else i[S[d(x(-14975),33017900474417)]]={}i[S[d(x(-13984),10929827706391)]]={}i[S[d(x(-14084),30977479418839)]]={}i[S[d(x(-13996),14748859063729)]]=nil i[S[d(x(-15300),18945363290671)]]=nil i[S[d(x(-15079),9174112754536)]]=nil i[S[d(x(-12935),33911076827265)]]={}i[S[d(x(-15411),5337324081084)]]={}i[S[d(x(-13674),2699670626992)]]=nil i[S[d(x(-13472),24443679487680)]]=0 if G then SR(G[S[d(x(-14908),26506730718206)]])end end i[S[d(x(-13729),8899547050258)]]={}i[S[d(x(-14256),3705875390288)]]=nil i[S[d(x(-15004),17532631458105)]]={}i[S[d(x(-14823),4197892736103)]]=1 i[S[d(x(-14745),14313938362938)]]=nil i[S[d(x(-13676),8843828860513)]]=nil i[S[d(x(-14922),29174579724008)]]=nil i[S[d(x(-15302),23688041794558)]]=i[S[d(x(-15100),32919894179980)]]i[S[d(x(-14449),25248874416700)]]=nil i[S[d(x(-15352),29611260003463)]]=nil i[S[d(x(-14991),8885540305132)]]=nil i[S[d(x(-14719),19340948331931)]]=nil i[S[d(x(-13391),17829986481417)]]=false i[S[d(x(-14017),7309369433985)]]=false i[S[d(x(-14583),22530113157785)]]=nil i[S[d(x(-13612),21626671831722)]]=false oi()if Y>=2 and G then local G=i[S[d(x(-15157),13637235133976)]]or#i[S[d(x(-12844),32107974260757)]]local Y=math[S[d(x(-14428),33448142889732)]](.5,di(i[S[d(x(-15366),24234208442263)]][G],3.5)-di(i[S[d(x(-15439),499428061779)]][G],-3.5))i[S[d(x(-14289),26818939605782)]]={{[S[d(x(-13372),16157469899751)]]=i[S[d(x(-13199),32955092765910)]],[S[d(x(-14019),18271412153445)]]=Y}}else i[S[d(x(-12881),29214344377567)]]=1 i[S[d(x(-15143),11226769573998)]]=0 i[S[d(x(-15375),14917779479647)]]={{[S[d(x(-14954),1938390483252)]]=i[S[d(x(-12869),29364406307140)]];[S[d(x(-13596),29895697713762)]]=L[i[S[d(x(-14672),6271811543035)]]]}}end i[S[d(x(-14218),27375808843340)]]=S[d(x(-14578),13418857250251)]else i[S[d(x(-14436),18616697656982)]]=#i[S[d(x(-13293),2739842146710)]]>=3 i[S[d(x(-13698),1033593381975)]]=S[d(x(-15251),24404874917863)]h()end end ui[S[d(x(-13237),4842315322645)]](0,Q)if iR(S[d(x(-14048),29266279794886)],vec2(V,26),i[S[d(x(-13025),12305896963501)]])then if i[S[d(x(-13096),22217418038533)]]then Ei()else local G=ac[S[d(x(-13497),20366308697913)]](0)if G then i[S[d(x(-13519),16992916665288)]]=false dR(G)end end end local j=4 local y=26 local v=math[S[d(x(-13038),3102244713320)]](1,(((ui[S[d(x(-13020),20677283259903)]]()-j*2)-y))*.5)if iR(i[S[d(x(-13891),31977931942531)]]and S[d(x(-14377),2119216985187)]or S[d(x(-13035),14522488596893)],vec2(v,24),i[S[d(x(-13961),30265235396133)]])then i[S[d(x(-14318),21043963752335)]]=not i[S[d(x(-14340),30359258560621)]]I[S[d(x(-14783),9397469051526)]]=i[S[d(x(-14740),23956159143645)]]c(S[d(x(-12972),8535954133521)],i[S[d(x(-12967),18572738415876)]]and S[d(x(-13581),27273202152153)]or S[d(x(-14204),15916083276274)])end ui[S[d(x(-13954),1480748729565)]](0,j)if iR(S[d(x(-14086),2893053013833)],vec2(v,24),i[S[d(x(-13780),17537728539839)]])then i[S[d(x(-13443),15224517110628)]]=not i[S[d(x(-15017),32863120442900)]]I[S[d(x(-13938),573972172945)]]=i[S[d(x(-13243),11948802901831)]]c(S[d(x(-13362),28663122759078)],i[S[d(x(-13137),21011634361534)]]and S[d(x(-14187),24821103249689)]or S[d(x(-14688),30527660944603)])n()end ui[S[d(x(-14494),25513875289926)]](0,j)if ui[S[d(x(-14416),19258396160004)]](ui[S[d(x(-13167),120590521569)]][S[d(x(-14445),10560965106193)]],vec2(y,24))then ui[S[d(x(-14832),24855532628253)]](S[d(x(-13577),3813742550170)])end if ui[S[d(x(-15332),5290819453732)]](S[d(x(-14385),14932146435536)],ui[S[d(x(-13176),8069443452412)]][S[d(x(-13421),32817277408827)]])then ui[S[d(x(-12828),16182092733428)]](S[d(x(-15383),18411703135210)])if ui[S[d(x(-13653),10174264460921)]](S[d(x(-13464),16495041427071)],i[S[d(x(-14864),19310056473615)]],ui[S[d(x(-14054),4952780355914)]][S[d(x(-13031),21601335721230)]])then I[S[d(x(-15356),31351121610731)]]=i[S[d(x(-14193),17439953783426)]][S[d(x(-14421),6180261558269)]]I[S[d(x(-14612),34222746300241)]]=i[S[d(x(-13849),2366395305877)]][S[d(x(-13224),26443538023052)]]I[S[d(x(-15261),11032473070767)]]=i[S[d(x(-14298),7307836036468)]][S[d(x(-12838),1296614274588)]]end local G,Y=ui[S[d(x(-14030),5519633872197)]](S[d(x(-14329),2470571278358)],i[S[d(x(-14522),13585350709064)]],0,100,S[d(x(-14779),3906428660371)])if Y then i[S[d(x(-13983),8365356138752)]]=t(G,0,100)I[S[d(x(-13528),27011788293057)]]=i[S[d(x(-14952),24398519799833)]]end ui[S[d(x(-15248),4510122341214)]]()end local M=4 local q=math[S[d(x(-14610),33120949646134)]](1,((ui[S[d(x(-13600),17719104576667)]]()-M*2))/3)if ui[S[d(x(-13504),27030417315385)]](S[d(x(-14778),26589044663057)],vec2(q,24))then Ni()end ui[S[d(x(-13670),19346324798372)]](0,M)if ui[S[d(x(-13863),12822972367592)]](S[d(x(-13649),15071660014951)],vec2(q,24))then ei()end ui[S[d(x(-13214),11120613833025)]](0,M)if ui[S[d(x(-13332),3742704806708)]](S[d(x(-14658),32612611976463)],vec2(q,24))then O(S[d(x(-14726),11183101782183)])l(S[d(x(-13047),5151404716605)])if i[S[d(x(-14789),35096087301541)]]and u then u[S[d(x(-13944),9694838837988)]]()end i[S[d(x(-13704),21043715445222)]]=false i[S[d(x(-13444),2808468741479)]]=S[d(x(-14394),32075492821072)]h()i[S[d(x(-15156),12805593462013)]]={}i[S[d(x(-14947),28364035421291)]]={}i[S[d(x(-13958),27678913504441)]]={}i[S[d(x(-14145),9177270539249)]]={}i[S[d(x(-13838),10294358626221)]]={}i[S[d(x(-13429),10485584586020)]]={}i[S[d(x(-15194),25458472631201)]]={}i[S[d(x(-15281),4585163055257)]]=nil i[S[d(x(-13772),31564576471482)]]=nil i[S[d(x(-14966),2797767245408)]]=nil i[S[d(x(-13951),12487872827292)]]=nil i[S[d(x(-14473),24667902841176)]]=nil i[S[d(x(-14042),7794458835957)]]=nil i[S[d(x(-14309),12503684290366)]]=nil i[S[d(x(-14512),173986718460)]]=nil i[S[d(x(-13756),17294626390276)]]=nil i[S[d(x(-14446),18657930717737)]]=nil i[S[d(x(-13796),34203261124569)]]={}i[S[d(x(-14293),2981659868862)]]=0 i[S[d(x(-12992),10916635618680)]]=S[d(x(-12837),20675407029539)]i[S[d(x(-14091),20502234181283)]]=false end ui[S[d(x(-13925),22285684160857)]]()ui[S[d(x(-14151),26146558390910)]](vec2(1,6))local k=ui[S[d(x(-14777),14179383506659)]]()local U=math[S[d(x(-14597),22481566444285)]](r[S[d(x(-15282),26538900113005)]],ui[S[d(x(-15250),26410980803713)]]())if#i[S[d(x(-13037),27877876247636)]]>=2 then if k[S[d(x(-14224),27922620605810)]]>U+1 then if ui[S[d(x(-14927),2032718937846)]]and ui[S[d(x(-13805),12338881794088)]]then ui[S[d(x(-13179),23595196455203)]](vec2(0,U),k)end gR(vec2(0,U),vec2(k[S[d(x(-13398),7951955344159)]],k[S[d(x(-14190),22874264655030)]]))if ui[S[d(x(-15171),35102529942670)]]and ui[S[d(x(-13238),3852229731344)]]then ui[S[d(x(-14541),6638505774764)]]()end ui[S[d(x(-15428),9532629139658)]](vec2(1,math[S[d(x(-13460),28905737406551)]](1,k[S[d(x(-14143),15246726644776)]]-U)))else ui[S[d(x(-14259),33283413082737)]](vec2(1,math[S[d(x(-13416),17435975199739)]](1,(U-k[S[d(x(-14651),25426595110712)]])+80)))end else ui[S[d(x(-13754),5440629587370)]](S[d(x(-13545),11957809992291)])end end)ui[S[d(x(-13115),7762589801921)]](S[d(x(-13887),3535809872514)],function()local G=i[S[d(x(-13164),5620354138344)]]and S[d(x(-14475),11741379647774)]or S[d(x(-12998),12892474517103)]if iR(G,vec2(ui[S[d(x(-12849),6520290798384)]](),34),i[S[d(x(-13677),18964707017881)]])and not i[S[d(x(-14306),3967217186352)]]then if not y then i[S[d(x(-15198),32047732610669)]]=S[d(x(-14579),23817872413258)]else i[S[d(x(-12884),2502412459919)]]=true i[S[d(x(-15426),20101082135767)]]=S[d(x(-15032),8525817330933)]local G,Y=y[S[d(x(-14236),8887324008272)]](function(G)i[S[d(x(-14075),975940932030)]]=tostring(G or S[d(x(-13465),8930327251611)])end,function(G,Y)i[S[d(x(-14384),3229568589357)]]=false i[S[d(x(-14044),1765204465897)]]=tostring(Y or S[d(x(-13465),3621897924044)])if G then ac[S[d(x(-13781),24951243082937)]]()end end)if not G then i[S[d(x(-14004),32277863262165)]]=false i[S[d(x(-14804),14183213066751)]]=tostring(Y or S[d(x(-13977),33872344066545)])end end end if i[S[d(x(-13166),10407688194602)]]~=S[d(x(-13465),21007515041053)]then ui[S[d(x(-14186),9177172001896)]](i[S[d(x(-13380),167359749690)]])end ui[S[d(x(-14343),8829134168310)]]()ui[S[d(x(-15107),19747854403867)]](S[d(x(-13432),12931570198922)])local Y=p[S[d(x(-13648),17810692886097)]]()if ui[S[d(x(-15243),16567034094438)]](S[d(x(-14412),3629252576622)],vec2(54,24))and Y~=S[d(x(-13493),6006208738601)]then p[S[d(x(-14838),26471596881176)]](S[d(x(-14481),30499416423660)])end if ui[S[d(x(-14960),4872804828005)]]then ui[S[d(x(-13349),33884989573123)]]()end if ui[S[d(x(-14673),4176543120403)]](S[d(x(-12871),5002822984320)],vec2(54,24))and Y~=S[d(x(-13256),21094672201025)]then p[S[d(x(-15437),1587498984778)]](S[d(x(-13119),7204194364977)])end ui[S[d(x(-13258),27616191906488)]]()ui[S[d(x(-13884),4187432586618)]](S[d(x(-14743),15071650743187)])local D=i[S[d(x(-12965),31500716176504)]]and S[d(x(-14974),10564176617300)]or S[d(x(-13369),3455285576555)]if iR(D,vec2(ui[S[d(x(-13664),28689148279191)]](),28),not i[S[d(x(-13935),25120826538971)]])then H(not i[S[d(x(-15080),33676580625534)]])end ui[S[d(x(-14407),33242600585384)]](i[S[d(x(-14527),12049822413299)]]and S[d(x(-13198),27487173515352)]or S[d(x(-15062),5562851406216)])ui[S[d(x(-14828),1852270586287)]]()ui[S[d(x(-13340),7220421931035)]](S[d(x(-13201),32824004290799)])if iR(S[d(x(-13160),20814781536257)],vec2(ui[S[d(x(-14158),27603304743694)]](),28),i[S[d(x(-14338),30310504896871)]])then i[S[d(x(-12829),1262513111514)]]=not i[S[d(x(-12879),26958627985478)]]I[S[d(x(-14249),34471332241876)]]=i[S[d(x(-12949),8623527724636)]]c(S[d(x(-13840),4581128608214)],i[S[d(x(-13441),31950104839133)]]and S[d(x(-15343),19586900791201)]or S[d(x(-14620),20465289406776)])n()end ui[S[d(x(-13124),18526555409611)]](not i[S[d(x(-13356),14517248080575)]]and S[d(x(-13169),26976463274930)]or(i[S[d(x(-13158),22460291168944)]]and S[d(x(-13883),7289841492612)]or S[d(x(-14194),16053401504899)]))ui[S[d(x(-14806),25400677436776)]]()ui[S[d(x(-14568),3520956305010)]](S[d(x(-13978),1131845690257)])if iR(S[d(x(-14921),10452680178190)],vec2(ui[S[d(x(-15233),7837975214503)]](),34),false)then if J and type(J[S[d(x(-13569),28005200164456)]])==S[d(x(-14540),32566710429837)]then local G,Y,p=pcall(J[S[d(x(-13642),5166406560944)]])if G and Y then i[S[d(x(-15241),22901446378800)]]=p==1 and S[d(x(-15359),14433933924197)]or string[S[d(x(-14103),10867776326599)]](S[d(x(-15148),20763344237695)],p)else i[S[d(x(-13824),13833567229577)]]=S[d(x(-13470),32346570610087)]..tostring(G and p or Y)end else i[S[d(x(-13085),23098582281553)]]=S[d(x(-15280),15261363731095)]end end if i[S[d(x(-15344),14559545536303)]]then ui[S[d(x(-13229),19364837680930)]](i[S[d(x(-15321),13283301206205)]])end end)end)end)if not Y then if i[S[d(x(-14564),13984689497455)]]and f then c(S[d(x(-14440),27447066268949)],tostring(D))n()pcall(ui[S[d(x(-14089),22289629854173)]],S[d(x(-13499),25961467078090)])else pcall(ui[S[d(x(-13016),389667048133)]],S[d(x(-14487),34091115666722)])end end end if ac[S[d(x(-14845),12913902896238)]]then ac[S[d(x(-14265),28047045485996)]](function()O(S[d(x(-13029),22694518689510)])if J then pcall(J[S[d(x(-12896),29878929945049)]])end if u then u[S[d(x(-14362),3424928441611)]]()end for G in pairs(i[S[d(x(-13428),5330163592384)]])do DR(G)end if ui[S[d(x(-14183),25916647373507)]]then for G=1,#v,1 do local Y=v[G]if Y[S[d(x(-14147),32764415688852)]]and Y[S[d(x(-13387),30909626742093)]]then pcall(ui[S[d(x(-15247),11501443394546)]],Y[S[d(x(-13626),231147201851)]])end end end if i[S[d(x(-13324),2462813651375)]]and(f and f[S[d(x(-14545),4142641800503)]])then pcall(f[S[d(x(-14025),2769411033213)]],f,S[d(x(-13723),19373030425214)])end end)end local function AR()if not io or type(io[S[d(x(-14033),33306994233285)]])~=S[d(x(-14679),31618770171910)]or not io[S[d(x(-15443),9965687182307)]]()then i[S[d(x(-14846),14539073830802)]]=S[d(x(-14535),26601943081254)]return end local G=ac[S[d(x(-14229),1764316426877)]]and(ac[S[d(x(-14844),21087475331528)]]and ac[S[d(x(-14841),27039496556468)]](ac[S[d(x(-15395),5930826187323)]][S[d(x(-14957),769002787121)]]))or S[d(x(-13465),32153658330118)]local Y=ac[S[d(x(-13358),2948798324193)]]and ac[S[d(x(-14185),20718657087548)]]()or S[d(x(-13465),21793077601806)]if G==S[d(x(-13465),23522330273058)]or Y==S[d(x(-13465),29396175983942)]then i[S[d(x(-13505),12799758461515)]]=S[d(x(-13388),6832027203684)]return end local p={}local function D(Y)if type(Y)==S[d(x(-13155),25611429533266)]and Y~=S[d(x(-13465),19493483559563)]then Y=Y:gsub(S[d(x(-13270),21064494345947)],S[d(x(-14373),13390465129547)])local D=G..(S[d(x(-15162),15824782702278)]..Y)for G=1,#p,1 do if io[S[d(x(-12918),19784873127343)]]and io[S[d(x(-13312),34514505118206)]](p[G],D)then return end if p[G]==D then return end end p[#p+1]=D end end if type(ac[S[d(x(-13706),11245278135541)]])==S[d(x(-14177),23819661552165)]then local G,Y=pcall(ac[S[d(x(-13755),7271807069073)]],S[d(x(-13914),7504995502362)])if G then D(Y)end end local o=ac[S[d(x(-13647),5517837037507)]]and ac[S[d(x(-14192),1093172993127)]]()or S[d(x(-13465),1034597507207)]if o~=S[d(x(-13465),7123451571652)]then D(Y..(S[d(x(-14421),10196692469001)]..o))end D(Y)local Q=nil for G=1,#p,1 do if io[S[d(x(-13843),20172791362027)]](p[G])then Q=p[G]break end end if not Q then i[S[d(x(-13078),30274958121086)]]=S[d(x(-14788),17281812965723)]return end local V=Q..S[d(x(-13125),20844972767221)]local j=V..S[d(x(-14459),21049284159532)]local y=ac[S[d(x(-12936),31596407506128)]]()..S[d(x(-14718),23788943031105)]if not io[S[d(x(-14360),19732704263965)]](y)then i[S[d(x(-15373),1741973071390)]]=S[d(x(-13870),4574264735895)]return end local v=io[S[d(x(-14102),15905876012893)]](y)if type(v)~=S[d(x(-13795),2314529517258)]or#v<10000 then i[S[d(x(-13564),14008526200771)]]=S[d(x(-13414),2816868741345)]return end local M=nil if io[S[d(x(-13131),17016913416521)]](j)then M=io[S[d(x(-14609),10699189058914)]](j)if type(M)~=S[d(x(-15141),28236619957151)]then i[S[d(x(-13988),19098956151915)]]=S[d(x(-14542),1994534493051)]..j return end if#M>=102400 then return end local G=j..S[d(x(-14063),29464788211172)]local Y=io[S[d(x(-14999),22435972808520)]](G,M,true)if not Y then i[S[d(x(-14418),20833410334748)]]=S[d(x(-15063),34103171378618)]..G return end local p=io[S[d(x(-12929),10512282405313)]](G)if type(p)~=S[d(x(-15116),375653653347)]or p~=M then i[S[d(x(-14550),14011236646802)]]=S[d(x(-14585),32802070232086)]..G return end end if not io[S[d(x(-14057),14833354291195)]](V)then local G=io[S[d(x(-13230),22063870851528)]](V)if not G and not io[S[d(x(-15178),16177830910750)]](V)then i[S[d(x(-14269),15684800766982)]]=S[d(x(-14701),32380354735788)]return end end local q=io[S[d(x(-15312),20993119416455)]](j,v,true)if not q then i[S[d(x(-15252),4084512254180)]]=S[d(x(-13916),17905961008681)]..j return end local k=io[S[d(x(-13063),25809233852529)]](j)if type(k)~=S[d(x(-13067),5899128417755)]or#k~=#v or k~=v then i[S[d(x(-13192),10744320548556)]]=S[d(x(-13876),13549773512276)]..j return end i[S[d(x(-14400),14455749904974)]]=S[d(x(-14205),9450315092585)]..(tostring(#k)..S[d(x(-14811),33516767866438)])ac[S[d(x(-14011),29174105555121)]]()end i[S[d(x(-14884),28870349126377)]]=Yi()Di(i[S[d(x(-13365),25751452374366)]])ei()local FR,cR=pcall(AR)if not FR then i[S[d(x(-14000),24713922756468)]]=S[d(x(-13487),29941489799179)]..tostring(cR)end c(S[d(x(-13943),11332645619082)],Yi(),#i[S[d(x(-13624),31883034752386)]],tostring(i[S[d(x(-13583),29929683022860)]]))n()
+-- RoutePilot.lua — v0.9.37 Physics-Rate RWD Wheelspin Control
+-- THE TRACE SAID IT ALL: 184 s of session, ZERO CAR_INIT/CAR= lines — the
+-- cars were never adopted (the spawn gate blocked driving forever) and drove
+-- on the STOCK game AI: that is where the zigzags, burnouts, wall-hunting
+-- and ignoring the player came from. Fixes:
+--  * INSTANT ADOPTION: every active AI car is adopted from the very first
+--    update, unconditionally. Spawn teleport runs in parallel and never
+--    blocks driving. Telemetry (CAR= lines) returns to the trace.
+--  * UI errors are LOGGED now (were silently swallowed) — any windowMain
+--    failure lands in routepilot_trace.txt as UI_ERROR.
+--  * Recording and finished-route render: the complete centerline is drawn
+--    continuously, including the closing segment of a loop.
+--  * Map: continuous boundary polylines share exact vertices at every node
+--    and at the loop seam; every route segment is drawn without gaps.
+--  * Every AI car is also drawn as a labeled dot.
+--  * Bounds re-record button "Запись границ" works from anywhere (denied
+--    only if the player starts outside the current bounds), smooth joints.
+
+local okLocale, Locale = pcall(require, "Core.Locale")
+if not okLocale or type(Locale) ~= "table" then Locale = {get=function() return "En" end,set=function() end,install=function() end} end
+local okLogger, Logger = pcall(require, "Core.logger")
+if not okLogger or type(Logger) ~= "table" then Logger = nil end
+local okModeManager, ModeManager = pcall(require, "Core.ModeManager")
+if not okModeManager or type(ModeManager) ~= "table" or type(ModeManager.discover) ~= "function" then
+  error("RoutePilot: Core.ModeManager unavailable: "..tostring(ModeManager))
+end
+local okUpdater, Updater = pcall(require, "Core.Updater")
+if not okUpdater or type(Updater) ~= "table" or type(Updater.start) ~= "function" then Updater=nil end
+local MODE_BANNERS = ModeManager.discover("Modes")
+local RaceMode = ModeManager.find(MODE_BANNERS, "Race")
+local DriftMode = ModeManager.find(MODE_BANNERS, "Drift")
+local ArmageddonMode = ModeManager.find(MODE_BANNERS, "Armageddon")
+local okDriver, Driver = pcall(function() return RaceMode and RaceMode.controller end)
+if not okDriver or type(Driver) ~= "table" or type(Driver.update) ~= "function" then Driver = nil end
+local okGeometry, Geometry = pcall(require, "Core.route_geometry")
+if not okGeometry or type(Geometry) ~= "table" or type(Geometry.build) ~= "function" or type(Geometry.project) ~= "function" then Geometry = nil end
+local okDrift, Drift = pcall(function() return DriftMode and DriftMode.controller end)
+if not okDrift or type(Drift) ~= "table" or not Drift.build or not Drift.updateAll then Drift = nil end
+local okArmageddon, Armageddon = pcall(function() return ArmageddonMode and ArmageddonMode.controller end)
+local armageddonLoadError = nil
+if not okArmageddon then
+  armageddonLoadError = tostring(Armageddon)
+  Armageddon = nil
+elseif type(Armageddon) ~= "table" or type(Armageddon.start) ~= "function" or type(Armageddon.update) ~= "function" then
+  armageddonLoadError = (ArmageddonMode and ArmageddonMode.loadError) or "Armageddon mode controller is unavailable or invalid"
+  Armageddon = nil
+end
+
+local CFG = {
+  LOOKAHEAD_BASE=10.0, LOOKAHEAD_SPEED=0.55, LOOKAHEAD_MIN=10.0, LOOKAHEAD_MAX=85.0,
+  CURVATURE_STEER_GAIN=4.5,
+  STEER_LIMIT=1.0, STEER_RATE=4.5, STEER_FILTER=0.08,
+  MAX_LATERAL_ACCEL=12.0, BRAKE_ACCEL=8.5, PLAN_HORIZON=95.0,
+  CURVE_MIN=0.002, GAS_GAIN=0.45, BRAKE_GAIN=0.60, MAX_GAS=1.0, MAX_BRAKE=1.0,
+  SLIP_START=0.09, SLIP_FULL=0.45, SLIP_DAMP_MIN_SPEED=8.0,
+  SLIP_DAMP_MIN_ANGLE=4.0*math.pi/180,
+  TC_SLIP_START=0.10, TC_SLIP_FULL=0.28, TC_MAX_CUT=0.88,
+  TC_RECOVERY_RATE=1.25, TC_CORNER_CUT=0.22,
+  SPAWN_GAP=25.0, SPAWN_MIN_GAP=14.0, SPAWN_STABLE_TIME=0.35, SPAWN_WAIT_TIMEOUT=8.0,
+  LOG_INTERVAL=1.0, MAX_ROUTE_POINTS=50000, RECORD_DISTANCE=3.0,
+  LOOP_CLOSE_RADIUS=9.0, LOOP_CLOSE_MIN_LENGTH=100.0,
+  BOUNDS_MIN_PASS=3.0, SAFE_RESPAWN_CLEAR=8.0,
+  MAP_TOP=205.0, MAP_PAD=6.0, MAP_MIN_OFFSET=10.0,
+}
+local WIDTH_PRESETS = {3, 7, 11, 15}
+
+-- Persist user-facing interface toggles and selections between sessions.
+local uiPreferenceDefaults = {
+  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=false,
+  logsDefaultOffApplied=false, widthPreset=2,
+  boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
+}
+local uiPreferences = uiPreferenceDefaults
+if ac.storage then
+  local ok,value=pcall(ac.storage,uiPreferenceDefaults,"RoutePilot.UI")
+  if ok and type(value)=="table" then uiPreferences=value end
+end
+-- Migrate the previous arrow toggle to the new boundary-visibility setting.
+if uiPreferences.showBounds==nil then
+  uiPreferences.showBounds=uiPreferences.showArrows~=false
+end
+uiPreferences.showBounds=uiPreferences.showBounds~=false
+-- One-time migration: turn the general log switch off for existing 0.411 installs.
+-- After this migration, the user's own choice is preserved between launches.
+if uiPreferences.logsDefaultOffApplied~=true then
+  uiPreferences.logsEnabled=false
+  uiPreferences.logsDefaultOffApplied=true
+end
+uiPreferences.logsEnabled=uiPreferences.logsEnabled==true
+local function preferenceNumber(key,fallback,minimum,maximum)
+  local value=tonumber(uiPreferences[key])
+  if not value or value~=value then value=fallback end
+  if value<minimum then value=minimum elseif value>maximum then value=maximum end
+  return value
+end
+local initialBoundsColor=rgb(
+  preferenceNumber("boundsColorR",1.0,0.0,1.0),
+  preferenceNumber("boundsColorG",0.015,0.0,1.0),
+  preferenceNumber("boundsColorB",0.015,0.0,1.0))
+local initialBoundsGlow=preferenceNumber("boundsGlow",6.0,0.0,100.0)
+local initialWidthPreset=math.floor(tonumber(uiPreferences.widthPreset) or 2)
+if not WIDTH_PRESETS[initialWidthPreset] then initialWidthPreset=2 end
+
+local state = {
+  enabled=true, recLine=false, recBounds=false, loopRoute=true, driftMode=false,
+  followGap=8.0, widthPreset=initialWidthPreset,
+  boundsColor=initialBoundsColor, boundsGlow=initialBoundsGlow,
+  surfacePointCache={},
+  boundsL={}, boundsR={}, recBoundsSeg=0, boundsEdit=nil,
+  recordDistance=0.0, lineWidthKeys={},
+  boundarySeamOffsets={}, boundarySeamRightOffsets={}, boundarySeamPending=nil,
+  loopClosureOriginalBounds=nil,
+  routeSeam=nil, routeMetricSeam=nil,
+  showWorldLines=uiPreferences.showWorldLines==true,
+  showBounds=uiPreferences.showBounds==true,
+  spawnDone=false, spawnPerformed=false, spawnWait=0, spawnStable=0, spawnLastRoster="",
+  spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
+  playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
+  logsEnabled=uiPreferences.logsEnabled==true, driftPathAttempted=false,
+  activeTrackTag=nil, endTeleportCooldown={},
+  arrowFocusSegment=1, previewFocusSegment=nil, arrowRouteMetrics=nil, arrowProgress=nil,
+  arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
+  arrowVisibleGroupKeys={},
+  armageddonMode=false, selectedMode="Race", customMode=nil, customModeId=nil,
+  bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
+  updateBusy=false, updateStatus="",
+  tutorialStep=1, tutorialWindowPending=false,
+}
+-- Each step is a complete task with a goal, an ordered procedure and a clear result.
+local TUTORIAL_STEPS_RU = {
+  {
+    title="Шаг 1. Запишите маршрут",
+    actions={
+      "Встаньте в место, где должен начинаться маршрут.",
+      "Выберите ширину трассы: «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "Нажмите «Запись линии» и проедьте по нужному маршруту. Если вы сделаете полный круг и вернётесь в начальную точку, маршрут автоматически замкнётся."
+    }
+  },
+  {
+    title="Шаг 2. Настройте границы и маршрут",
+    actions={
+      "На записанной трассе можно менять ширину границ: остановитесь в нужном месте и выберите ширину трассы — «1 машина», «2 машины», «3 машины» или «4 машины».",
+      "Можно сохранить, загрузить или очистить существующий маршрут.",
+      "Чтобы перезаписать участок трассы, подъедьте к нужному месту и нажмите «Запись линии».",
+      "Кнопка «Скрыть линии» скрывает линию ИИ и границы. Кнопка «Большие границы» показывает широкие линии границ трассы и стрелки поворотов."
+    }
+  },
+  {
+    title="Шаг 3. Выберите режим",
+    actions={
+      "Выберите нужный режим в окне «Режимы». Переключать режимы можно прямо во время заезда.",
+      "Для каждого режима могут потребоваться машины определённого типа. Например, для режима «Дрифт» лучше подойдут специально настроенные дрифт-машины, а для режимов «Гонки» и «Армагеддон» — машины, настроенные для этих режимов."
+    }
+  }
+}
+local TUTORIAL_STEPS_EN = {
+  {
+    title="Step 1. Record the route",
+    actions={
+      "Stop at the point where the route should start.",
+      "Choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "Click “Record racing line” and drive the desired route. If you complete a full lap and return to the starting point, the route will close automatically."
+    }
+  },
+  {
+    title="Step 2. Adjust boundaries and edit the route",
+    actions={
+      "You can change the boundary width along the recorded route. Stop where you want to change it, then choose the track width: “1 car”, “2 cars”, “3 cars” or “4 cars”.",
+      "You can save, load or clear the existing route using “Save”, “Load” or “Clear”.",
+      "To re-record a section, drive to the required point on the route and click “Record racing line”.",
+      "“Hide route lines” hides the AI racing line and boundaries. “Track boundaries” displays wider boundary lines and corner arrows."
+    }
+  },
+  {
+    title="Step 3. Choose a mode",
+    actions={
+      "Choose the mode you want in the “Modes” window. You can switch modes while driving.",
+      "Each mode may require a particular type of car. For example, cars specifically set up for drifting are best for “Drift”, while cars configured for those modes are best for “Race” and “Armageddon”."
+    }
+  }
+}
+local function readTutorialCompleted()
+  if not ac.storage then return false end
+  local ok,stored=pcall(ac.storage,"RP_TUTORIAL_COMPLETED",true)
+  if not ok or not stored or type(stored.get)~="function" then return false end
+  local readOK,value=pcall(function() return stored:get() end)
+  return readOK and (value==true or value==1 or value=="1")
+end
+local function writeTutorialCompleted()
+  if not ac.storage then return false end
+  local ok,stored=pcall(ac.storage,"RP_TUTORIAL_COMPLETED",true)
+  if not ok or not stored or type(stored.set)~="function" then return false end
+  return pcall(function() stored:set(true) end)
+end
+local function getTutorialWindow()
+  if not ac.accessAppWindow then return nil end
+  local ok,window=pcall(ac.accessAppWindow,"IMGUI_LUA_RevDaemon_tutorial")
+  if ok then return window end
+  return nil
+end
+local function requestTutorialWindow()
+  state.tutorialWindowPending=true
+  local window=getTutorialWindow()
+  if window then
+    local ok=pcall(function() window:setVisible(true) end)
+    if ok then state.tutorialWindowPending=false end
+  end
+end
+state.tutorialWindowPending=not readTutorialCompleted()
+
+local logger=nil
+local function invalidateArrowCornerCache()
+  state.arrowCornerGroups=nil
+  state.arrowCornerGroupsMetrics=nil
+  state.arrowVisibleGroupKeys={}
+end
+local function createLogger()
+  if not state.logsEnabled or logger or not Logger or type(Logger.new)~="function" then
+    return logger~=nil
+  end
+  local ok, result = pcall(function()
+    local l=Logger.new("routepilot_trace.txt",6000)
+    l:init()
+    return l
+  end)
+  if ok then logger=result end
+  return logger~=nil
+end
+if state.logsEnabled then createLogger() end
+local function writeLog(fmt,...)
+  if not state.logsEnabled or not logger or not logger.log then return end
+  pcall(logger.log, logger, fmt, ...)
+end
+local function flushLog()
+  if not state.logsEnabled or not logger or not logger.flush then return end
+  pcall(logger.flush, logger)
+end
+
+local function buildModeContext()
+  return {
+    getSim=function() return ac.getSim() end,
+    getCar=function(index) return ac.getCar(index) end,
+    getRoute=function() return state.nodes end,
+    getBounds=function() return state.boundsL,state.boundsR end,
+    isLoop=function() return state.loopRoute end,
+    setStatus=function(message) state.status=tostring(message or "") end,
+    log=writeLog,
+  }
+end
+
+local function stopCustomMode(reason)
+  local controller=state.customMode
+  if not controller then return end
+  state.customMode=nil
+  state.customModeId=nil
+  if type(controller.stop)=="function" then
+    local ok,err=pcall(controller.stop,reason or "stopped",buildModeContext())
+    if not ok then writeLog("CUSTOM_MODE_STOP_ERROR err=%s",tostring(err)) end
+  end
+  if state.selectedMode~="Race" then state.selectedMode="Race" end
+end
+
+local function setLogsEnabled(enabled)
+  enabled=enabled==true
+  if state.logsEnabled==enabled then return end
+  state.logsEnabled=enabled
+  uiPreferences.logsEnabled=enabled
+  state.logAccum=0
+  if not enabled then
+    -- Drop the unflushed in-memory batch as well: turning logging off must not
+    -- cause delayed disk writes if the app later flushes for another reason.
+    if logger then
+      logger.lines={}
+      logger.dirty=false
+    end
+    state.playerTelemetry=nil
+    for _,carState in pairs(state.p) do
+      carState.dynTraceTimer=nil
+      carState.steerDiagTimer=nil
+      carState.steerEventCooldown=nil
+    end
+    return
+  end
+  createLogger()
+  writeLog("LOGGING_ENABLED source=Dev")
+  flushLog()
+end
+local function stopDriftMode(reason)
+  if not state.driftMode then return end
+  state.driftMode=false
+  state.selectedMode="Race"
+  if Drift then
+    Drift.releaseAll()
+  end
+  state.p={}
+  state.rescueWatch={}
+  state.status=reason or "Drift Mode: остановлен"
+  writeLog("DRIFT_MODE_OFF reason=%s",tostring(reason or "user"))
+  flushLog()
+end
+local function stopArmageddonMode(reason)
+  if not state.armageddonMode then return end
+  state.armageddonMode=false
+  if Armageddon and Armageddon.stop then pcall(Armageddon.stop) end
+  local selectedModule=ModeManager.find(MODE_BANNERS,state.selectedMode)
+  if state.selectedMode=="Armageddon" or (selectedModule and selectedModule.aliasOf=="Armageddon") then
+    state.selectedMode="Race"
+  end
+  state.status=reason or "Armageddon: остановлен"
+  writeLog("ARMAGEDDON_MODE_OFF reason=%s",tostring(reason or "user"))
+  flushLog()
+end
+local function invalidateDriftPath()
+  if Drift and Drift.invalidateRoute then Drift.invalidateRoute() end
+  state.driftPathAttempted=false
+end
+local function clamp(v,lo,hi) return math.max(lo,math.min(hi,v)) end
+local function lerp(a,b,t) return a+(b-a)*t end
+local function flatDist(a,b)
+  local dx,dz=b.x-a.x,b.z-a.z; return math.sqrt(dx*dx+dz*dz)
+end
+local function normalize2(x,z)
+  local l=math.sqrt(x*x+z*z); if l<0.00001 then return 0,1 end
+  return x/l, z/l
+end
+local function safeNumber(v,fb)
+  if type(v)~="number" then return fb or 0 end
+  if v~=v or v==math.huge or v==-math.huge then return fb or 0 end
+  return v
+end
+local function getTrackTag()
+  local tid=(ac.getTrackID and ac.getTrackID()) or "track"
+  local layout=(ac.getTrackLayout and ac.getTrackLayout()) or ""
+  if layout~="" then return tostring(tid).."_"..tostring(layout) end
+  return tostring(tid)
+end
+local function loopStorageKey(tag)
+  return "RP_LOOP_ROUTE_"..tostring(tag or getTrackTag())
+end
+local function loadLoopPreference(tag)
+  if not ac.storage then state.loopRoute=true; return end
+  local ok,stored=pcall(ac.storage,loopStorageKey(tag),true)
+  if ok and stored and type(stored.get)=="function" then
+    local readOK,value=pcall(function() return stored:get() end)
+    if readOK then
+      state.loopRoute=not (value==false or value=="0" or value==0)
+    end
+  end
+end
+local function saveLoopPreference()
+  if ac.storage then
+    local ok,stored=pcall(ac.storage,loopStorageKey(state.activeTrackTag),true)
+    local saved=false
+    if ok and stored and type(stored.set)=="function" then
+      saved=pcall(function() stored:set(state.loopRoute) end)
+    end
+    if not saved then
+      writeLog("LOOP_PREF_SAVE_FAILED track=%s",tostring(state.activeTrackTag))
+    end
+  end
+  writeLog("LOOP_PREF track=%s enabled=%s",tostring(state.activeTrackTag),tostring(state.loopRoute))
+end
+local function getLineFilePath()
+  local appDir=""
+  if ac.getFolder and ac.FolderID then
+    appDir=ac.getFolder(ac.FolderID.ACApps) or ""
+  end
+  local tag=string.gsub(getTrackTag(),"[^%w_%-]","_")
+  if appDir~="" then return appDir.."/lua/RevDaemon/Tracks/line_"..tag..".txt" end
+  return "Tracks/line_"..tag..".txt"
+end
+local function getLegacyLineFilePath()
+  local appDir=""
+  if ac.getFolder and ac.FolderID then appDir=ac.getFolder(ac.FolderID.ACApps) or "" end
+  local tag=string.gsub(getTrackTag(),"[^%w_%-]","_")
+  if appDir~="" then return appDir.."/lua/RevDaemon/line_"..tag..".txt" end
+  return "line_"..tag..".txt"
+end
+local function getBoundsFilePath()
+  return string.gsub(getLineFilePath(),"%.txt$","_bounds.txt")
+end
+local function getLegacyBoundsFilePath()
+  return string.gsub(getLegacyLineFilePath(),"%.txt$","_bounds.txt")
+end
+local function serializeNodes(nodes, limit)
+  local out={}
+  for i=1,math.min(#nodes,limit or #nodes) do
+    local n=nodes[i]
+    out[#out+1]=string.format("%.4f %.4f %.4f",n.x,n.y,n.z)
+  end
+  return table.concat(out,"\n")
+end
+local function parseNodes(raw)
+  if type(raw)~="string" or raw=="" then return nil end
+  local loaded={}
+  for line in string.gmatch(raw,"[^\r\n]+") do
+    local xs,ys,zs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+    local x,y,z=tonumber(xs),tonumber(ys),tonumber(zs)
+    if x and y and z and x==x and y==y and z==z then
+      loaded[#loaded+1]=vec3(x,y,z)
+    end
+    if #loaded>=CFG.MAX_ROUTE_POINTS then break end
+  end
+  if #loaded>=2 then return loaded end
+  return nil
+end
+local function saveBounds()
+  local n=math.min(#state.nodes,state.loopClosureOriginalCount or #state.nodes)
+  if n<2 then return end
+  local parts={}
+  for i=1,n do
+    parts[#parts+1]=string.format("%.2f %.2f",
+      safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5))
+  end
+  -- Sparse edge corrections are stored alongside the existing width rows.
+  -- Numeric-only legacy bounds files remain fully compatible.
+  local function appendSeamRows(tag,offsets)
+    for index,offset in pairs(offsets or {}) do
+      if type(index)=="number" and index>=1 and index<=n and type(offset)=="table" then
+        local x,z=tonumber(offset.x),tonumber(offset.z)
+        if x and z then
+          parts[#parts+1]=string.format("@%s %d %.5f %.5f",tag,index,x,z)
+        end
+      end
+    end
+  end
+  appendSeamRows("L",state.boundarySeamOffsets)
+  appendSeamRows("R",state.boundarySeamRightOffsets)
+  local seam=state.routeSeam
+  if seam and seam.index and seam.controls then
+    local c=seam.controls
+    local p0,p1,p2,p3=c.p0,c.p1,c.p2,c.p3
+    if p0 and p1 and p2 and p3 then
+      parts[#parts+1]=string.format(
+        "@S %d %.7f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f %.5f",
+        seam.index,seam.t or 0,
+        p0.x,p0.y,p0.z,p1.x,p1.y,p1.z,p2.x,p2.y,p2.z,p3.x,p3.y,p3.z,
+        seam.tx or 0,seam.tz or 1,seam.ty or 0)
+    end
+  end
+  if io and io.open then
+    local ok,f=pcall(io.open,getBoundsFilePath(),"w")
+    if ok and f then
+      pcall(function() f:write(table.concat(parts,"\n")) f:close() end)
+      writeLog("SAVE_BOUNDS points=%d",n)
+    end
+  end
+end
+local function loadBounds()
+  local n=#state.nodes
+  if n<2 then return false end
+  if io and io.open then
+    local ok,f=pcall(io.open,getBoundsFilePath(),"r")
+    if not ok or not f then ok,f=pcall(io.open,getLegacyBoundsFilePath(),"r") end
+    if ok and f then
+      local success,raw=pcall(function()
+        local c=f:read("*all"); f:close(); return c
+      end)
+      if success and type(raw)=="string" and raw~="" then
+        local L,R,seamL,seamR={},{},{},{}
+        local routeSeam=nil
+        for line in string.gmatch(raw,"[^\r\n]+") do
+          local fields={}
+          for token in string.gmatch(line,"%S+") do fields[#fields+1]=token end
+          if fields[1]=="@S" and (#fields==17 or #fields>=18) then
+            local v={}
+            local valid=true
+            for i=2,#fields do
+              local value=tonumber(fields[i])
+              if not value or value~=value or value==math.huge or value==-math.huge then
+                valid=false
+              end
+              v[#v+1]=value
+            end
+            if valid and (#v==16 or #v==17) then
+              routeSeam={
+                index=v[1],t=v[2],
+                controls={
+                  p0={x=v[3],y=v[4],z=v[5]},
+                  p1={x=v[6],y=v[7],z=v[8]},
+                  p2={x=v[9],y=v[10],z=v[11]},
+                  p3={x=v[12],y=v[13],z=v[14]},
+                },
+                tx=v[15],tz=v[16],ty=v[17] or 0
+              }
+            end
+          else
+            local side,index,x,z=string.match(line,"^%s*@([LR])%s+(%d+)%s+([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+            if side then
+              local target=side=="L" and seamL or seamR
+              target[tonumber(index)]={x=tonumber(x) or 0.0,z=tonumber(z) or 0.0}
+            else
+              local ls,rs=string.match(line,"^%s*([%-0-9%.]+)%s+([%-0-9%.]+)%s*$")
+              if ls and rs then
+                L[#L+1]=tonumber(ls) or -1.5
+                R[#R+1]=tonumber(rs) or 1.5
+              end
+            end
+          end
+        end
+        if #L==n then
+          state.boundsL,state.boundsR=L,R
+          state.routeSeam=routeSeam and routeSeam.index>=2 and
+            routeSeam.index<=n and routeSeam or nil
+          state.routeGeometry=nil
+          state.routeMetricCount=nil
+          state.routeMetricSeam=state.routeSeam
+          state.boundarySeamOffsets,state.boundarySeamRightOffsets=seamL,seamR
+          invalidateArrowCornerCache()
+          writeLog("BOUNDS_LOADED points=%d",n)
+          return true
+        end
+      end
+    end
+  end
+  state.boundsL,state.boundsR={},{}
+  state.routeSeam=nil
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=nil
+  state.boundarySeamOffsets,state.boundarySeamRightOffsets={},{}
+  invalidateArrowCornerCache()
+  local half=WIDTH_PRESETS[state.widthPreset]/2
+  for i=1,n do state.boundsL[i]=-half state.boundsR[i]=half end
+  writeLog("BOUNDS_DEFAULT points=%d",n)
+  return false
+end
+-- Shared forward-facing closure connector: every mode, map and renderer use these nodes.
+-- Loop closure is part of the same periodic route spline. No synthetic
+-- connector or boundary correction is added at the seam.
+local function closeLoopGap()
+  if not state.loopRoute or #state.nodes<3 or state.loopClosureOriginalCount then return false end
+  local nodes=state.nodes
+  local count=#nodes
+  local first,last=nodes[1],nodes[count]
+  local prev,nextNode=nodes[count-1],nodes[2]
+  local dx,dz=first.x-last.x,first.z-last.z
+  local gap=math.sqrt(dx*dx+dz*dz)
+  state.loopClosureOriginalCount=count
+  if gap<0.08 then
+    nodes[count]=vec3(first.x,first.y,first.z)
+    state.routeGeometry=nil
+    state.routeMetricCount=nil
+  state.routeMetricSeam=nil
+    state.endRouteMetrics=nil
+    state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    return true
+  end
+  local cx,cz=dx/gap,dz/gap
+  local function direction(ax,az)
+    local length=math.sqrt(ax*ax+az*az)
+    if length<1e-5 then return cx,cz end
+    ax,az=ax/length,az/length
+    if ax*cx+az*cz<0.15 then return cx,cz end
+    local bx,bz=ax*0.72+cx*0.28,az*0.72+cz*0.28
+    local bl=math.sqrt(bx*bx+bz*bz)
+    if bl<1e-5 then return cx,cz end
+    return bx/bl,bz/bl
+  end
+  local tx0,tz0=direction(last.x-prev.x,last.z-prev.z)
+  local tx1,tz1=direction(nextNode.x-first.x,nextNode.z-first.z)
+  local handle=math.min(18.0,math.max(1.0,gap*0.45))
+  local m0x,m0z=tx0*handle,tz0*handle
+  local m1x,m1z=tx1*handle,tz1*handle
+  local steps=math.min(128,math.max(2,math.ceil(gap/1.75)))
+  local left0,right0=safeNumber(state.boundsL[count],-3.5),safeNumber(state.boundsR[count],3.5)
+  local left1,right1=safeNumber(state.boundsL[1],-3.5),safeNumber(state.boundsR[1],3.5)
+  for step=1,steps-1 do
+    local t=step/steps
+    local t2,t3=t*t,t*t*t
+    local h00=2*t3-3*t2+1
+    local h10=t3-2*t2+t
+    local h01=-2*t3+3*t2
+    local h11=t3-t2
+    local x=h00*last.x+h10*m0x+h01*first.x+h11*m1x
+    local z=h00*last.z+h10*m0z+h01*first.z+h11*m1z
+    local y=last.y+(first.y-last.y)*t
+    if flatDist(nodes[#nodes],{x=x,z=z})>0.08 then
+      nodes[#nodes+1]=vec3(x,y,z)
+      state.boundsL[#nodes]=lerp(left0,left1,t)
+      state.boundsR[#nodes]=lerp(right0,right1,t)
+    end
+  end
+  writeLog("LOOP_CONNECTOR_BUILT source_points=%d added=%d gap=%.2f steps=%d",
+    count,#nodes-count,gap,steps)
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=nil
+  state.endRouteMetrics=nil
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  state.driftPathAttempted=false
+  return true
+end
+local function restoreLoopSource()
+  local originalCount=state.loopClosureOriginalCount
+  if not originalCount then return false end
+  for i=#state.nodes,originalCount+1,-1 do
+    state.nodes[i]=nil
+    state.boundsL[i]=nil
+    state.boundsR[i]=nil
+  end
+  state.loopClosureOriginalCount=nil
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=nil
+  state.endRouteMetrics=nil
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  state.driftPathAttempted=false
+  return true
+end
+local finishBoundsRecording
+local function saveLine()
+  if state.recBounds then finishBoundsRecording() end
+  if #state.nodes<2 then state.status="Недостаточно точек" return end
+  if state.recLine then
+    state.recLine=false
+    state.loopRoute=false
+    state.loopClosureOriginalCount=nil
+    state.loaded=#state.nodes>=3
+    saveLoopPreference()
+  end
+  if state.loopRoute then closeLoopGap() else restoreLoopSource() end
+  local data=serializeNodes(state.nodes,state.loopClosureOriginalCount)
+  local wroteFile=false
+  if io and io.open then
+    local ok,f=pcall(io.open,getLineFilePath(),"w")
+    if ok and f then wroteFile=pcall(function() f:write(data) f:close() end) end
+  end
+  if ac.storage then pcall(ac.storage,"RP_LINE_DATA_"..getTrackTag(),data) end
+  saveBounds()
+  if wroteFile then
+    state.status=string.format("Сохранено: %d точек",#state.nodes)
+    writeLog("SAVE_ROUTE points=%d",#state.nodes)
+    flushLog()
+  else state.status="Ошибка сохранения" end
+end
+local function loadLine()
+  stopCustomMode("route reloaded")
+  if state.recBounds then finishBoundsRecording() end
+  stopArmageddonMode("Armageddon остановлен: маршрут перезагружен")
+  stopDriftMode("Drift Mode остановлен: маршрут перезагружен")
+  invalidateDriftPath()
+  local loaded=nil
+  if io and io.open then
+    local ok,f=pcall(io.open,getLineFilePath(),"r")
+    if not ok or not f then ok,f=pcall(io.open,getLegacyLineFilePath(),"r") end
+    if ok and f then
+      local success,raw=pcall(function()
+        local c=f:read("*all"); f:close(); return c
+      end)
+      if success then loaded=parseNodes(raw) end
+    end
+  end
+  if not loaded and ac.storage then
+    local ok,raw=pcall(ac.storage,"RP_LINE_DATA_"..getTrackTag())
+    if ok and raw then loaded=parseNodes(raw) end
+  end
+  if loaded then
+    state.nodes=loaded; state.surfacePointCache={}; state.boundarySeamPending=nil; state.loopClosureOriginalBounds=nil; state.routeSeam=nil; state.routeMetricSeam=nil; state.loopClosureOriginalCount=nil; state.p={}; state.spawnHints={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.loaded=true; state.arrowFocusSegment=1; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+    state.endRouteMetrics=nil; state.endRouteMetricCount=nil; state.endTeleportCooldown={}
+    if not state.spawnPerformed then
+      state.spawnDone=false; state.spawnWait=0; state.spawnStable=0; state.spawnLastRoster=""
+    end
+    state.status=string.format("Загружено: %d точек",#loaded)
+    writeLog("LOAD_ROUTE points=%d track=%s",#loaded,getTrackTag())
+    loadBounds()
+    closeLoopGap()
+    flushLog()
+    return true
+  end
+  state.status="Линия не найдена"; state.loaded=false
+  return false
+end
+local function segmentCount()
+  if state.loopRoute then return #state.nodes end
+  return math.max(0,#state.nodes-1)
+end
+local function segEnd(index)
+  local count=#state.nodes
+  if state.loopRoute then return state.nodes[(index%count)+1] end
+  return state.nodes[index+1]
+end
+local function walkLine(startSeg,startT,distance)
+  local segs=segmentCount()
+  if segs<1 then return nil end
+  local seg=startSeg; local t=startT; local remaining=distance
+  for _=1,segs+2 do
+    local a=state.nodes[seg]; local b=segEnd(seg)
+    local length=flatDist(a,b)
+    if length>=0.0001 then
+      local room=length*(1-t)
+      if room>=remaining then
+        local nt=(length*t+remaining)/length
+        return vec3(lerp(a.x,b.x,nt),lerp(a.y,b.y,nt),lerp(a.z,b.z,nt)),seg,nt
+      end
+      remaining=remaining-room; t=0
+    end
+    if state.loopRoute then seg=(seg%segs)+1
+    elseif seg<segs then seg=seg+1
+    else return nil end
+  end
+  return nil
+end
+local function getVertexCurvature(index)
+  local nodes=state.nodes; local count=#nodes
+  if count<5 then return 0 end
+  local W=4
+  local i0,i1,i2=index-W,index,index+W
+  if state.loopRoute then
+    i0=((i0-1)%count)+1; i1=((i1-1)%count)+1; i2=((i2-1)%count)+1
+  else
+    if i0<1 or i2>count then return 0 end
+  end
+  local a,b,c=nodes[i0],nodes[i1],nodes[i2]
+  local v1x,v1z=b.x-a.x,b.z-a.z
+  local v2x,v2z=c.x-b.x,c.z-b.z
+  local l1=math.sqrt(v1x*v1x+v1z*v1z)
+  local l2=math.sqrt(v2x*v2x+v2z*v2z)
+  if l1<0.5 or l2<0.5 then return 0 end
+  local dot=clamp((v1x*v2x+v1z*v2z)/(l1*l2),-1,1)
+  local angle=math.acos(dot)
+  if angle<0.02 then return 0 end
+  return angle/math.max(0.1,(l1+l2)*0.5)
+end
+local function findNearestSeg(pos,hintSeg,allowGlobal,heading,directionAware,searchBack,searchAhead)
+  local nodes=state.nodes; local segs=segmentCount()
+  if segs<1 then return 1,0,0 end
+  local px,pz=pos.x,pos.z
+  local base=clamp(hintSeg or 1,1,segs)
+  local bestSeg,bestT=base,0
+  local bestDist,bestScore=math.huge,math.huge
+  local hx,hz=nil,nil
+  if heading and type(heading.x)=="number" and type(heading.z)=="number" then
+    hx,hz=normalize2(heading.x,heading.z)
+  end
+  local function check(index)
+    local a=nodes[index]; local b=segEnd(index)
+    local vx,vz=b.x-a.x,b.z-a.z
+    local lenSq=vx*vx+vz*vz
+    if lenSq<0.00001 then return end
+    local t=clamp(((px-a.x)*vx+(pz-a.z)*vz)/lenSq,0,1)
+    local cx,cz=a.x+vx*t,a.z+vz*t
+    local dx,dz=px-cx,pz-cz
+    local dSq=dx*dx+dz*dz
+    local score=dSq
+    if hx then
+      local tx,tz=normalize2(vx,vz)
+      local alignment=hx*tx+hz*tz
+      if directionAware then alignment=math.max(0.0,alignment)
+      else alignment=math.abs(alignment) end
+      score=score+12*(1-alignment)
+    end
+    if score<bestScore then
+      bestScore=score; bestDist=dSq; bestSeg=index; bestT=t
+    end
+  end
+  local defaultBack=directionAware and 12 or 5
+  local defaultAhead=directionAware and 48
+    or math.max(20,math.floor(segs*0.25))
+  local back=math.min(math.max(0,math.floor(searchBack or defaultBack)),segs-1)
+  local ahead=math.min(math.max(0,math.floor(searchAhead or defaultAhead)),segs-1)
+  for offset=-back,ahead do
+    local idx
+    if state.loopRoute then
+      idx=((base-1+offset)%segs)+1
+    else
+      idx=base+offset
+      if idx>=1 and idx<=segs then check(idx) end
+      idx=nil
+    end
+    if idx then check(idx) end
+  end
+  -- A new car gets one global acquisition, biased toward the segment whose
+  -- direction best matches its current heading. Locked cars never jump to a
+  -- distant, topologically unrelated branch.
+  if allowGlobal == true or (allowGlobal ~= false and bestDist>15*15) then
+    for i=1,segs do check(i) end
+  end
+  return bestSeg,bestT,math.sqrt(bestDist)
+end
+local function findResumeSegment(pos,hintSeg,heading)
+  local segs=segmentCount()
+  if segs<1 then return 1,0,0 end
+  local hx,hz=nil,nil
+  if heading and type(heading.x)=="number" and type(heading.z)=="number" then
+    hx,hz=normalize2(heading.x,heading.z)
+  end
+  local base=clamp(hintSeg or 1,1,segs)
+  local bestSeg,bestT=base,0.0
+  local bestDistance,bestScore=math.huge,math.huge
+  local function check(index)
+    local a=state.nodes[index]
+    local b=segEnd(index)
+    if not a or not b then return end
+    local vx,vz=b.x-a.x,b.z-a.z
+    local lenSq=vx*vx+vz*vz
+    if lenSq<0.00001 then return end
+    local t=clamp(((pos.x-a.x)*vx+(pos.z-a.z)*vz)/lenSq,0.0,1.0)
+    local dx=pos.x-(a.x+vx*t)
+    local dz=pos.z-(a.z+vz*t)
+    local distanceSq=dx*dx+dz*dz
+    local alignment=1.0
+    if hx then
+      local tx,tz=normalize2(vx,vz)
+      alignment=math.max(0.0,hx*tx+hz*tz)
+    end
+    local indexDelta=math.abs(index-base)
+    if state.loopRoute then indexDelta=math.min(indexDelta,segs-indexDelta) end
+    -- At crossings and parallel sections, prefer the branch matching the
+    -- car's forward direction; use the last acquired segment only as a tie-break.
+    local score=distanceSq+64.0*(1.0-alignment)*(1.0-alignment)
+      +math.min(indexDelta,100)*0.015
+    if score<bestScore then
+      bestScore=score
+      bestDistance=math.sqrt(distanceSq)
+      bestSeg=index
+      bestT=t
+    end
+  end
+  for index=1,segs do check(index) end
+  return bestSeg,bestT,bestDistance
+end
+local function lateralOf(pos,seg)
+  local a=state.nodes[seg]; local b=segEnd(seg)
+  local lx,lz=normalize2(b.x-a.x,b.z-a.z)
+  return (pos.x-a.x)*-lz+(pos.z-a.z)*lx
+end
+local function boundsAt(index)
+  local n=#state.nodes
+  if n<1 then return -1.5,1.5 end
+  local i=index
+  if state.loopRoute then i=((i-1)%n)+1
+  elseif i<1 or i>n then i=clamp(i,1,n) end
+  return safeNumber(state.boundsL[i],-1.5),safeNumber(state.boundsR[i],1.5)
+end
+local trackSurfacePoint
+local function getRouteGeometry()
+  if not Geometry or #state.nodes<2 then return nil end
+  if state.routeGeometry and state.routeMetricCount==#state.nodes and
+      state.routeMetricLoop==state.loopRoute and
+      state.routeMetricSeam==state.routeSeam then
+    return state.routeGeometry
+  end
+  state.routeGeometry=Geometry.build(state.nodes,state.loopRoute,8,state.routeSeam)
+  state.routeLength=state.routeGeometry and state.routeGeometry.total or 0
+  state.routeMetricCount=#state.nodes
+  state.routeMetricLoop=state.loopRoute
+  state.routeMetricSeam=state.routeSeam
+  return state.routeGeometry
+end
+local function routeSampleIndices(route,maxSegments)
+  local samples=route and route.samples
+  if not samples or #samples<2 then return {} end
+  local selected={}
+  local stride=math.max(1,math.ceil((#samples-1)/math.max(1,maxSegments or 4000)))
+  for i=1,#samples,stride do selected[i]=true end
+  selected[#samples]=true
+  local function includeSegment(segment)
+    local lo,hi=1,#samples+1
+    while lo<hi do
+      local mid=math.floor((lo+hi)*0.5)
+      if mid<=#samples and samples[mid].seg<segment then lo=mid+1
+      else hi=mid end
+    end
+    local index=lo
+    while index<=#samples and samples[index].seg==segment do
+      selected[index]=true
+      index=index+1
+    end
+  end
+  local count=route.nodeCount or #state.nodes
+  local seamIndex=route.seamIndex or 0
+  if seamIndex>=2 then
+    for segment=math.max(1,seamIndex-1),math.min(count,seamIndex+4) do
+      includeSegment(segment)
+    end
+  end
+  if state.loopRoute then
+    for segment=1,math.min(4,count) do includeSegment(segment) end
+    for segment=math.max(1,count-4),count do includeSegment(segment) end
+  end
+  local indices={}
+  for index in pairs(selected) do indices[#indices+1]=index end
+  table.sort(indices)
+  return indices
+end
+local function carAheadFull(carIndex,car,lateralWidth)
+  local fx,fz=normalize2(car.look.x,car.look.z)
+  local sim=ac.getSim()
+  if not sim then return nil,nil,nil end
+  local bestGap,bestSpeed,bestIndex=nil,nil,nil
+  for i=0,sim.carsCount-1 do
+    if i~=carIndex then
+      local other=ac.getCar(i)
+      if other and other.isActive then
+        local dx=other.position.x-car.position.x
+        local dz=other.position.z-car.position.z
+        local forward=dx*fx+dz*fz
+        if forward>0 and forward<90 then
+          local lateral=math.abs(dx*fz-dz*fx)
+          if lateral<=(lateralWidth or 5.0) then
+            if not bestGap or forward<bestGap then
+              bestGap=forward
+              bestSpeed=math.max(0,safeNumber(other.speedMs))
+              bestIndex=i
+            end
+          end
+        end
+      end
+    end
+  end
+  return bestGap,bestSpeed,bestIndex
+end
+local function recordSecondTelemetry(sim)
+  if not state.logsEnabled then return end
+  local any=false
+  for i=0,sim.carsCount-1 do
+    local car=ac.getCar(i)
+    local p=state.p[i]
+    if car and car.isActive and car.isAIControlled and p then
+      if Driver and Driver.telemetryLine then writeLog(Driver.telemetryLine(i,car,p)) end
+      any=true
+    end
+  end
+
+  local player=ac.getCar(0)
+  local playerTelemetry=state.playerTelemetry
+  if not state.p[0] and #state.nodes>=2 and not state.recLine and
+     player and player.isActive and playerTelemetry and Driver and Driver.telemetryLine then
+    writeLog(Driver.telemetryLine(0,player,playerTelemetry))
+    any=true
+  end
+
+  if not any and logger and logger.heartbeat then
+    pcall(logger.heartbeat,logger,"nodes="..tostring(#state.nodes).." ai=0 player=0")
+  end
+  flushLog()
+end
+local function buildSpawnRouteMetrics()
+  local count=#state.nodes
+  if count<2 then return nil end
+  local segs=segmentCount()
+  local segments={}
+  local totalLength=0
+  for i=1,segs do
+    local a=state.nodes[i]; local b=segEnd(i)
+    local length=flatDist(a,b)
+    if length>0.05 then
+      segments[#segments+1]={a=a,b=b,start=totalLength,length=length,index=i}
+      totalLength=totalLength+length
+    end
+  end
+  if #segments<2 or totalLength<CFG.SPAWN_MIN_GAP*2 then return nil end
+  return {segments=segments,length=totalLength,loop=state.loopRoute}
+end
+local function findRouteDistanceAtPosition(position,metrics,heading)
+  local bestScore,bestDistSq,bestRoute=math.huge,math.huge,0
+  local hx,hz=nil,nil
+  if heading then hx,hz=normalize2(heading.x,heading.z) end
+  for i=1,#metrics.segments do
+    local seg=metrics.segments[i]
+    local a,b=seg.a,seg.b
+    local vx,vz=b.x-a.x,b.z-a.z
+    local lenSq=vx*vx+vz*vz
+    if lenSq>0.0001 then
+      local t=clamp(((position.x-a.x)*vx+(position.z-a.z)*vz)/lenSq,0,1)
+      local px,pz=a.x+vx*t,a.z+vz*t
+      local dx,dz=position.x-px,position.z-pz
+      local dSq=dx*dx+dz*dz
+      local score=dSq
+      if hx then
+        local inv=1/math.sqrt(lenSq)
+        local alignment=hx*vx*inv+hz*vz*inv
+        score=score+100*(1-alignment)*(1-alignment)
+      end
+      if score<bestScore then
+        bestScore=score; bestDistSq=dSq; bestRoute=seg.start+seg.length*t
+      end
+    end
+  end
+  return bestRoute,math.sqrt(bestDistSq)
+end
+local function sampleSpawnRoute(metrics,distance)
+  if metrics.loop then distance=distance%metrics.length
+  else distance=clamp(distance,0,metrics.length) end
+  for i=1,#metrics.segments do
+    local seg=metrics.segments[i]
+    if distance<=seg.start+seg.length or i==#metrics.segments then
+      local t=clamp((distance-seg.start)/seg.length,0,1)
+      local a,b=seg.a,seg.b
+      local position=vec3(lerp(a.x,b.x,t),lerp(a.y,b.y,t),lerp(a.z,b.z,t))
+      local direction=vec3(b.x-a.x,b.y-a.y,b.z-a.z)
+      if direction:length()<0.0001 then return nil,nil end
+      direction:normalize()
+      return position,direction,seg.index,t
+    end
+  end
+  return nil,nil,nil,nil
+end
+local function spotIsClear(pos, exceptIndex)
+  local sim=ac.getSim()
+  if not sim then return true end
+  for i=0,sim.carsCount-1 do
+    if i~=exceptIndex then
+      local other=ac.getCar(i)
+      if other and other.isActive then
+        local dx=other.position.x-pos.x
+        local dz=other.position.z-pos.z
+        if dx*dx+dz*dz < CFG.SAFE_RESPAWN_CLEAR*CFG.SAFE_RESPAWN_CLEAR then
+          return false
+        end
+      end
+    end
+  end
+  return true
+end
+-- On an open route, reaching the final segment wraps the AI to a clear
+-- point near the beginning, preserving the recorded forward direction.
+-- This is shared by normal driving and Drift Mode.
+local function tryEndTeleport(sim,dt)
+  if state.armageddonMode or state.loopRoute or not state.loaded or #state.nodes<2 or
+     type(physics)~="table" or type(physics.setAICarPosition)~="function" then return end
+  state.endTeleportCooldown=state.endTeleportCooldown or {}
+  local metrics=state.endRouteMetrics
+  if not metrics or state.endRouteMetricCount~=#state.nodes or
+     state.endRouteMetricLoop~=state.loopRoute then
+    metrics=buildSpawnRouteMetrics()
+    state.endRouteMetrics=metrics
+    state.endRouteMetricCount=#state.nodes
+    state.endRouteMetricLoop=state.loopRoute
+  end
+  if not metrics or metrics.loop or metrics.length<25 then return end
+  local last=state.nodes[#state.nodes]
+  local before=state.nodes[#state.nodes-1]
+  local tx,tz=normalize2(last.x-before.x,last.z-before.z)
+  for carIndex=0,sim.carsCount-1 do
+    local car=ac.getCar(carIndex)
+    if car and car.isActive and car.isAIControlled then
+      local cooldown=math.max(0,(state.endTeleportCooldown[carIndex] or 0)-dt)
+      state.endTeleportCooldown[carIndex]=cooldown
+      if cooldown<=0 then
+        local vx,vz=last.x-before.x,last.z-before.z
+        local lenSq=vx*vx+vz*vz
+        local t=0
+        if lenSq>0.0001 then
+          t=clamp(((car.position.x-before.x)*vx+(car.position.z-before.z)*vz)/lenSq,0,1)
+        end
+        local px,pz=before.x+vx*t,before.z+vz*t
+        local dx,dz=car.position.x-px,car.position.z-pz
+        local endDistance=math.sqrt(dx*dx+dz*dz)
+        local hx,hz=normalize2(car.look.x,car.look.z)
+        local heading=hx*tx+hz*tz
+        if t>=0.88 and endDistance<=8.0 and heading>=0.15 then
+          local moved=false
+          for routeDistance=12,96,6 do
+            local position,direction,routeSegment,routeParameter=sampleSpawnRoute(metrics,routeDistance)
+            if position and direction and routeSegment and routeParameter and
+                spotIsClear(position,carIndex) then
+              local safePos=vec3(position.x,position.y+0.15,position.z)
+              local ok,result=pcall(physics.setAICarPosition,carIndex,safePos,
+                vec3(-direction.x,0,-direction.z))
+              if ok and result~=false then
+                -- Seed the next controller update at the exact destination.
+                -- Clearing only Driver state is insufficient in Drift Mode,
+                -- which keeps an independent private progress reference.
+                if state.driftMode and Drift and Drift.seedCarProgress then
+                  Drift.seedCarProgress(carIndex,routeSegment,routeParameter)
+                else
+                  state.spawnHints=state.spawnHints or {}
+                  state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
+                end
+                state.p[carIndex]=nil
+                state.endTeleportCooldown[carIndex]=3.0
+                state.rescueWatch=state.rescueWatch or {}
+                state.rescueWatch[carIndex]={cooldown=2.0}
+                writeLog("END_WRAP_TELEPORT id=%d route_distance=%.1f direction=RECORDED_FORWARD pos=(%.2f,%.2f,%.2f)",
+                  carIndex,routeDistance,safePos.x,safePos.y,safePos.z)
+                moved=true
+                break
+              end
+            end
+          end
+          if not moved then state.endTeleportCooldown[carIndex]=0.5 end
+        end
+      end
+    end
+  end
+end
+-- Spawn teleport runs when the roster is stable; it NEVER blocks driving.
+local function trySpawnTeleport(sim,dt)
+  if state.spawnDone then return end
+  if not state.loaded or state.recLine or #state.nodes<2 then return end
+  state.spawnWait=state.spawnWait+dt
+  local aiCars={}
+  for i=1,sim.carsCount-1 do
+    local car=ac.getCar(i)
+    if car and car.isActive and car.isAIControlled then aiCars[#aiCars+1]=i end
+  end
+  local roster=table.concat(aiCars,",")
+  if #aiCars==0 then
+    if state.spawnWait>=CFG.SPAWN_WAIT_TIMEOUT then
+      state.spawnDone=true
+    end
+    return
+  end
+  if roster~=state.spawnLastRoster then
+    state.spawnLastRoster=roster
+    state.spawnStable=0
+    return
+  end
+  state.spawnStable=state.spawnStable+dt
+  if state.spawnStable<CFG.SPAWN_STABLE_TIME then return end
+  -- teleport (in parallel with driving; adopted cars keep their personality)
+  if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
+    state.spawnDone=true; return
+  end
+  local metrics=buildSpawnRouteMetrics()
+  if not metrics then state.spawnDone=true; return end
+  local count=#aiCars
+  local gap=math.min(CFG.SPAWN_GAP,metrics.length/(count+1))
+  if gap<CFG.SPAWN_MIN_GAP then state.spawnDone=true; return end
+  local startDistance=0
+  if metrics.loop then
+    local player=ac.getCar(0)
+    if player then
+      local routeDistance,routeError=findRouteDistanceAtPosition(
+        player.position,metrics,player.look)
+      startDistance=routeDistance+gap
+      writeLog("SPAWN_REFERENCE route=%.1f error=%.2f heading=(%.3f,%.3f)",
+        routeDistance,routeError,player.look.x,player.look.z)
+    else startDistance=gap end
+  end
+  local moved,failed=0,0
+  for order=1,count do
+    local carIndex=aiCars[order]
+    local position,direction,routeSegment,routeParameter=
+      sampleSpawnRoute(metrics,startDistance+(order-1)*gap)
+    if position and direction then
+      -- Keep the previously user-verified orientation. The SDK documents
+      -- an explicit direction vector but does not define its sign convention.
+      local ok,result=pcall(physics.setAICarPosition,carIndex,
+        position,vec3(-direction.x,-direction.y,-direction.z))
+      if ok and result~=false then
+        moved=moved+1
+        state.p[carIndex]=nil
+        if state.driftMode and Drift and Drift.seedCarProgress then
+          -- Drift owns a separate route-progress state; seed it at the exact
+          -- spawn segment instead of leaving the Race-only spawn hint unused.
+          Drift.seedCarProgress(carIndex,routeSegment,routeParameter)
+        else
+          state.spawnHints[carIndex]={segment=routeSegment,parameter=routeParameter}
+        end
+        writeLog("SPAWN_CAR id=%d pos=(%.2f,%.2f,%.2f) dir=(%.3f,%.3f) route_seg=%d route_t=%.3f",
+          carIndex,position.x,position.y,position.z,direction.x,direction.z,
+          routeSegment,routeParameter)
+      else failed=failed+1 end
+    else failed=failed+1 end
+  end
+  state.spawnDone=true
+  writeLog("SPAWN_FINISH moved=%d failed=%d gap=%.2f",moved,failed,gap)
+  flushLog()
+end
+local function walkLineSigned(startSeg,startT,distance,sign)
+  local segs=segmentCount()
+  if segs<1 then return nil end
+  local seg=startSeg
+  local t=startT
+  local remaining=distance
+  for _=1,segs+2 do
+    local a=state.nodes[seg]
+    local b=segEnd(seg)
+    local length=flatDist(a,b)
+    if length>=0.0001 then
+      local room=sign>=0 and length*(1-t) or length*t
+      if room>=remaining then
+        local nt=(length*t+sign*remaining)/length
+        return vec3(lerp(a.x,b.x,nt),lerp(a.y,b.y,nt),lerp(a.z,b.z,nt)),seg,nt
+      end
+      remaining=remaining-room
+      if sign>=0 then
+        if state.loopRoute then seg=(seg%segs)+1
+        elseif seg<segs then seg=seg+1 else return nil end
+        t=0
+      else
+        if state.loopRoute then seg=((seg-2)%segs)+1
+        elseif seg>1 then seg=seg-1 else return nil end
+        t=1
+      end
+    else
+      if sign>=0 then
+        if state.loopRoute then seg=(seg%segs)+1
+        elseif seg<segs then seg=seg+1 else return nil end
+        t=0
+      else
+        if state.loopRoute then seg=((seg-2)%segs)+1
+        elseif seg>1 then seg=seg-1 else return nil end
+        t=1
+      end
+    end
+  end
+  return nil
+end
+local function teleportHome(carIndex,car,driftSeg,driftT)
+  if type(physics)~="table" or type(physics.setAICarPosition)~="function" then
+    writeLog("RESCUE_FAILED id=%d reason=no_teleport_api",carIndex)
+    return false
+  end
+  if #state.nodes<2 or not car or not car.position then return false end
+
+  -- Recovery direction is fixed by the recorded line order, never by
+  -- the vehicle's current heading or velocity after a spin/collision.
+  -- Reuse the car's last route segment to disambiguate nearby track branches.
+  local seg,t,routeError
+  if driftSeg and driftT and driftSeg>=1 and driftSeg<=#state.nodes then
+    -- Drift controller owns its own progress state; use its last valid
+    -- recorded-route segment instead of the normal Driver state (which is
+    -- intentionally empty while Drift Mode is active).
+    seg,t,routeError=driftSeg,clamp(driftT,0,1),0
+  else
+    local driverState=state.p and state.p[carIndex]
+    local hintSeg=driverState and driverState.segIdx or 1
+    local allowGlobal=not (driverState and driverState.routeLocked and driverState.segIdx)
+    seg,t,routeError=findNearestSeg(car.position,hintSeg,allowGlobal,nil)
+    if not allowGlobal and routeError>15.0 then
+      seg,t,routeError=findNearestSeg(car.position,hintSeg,true,nil)
+    end
+  end
+  local sign=1
+  if routeError>250 then
+    writeLog("RESCUE_FAILED id=%d reason=route_too_far error=%.1f",carIndex,routeError)
+    return false
+  end
+
+  -- Never search backward along the recorded line. Candidate points are
+  -- sampled strictly in increasing route-node order, beyond the obstruction.
+  for distance=20,320,10 do
+    local pos,sampleSeg,sampleT=walkLineSigned(seg,t,distance,sign)
+    if pos then
+      local nextPos=walkLineSigned(sampleSeg,sampleT,3.0,sign)
+      if nextPos then
+        local dx,dz=normalize2(nextPos.x-pos.x,nextPos.z-pos.z)
+        local safePos=vec3(pos.x,pos.y+0.15,pos.z)
+        if spotIsClear(safePos,carIndex) then
+          local ok,result=pcall(physics.setAICarPosition,carIndex,
+            safePos,vec3(-dx,0,-dz))
+          if ok and result~=false then
+            -- Preserve the exact forward route location through reacquisition.
+            if state.driftMode and Drift and Drift.seedCarProgress then
+              Drift.seedCarProgress(carIndex,sampleSeg,sampleT)
+            else
+              state.spawnHints=state.spawnHints or {}
+              state.spawnHints[carIndex]={segment=sampleSeg,parameter=sampleT}
+            end
+            state.p[carIndex]=nil
+            state.rescueWatch=state.rescueWatch or {}
+            state.rescueWatch[carIndex]={cooldown=3.0}
+            writeLog("RESCUE_FORWARD id=%d distance=%.1f route_error=%.1f direction=RECORDED_LINE_FORWARD sign=%d pos=(%.2f,%.2f,%.2f)",
+              carIndex,distance,routeError,sign,safePos.x,safePos.y,safePos.z)
+            flushLog()
+            return true
+          end
+          writeLog("RESCUE_FORWARD_FAILED id=%d distance=%.1f error=%s",
+            carIndex,distance,tostring(result))
+        end
+      end
+    end
+  end
+  writeLog("RESCUE_FAILED id=%d reason=no_clear_forward_point route_error=%.1f",
+    carIndex,routeError)
+  flushLog()
+  return false
+end
+
+local function updateRescueWatchdog(carIndex,car,dt,driftRecovery)
+  if not car or not car.isActive or not car.isAIControlled then
+    if state.rescueWatch then state.rescueWatch[carIndex]=nil end
+    return false
+  end
+  state.rescueWatch=state.rescueWatch or {}
+  local w=state.rescueWatch[carIndex]
+  if not w then
+    w={rolloverT=0,gasStallT=0,lastPosition=vec3(car.position.x,car.position.y,car.position.z),progressPositionX=car.position.x,progressPositionZ=car.position.z,progressCheckT=0,cooldown=0}
+    state.rescueWatch[carIndex]=w
+  end
+  w.cooldown=math.max(0,(w.cooldown or 0)-dt)
+  if w.cooldown>0 then
+    w.lastPosition=vec3(car.position.x,car.position.y,car.position.z)
+    w.gasStallT=0
+    w.rolloverT=0
+    return false
+  end
+
+  local upY=car.up and safeNumber(car.up.y,1) or 1
+  if upY<0.55 then w.rolloverT=w.rolloverT+dt else w.rolloverT=0 end
+
+  local gas=safeNumber(car.gas)
+  local speed=math.abs(safeNumber(car.speedMs))
+  local p=state.p and state.p[carIndex]
+  local trafficWaiting=(driftRecovery and driftRecovery.trafficWaiting==true) or
+    (p and (safeNumber(p.emergencyBlockedT)>0 or p.trafficAction=="EMERGENCY_WAIT"))
+  w.progressCheckT=safeNumber(w.progressCheckT)+dt
+  if w.progressCheckT>=1.0 then
+    local px=car.position.x-safeNumber(w.progressPositionX,car.position.x)
+    local pz=car.position.z-safeNumber(w.progressPositionZ,car.position.z)
+    local progress=math.sqrt(px*px+pz*pz)
+    if not trafficWaiting and gas>=0.55 and progress<0.5 then
+      w.gasStallT=w.gasStallT+w.progressCheckT
+    else
+      w.gasStallT=0
+    end
+    w.progressPositionX=car.position.x
+    w.progressPositionZ=car.position.z
+    w.progressCheckT=0
+  end
+  w.lastPosition=vec3(car.position.x,car.position.y,car.position.z)
+
+  local offTrackT=math.max(safeNumber(p and p.offTrackT),
+    safeNumber(driftRecovery and driftRecovery.offTrackTime))
+  local reason=nil
+  if w.rolloverT>=10.0 then reason="rollover_10s"
+  elseif offTrackT>=10.0 then reason="offtrack_10s"
+  elseif w.gasStallT>=10.0 then reason="gas_no_progress_10s" end
+  w.retryT=math.max(0,safeNumber(w.retryT)-dt)
+  if reason and w.retryT<=0 then
+    local rescued=teleportHome(carIndex,car,
+      driftRecovery and driftRecovery.segment,
+      driftRecovery and driftRecovery.parameter)
+    writeLog("RESCUE_WATCHDOG id=%d reason=%s success=%s rollover=%.1f offtrack=%.1f gas_stall=%.1f speed=%.2f gas=%.2f",
+      carIndex,reason,tostring(rescued),w.rolloverT,offTrackT,w.gasStallT,speed,gas)
+    if rescued then
+      state.rescueWatch[carIndex]={cooldown=3.0}
+      return true
+    end
+    -- Keep the fault timers, but retry the forward-point scan only every two seconds.
+    w.retryT=2.0
+  end
+  return false
+end
+local WIDTH_BLEND_DISTANCE = 4.0
+local function buildBoundsMetrics()
+  local n=#state.nodes
+  local cumulative={}
+  local total=0.0
+  for i=1,n do
+    cumulative[i]=total
+    local nextIndex=i<n and i+1 or (state.loopRoute and 1 or nil)
+    if nextIndex then total=total+flatDist(state.nodes[i],state.nodes[nextIndex]) end
+  end
+  return {cumulative=cumulative,total=total,count=n,loop=state.loopRoute}
+end
+local function routeDistanceAt(seg,t,metrics)
+  if not metrics or metrics.count<2 then return 0.0 end
+  seg=clamp(seg,1,metrics.loop and metrics.count or metrics.count-1)
+  return (metrics.cumulative[seg] or 0.0)+flatDist(state.nodes[seg],segEnd(seg))*clamp(t or 0.0,0.0,1.0)
+end
+local function smoothWidthBlend(value,center,radius)
+  radius=math.max(0.25,radius or WIDTH_BLEND_DISTANCE)
+  local t=clamp((value-(center-radius))/(radius*2.0),0.0,1.0)
+  return t*t*(3.0-2.0*t)
+end
+local function widthFromKeys(distance,keys)
+  if not keys or #keys==0 then return WIDTH_PRESETS[state.widthPreset] end
+  local width=keys[1].width
+  local previous=keys[1]
+  for i=2,#keys do
+    local key=keys[i]
+    local radius=math.min(WIDTH_BLEND_DISTANCE,
+      math.max(0.5,(key.s-previous.s)*0.45))
+    width=lerp(width,key.width,smoothWidthBlend(distance,key.s,radius))
+    previous=key
+  end
+  return width
+end
+local function applyRecordedLineWidths()
+  local distance=0.0
+  local firstEditable=clamp(state.recordingStartNode or 1,1,math.max(1,#state.nodes))
+  local lateralBias=safeNumber(state.resumeBoundaryBias,0.0)
+  for i=1,#state.nodes do
+    if i>1 then distance=distance+flatDist(state.nodes[i-1],state.nodes[i]) end
+    if i>=firstEditable then
+      local width=widthFromKeys(distance,state.lineWidthKeys)
+      state.boundsL[i],state.boundsR[i]=lateralBias-width*0.5,lateralBias+width*0.5
+    end
+  end
+  invalidateArrowCornerCache()
+end
+local function editNodeDistance(edit,index)
+  local distance=edit.metrics.cumulative[index] or 0.0
+  if edit.metrics.loop then
+    local total=edit.metrics.total
+    while distance-edit.startS>total*0.5 do distance=distance-total end
+    while distance-edit.startS< -total*0.5 do distance=distance+total end
+  end
+  return distance
+end
+local function applyBoundsEditNode(edit,index,finalize)
+  local baseL,baseR=edit.baseL[index] or -3.5,edit.baseR[index] or 3.5
+  local distance=editNodeDistance(edit,index)
+  local first=edit.keys[1]
+  local radius=edit.blendDistance or WIDTH_BLEND_DISTANCE
+  local initialBlend=smoothWidthBlend(distance,edit.startS,radius)
+  local left=lerp(baseL,-first.width*0.5,initialBlend)
+  local right=lerp(baseR,first.width*0.5,initialBlend)
+  local previousKey=first
+  for keyIndex=2,#edit.keys do
+    local key=edit.keys[keyIndex]
+    local keyRadius=math.min(radius,math.max(0.5,(key.s-previousKey.s)*0.45))
+    local t=smoothWidthBlend(distance,key.s,keyRadius)
+    left=lerp(left,-key.width*0.5,t)
+    right=lerp(right,key.width*0.5,t)
+    previousKey=key
+  end
+  if finalize then
+    local endBlend=smoothWidthBlend(distance,edit.endS,radius)
+    left=lerp(left,baseL,endBlend)
+    right=lerp(right,baseR,endBlend)
+  end
+  state.boundsL[index],state.boundsR[index]=left,right
+  invalidateArrowCornerCache()
+end
+local function applyBoundsEditRange(edit,seg,finalize)
+  local n=#state.nodes
+  if n==0 then return end
+  if finalize then
+    for i=1,n do applyBoundsEditNode(edit,i,true) end
+    return
+  end
+  for offset=-5,5 do
+    local index=seg+offset
+    if edit.metrics.loop then index=((index-1)%n)+1 end
+    if index>=1 and index<=n then applyBoundsEditNode(edit,index,false) end
+  end
+end
+local function addWidthKey(keys,distance,width)
+  local last=keys[#keys]
+  if last and math.abs(last.s-distance)<2.0 then last.s,last.width=distance,width
+  elseif not last or math.abs(last.width-width)>0.01 then keys[#keys+1]={s=distance,width=width} end
+end
+finishBoundsRecording = function()
+  local edit=state.boundsEdit
+  if not edit then state.recBounds=false; return end
+  edit.endS=math.max(edit.startS,edit.currentS)
+  edit.blendDistance=math.min(WIDTH_BLEND_DISTANCE,
+    math.max(0.5,(edit.endS-edit.startS)*0.25))
+  applyBoundsEditRange(edit,1,true)
+  state.recBounds=false
+  state.boundsEdit=nil
+  state.recBoundsSeg=0
+  invalidateDriftPath()
+  saveBounds()
+  state.status="Границы записаны и сохранены"
+  writeLog("BOUNDS_REC_STOP start=%.1f end=%.1f keys=%d auto_saved=true",edit.startS,edit.endS,#edit.keys)
+  flushLog()
+end
+
+local function addPoint(pos)
+  if #state.nodes>=CFG.MAX_ROUTE_POINTS then state.recLine=false; state.status="Достигнут лимит точек"; return end
+  local distance=0.0
+  if #state.nodes>0 then
+    distance=flatDist(state.nodes[#state.nodes],pos)
+    local first=state.nodes[1]
+    local gap=flatDist(first,pos)
+    if #state.nodes>=math.floor(CFG.LOOP_CLOSE_MIN_LENGTH/CFG.RECORD_DISTANCE)
+        and state.recordDistance>=CFG.LOOP_CLOSE_MIN_LENGTH
+        and gap<=CFG.LOOP_CLOSE_RADIUS then
+      if distance>=0.25 then
+        state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+        local width=widthFromKeys(state.recordDistance+distance,state.lineWidthKeys)
+        local bias=safeNumber(state.resumeBoundaryBias,0.0)
+        state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+      end
+      state.loopRoute=true
+      state.recLine=false
+      closeLoopGap()
+      state.loaded=#state.nodes>=3
+      saveLoopPreference()
+      saveLine()
+      state.status="Трасса автоматически замкнута и сохранена"
+      return
+    end
+    if distance<CFG.RECORD_DISTANCE then return end
+    state.recordDistance=state.recordDistance+distance
+  end
+  state.nodes[#state.nodes+1]=vec3(pos.x,pos.y+0.1,pos.z)
+  state.routeGeometry=nil
+  state.routeMetricCount=nil
+  state.routeMetricSeam=state.routeSeam
+  state.arrowRouteMetrics=nil; state.arrowProgress=nil
+  local width=widthFromKeys(state.recordDistance,state.lineWidthKeys)
+  local bias=safeNumber(state.resumeBoundaryBias,0.0)
+  state.boundsL[#state.nodes],state.boundsR[#state.nodes]=bias-width*0.5,bias+width*0.5
+end
+local function startBoundsRecording(player)
+  stopArmageddonMode("Armageddon остановлен: запись границ")
+  stopDriftMode("Drift Mode остановлен: запись границ")
+  invalidateDriftPath()
+  if #state.nodes<2 then state.status="Сначала запишите линию ИИ"; return end
+  local seg,t=findNearestSeg(player.position,1,true,player.look)
+  local metrics=buildBoundsMetrics()
+  local startS=routeDistanceAt(seg,t,metrics)
+  local baseL,baseR={},{}
+  for i=1,#state.nodes do
+    baseL[i]=safeNumber(state.boundsL[i],-3.5)
+    baseR[i]=safeNumber(state.boundsR[i],3.5)
+  end
+  local edit={metrics=metrics,startS=startS,currentS=startS,lastRawS=startS,lastSeg=seg,
+    blendDistance=0.5,baseL=baseL,baseR=baseR,
+    keys={{s=startS,width=WIDTH_PRESETS[state.widthPreset]}}}
+  state.boundsEdit=edit
+  state.recBounds=true; state.recBoundsSeg=seg
+  applyBoundsEditRange(edit,seg,false)
+  state.status="Запись границ активна — ширину можно менять на ходу"
+  writeLog("BOUNDS_REC_START seg=%d s=%.1f width=%d",seg,startS,WIDTH_PRESETS[state.widthPreset])
+  flushLog()
+end
+local function updateBoundsRecording(player)
+  local edit=state.boundsEdit
+  if not edit then return end
+  local seg,t=findNearestSeg(player.position,edit.lastSeg or state.recBoundsSeg,false,player.look)
+  local rawS=routeDistanceAt(seg,t,edit.metrics)
+  local delta=rawS-edit.lastRawS
+  if edit.metrics.loop then
+    if delta< -edit.metrics.total*0.5 then delta=delta+edit.metrics.total
+    elseif delta>edit.metrics.total*0.5 then delta=delta-edit.metrics.total end
+  end
+  if delta>=0.0 then edit.currentS=edit.currentS+delta end
+  edit.blendDistance=math.min(WIDTH_BLEND_DISTANCE,
+    math.max(0.5,(edit.currentS-edit.startS)*0.25))
+  edit.lastRawS=rawS; edit.lastSeg=seg; edit.endS=edit.currentS
+  state.recBoundsSeg=seg
+  applyBoundsEditRange(edit,seg,false)
+end
+local function applyWidthPreset(preset)
+  if not WIDTH_PRESETS[preset] then return end
+  local oldPreset=state.widthPreset
+  state.widthPreset=preset
+  uiPreferences.widthPreset=preset
+  local width=WIDTH_PRESETS[preset]
+  if state.recLine then
+    if #state.nodes==0 then state.lineWidthKeys={{s=0.0,width=width}}
+    else addWidthKey(state.lineWidthKeys,state.recordDistance,width); applyRecordedLineWidths() end
+    writeLog("WIDTH_PRESET_RECORD_LINE preset=%d width=%dm s=%.1f",preset,width,state.recordDistance)
+  elseif state.recBounds and state.boundsEdit then
+    local edit=state.boundsEdit
+    addWidthKey(edit.keys,edit.currentS,width)
+    applyBoundsEditRange(edit,edit.lastSeg or state.recBoundsSeg,false)
+    writeLog("WIDTH_PRESET_RECORD_BOUNDS preset=%d width=%dm s=%.1f",preset,width,edit.currentS)
+  else
+    writeLog("WIDTH_PRESET_SELECTED preset=%d width=%dm previous=%d",preset,width,oldPreset)
+  end
+end
+local function releaseCar(carIndex)
+  local ok,controls=pcall(ac.overrideCarControls,carIndex)
+  if ok and controls then
+    controls.combineAxis=false
+    controls.steer=0; controls.gas=0; controls.brake=0; controls.handbrake=0
+  end
+  state.p[carIndex]=nil
+end
+local driverReady=false
+local function ensureDriver()
+  if driverReady or not Driver then return Driver~=nil end
+  if type(Driver.setup)~="function" then return false end
+  Driver.setup(CFG,state,{
+    segmentCount=segmentCount, segEnd=segEnd, walkLine=walkLine,
+    findNearestSeg=findNearestSeg, lateralOf=lateralOf, boundsAt=boundsAt,
+    getVertexCurvature=getVertexCurvature, carAheadFull=carAheadFull,
+    teleportHome=teleportHome, log=writeLog,
+  })
+  driverReady=true
+  return true
+end
+function script.update(dt)
+  if state.tutorialWindowPending then
+    local window=getTutorialWindow()
+    if window then
+      local ok=pcall(function() window:setVisible(true) end)
+      if ok then state.tutorialWindowPending=false end
+    end
+  end
+  if not dt or dt<=0 then return end
+  dt=math.min(dt,0.05)
+  local ok,err=pcall(function()
+    local sim=ac.getSim()
+    if not sim then return end
+    local player=ac.getCar(0)
+    local currentTrackTag=getTrackTag()
+    if state.activeTrackTag~=currentTrackTag then
+      if state.recBounds then finishBoundsRecording() end
+      stopCustomMode("track changed")
+      stopArmageddonMode("Armageddon остановлен: смена трассы")
+      stopDriftMode("Drift Mode остановлен: смена трассы")
+      invalidateDriftPath()
+      state.activeTrackTag=currentTrackTag
+      loadLoopPreference(currentTrackTag)
+      state.p={}; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil
+      state.endRouteMetrics=nil; state.endRouteMetricCount=nil
+      state.loaded=false
+      loadLine()
+      writeLog("TRACK_CHANGED tag=%s loop=%s",currentTrackTag,tostring(state.loopRoute))
+    end
+    if state.recLine and player then addPoint(player.position) end
+    if state.recBounds and player then updateBoundsRecording(player) end
+    if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode and not state.customMode then
+      trySpawnTeleport(sim,dt)
+    end
+    -- Open routes are intentionally open: reaching their endpoint must not
+    -- silently teleport AI back to the start. Only an explicitly closed route loops.
+    -- Precompute the dedicated drift path once after the track route and
+    -- saved boundaries are available. It is ready before the user presses
+    -- the Drift Mode button; it is never rebuilt in the control hot loop.
+    if Drift and not state.armageddonMode and not state.customMode and #state.nodes>=3 and
+        not state.recLine and not state.recBounds and not state.driftPathAttempted and
+        not Drift.getRoute() then
+      state.driftPathAttempted=true
+      local route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
+        state.loopRoute,sim)
+      if route then
+        writeLog("DRIFT_PATH_READY points=%d length=%.1f wavelength=%.1f body_envelope=%.2f",
+          #route.samples,route.total,safeNumber(route.weaveWavelength),
+          safeNumber(route.bodyEnvelope))
+      else
+        state.driftPathError=reason
+        writeLog("DRIFT_PATH_BUILD_FAIL reason=%s",tostring(reason))
+      end
+      flushLog()
+    end
+    -- Ctrl+8 switches the player car into Assetto Corsa's native AI state.
+    -- RoutePilot adopts car 0 only in that state and runs the same route,
+    -- lane, traffic and control loop as every other AI car. Manual driving
+    -- remains passive and is never overridden.
+    local playerAI = player and player.isActive and player.isAIControlled
+    if playerAI then
+      state.playerTelemetry=nil
+    elseif state.logsEnabled and #state.nodes>=2 and not state.recLine and
+        not state.driftMode and not state.armageddonMode and not state.customMode and Driver and ensureDriver() then
+      if player and player.isActive and Driver.observePlayer then
+        local steerInput=0
+        if ac.getControllerSteerValue then
+          local okSteer,value=pcall(ac.getControllerSteerValue)
+          if okSteer then steerInput=value end
+        end
+        local okObserve,observeError=pcall(Driver.observePlayer,player,dt,steerInput)
+        if not okObserve then
+          state.playerTelemetry=nil
+          writeLog("PLAYER_TELEMETRY_ERROR err=%s",tostring(observeError))
+        end
+      end
+    elseif state.recLine or not state.logsEnabled then
+      state.playerTelemetry=nil
+    end
+
+    local playerRoutePilotActive = state.enabled and #state.nodes>=2 and
+      not state.driftMode and not state.armageddonMode and not state.customMode and Driver and playerAI or false
+    if playerRoutePilotActive and not state.playerAutopilotLast then
+      writeLog("PLAYER_AUTOPILOT_ADOPT source=AC_NATIVE_CTRL8")
+    elseif not playerRoutePilotActive and state.playerAutopilotLast then
+      writeLog("PLAYER_AUTOPILOT_RELEASE")
+    end
+    state.playerAutopilotLast = playerRoutePilotActive == true
+
+    -- Drive every active car which Assetto Corsa currently marks as AI,
+    -- including car 0 only while the native Ctrl+8 autopilot is active.
+    if state.customMode then
+      local controller=state.customMode
+      if type(controller.update)=="function" then
+        local modeOK,modeError=pcall(controller.update,sim,dt,buildModeContext())
+        if not modeOK then
+          writeLog("CUSTOM_MODE_UPDATE_ERROR id=%s err=%s",tostring(state.customModeId),tostring(modeError))
+          stopCustomMode("update error")
+          state.status="Режим остановлен из-за ошибки"
+        end
+      end
+    elseif state.armageddonMode and Armageddon then
+      -- Armageddon owns its own AI and player-death control channels.
+      -- Race and Drift controllers are not called while this mode is active.
+      Armageddon.update(sim,dt)
+    elseif state.enabled and #state.nodes>=2 then
+      if state.driftMode and Drift then
+        -- Drift remains the sole writer of steering, throttle and brake.
+        Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil,teleportHome)
+      elseif Driver and ensureDriver() then
+        local driveOrder={}
+        for i=0,sim.carsCount-1 do
+          local car=ac.getCar(i)
+          local shouldDrive=car and car.isActive and car.isAIControlled
+          if i==0 then shouldDrive=shouldDrive and playerAI end
+          if shouldDrive then
+            driveOrder[#driveOrder+1]=i
+          elseif state.p[i] then
+            releaseCar(i)
+          end
+        end
+        -- Resolve every car's lane and near-future traffic conflicts as one batch.
+        -- The coordinator runs before controls are written, so requests cannot
+        -- race against per-car update order.
+        if Driver.prepareTraffic then
+          local okTraffic,errTraffic=pcall(Driver.prepareTraffic,sim,driveOrder,dt)
+          if not okTraffic then writeLog("TRAFFIC_COORDINATOR_ERROR err=%s",tostring(errTraffic)) end
+        end
+        -- The coordinator has already resolved all lane decisions. Update cars
+        -- in deterministic route order; no per-car yield queue or pass handshake.
+        table.sort(driveOrder,function(a,b)
+          local pa,pb=state.p[a],state.p[b]
+          local priorityA=safeNumber(pa and pa.trafficPriority)
+          local priorityB=safeNumber(pb and pb.trafficPriority)
+          if priorityA~=priorityB then return priorityA>priorityB end
+          local progressA=pa and pa.routeProgress
+          local progressB=pb and pb.routeProgress
+          if progressA~=nil and progressB~=nil and progressA~=progressB then
+            return progressA<progressB
+          end
+          if progressA~=nil and progressB==nil then return true end
+          if progressA==nil and progressB~=nil then return false end
+          return a<b
+        end)
+        for _,i in ipairs(driveOrder) do
+          local car=ac.getCar(i)
+          if car and car.isActive and car.isAIControlled then
+            local rescued=updateRescueWatchdog(i,car,dt)
+            if not rescued then
+              local okc,erc=pcall(Driver.update,i,car,dt)
+              if not okc then
+                writeLog("DRIVER_ERROR id=%d err=%s",i,tostring(erc))
+                releaseCar(i)
+              end
+            end
+          end
+        end
+      else
+        for idx in pairs(state.p) do releaseCar(idx) end
+      end
+    else
+      for idx in pairs(state.p) do releaseCar(idx) end
+      if Drift then Drift.releaseAll() end
+    end
+    if state.logsEnabled then
+      state.logAccum=state.logAccum+dt
+      if state.logAccum>=CFG.LOG_INTERVAL then
+        state.logAccum=state.logAccum-CFG.LOG_INTERVAL
+        recordSecondTelemetry(sim)
+      end
+    else
+      state.logAccum=0
+    end
+  end)
+  if not ok then
+    if state.logsEnabled and logger then writeLog("UPDATE_ERROR err=%s",tostring(err)); flushLog() end
+  end
+end
+
+-- Draw one solid boundary stroke. The boundary center points are Catmull-Rom
+-- interpolated so corners are rounded without changing the recorded route data.
+-- Draw one solid quad. Blend modes are selected once for each complete
+-- boundary pass, not once per quad (important on tracks with many nodes).
+local function drawThickBoundaryLine(a,b,color,width)
+  local dx,dz=b.x-a.x,b.z-a.z
+  local length=math.sqrt(dx*dx+dz*dz)
+  if length<0.015 then return end
+  local px,pz=-dz/length*width*0.5,dx/length*width*0.5
+  render.quad(
+    vec3(a.x+px,a.y,a.z+pz),
+    vec3(b.x+px,b.y,b.z+pz),
+    vec3(b.x-px,b.y,b.z-pz),
+    vec3(a.x-px,a.y,a.z-pz),
+    color,nil,true)
+end
+
+local function boundaryNodeIndex(index,count)
+  if state.loopRoute then return ((index-1)%count)+1 end
+  return clamp(index,1,count)
+end
+
+-- Cache physical asphalt heights by route point and side. Raycasts run only
+-- when a point is new or its position changes, never on every render frame.
+trackSurfacePoint=function(cacheSide,index,x,referenceY,z)
+  local key=cacheSide..":"..tostring(index)
+  local cached=state.surfacePointCache[key]
+  if cached and math.abs(cached.x-x)<0.02 and math.abs(cached.z-z)<0.02
+      and math.abs(cached.referenceY-referenceY)<0.20 then
+    return vec3(x,cached.y,z)
+  end
+
+  local surfaceY=referenceY+0.05
+  if physics and physics.raycastTrack then
+    local hitPoint=vec3()
+    -- First use a short ray (cheap and avoids accidentally snapping to an
+    -- upper road deck). If the recorded Y is far from the terrain, retry with
+    -- a broad vertical search so hills, banks and deep dips do not vanish.
+    local ok,distance=pcall(physics.raycastTrack,
+      vec3(x,referenceY+2.0,z),vec3(0,-1,0),6.0,hitPoint,false,false)
+    if not ok or type(distance)~="number" or distance<0 then
+      ok,distance=pcall(physics.raycastTrack,
+        vec3(x,referenceY+100.0,z),vec3(0,-1,0),500.0,hitPoint,false,false)
+    end
+    if ok and type(distance)=="number" and distance>=0 then
+      surfaceY=hitPoint.y+0.15
+    end
+  end
+  state.surfacePointCache[key]={
+    x=x,z=z,referenceY=referenceY,y=surfaceY}
+  return vec3(x,surfaceY,z)
+end
+
+local function getCenterLinePoint(index)
+  local node=state.nodes[index]
+  return trackSurfacePoint("center",index,node.x,node.y+0.05,node.z)
+end
+
+local function getBoundaryPoint(index,side)
+  local count=#state.nodes
+  local i=boundaryNodeIndex(index,count)
+  local previous=state.nodes[boundaryNodeIndex(i-1,count)]
+  local current=state.nodes[i]
+  local following=state.nodes[boundaryNodeIndex(i+1,count)]
+  local tx,tz=normalize2(following.x-previous.x,following.z-previous.z)
+  if flatDist(previous,following)<0.001 then
+    tx,tz=normalize2(following.x-current.x,following.z-current.z)
+  end
+  local left,right=boundsAt(i)
+  local offset=side=="left" and left or right
+  local x,z=current.x-tz*offset,current.z+tx*offset
+  return trackSurfacePoint(side,i,x,current.y+0.05,z)
+end
+
+
+
+local function catmullRomPoint(p0,p1,p2,p3,t)
+  local t2,t3=t*t,t*t*t
+  local function axis(a,b,c,d)
+    return 0.5*((2*b)+(-a+c)*t+(2*a-5*b+4*c-d)*t2+(-a+3*b-3*c+d)*t3)
+  end
+  return vec3(
+    axis(p0.x,p1.x,p2.x,p3.x),
+    axis(p0.y,p1.y,p2.y,p3.y),
+    axis(p0.z,p1.z,p2.z,p3.z))
+end
+
+local function boundaryTurnAngle(a,b,c)
+  local ax,az=normalize2(b.x-a.x,b.z-a.z)
+  local bx,bz=normalize2(c.x-b.x,c.z-b.z)
+  return math.acos(clamp(ax*bx+az*bz,-1.0,1.0))
+end
+
+local function drawSmoothBoundarySegment(index,nextIndex,side,color,width,cameraDistance)
+  local p0=getBoundaryPoint(index-1,side)
+  local p1=getBoundaryPoint(index,side)
+  local p2=getBoundaryPoint(nextIndex,side)
+  local p3=getBoundaryPoint(nextIndex+1,side)
+  local angle=math.max(boundaryTurnAngle(p0,p1,p2),
+    boundaryTurnAngle(p1,p2,p3))
+  -- A straight section needs only one quad; subdivisions increase only where
+  -- the local heading changes, keeping tight corners smoothly rounded.
+  local steps=1
+  if cameraDistance<100.0 then
+    steps=clamp(math.ceil(angle/(8.0*math.pi/180)),1,4)
+  end
+  local previous=p1
+  for step=1,steps do
+    local t=step/steps
+    local point=catmullRomPoint(p0,p1,p2,p3,t)
+    -- Endpoint heights already come from the cached terrain projection.
+    -- Interpolate between them instead of raycasting every curve subdivision.
+    point.y=lerp(p1.y,p2.y,t)
+    if step==steps then point=p2 end
+    drawThickBoundaryLine(previous,point,color,width)
+    previous=point
+  end
+end
+
+
+local function routeBoundarySamples(route,indices,projectSurface)
+  local samples=route and route.samples
+  local count=route and route.nodeCount or #state.nodes
+  if not samples or count<2 then return {} end
+
+  -- Boundary positions and directions come from the exact AI spline samples.
+  -- Closed routes do not inherit resume-seam corrections: those corrections
+  -- belong to an open recording transition, not to the loop closure.
+  local result={}
+  local segments=state.loopRoute and count or count-1
+  for _,sampleIndex in ipairs(indices) do
+    local sample=samples[sampleIndex]
+    local seg=clamp(math.floor(sample.seg or 1),1,segments)
+    local nextIndex=seg<count and seg+1 or (state.loopRoute and 1 or count)
+    local t=clamp(sample.t or 0,0,1)
+    local left0,right0=boundsAt(seg)
+    local left1,right1=boundsAt(nextIndex)
+    local leftOffset=lerp(left0,left1,t)
+    local rightOffset=lerp(right0,right1,t)
+
+    -- Derive the edge normal from neighboring positions on the sampled
+    -- centerline. The analytic derivative can collapse at a seam and its
+    -- fallback direction is unrelated to the local path.
+    local previousSampleIndex=sampleIndex-1
+    local nextSampleIndex=sampleIndex+1
+    if state.loopRoute then
+      if previousSampleIndex<1 then previousSampleIndex=#samples-1 end
+      if nextSampleIndex>#samples then nextSampleIndex=2 end
+    else
+      previousSampleIndex=clamp(previousSampleIndex,1,#samples)
+      nextSampleIndex=clamp(nextSampleIndex,1,#samples)
+    end
+    local beforeSample=samples[previousSampleIndex]
+    local afterSample=samples[nextSampleIndex]
+    local tangentX=afterSample.x-beforeSample.x
+    local tangentZ=afterSample.z-beforeSample.z
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      local incomingX,incomingZ=sample.x-beforeSample.x,sample.z-beforeSample.z
+      local outgoingX,outgoingZ=afterSample.x-sample.x,afterSample.z-sample.z
+      if incomingX*incomingX+incomingZ*incomingZ
+          >=outgoingX*outgoingX+outgoingZ*outgoingZ then
+        tangentX,tangentZ=incomingX,incomingZ
+      else
+        tangentX,tangentZ=outgoingX,outgoingZ
+      end
+    end
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      local nodeA=state.nodes[seg]
+      local nodeB=state.nodes[nextIndex]
+      tangentX,tangentZ=nodeB.x-nodeA.x,nodeB.z-nodeA.z
+    end
+    if tangentX*tangentX+tangentZ*tangentZ<1e-8 then
+      tangentX,tangentZ=sample.tx or 0,sample.tz or 1
+    end
+    local tx,tz=normalize2(tangentX,tangentZ)
+    local leftX=sample.x-tz*leftOffset
+    local leftZ=sample.z+tx*leftOffset
+    local rightX=sample.x-tz*rightOffset
+    local rightZ=sample.z+tx*rightOffset
+
+    local edgeY=sample.y+0.05
+    if projectSurface then
+      -- Reuse the exact centerline surface projection and cache entry; do not
+      -- raycast each edge independently or add extra render-time workload.
+      edgeY=trackSurfacePoint(
+        "center",sampleIndex,sample.x,sample.y+0.05,sample.z).y
+    end
+    result[sampleIndex]={
+      left=vec3(leftX,edgeY,leftZ),
+      right=vec3(rightX,edgeY,rightZ)
+    }
+  end
+  return result
+end
+
+
+
+-- Turn groups retain the original RoutePilot corner classifier and marker geometry.
+-- Progress metadata below is used only to select which groups are allowed to render.
+local OUTER_ARROW_SPACING=1.85
+local OUTER_ARROW_HALF_LENGTH=0.80
+local OUTER_ARROW_HALF_HEIGHT=1.10
+local OUTER_ARROW_GROUND_LIFT=1.60
+local OUTER_ARROW_GROUP_GAP=15.0
+local OUTER_ARROW_RENDER_RANGE=220.0
+-- Camera-local visibility radius for boundary geometry (metres).
+
+-- Hide only a farther group whose arrows physically overlap a nearer group
+-- while pointing in the opposite direction. Nearby route groups are never
+-- discarded by a count or distance quota.
+-- Reject route sections whose forward arrow direction is opposite to the
+-- direction of the route segment currently acquired under the car.
+local OUTER_ARROW_REVERSE_DIRECTION_DOT=-0.5
+-- A visible group is released immediately after its complete turn has been passed.
+
+local function getArrowRouteMetrics()
+  local count=#state.nodes
+  local middle=math.max(1,math.floor(count*0.5))
+  local first=count>0 and state.nodes[1] or nil
+  local mid=count>0 and state.nodes[middle] or nil
+  local last=count>0 and state.nodes[count] or nil
+  local cached=state.arrowRouteMetrics
+  if cached and cached.count==count and cached.loop==state.loopRoute
+      and first and mid and last
+      and cached.firstX==first.x and cached.firstZ==first.z
+      and cached.middleX==mid.x and cached.middleZ==mid.z
+      and cached.lastX==last.x and cached.lastZ==last.z then
+    return cached
+  end
+
+  local segmentTotal=state.loopRoute and count or math.max(0,count-1)
+  local cumulative,lengths={},{}
+  local total=0.0
+  for index=1,segmentTotal do
+    cumulative[index]=total
+    local nextIndex=index<count and index+1 or 1
+    local length=flatDist(state.nodes[index],state.nodes[nextIndex])
+    lengths[index]=length
+    total=total+length
+  end
+  -- In a loop, cumulative[count] is the start of the final segment and was
+  -- already written inside the loop. Only open routes need the terminal value.
+  if not state.loopRoute then cumulative[count]=total end
+
+  cached={
+    count=count,segmentTotal=segmentTotal,loop=state.loopRoute,
+    cumulative=cumulative,lengths=lengths,total=total,
+    firstX=first and first.x or 0,firstZ=first and first.z or 0,
+    middleX=mid and mid.x or 0,middleZ=mid and mid.z or 0,
+    lastX=last and last.x or 0,lastZ=last and last.z or 0,
+  }
+  state.arrowRouteMetrics=cached
+  return cached
+end
+
+local function buildOuterCornerArrowGroups(metrics)
+  local groups={}
+  local active=nil
+  local previousNext=nil
+
+  local MIN_ARROW_COUNT=10
+  local MAX_ARROW_COUNT=30
+  local MIN_CORNER_ANGLE=24.0*math.pi/180.0
+  local MIN_CORNER_CURVATURE=0.0040
+  local MIN_CORNER_LENGTH=MIN_ARROW_COUNT*OUTER_ARROW_SPACING+0.05
+
+  local function routeIndex(index)
+    if metrics.loop then
+      return ((index-1)%metrics.count)+1
+    end
+    return clamp(index,1,metrics.count)
+  end
+
+  -- A five-node chord suppresses point-to-point recording noise while
+  -- retaining the actual direction changes of a sustained corner.
+  local function smoothTangentAt(index)
+    local before=state.nodes[routeIndex(index-2)]
+    local after=state.nodes[routeIndex(index+2)]
+    return normalize2(after.x-before.x,after.z-before.z)
+  end
+
+  local function finishGroup()
+    if active then
+      local averageCurvature=active.curveLength>0.001
+        and active.totalTurn/active.curveLength or 0.0
+      local qualified=active.totalTurn>=MIN_CORNER_ANGLE
+        and active.curveLength>=MIN_CORNER_LENGTH
+        and averageCurvature>=MIN_CORNER_CURVATURE
+        and #active.markers>=MIN_ARROW_COUNT
+      if qualified then
+        -- Keep the first markers from the detected turn entrance.
+        -- Centering this cap on peak curvature discarded the entrance and
+        -- left arrows clustered around the middle or exit of long corners.
+        if #active.markers>MAX_ARROW_COUNT then
+          local compact={}
+          for markerIndex=1,MAX_ARROW_COUNT do
+            compact[#compact+1]=active.markers[markerIndex]
+          end
+          active.markers=compact
+        end
+        groups[#groups+1]=active
+      end
+    end
+    active=nil
+  end
+
+  -- Build fixed world-space markers once per route revision. A group is
+  -- admitted only after the complete connected section proves to be a
+  -- sustained, sufficiently tight corner with room for at least 10 arrows.
+  for index=1,metrics.segmentTotal do
+    local nextIndex=index<metrics.count and index+1
+      or (metrics.loop and 1 or nil)
+    local segmentStartDistance=metrics.cumulative[index] or 0.0
+
+    if previousNext and index~=previousNext then
+      finishGroup()
+    end
+
+    if nextIndex then
+      local current=state.nodes[index]
+      local following=state.nodes[nextIndex]
+      local bx,bz=normalize2(following.x-current.x,following.z-current.z)
+      local tangentAX,tangentAZ=smoothTangentAt(index)
+      local tangentBX,tangentBZ=smoothTangentAt(nextIndex)
+      local cross=tangentAX*tangentBZ-tangentAZ*tangentBX
+      local dot=clamp(tangentAX*tangentBX+tangentAZ*tangentBZ,-1.0,1.0)
+      local signedTurn=math.acos(dot)
+      if cross<0 then signedTurn=-signedTurn end
+
+      local segmentLength=metrics.lengths[index] or 0.0
+      local turnMagnitude=math.abs(signedTurn)
+      local curvature=turnMagnitude/math.max(0.1,segmentLength)
+      local sign=signedTurn>=0 and 1 or -1
+      local isCorner=turnMagnitude>=0.003
+        and curvature>=MIN_CORNER_CURVATURE
+        and segmentLength>0.05
+
+      -- Once a qualifying corner has started, keep following its same-sign
+      -- arc through gentler segments. This prevents a single physical turn
+      -- from being split merely because local curvature briefly falls below
+      -- the admission threshold. A meaningful opposite turn closes it.
+      if active and turnMagnitude>=0.001 and active.sign~=sign then
+        finishGroup()
+      end
+      local continuesCorner=active and active.sign==sign
+        and turnMagnitude>=0.001 and segmentLength>0.05
+
+      if isCorner or continuesCorner then
+        if not active then
+          active={
+            sign=sign,
+            markers={},
+            distanceUntilMarker=0.0,
+            gapDistance=0.0,
+            firstIndex=index,
+            lastIndex=nextIndex,
+            startDistance=segmentStartDistance,
+            endDistance=segmentStartDistance,
+            totalTurn=0.0,
+            curveLength=0.0,
+            peakCurvature=curvature,
+            peakIndex=index,
+            peakDistance=segmentStartDistance+segmentLength*0.5,
+            key=string.format("%d:%d",index,sign),
+          }
+        end
+
+        active.lastIndex=nextIndex
+        active.gapDistance=0.0
+        active.endDistance=segmentStartDistance+segmentLength
+        -- Qualification metrics remain based on the original corner
+        -- threshold. Gentle continuation segments extend the same group and
+        -- receive markers, but do not weaken its minimum-angle/curvature test.
+        if isCorner then
+          active.totalTurn=active.totalTurn+turnMagnitude
+          active.curveLength=active.curveLength+segmentLength
+          if curvature>active.peakCurvature then
+            active.peakCurvature=curvature
+            active.peakIndex=index
+            active.peakDistance=segmentStartDistance+segmentLength*0.5
+          end
+        end
+
+        -- Choose the boundary by its geometric side, not by the stored
+        -- left/right label: positive/negative width offsets can be inverted.
+        local leftA=getBoundaryPoint(index,"left")
+        local leftSide=bx*(leftA.z-current.z)-bz*(leftA.x-current.x)
+        -- boundsL is stored as a negative offset and boundsR as positive.
+        -- For a signed turn, the outside edge is opposite the turn's inner side.
+        local side=sign*leftSide<0 and "left" or "right"
+        local edgeA=getBoundaryPoint(index,side)
+        local edgeB=getBoundaryPoint(nextIndex,side)
+        local edgeTX,edgeTZ=normalize2(edgeB.x-edgeA.x,edgeB.z-edgeA.z)
+        if edgeTX*bx+edgeTZ*bz<0 then
+          edgeTX,edgeTZ=-edgeTX,-edgeTZ
+        end
+
+        local edgeLength=flatDist(edgeA,edgeB)
+        if edgeLength>0.05 then
+          while active.distanceUntilMarker<edgeLength do
+            local markerDistance=math.max(0.0,active.distanceUntilMarker)
+            local t=clamp(markerDistance/edgeLength,0.0,0.999)
+            local x=lerp(edgeA.x,edgeB.x,t)
+            local z=lerp(edgeA.z,edgeB.z,t)
+            local y=lerp(edgeA.y,edgeB.y,t)
+            active.markers[#active.markers+1]={
+              point=vec3(x,y,z),tx=edgeTX,tz=edgeTZ,turnSign=sign,
+              routeDistance=segmentStartDistance+t*segmentLength,
+              centerPoint=vec3(lerp(current.x,following.x,t),
+                lerp(current.y,following.y,t),
+                lerp(current.z,following.z,t)),
+              routeTX=bx,routeTZ=bz}
+            active.distanceUntilMarker=
+              active.distanceUntilMarker+OUTER_ARROW_SPACING
+          end
+          active.distanceUntilMarker=
+            active.distanceUntilMarker-edgeLength
+        end
+      elseif active then
+        local nextGapDistance=active.gapDistance+segmentLength
+        if nextGapDistance>OUTER_ARROW_GROUP_GAP then
+          finishGroup()
+        else
+          active.lastIndex=nextIndex
+          active.gapDistance=nextGapDistance
+          active.endDistance=segmentStartDistance+segmentLength
+        end
+      end
+    else
+      finishGroup()
+    end
+
+    if metrics.loop and index==metrics.count then
+      finishGroup()
+      previousNext=nil
+    else
+      previousNext=nextIndex
+    end
+  end
+
+  finishGroup()
+  return groups
+end
+
+local function routeGapToCornerGroup(group,progressDistance,metrics)
+  local startDistance=group.startDistance or
+    (metrics.cumulative[group.firstIndex] or 0.0)
+  local endDistance=group.endDistance or
+    (metrics.cumulative[group.lastIndex] or startDistance)
+  local endGap=endDistance-progressDistance
+  local isCurrent=progressDistance>=startDistance
+    and progressDistance<=endDistance
+
+  if isCurrent then return 0.0,true,endGap end
+
+  local gap=startDistance-progressDistance
+  if gap<0.0 then
+    if metrics.loop and metrics.total>0.001 then
+      -- The group is behind on this lap; its next occurrence is one lap ahead.
+      gap=gap+metrics.total
+    else
+      return math.huge,false,endGap
+    end
+  end
+  return gap,false,endGap
+end
+
+local function buildArrowGroupDirections(groups)
+  -- A group can contain many markers along a curved section. Its mean tangent
+  -- describes the direction in which that complete section is travelled.
+  -- This is cached with the static arrow geometry, not recalculated per frame.
+  for _,group in ipairs(groups) do
+    local directionX,directionZ=0.0,0.0
+    for _,marker in ipairs(group.markers or {}) do
+      directionX=directionX+marker.tx
+      directionZ=directionZ+marker.tz
+    end
+    local magnitude=math.sqrt(directionX*directionX+directionZ*directionZ)
+    if magnitude<0.001 then
+      local index=group.peakIndex or group.firstIndex
+      local a=index and state.nodes[index] or nil
+      local b=index and segEnd(index) or nil
+      if a and b then
+        directionX,directionZ=normalize2(b.x-a.x,b.z-a.z)
+      else
+        directionX,directionZ=0.0,0.0
+      end
+    else
+      directionX=directionX/magnitude
+      directionZ=directionZ/magnitude
+    end
+    group.routeDirectionX=directionX
+    group.routeDirectionZ=directionZ
+  end
+end
+
+local function selectPathCornerGroups(groups,focusSegment,focusT,metrics)
+  local candidates={}
+  local previous=state.arrowVisibleGroupKeys or {}
+  local nextVisible={}
+  local focusStart=state.nodes[focusSegment]
+  local focusEnd=segEnd(focusSegment)
+  local focusTX,focusTZ=normalize2(
+    focusEnd.x-focusStart.x,focusEnd.z-focusStart.z)
+  local segmentLength=metrics.lengths[focusSegment]
+    or flatDist(focusStart,focusEnd)
+  local progressDistance=(metrics.cumulative[focusSegment] or 0.0)
+    +segmentLength*clamp(focusT or 0.0,0.0,1.0)
+
+  for _,group in ipairs(groups) do
+    local gap,isCurrent,endGap=routeGapToCornerGroup(
+      group,progressDistance,metrics)
+    local wasVisible=previous[group.key]==true
+    local directionDot=(group.routeDirectionX or focusTX)*focusTX
+      +(group.routeDirectionZ or focusTZ)*focusTZ
+    local isOppositeDirection=
+      directionDot<=OUTER_ARROW_REVERSE_DIRECTION_DOT
+
+    -- The current/previously entered section is never dropped before its end.
+    -- New sections are admitted only when they travel in the same general
+    -- direction as the currently acquired route segment.
+    if wasVisible and endGap>=0.0 then
+      candidates[#candidates+1]={
+        group=group,gap=isCurrent and 0.0 or math.max(0.0,gap),
+        locked=true,
+      }
+    elseif isCurrent then
+      candidates[#candidates+1]={
+        group=group,gap=0.0,locked=true,
+      }
+    elseif not isOppositeDirection and gap<math.huge then
+      candidates[#candidates+1]={
+        group=group,gap=gap,locked=false,
+      }
+    end
+  end
+
+  table.sort(candidates,function(a,b)
+    return a.gap<b.gap
+  end)
+
+  -- No proximity or overlap test: the only rejected groups are those
+  -- facing against the currently travelled route direction.
+  local selected={}
+  for _,candidate in ipairs(candidates) do
+    selected[#selected+1]=candidate.group
+    nextVisible[candidate.group.key]=true
+  end
+
+  state.arrowVisibleGroupKeys=nextVisible
+  return selected
+end
+
+local function makeChevronQuads(marker,width)
+  local tx,tz=marker.tx,marker.tz
+  local ground=marker.point
+  local centerY=ground.y+OUTER_ARROW_GROUND_LIFT
+
+  local function segmentNormal(a,b)
+    local ds=b.s-a.s
+    local dy=b.y-a.y
+    local length=math.sqrt(ds*ds+dy*dy)
+    return -dy/length,ds/length
+  end
+  local a={s=-OUTER_ARROW_HALF_LENGTH,y=OUTER_ARROW_HALF_HEIGHT}
+  local b={s= OUTER_ARROW_HALF_LENGTH,y=0}
+  local c={s=-OUTER_ARROW_HALF_LENGTH,y=-OUTER_ARROW_HALF_HEIGHT}
+  local n1s,n1y=segmentNormal(a,b)
+  local n2s,n2y=segmentNormal(b,c)
+  local miterS,miterY=n1s+n2s,n1y+n2y
+  local miterDot=miterS*n1s+miterY*n1y
+  if math.abs(miterDot)<0.001 then return nil end
+  local miterScale=(width*0.5)/miterDot
+  local os,oy=miterS*miterScale,miterY*miterScale
+
+  local function worldPoint(s,y,offsetSign)
+    return vec3(
+      ground.x+tx*(s+os*offsetSign),
+      centerY+y+oy*offsetSign,
+      ground.z+tz*(s+os*offsetSign))
+  end
+  local function makeQuad(aS,aY,bS,bY)
+    return {
+      worldPoint(aS,aY,1),
+      worldPoint(bS,bY,1),
+      worldPoint(bS,bY,-1),
+      worldPoint(aS,aY,-1),
+    }
+  end
+
+  return {
+    makeQuad(a.s,a.y,b.s,b.y),
+    makeQuad(b.s,b.y,c.s,c.y),
+  }
+end
+
+local function drawVerticalChevron(marker,color,cameraPosition)
+  local quads=marker.quads
+  local inside=marker.centerPoint
+  if not quads or not inside or not cameraPosition then return end
+
+  -- The SDK exposes no per-quad culling argument for render.quad().
+  -- Select only the face visible from the road interior without changing
+  -- global render state or affecting boundary geometry.
+  for quadIndex=1,2 do
+    local q=quads[quadIndex]
+    local p1,p2,p3,p4=q[1],q[2],q[3],q[4]
+    local ax,ay,az=p2.x-p1.x,p2.y-p1.y,p2.z-p1.z
+    local bx,by,bz=p3.x-p1.x,p3.y-p1.y,p3.z-p1.z
+    local nx,ny,nz=ay*bz-az*by,az*bx-ax*bz,ax*by-ay*bx
+    local cx=(p1.x+p2.x+p3.x+p4.x)*0.25
+    local cy=(p1.y+p2.y+p3.y+p4.y)*0.25
+    local cz=(p1.z+p2.z+p3.z+p4.z)*0.25
+    local insideSide=nx*(inside.x-cx)+ny*(inside.y-cy)+nz*(inside.z-cz)
+    local cameraSide=nx*(cameraPosition.x-cx)+ny*(cameraPosition.y-cy)
+      +nz*(cameraPosition.z-cz)
+    if insideSide*cameraSide>0.0 then
+      -- Keep the face winding pointed toward the road interior as well.
+      if insideSide>0.0 then
+        render.quad(p1,p2,p3,p4,color,nil,true)
+      else
+        render.quad(p1,p4,p3,p2,color,nil,true)
+      end
+    end
+  end
+end
+
+-- 3D WORLD LINES.
+-- The complete centerline is rendered as one continuous route in both
+-- recording and finished states; camera-local culling applies only to
+-- expensive boundary geometry and arrow groups.
+render.on('main.track.transparent', function()
+  local n=#state.nodes
+  if n<2 then return end
+  local isRec=state.recLine or state.recBounds
+  if not (state.showWorldLines or state.showBounds or isRec) then return end
+  local ok=pcall(function()
+    local player=ac.getCar(0)
+    if not player then return end
+    -- Match v0.38 world-line depth and visibility behavior.
+    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+    local YELLOW=rgbm(1.0,0.85,0.0,1)
+    local RED=rgbm(0.6,0.05,0.05,1)
+    -- Always traverse the complete route. Recording changes the route data,
+    -- not the continuity or extent of the rendered line.
+    local count=0
+    local maxSteps=segmentCount()
+    local visibleBoundaryIndices=state.showBounds and {} or nil
+    local cameraPosition=ac.getCameraPosition and ac.getCameraPosition() or player.position
+    -- With only Большие границы enabled, collect a short route window around
+    -- the camera instead of scanning and measuring every point of the track.
+    local seg=1
+    if visibleBoundaryIndices and not isRec then
+      seg=select(1,findNearestSeg(player.position,1))
+      local seen={}
+      local function addBoundaryIndex(index)
+        if index and index>=1 and index<=n and not seen[index] then
+          seen[index]=true
+          visibleBoundaryIndices[#visibleBoundaryIndices+1]=index
+        end
+      end
+      local forward=seg
+      local forwardDistance=0.0
+      local visited=0
+      while forwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=forward<n and forward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(forward)
+        forwardDistance=forwardDistance+flatDist(state.nodes[forward],state.nodes[nextIndex])
+        forward=nextIndex
+        visited=visited+1
+      end
+      local backward=seg>1 and seg-1 or (state.loopRoute and n or nil)
+      local backwardDistance=0.0
+      visited=0
+      while backward and backwardDistance<OUTER_ARROW_RENDER_RANGE and visited<maxSteps do
+        local nextIndex=backward<n and backward+1 or (state.loopRoute and 1 or nil)
+        if not nextIndex then break end
+        addBoundaryIndex(backward)
+        backwardDistance=backwardDistance+flatDist(state.nodes[backward],state.nodes[nextIndex])
+        backward=backward>1 and backward-1 or (state.loopRoute and n or nil)
+        visited=visited+1
+      end
+    end
+    local i2=1
+    while (isRec or state.showWorldLines) and count<maxSteps do
+      local nextIndex=i2<n and i2+1 or (state.loopRoute and 1 or nil)
+      if not nextIndex then break end
+      count=count+1
+      local node=state.nodes[i2]
+      local boundaryVisible=false
+      if (visibleBoundaryIndices and isRec)
+          or (not state.showBounds and (isRec or state.showWorldLines)) then
+        boundaryVisible=flatDist(cameraPosition,node)<OUTER_ARROW_RENDER_RANGE
+      end
+      if visibleBoundaryIndices and isRec and boundaryVisible then
+        visibleBoundaryIndices[#visibleBoundaryIndices+1]=i2
+      end
+      if isRec or state.showWorldLines then
+        render.debugLine(getCenterLinePoint(i2),getCenterLinePoint(nextIndex),YELLOW)
+      end
+      if not state.showBounds and (isRec or state.showWorldLines) and boundaryVisible then
+        local leftA=getBoundaryPoint(i2,"left")
+        local leftB=getBoundaryPoint(nextIndex,"left")
+        local rightA=getBoundaryPoint(i2,"right")
+        local rightB=getBoundaryPoint(nextIndex,"right")
+        render.debugLine(leftA,leftB,RED)
+        render.debugLine(rightA,rightB,RED)
+      end
+      i2=nextIndex
+    end
+    -- The forward preview is visible only while the line recorder is active.
+    -- It does not depend on the static line or large-boundary visibility toggles.
+    if state.recLine then
+      local previewHint=state.previewFocusSegment or 1
+      local previewSegment,previewT
+      if state.previewFocusSegment then
+        previewSegment,previewT=findNearestSeg(
+          player.position,previewHint,false,player.look,true,48,96)
+      else
+        previewSegment,previewT=findNearestSeg(
+          player.position,previewHint,true,player.look,true)
+      end
+      state.previewFocusSegment=previewSegment
+      local previewNext=previewSegment<n and previewSegment+1
+        or (state.loopRoute and 1 or n)
+      local previewLeft0,previewRight0=boundsAt(previewSegment)
+      local previewLeft1,previewRight1=boundsAt(previewNext)
+      local previewLeft=lerp(previewLeft0,previewLeft1,previewT or 0)
+      local previewRight=lerp(previewRight0,previewRight1,previewT or 0)
+      local bodyX,bodyZ=normalize2(player.look.x,player.look.z)
+      local function previewPoint(offset,distance)
+        local x=player.position.x-bodyZ*offset+bodyX*distance
+        local z=player.position.z+bodyX*offset+bodyZ*distance
+        local y=player.position.y+0.15
+        if physics and physics.raycastTrack then
+          local hitPoint=vec3()
+          local okRay,rayDistance=pcall(physics.raycastTrack,
+            vec3(x,player.position.y+3.0,z),vec3(0,-1,0),12.0,
+            hitPoint,nil,false,false)
+          if okRay and type(rayDistance)=="number" and rayDistance>=0 then
+            y=hitPoint.y+0.15
+          end
+        end
+        return vec3(x,y,z)
+      end
+      render.debugLine(previewPoint(previewLeft,1.5),
+        previewPoint(previewLeft,20.0),RED)
+      render.debugLine(previewPoint(previewRight,1.5),
+        previewPoint(previewRight,20.0),RED)
+    end
+    if state.showBounds then
+      local arrowHeading=player.look
+      local velocity=player.velocity
+      if velocity and velocity.x*velocity.x+velocity.z*velocity.z>16.0 then
+        arrowHeading=velocity
+      end
+      -- Use the same nearest-segment acquisition as the working 0.46 renderer.
+      -- Arrow progress must not leap dozens of route nodes forward at a
+      -- crossing: that made the next compact cluster enter view too late.
+      -- Keep the arrow-only search local while leaving all other callers'
+      -- established nearest-segment search windows unchanged.
+      local arrowFocusSegment,arrowFocusT=findNearestSeg(
+        player.position,state.arrowFocusSegment or 1,nil,arrowHeading,true)
+      state.arrowFocusSegment=arrowFocusSegment
+
+      local arrowMetrics=getArrowRouteMetrics()
+      local outerCornerGroups={}
+      if arrowMetrics.segmentTotal>0 then
+        -- Static markers are built once and reused; only the nearest route
+        -- segment and the small distance queue are evaluated each frame.
+        if state.arrowCornerGroupsMetrics~=arrowMetrics then
+          local allGroups=buildOuterCornerArrowGroups(arrowMetrics)
+          buildArrowGroupDirections(allGroups)
+          for _,group in ipairs(allGroups) do
+            for _,marker in ipairs(group.markers) do
+              marker.quads=makeChevronQuads(marker,0.36)
+            end
+          end
+          state.arrowCornerGroups=allGroups
+          state.arrowCornerGroupsMetrics=arrowMetrics
+        end
+        outerCornerGroups=selectPathCornerGroups(
+          state.arrowCornerGroups or {},arrowFocusSegment,arrowFocusT,
+          arrowMetrics)
+      end
+      local function drawBoundaryPass(color)
+        for visibleIndex=1,#visibleBoundaryIndices do
+          local boundaryIndex=visibleBoundaryIndices[visibleIndex]
+          local boundaryNext=boundaryIndex<n and boundaryIndex+1
+            or (state.loopRoute and 1 or nil)
+          if boundaryNext then
+            local boundaryNode=state.nodes[boundaryIndex]
+            local cameraDistance=flatDist(cameraPosition,boundaryNode)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"left",color,0.36,cameraDistance)
+            drawSmoothBoundarySegment(boundaryIndex,boundaryNext,"right",color,0.36,cameraDistance)
+          end
+        end
+        -- The arrows are built on the outer edge and remain visible as a
+        -- complete group; camera position must not hide them mid-corner.
+        for groupIndex=1,#outerCornerGroups do
+          local group=outerCornerGroups[groupIndex]
+          for arrowIndex=1,#group.markers do
+            drawVerticalChevron(group.markers[arrowIndex],color,cameraPosition)
+          end
+        end
+      end
+
+      -- One geometry pass only: drawing every boundary and arrow twice
+      -- (opaque + additive) doubled the expensive per-frame render workload.
+      local effectiveGlow=clamp(state.boundsGlow,0.0,100.0)*0.01
+      render.setBlendMode(render.BlendMode.BlendAdd)
+      drawBoundaryPass(rgbm(state.boundsColor.r,state.boundsColor.g,
+        state.boundsColor.b,math.max(0.18,effectiveGlow)))
+      render.setBlendMode(render.BlendMode.AlphaBlend)
+    end
+    render.setDepthMode(render.DepthMode.Normal)
+  end)
+  if not ok then
+    render.setBlendMode(render.BlendMode.AlphaBlend)
+    render.setDepthMode(render.DepthMode.Normal)
+    writeLog("DRAW3D_ERROR"); flushLog()
+  end
+end)
+
+local function computeMapBounds(route,indices,boundarySamples)
+  local minX,maxX,minZ,maxZ=math.huge,-math.huge,math.huge,-math.huge
+  local samples=route and route.samples
+  if not samples then return nil end
+  local function include(x,z)
+    if x<minX then minX=x end
+    if x>maxX then maxX=x end
+    if z<minZ then minZ=z end
+    if z>maxZ then maxZ=z end
+  end
+  for _,index in ipairs(indices) do
+    local sample=samples[index]
+    local edges=boundarySamples and boundarySamples[index]
+    include(sample.x,sample.z)
+    if edges then
+      include(edges.left.x,edges.left.z)
+      include(edges.right.x,edges.right.z)
+    end
+  end
+  if minX==math.huge then return nil end
+  return {minX=minX,maxX=maxX,minZ=minZ,maxZ=maxZ}
+end
+local function drawMapInRect(q0,q1)
+  local route=getRouteGeometry()
+  local samples=route and route.samples
+  if not samples or #samples<2 then return end
+  local indices=routeSampleIndices(route,4000)
+  local boundarySamples=routeBoundarySamples(route,indices)
+  local b=computeMapBounds(route,indices,boundarySamples)
+  if not b then return end
+  ui.drawRectFilled(q0,q1,rgbm(0.08,0.08,0.10,1),4)
+  ui.drawRect(q0,q1,rgbm(0.3,0.3,0.35,1),4)
+  local spanX=math.max(1,b.maxX-b.minX)+CFG.MAP_PAD*2
+  local spanZ=math.max(1,b.maxZ-b.minZ)+CFG.MAP_PAD*2
+  local scale=math.min((q1.x-q0.x)/spanX,(q1.y-q0.y)/spanZ)
+  local cx=(b.minX+b.maxX)*0.5
+  local cz=(b.minZ+b.maxZ)*0.5
+  local mx=(q0.x+q1.x)*0.5
+  local my=(q0.y+q1.y)*0.5
+  local function segVisible(x1,y1,x2,y2)
+    return not (x1<q0.x and x2<q0.x) and not (x1>q1.x and x2>q1.x)
+      and not (y1<q0.y and y2<q0.y) and not (y1>q1.y and y2>q1.y)
+  end
+  -- Draw both edges between the exact same AI spline samples as yellow.
+  for sampleIndex=1,#indices-1 do
+    local a=boundarySamples[indices[sampleIndex]]
+    local b=boundarySamples[indices[sampleIndex+1]]
+    if a and b then
+      local leftA=vec2(mx+(a.left.x-cx)*scale,my+(a.left.z-cz)*scale)
+      local leftB=vec2(mx+(b.left.x-cx)*scale,my+(b.left.z-cz)*scale)
+      local rightA=vec2(mx+(a.right.x-cx)*scale,my+(a.right.z-cz)*scale)
+      local rightB=vec2(mx+(b.right.x-cx)*scale,my+(b.right.z-cz)*scale)
+      if segVisible(leftA.x,leftA.y,leftB.x,leftB.y) then
+        ui.drawLine(leftA,leftB,rgbm(0.55,0.05,0.05,1),3)
+      end
+      if segVisible(rightA.x,rightA.y,rightB.x,rightB.y) then
+        ui.drawLine(rightA,rightB,rgbm(0.55,0.05,0.05,1),3)
+      end
+    end
+  end
+  -- The yellow AI line uses the exact sampled spline that Driver.project() follows.
+  do
+    local previous=nil
+    for _,sampleIndex in ipairs(indices) do
+      local sample=samples[sampleIndex]
+      local point=vec2(mx+(sample.x-cx)*scale,my+(sample.z-cz)*scale)
+      if previous and segVisible(previous.x,previous.y,point.x,point.y) then
+        ui.drawLine(previous,point,rgbm(1.0,0.85,0.0,0.95),3)
+      end
+      previous=point
+    end
+  end
+  -- Drift path preview: decimated for a bounded UI cost, never drawn in
+  -- the per-frame 3D render callback.
+  if state.driftMode and Drift then
+    local driftRoute=Drift.getRoute()
+    local points=driftRoute and driftRoute.generatedPoints
+    if points and #points>=2 then
+      local stride=math.max(1,math.ceil(#points/600))
+      local prev=nil
+      for i=1,#points do
+        if i==1 or i%stride==0 or i==#points then
+          local p=points[i]
+          local sx=mx+(p.x-cx)*scale
+          local sy=my+(p.z-cz)*scale
+          if prev and segVisible(prev.x,prev.y,sx,sy) then
+            ui.drawLine(prev,vec2(sx,sy),rgbm(0.0,0.85,1.0,0.95),2)
+          end
+          prev=vec2(sx,sy)
+        end
+      end
+      local last=points[#points]
+      local first=points[1]
+      local lx=mx+(last.x-cx)*scale
+      local ly=my+(last.z-cz)*scale
+      local fx=mx+(first.x-cx)*scale
+      local fy=my+(first.z-cz)*scale
+      if state.loopRoute and segVisible(lx,ly,fx,fy) then
+        ui.drawLine(vec2(lx,ly),vec2(fx,fy),rgbm(0.0,0.85,1.0,0.95),2)
+      end
+    end
+  end
+  -- cars: player = cyan, AI = white/green when overtaking
+  local sim=ac.getSim()
+  if sim then
+    for i=0,sim.carsCount-1 do
+      local car=ac.getCar(i)
+      if car and car.isActive then
+        local s=vec2(mx+(car.position.x-cx)*scale,my+(car.position.z-cz)*scale)
+        if s.x>q0.x and s.x<q1.x and s.y>q0.y and s.y<q1.y then
+          if i==0 then
+            ui.drawCircleFilled(s,5,rgbm(0.0,0.8,1.0,1.0),12)
+          else
+            local p=state.p[i]
+            if p and p.overtakeSide~=0 then
+              ui.drawCircleFilled(s,4,rgbm(0.2,1.0,0.4,1.0),10)
+            else
+              ui.drawCircleFilled(s,4,rgbm(1,1,1,0.95),10)
+            end
+          end
+        end
+      end
+    end
+  end
+end
+local function stateButton(label,size,active)
+  if active then
+    ui.pushStyleColor(ui.StyleColor.Button,rgbm(0.62,0.045,0.045,1.0))
+    ui.pushStyleColor(ui.StyleColor.ButtonHovered,rgbm(0.82,0.075,0.075,1.0))
+    ui.pushStyleColor(ui.StyleColor.ButtonActive,rgbm(0.42,0.025,0.025,1.0))
+  end
+  local clicked=ui.button(label,size)
+  if active then ui.popStyleColor(3) end
+  return clicked
+end
+
+local MODE_BANNER_ASPECT_FALLBACK = 868/375
+
+local function selectMode(modeID)
+  if modeID=="Race" then
+    stopCustomMode("switch to Race")
+    stopArmageddonMode("Race Mode: активен")
+    stopDriftMode("Race Mode: активен")
+    state.selectedMode="Race"
+    state.status="Race Mode: активен"
+    writeLog("MODE_SELECTED mode=Race")
+    flushLog()
+    return true
+  end
+
+  -- A copied built-in folder (Race2, Drift2, Armageddon2, etc.) reuses
+  -- the original built-in runtime. The folder itself remains a separate UI item.
+  local aliasModule=ModeManager.find(MODE_BANNERS,modeID)
+  if aliasModule and aliasModule.aliasOf then
+    local started=selectMode(aliasModule.aliasOf)
+    if started then
+      state.selectedMode=modeID
+      state.status=tostring(aliasModule.name)..": активен"
+      writeLog("MODE_ALIAS_SELECTED id=%s source=%s",tostring(modeID),tostring(aliasModule.aliasOf))
+    end
+    return started
+  end
+
+  if modeID=="Armageddon" then
+    stopCustomMode("switch to Armageddon")
+    if state.armageddonMode then
+      state.selectedMode="Armageddon"
+      return true
+    end
+    if state.recLine then
+      state.status="Сначала завершите запись линии"
+      return false
+    end
+    if state.recBounds then finishBoundsRecording() end
+    stopDriftMode("Drift Mode остановлен: запуск Armageddon")
+    for idx in pairs(state.p) do releaseCar(idx) end
+    state.p={}
+    if not Armageddon then
+      local loadReason = armageddonLoadError or "unknown module load failure"
+      state.status="Armageddon: ошибка загрузки контроллера: "..loadReason
+      writeLog("ARMAGEDDON_ENABLE_FAIL reason=MODULE_UNAVAILABLE detail=%s",loadReason)
+      flushLog()
+      return false
+    end
+    local startCallOK,started,reason=pcall(Armageddon.start,ac.getSim(),{
+      buildSpawnRouteMetrics=buildSpawnRouteMetrics,
+      sampleSpawnRoute=sampleSpawnRoute,
+      findRouteDistanceAtPosition=findRouteDistanceAtPosition,
+      spotIsClear=spotIsClear,
+      boundsAt=boundsAt,
+      log=writeLog,
+    })
+    if not startCallOK then
+      reason=started
+      started=false
+      if Armageddon.stop then pcall(Armageddon.stop) end
+      writeLog("ARMAGEDDON_ENABLE_EXCEPTION error=%s",tostring(reason))
+    end
+    if started then
+      state.driftMode=false
+      state.armageddonMode=true
+      state.selectedMode="Armageddon"
+      state.status="Armageddon: охота началась"
+      writeLog("ARMAGEDDON_MODE_ON")
+      flushLog()
+      return true
+    end
+    state.status="Armageddon: "..tostring(reason or "не удалось запустить")
+    writeLog("ARMAGEDDON_ENABLE_FAIL reason=%s",tostring(reason))
+    flushLog()
+    return false
+  end
+
+  if modeID~="Drift" then
+    local module=ModeManager.find(MODE_BANNERS,modeID)
+    local controller=module and module.controller
+    if not module or not module.enabled or type(controller)~="table" or
+        type(controller.start)~="function" or type(controller.update)~="function" or type(controller.stop)~="function" then
+      state.status="Модуль не готов: "..tostring(module and module.name or modeID)
+      return false
+    end
+    if state.customModeId==modeID and state.customMode then return true end
+    if state.recLine then state.status="Сначала завершите запись линии"; return false end
+    if state.recBounds then finishBoundsRecording() end
+    stopArmageddonMode("Armageddon остановлен: запуск другого режима")
+    stopDriftMode("Drift Mode остановлен: запуск другого режима")
+    stopCustomMode("switch to another mode")
+    for idx in pairs(state.p) do releaseCar(idx) end
+    state.p={}
+    local modeContext=buildModeContext()
+    local callOK,started,reason=pcall(controller.start,modeContext,ac.getSim())
+    if not callOK then reason=started; started=false end
+    if not started then
+      if type(controller.stop)=="function" then pcall(controller.stop,"start failed",modeContext) end
+      state.status="Ошибка запуска "..tostring(module.name)..": "..tostring(reason or "неизвестная ошибка")
+      writeLog("CUSTOM_MODE_START_FAIL id=%s reason=%s",tostring(modeID),tostring(reason))
+      return false
+    end
+    state.customMode=controller
+    state.customModeId=modeID
+    state.selectedMode=modeID
+    state.status=tostring(module.name)..": активен"
+    writeLog("CUSTOM_MODE_ON id=%s",tostring(modeID))
+    return true
+  end
+  stopCustomMode("switch to Drift")
+  stopArmageddonMode("Armageddon остановлен: запуск Drift Mode")
+  if state.driftMode then
+    state.selectedMode="Drift"
+    return true
+  end
+  if not Drift then
+    state.status="Drift module unavailable"
+    writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
+    flushLog()
+    return false
+  end
+  if state.recLine then
+    state.status="Сначала завершите запись линии"
+    return false
+  end
+  if state.recBounds then finishBoundsRecording() end
+
+  local route=Drift.getRoute()
+  local reason=nil
+  if not route then
+    route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
+      state.loopRoute,ac.getSim())
+    state.driftPathAttempted=true
+  end
+  if route then
+    for idx in pairs(state.p) do releaseCar(idx) end
+    state.p={}
+    state.rescueWatch={}
+    state.driftMode=true
+    state.selectedMode="Drift"
+    state.status=string.format("Drift Mode: активен, точек %d",#route.samples)
+    writeLog("DRIFT_MODE_ON points=%d length=%.1f wavelength=%.1f body_envelope=%.2f",
+      #route.samples,route.total,safeNumber(route.weaveWavelength),
+      safeNumber(route.bodyEnvelope))
+    flushLog()
+    return true
+  end
+
+  state.status="Drift path error: "..tostring(reason)
+  writeLog("DRIFT_BUILD_FAIL reason=%s",tostring(reason))
+  flushLog()
+  return false
+end
+local modeBannerAssetCache={}
+local function ensureModuleBannerAssets()
+  -- Process each descriptor independently: newly discovered mode folders
+  -- must not be blocked by a one-time global "all assets loaded" flag.
+  for i=1,#MODE_BANNERS do
+    local banner=MODE_BANNERS[i]
+    if not banner.assetsLoaded then
+      -- Use the exact folder path discovered by ModeManager. Rebuilding it
+      -- from the display/category name can break filesystem access for
+      -- non-ASCII folder names on some Windows/CSP path configurations.
+      local bannerFilePath=(type(banner.path)=="string" and banner.path~="")
+        and (banner.path.."/"..tostring(banner.banner or "banner.jpg")) or nil
+      local cacheEntry=nil
+      -- CSP's io.load() uses its native path handling. Standard Lua io.open()
+      -- can fail on UTF-8 folder names on Windows even when scanDir/loadfile
+      -- have already discovered and loaded the mode successfully.
+      if bannerFilePath and io and type(io.load)=="function" then
+        local readOK,bytes=pcall(io.load,bannerFilePath)
+        if readOK and type(bytes)=="string" and #bytes>0 then
+          cacheEntry=modeBannerAssetCache[bytes]
+          if not cacheEntry then
+            local imageSource=nil
+            if ui.decodeImage then
+              local decodedOK,decoded=pcall(ui.decodeImage,bytes)
+              if decodedOK and decoded then imageSource=decoded end
+            end
+            local image=imageSource
+            local size=vec2(0,0)
+            if image and ui.imageSize then
+              local sizeOK,value=pcall(ui.imageSize,image)
+              if sizeOK and value then size=value end
+            end
+            if (not size.x or size.x<=1 or not size.y or size.y<=1) and image and ui.isImageReady then
+              pcall(ui.isImageReady,image)
+              if ui.imageSize then
+                local sizeOK,value=pcall(ui.imageSize,image)
+                if sizeOK and value then size=value end
+              end
+            end
+            local aspect=(size.x and size.x>1 and size.y and size.y>1)
+              and (size.x/size.y) or MODE_BANNER_ASPECT_FALLBACK
+            cacheEntry={image=image,aspect=aspect,decoded=imageSource~=nil}
+            -- Exact file bytes are the cache key, so only truly identical
+            -- banners share one decoded image resource.
+            modeBannerAssetCache[bytes]=cacheEntry
+          end
+        end
+      end
+
+      if cacheEntry then
+        banner.image=cacheEntry.image or bannerFilePath
+        banner.aspect=cacheEntry.aspect
+        banner.decoded=cacheEntry.decoded
+      else
+        banner.image=nil
+        banner.aspect=MODE_BANNER_ASPECT_FALLBACK
+      end
+      banner.assetsLoaded=true
+    end
+  end
+  state.modeBannerAssetsLoaded=true
+end
+
+local function drawModuleBannerList(modules, section)
+  if #modules==0 then
+    ui.text("Нет подключённых режимов. Добавьте папку в Modes.")
+    return
+  end
+  ensureModuleBannerAssets()
+  local start=ui.getCursor()
+  local availableX=math.max(1,ui.availableSpaceX())
+  local sidePadding=12
+  local verticalPadding=8
+  local gap=7
+
+  -- Keep cards at a readable width; the child window provides vertical
+  -- scrolling instead of shrinking every card to fit hundreds of modes.
+  local widthLimit=math.max(1,availableX-sidePadding*2)
+  local cardWidth=widthLimit
+  local left=start.x+(availableX-cardWidth)*0.5
+  local slotTop=start.y+verticalPadding
+  local mouse=ui.mouseLocalPos()
+  local hoveredIndex=nil
+  local slotHeights={}
+  local slotTops={}
+  local totalSlotsHeight=0
+
+  for i=1,#modules do
+    local banner=modules[i]
+    local slotHeight=cardWidth/math.max(0.1,banner.aspect or MODE_BANNER_ASPECT_FALLBACK)
+    slotHeights[i]=slotHeight
+    slotTops[i]=slotTop
+    if mouse.x>=left and mouse.x<=left+cardWidth and
+        mouse.y>=slotTop and mouse.y<=slotTop+slotHeight then
+      hoveredIndex=i
+    end
+    totalSlotsHeight=totalSlotsHeight+slotHeight
+    slotTop=slotTop+slotHeight+gap
+  end
+
+  local frameDt=clamp(safeNumber(ui.deltaTime(),0.016),0,0.05)
+  if hoveredIndex then
+    state.bannerPulseTime=state.bannerPulseTime+frameDt
+  else
+    state.bannerPulseTime=math.max(0,state.bannerPulseTime-frameDt*2.5)
+  end
+  local pulse=(math.sin(state.bannerPulseTime*5.2)+1)*0.5
+  local smooth=1-math.exp(-frameDt*12)
+  local maximumScale=1.08
+
+  for i=1,#modules do
+    local banner=modules[i]
+    local selected=section=="Modes" and state.selectedMode==banner.id
+    local targetScale
+    if hoveredIndex then
+      targetScale=(hoveredIndex==i) and (1.052+0.028*pulse) or 0.945
+    else
+      targetScale=selected and 1.035 or 0.955
+    end
+    local scaleKey=section..":"..banner.id
+    local current=state.bannerScales[scaleKey]
+    if not current then current=targetScale end
+    local scale=current+(targetScale-current)*smooth
+    state.bannerScales[scaleKey]=scale
+
+    local drawWidth=cardWidth*scale/maximumScale
+    local drawHeight=drawWidth/math.max(0.1,banner.aspect or MODE_BANNER_ASPECT_FALLBACK)
+    local slotHeight=slotHeights[i]
+    local x=left+(cardWidth-drawWidth)*0.5
+    local y=slotTops[i]+(slotHeight-drawHeight)*0.5
+
+    ui.setCursor(vec2(left,slotTops[i]))
+    local clicked=ui.invisibleButton("##module_banner_"..section.."_"..banner.id,vec2(cardWidth,slotHeight))
+    local hovered=ui.itemHovered()
+    local p1=vec2(x,y)
+    local p2=vec2(x+drawWidth,y+drawHeight)
+
+    local brightness
+    if not banner.enabled then
+      brightness=(hoveredIndex==i) and 0.58 or 0.48
+    elseif hoveredIndex then
+      brightness=(hoveredIndex==i) and 1.0 or 0.72
+    else
+      brightness=selected and 1.0 or 0.76
+    end
+
+    ui.drawRectFilled(p1,p2,rgbm(0.025,0.03,0.04,1.0))
+    if banner.image then ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),nil,nil,ui.ImageFit.Fit) end
+
+    if selected then
+      ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
+    elseif hovered then
+      ui.drawRect(p1,p2,rgbm(0.88,0.92,1,0.72),2,ui.CornerFlags.All,1.0)
+    end
+
+    local titleMin=vec2(p1.x+16,p1.y+drawHeight*0.58)
+    local titleMax=vec2(p2.x-16,p2.y-5)
+    local titleSize=math.max(18,math.min(30,drawHeight*0.24))
+    if ui.dwriteDrawTextClipped then
+      ui.dwriteDrawTextClipped((banner.label or banner.name),titleSize,titleMin,titleMax,
+        ui.Alignment.Start,ui.Alignment.Center,false,rgbm(1,1,1,1))
+    else
+      ui.drawTextClipped((banner.label or banner.name),titleMin,titleMax,rgbm(1,1,1,1),vec2(0,0.5))
+    end
+
+    if clicked then
+      if banner.enabled then selectMode(banner.id)
+      else state.status="Модуль не готов: "..tostring(banner.name) end
+    end
+
+    ui.setCursor(vec2(start.x,slotTops[i]+slotHeight+gap))
+  end
+
+  local contentBottom=start.y+verticalPadding+totalSlotsHeight+
+    gap*(#modules-1)+verticalPadding
+  ui.setCursor(vec2(start.x,contentBottom))
+end
+
+local function drawModuleBanners(modules, section)
+  -- Use the main app window scrollbar; a nested child window created a second bar.
+  drawModuleBannerList(modules,section)
+end
+
+local function drawModeBanners() drawModuleBanners(MODE_BANNERS,"Modes") end
+
+function windowTutorial(dt)
+  ui.drawRectFilled(vec2(0,0),ui.windowSize(),rgbm(0.32,0.32,0.32,1),0)
+  local english=Locale.get()=="En"
+  local steps=english and TUTORIAL_STEPS_EN or TUTORIAL_STEPS_RU
+  local step=steps[state.tutorialStep] or steps[1]
+  if english then
+    ui.header("REVDAEMON GUIDE")
+  else
+    ui.header("РУКОВОДСТВО REVDAEMON")
+  end
+  ui.text(string.format(english and "Step %d of %d" or "Шаг %d из %d",state.tutorialStep,#steps))
+  ui.separator()
+  -- Fixed content height keeps the navigation controls anchored at the bottom.
+  local contentHeight=math.max(160,ui.availableSpaceY()-48)
+  ui.childWindow("##tutorial_step_content",vec2(0,contentHeight),true,ui.WindowFlags.None,function()
+    ui.header(step.title)
+    local actions=step.actions
+    for _,action in ipairs(actions) do
+      ui.textWrapped(action)
+    end
+  end)
+  ui.separator()
+  local footerWidth=ui.availableSpaceX()
+  local buttonWidth=120
+  if ui.button(english and "Back" or "Назад",vec2(buttonWidth,30)) then
+    state.tutorialStep=math.max(1,state.tutorialStep-1)
+  end
+  ui.sameLine(math.max(buttonWidth+8,footerWidth-buttonWidth),0)
+  if state.tutorialStep<#steps then
+    if ui.button(english and "Next" or "Далее",vec2(buttonWidth,30)) then
+      state.tutorialStep=math.min(#steps,state.tutorialStep+1)
+    end
+  else
+    if ui.button(english and "Finish" or "Завершить",vec2(buttonWidth,30)) then
+      writeTutorialCompleted()
+      local window=getTutorialWindow()
+      if window then pcall(function() window:setVisible(false) end) end
+    end
+  end
+end
+
+
+function windowMain(dt)
+  local okDraw,errDraw=pcall(function()
+    ui.tabBar("RoutePilotTabs", ui.TabBarFlags.NoTooltip, function()
+      ui.tabItem("Режимы", function()
+        drawModeBanners()
+      end)
+      ui.tabItem("Карта", function()
+        local tutorialButtonColor=rgbm(0.24,0.24,0.24,1)
+        ui.pushStyleColor(ui.StyleColor.Button,tutorialButtonColor)
+        ui.pushStyleColor(ui.StyleColor.ButtonHovered,tutorialButtonColor)
+        ui.pushStyleColor(ui.StyleColor.ButtonActive,tutorialButtonColor)
+        local tutorialClicked=ui.button(Locale.get()=="Ru" and "Обучение" or "Tutorial",vec2(104,26))
+        ui.popStyleColor(3)
+        if tutorialClicked then
+          state.tutorialStep=1
+          requestTutorialWindow()
+        end
+        ui.text(string.format("Точек: %d | %s",#state.nodes,state.status))
+
+        -- Road-width presets are always the first control row.
+        local presetGap=4
+        local presetWidth=math.max(1,(ui.availableSpaceX()-presetGap*3)/4)
+        for idx=1,4 do
+          if idx>1 then ui.sameLine(0,presetGap) end
+          local label=string.format("%d %s",idx,idx==1 and "машина" or "машины")
+          if stateButton(label,vec2(presetWidth,26),state.widthPreset==idx) then
+            applyWidthPreset(idx)
+          end
+        end
+
+        local pairGap=4
+        -- Recording controls; route closure is automatic on return to start.
+        local recordWidth=math.max(1,(ui.availableSpaceX()-pairGap)*0.5)
+        if stateButton("Запись линии",vec2(recordWidth,26),state.recLine) then
+          if not state.recLine then
+            stopCustomMode("route recording")
+            stopArmageddonMode("Armageddon остановлен: запись линии")
+            stopDriftMode("Drift Mode остановлен: запись линии")
+            invalidateDriftPath()
+          end
+          state.recLine=not state.recLine
+          if state.recLine then
+            if state.recBounds then finishBoundsRecording() end
+            local recordingCar=ac.getCar(0)
+            local oldCount=#state.nodes
+            if oldCount>=2 and recordingCar then
+              -- Resume from the nearest saved segment. Keep the route prefix up
+              -- to the player and discard everything ahead of that point.
+              restoreLoopSource()
+              -- First identify the correct route branch from the source nodes,
+              -- then refine the resume point against the exact spline used by AI,
+              -- map and boundary rendering.
+              local hintSeg,hintT=findResumeSegment(
+                recordingCar.position,state.arrowFocusSegment or 1,recordingCar.look)
+              local source=state.nodes
+              local sourceL,sourceR=state.boundsL,state.boundsR
+              local sourceGeometry=getRouteGeometry()
+              local hintS=sourceGeometry and
+                Geometry.distanceAt(sourceGeometry,hintSeg,hintT) or nil
+              local projection=hintS and Geometry.project(
+                sourceGeometry,recordingCar.position,hintS,
+                recordingCar.look,0,0,true) or nil
+              local seamSample=projection and
+                Geometry.sample(sourceGeometry,projection.s) or nil
+              local seg=seamSample and seamSample.seg or nil
+              local t=seamSample and seamSample.t or nil
+              local resumeDistance=projection and projection.distance or math.huge
+              if not seamSample or not seg or not t or resumeDistance>2.5 then
+                state.recLine=false
+                state.status=string.format(
+                  "Продолжение записи: подъедьте ближе к линии (%.1f м)",resumeDistance)
+                writeLog("RESUME_SPLINE_REJECT raw_hint=%s spline_distance=%.3f",
+                  tostring(hintS),resumeDistance)
+                return
+              end
+              local geometryCount=sourceGeometry.nodeCount or #source
+              local nextIndex=seg<geometryCount and seg+1 or
+                (state.loopRoute and 1 or math.min(seg+1,#source))
+              local projected=vec3(seamSample.x,seamSample.y,seamSample.z)
+              local projectedL=lerp(safeNumber(sourceL[seg],-3.5),
+                safeNumber(sourceL[nextIndex],-3.5),t)
+              local projectedR=lerp(safeNumber(sourceR[seg],3.5),
+                safeNumber(sourceR[nextIndex],3.5),t)
+              local trimmed,trimmedL,trimmedR={},{},{}
+              for i=1,seg do
+                trimmed[#trimmed+1]=source[i]
+                trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
+                trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
+              end
+              -- Do not leave a tiny final chord at the splice: the recorder's
+              -- next sample is at RECORD_DISTANCE, so the incoming chord must
+              -- not collapse to a fraction of that length.
+              local minSeamSpacing=math.max(0.75,CFG.RECORD_DISTANCE*0.5)
+              if flatDist(trimmed[#trimmed],projected)>minSeamSpacing then
+                trimmed[#trimmed+1]=projected
+                trimmedL[#trimmedL+1]=projectedL
+                trimmedR[#trimmedR+1]=projectedR
+              else
+                trimmed[#trimmed]=projected
+                trimmedL[#trimmedL]=projectedL
+                trimmedR[#trimmedR]=projectedR
+              end
+              writeLog("RESUME_SPLINE_PROJECT seg=%d t=%.5f distance=%.3f raw_hint=%s spacing_min=%.2f",
+                seg,t,resumeDistance,tostring(hintS),minSeamSpacing)
+              state.nodes,state.boundsL,state.boundsR=trimmed,trimmedL,trimmedR
+              state.routeSeam=nil
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
+              state.recordDistance=0.0
+              for i=2,#trimmed do
+                state.recordDistance=state.recordDistance+
+                  flatDist(trimmed[i-1],trimmed[i])
+              end
+              -- Continue from the exact route projection, not from an extra
+              -- off-centre car-position node. Preserve both edge offsets at
+              -- the seam and use their actual width as the first recording key.
+              state.recordingStartNode=#trimmed
+              state.resumeBoundaryBias=(projectedL+projectedR)*0.5
+              state.loaded=false
+            else
+              state.nodes={}; state.boundsL={}; state.boundsR={}
+              state.loopClosureOriginalBounds=nil
+              state.previewFocusSegment=nil
+              state.routeSeam=nil
+              state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.boundarySeamPending=nil
+              state.recordDistance=0.0
+              if recordingCar then addPoint(recordingCar.position) end
+            end
+            state.surfacePointCache={}; state.loopClosureOriginalCount=nil; state.p={}; state.arrowFocusSegment=1
+            state.playerTelemetry=nil; state.routeGeometry=nil
+            state.routeMetricCount=nil; state.routeMetricSeam=state.routeSeam
+            state.endRouteMetrics=nil; state.endRouteMetricCount=nil
+            state.arrowRouteMetrics=nil; state.arrowProgress=nil
+            state.loaded=false; state.recBounds=false; state.boundsEdit=nil
+            state.loopRoute=false
+            saveLoopPreference()
+            if oldCount>=2 and recordingCar then
+              local seamIndex=state.recordingStartNode or #state.nodes
+              local seamWidth=math.max(0.5,
+                safeNumber(state.boundsR[seamIndex],3.5)-
+                safeNumber(state.boundsL[seamIndex],-3.5))
+              state.lineWidthKeys={{s=state.recordDistance,width=seamWidth}}
+            else
+              state.recordingStartNode=1
+              state.resumeBoundaryBias=0.0
+              state.lineWidthKeys={{s=state.recordDistance,width=WIDTH_PRESETS[state.widthPreset]}}
+            end
+            state.status="Запись линии продолжается от текущего положения..."
+          else
+            -- Stopping the recorder does not imply a loop: only returning
+            -- near the start closes it. Use the explicit Save action for open routes.
+            state.loaded=#state.nodes>=3
+            state.status="Запись остановлена. Нажмите «Сохранить» для открытой трассы"
+            invalidateDriftPath()
+          end
+        end
+        ui.sameLine(0,pairGap)
+        if stateButton("Запись границ",vec2(recordWidth,26),state.recBounds) then
+          if state.recBounds then
+            finishBoundsRecording()
+          else
+            local player=ac.getCar(0)
+            if player then
+              state.recLine=false
+              startBoundsRecording(player)
+            end
+          end
+        end
+
+        -- Visual overlays; both visibility and boundary appearance survive restarts.
+        local visualGap=4
+        local settingsButtonWidth=26
+        local visualWidth=math.max(1,
+          (ui.availableSpaceX()-visualGap*2-settingsButtonWidth)*0.5)
+        if stateButton(state.showWorldLines and "Скрыть линии" or "Показать линии",
+            vec2(visualWidth,24),state.showWorldLines) then
+          state.showWorldLines=not state.showWorldLines
+          uiPreferences.showWorldLines=state.showWorldLines
+          writeLog("WORLD_LINES %s",state.showWorldLines and "ON" or "OFF")
+        end
+        ui.sameLine(0,visualGap)
+        if stateButton("Большие границы",vec2(visualWidth,24),state.showBounds) then
+          state.showBounds=not state.showBounds
+          uiPreferences.showBounds=state.showBounds
+          writeLog("WORLD_BOUNDARIES %s",state.showBounds and "ON" or "OFF")
+          flushLog()
+        end
+        ui.sameLine(0,visualGap)
+        if ui.iconButton(ui.Icons.Settings,vec2(settingsButtonWidth,24)) then
+          ui.openPopup("RoutePilotBoundsSettings")
+        end
+        if ui.beginPopup("RoutePilotBoundsSettings",ui.WindowFlags.AlwaysAutoResize) then
+          ui.header("Настройки больших границ")
+          if ui.colorPicker("Цвет границ",state.boundsColor,
+              ui.ColorPickerFlags.PickerHueWheel) then
+            uiPreferences.boundsColorR=state.boundsColor.r
+            uiPreferences.boundsColorG=state.boundsColor.g
+            uiPreferences.boundsColorB=state.boundsColor.b
+          end
+          local glow,glowChanged=ui.slider(
+            "Яркость свечения",state.boundsGlow,0.0,100.0,"%.1f")
+          if glowChanged then
+            state.boundsGlow=clamp(glow,0.0,100.0)
+            uiPreferences.boundsGlow=state.boundsGlow
+          end
+          ui.endPopup()
+        end
+
+        local actionGap=4
+        local actionWidth=math.max(1,(ui.availableSpaceX()-actionGap*2)/3)
+        if ui.button("Сохранить",vec2(actionWidth,24)) then saveLine() end
+        ui.sameLine(0,actionGap)
+        if ui.button("Загрузить",vec2(actionWidth,24)) then loadLine() end
+        ui.sameLine(0,actionGap)
+        if ui.button("Очистить",vec2(actionWidth,24)) then
+          stopCustomMode("route cleared")
+          stopArmageddonMode("Armageddon остановлен: маршрут очищен")
+          if state.driftMode and Drift then Drift.releaseAll() end
+          state.driftMode=false
+          state.selectedMode="Race"
+          invalidateDriftPath()
+          state.nodes={}; state.surfacePointCache={}; state.p={}; state.boundsL={}; state.boundsR={}; state.boundarySeamOffsets={}; state.boundarySeamRightOffsets={}; state.loopClosureOriginalBounds=nil; state.boundarySeamPending=nil; state.routeSeam=nil; state.routeGeometry=nil; state.routeMetricCount=nil; state.routeMetricSeam=nil; state.previewFocusSegment=nil; state.arrowRouteMetrics=nil; state.arrowProgress=nil
+          state.boundsEdit=nil; state.lineWidthKeys={}; state.recordDistance=0.0
+          state.status="Очищено"; state.loaded=false
+        end
+
+        ui.separator()
+        ui.dummy(vec2(1,6))
+        local ws=ui.windowSize()
+        -- Keep the original map top/scale when controls fit. If UI scaling or
+        -- a smaller window pushes the controls lower, move the map with them.
+        local mapTop=math.max(CFG.MAP_TOP,ui.getCursorY())
+        if #state.nodes>=2 then
+          if ws.y>mapTop+1 then
+            if ui.pushClipRect and ui.popClipRect then
+              ui.pushClipRect(vec2(0,mapTop),ws)
+            end
+            drawMapInRect(vec2(0,mapTop),vec2(ws.x,ws.y))
+            if ui.pushClipRect and ui.popClipRect then
+              ui.popClipRect()
+            end
+            ui.dummy(vec2(1,math.max(1,ws.y-mapTop)))
+          else
+            ui.dummy(vec2(1,math.max(1,mapTop-ws.y+80)))
+          end
+        else
+          ui.text("Нет линии — нажмите «Запись линии»")
+        end
+      end)
+      ui.tabItem("Dev", function()
+        local updateLabel=state.updateBusy and "Обновление..." or "Обновить приложение"
+        if stateButton(updateLabel,vec2(ui.availableSpaceX(),34),state.updateBusy) and not state.updateBusy then
+          if not Updater then
+            state.updateStatus="Модуль обновления недоступен"
+          else
+            state.updateBusy=true
+            state.updateStatus="Подключение к GitHub..."
+            local started,reason=Updater.start(
+              function(message) state.updateStatus=tostring(message or "") end,
+              function(success,message)
+                state.updateBusy=false
+                state.updateStatus=tostring(message or "")
+                if success then ac.restartApp() end
+              end)
+            if not started then
+              state.updateBusy=false
+              state.updateStatus=tostring(reason or "Не удалось начать обновление")
+            end
+          end
+        end
+        if state.updateStatus~="" then ui.text(state.updateStatus) end
+        ui.separator()
+        ui.text("Language")
+        local currentLanguage=Locale.get()
+        if ui.button("En",vec2(54,24)) and currentLanguage~="En" then Locale.set("En") end
+        if ui.sameLine then ui.sameLine() end
+        if ui.button("Ru",vec2(54,24)) and currentLanguage~="Ru" then Locale.set("Ru") end
+        ui.separator()
+        ui.text("Диагностика контроллера RoutePilot")
+        local logButtonLabel=state.logsEnabled and "Отключить логи" or "Включить логи"
+        if stateButton(logButtonLabel,vec2(ui.availableSpaceX(),28),
+            not state.logsEnabled) then
+          setLogsEnabled(not state.logsEnabled)
+        end
+        ui.text(state.logsEnabled and
+          "Логирование включено. При отключении прекращаются запись, сбор снимков телеметрии и подробная диагностика." or
+          "Логирование отключено: запись в файл, снимки телеметрии и расчёты подробной диагностики остановлены.")
+        ui.separator()
+        ui.text("Подробная телеметрия рулевого управления и динамики автомобиля.")
+        if stateButton("Логи руля",vec2(ui.availableSpaceX(),28),state.steeringDiagnostics) then
+          state.steeringDiagnostics=not state.steeringDiagnostics
+          uiPreferences.steeringDiagnostics=state.steeringDiagnostics
+          writeLog("STEERING_DIAGNOSTICS %s",state.steeringDiagnostics and "ON" or "OFF")
+          flushLog()
+        end
+        ui.text(not state.logsEnabled and
+          "Расчёты подробной диагностики приостановлены общим переключателем логов." or
+          (state.steeringDiagnostics and
+          "Подробные STEER_DIAG и DYN_TRACE включены для ИИ; PLAYER_DYN_TRACE — для ручного управления игроком. Обычные CAR= строки записываются отдельно." or
+          "Подробная диагностика неактивна. Записываются только обычные CAR= строки."))
+
+        ui.separator()
+        ui.text("Ускоренное завершение текущего раунда Armageddon.")
+        if stateButton("Автораунд",vec2(ui.availableSpaceX(),34),false) then
+          if Armageddon and type(Armageddon.autoRound)=="function" then
+            local callOK,finished,place=pcall(Armageddon.autoRound)
+            if callOK and finished then
+              state.autoRoundStatus=place==1 and
+                "Автораунд завершён: победа!" or
+                string.format("Автораунд завершён: %d-е место",place)
+            else
+              state.autoRoundStatus="Автораунд: "..tostring(callOK and place or finished)
+            end
+          else
+            state.autoRoundStatus="Контроллер Armageddon недоступен"
+          end
+        end
+        if state.autoRoundStatus then ui.text(state.autoRoundStatus) end
+      end)
+    end)
+  end)
+  if not okDraw then
+    if state.logsEnabled and logger then
+      writeLog("UI_ERROR err=%s",tostring(errDraw))
+      flushLog()
+      pcall(ui.text,"UI error (в логе)")
+    else
+      pcall(ui.text,"UI error")
+    end
+  end
+end
+if ac.onRelease then
+  ac.onRelease(function()
+    stopCustomMode("application released")
+    if Armageddon then pcall(Armageddon.stop) end
+    if Drift then
+        Drift.releaseAll()
+    end
+    for idx in pairs(state.p) do releaseCar(idx) end
+    if ui.unloadImage then
+      for i=1,#MODE_BANNERS do
+        local banner=MODE_BANNERS[i]
+        if banner.decoded and banner.image then pcall(ui.unloadImage,banner.image) end
+      end
+    end
+    if state.logsEnabled and logger and logger.shutdown then
+      pcall(logger.shutdown,logger,"RoutePilot released")
+    end
+  end)
+end
+local function installTrackFastLane()
+  if not io or type(io.available)~="function" or not io.available() then
+    state.status="Для установки fast_lane.ai требуется полный доступ CSP к файлам"
+    return
+  end
+
+  local tracksRoot=ac.getFolder and ac.FolderID and ac.getFolder(ac.FolderID.ContentTracks) or ""
+  local trackID=ac.getTrackID and ac.getTrackID() or ""
+  if tracksRoot=="" or trackID=="" then
+    state.status="Не удалось определить папку текущей трассы"
+    return
+  end
+
+  -- Prefer CSP's full track ID with "/" as a separator: it includes the
+  -- selected layout folder, for example rt_lime_rock_park/no_chicane.
+  local trackDirs={}
+  local function addTrackDir(value)
+    if type(value)=="string" and value~="" then
+      value=value:gsub("\\","/")
+      local candidate=tracksRoot.."/"..value
+      for i=1,#trackDirs do
+        if io.arePathsEqual and io.arePathsEqual(trackDirs[i],candidate) then return end
+        if trackDirs[i]==candidate then return end
+      end
+      trackDirs[#trackDirs+1]=candidate
+    end
+  end
+
+  if type(ac.getTrackFullID)=="function" then
+    local ok,fullTrackID=pcall(ac.getTrackFullID,"/")
+    if ok then addTrackDir(fullTrackID) end
+  end
+
+  local layout=ac.getTrackLayout and ac.getTrackLayout() or ""
+  if layout~="" then addTrackDir(trackID.."/"..layout) end
+  addTrackDir(trackID)
+
+  local trackDir=nil
+  for i=1,#trackDirs do
+    if io.dirExists(trackDirs[i]) then
+      trackDir=trackDirs[i]
+      break
+    end
+  end
+  if not trackDir then
+    state.status="Не найдена папка трассы или её выбранного layout"
+    return
+  end
+
+  local aiDir=trackDir.."/ai"
+  local targetPath=aiDir.."/fast_lane.ai"
+  local sourcePath=ac.dirname().."/fast_lane.ai"
+  if not io.fileExists(sourcePath) then
+    state.status="В папке RevDaemon не найден fast_lane.ai"
+    return
+  end
+
+  -- Read and validate the bundled file before considering an existing target.
+  -- A short/partial fast_lane.ai must never be treated as an installed copy.
+  local data=io.load(sourcePath)
+  if type(data)~="string" or #data<10000 then
+    state.status="Исходный fast_lane.ai повреждён или неполный"
+    return
+  end
+
+  local targetData=nil
+  if io.fileExists(targetPath) then
+    targetData=io.load(targetPath)
+    if type(targetData)~="string" then
+      state.status="Не удалось прочитать существующий fast_lane.ai: "..targetPath
+      return
+    end
+
+    -- Keep any existing racing line that is at least 100 KB.
+    -- Only replace a short/incomplete file; the bundled full line is installed
+    -- when the target is missing or smaller than the 100 KB threshold.
+    if #targetData>=100*1024 then
+      return
+    end
+
+    -- Preserve the existing short file before replacing it.
+    local backupPath=targetPath..".bak"
+    local backupSaved=io.save(backupPath,targetData,true)
+    if not backupSaved then
+      state.status="Не удалось сохранить резервную копию fast_lane.ai: "..backupPath
+      return
+    end
+    local backupData=io.load(backupPath)
+    if type(backupData)~="string" or backupData~=targetData then
+      state.status="Проверка резервной копии fast_lane.ai не пройдена: "..backupPath
+      return
+    end
+  end
+
+  if not io.dirExists(aiDir) then
+    local created=io.createDir(aiDir)
+    if not created and not io.dirExists(aiDir) then
+      state.status="Не удалось создать папку ai в папке трассы"
+      return
+    end
+  end
+
+  -- Replace an existing incomplete or different file, then verify the bytes
+  -- actually written. Restart only after a complete, verified installation.
+  local saved=io.save(targetPath,data,true)
+  if not saved then
+    state.status="Не удалось записать fast_lane.ai в "..targetPath
+    return
+  end
+  local verified=io.load(targetPath)
+  if type(verified)~="string" or #verified~=#data or verified~=data then
+    state.status="Проверка fast_lane.ai после записи не пройдена: "..targetPath
+    return
+  end
+
+  state.status="fast_lane.ai установлен ("..tostring(#verified).." байт). Перезапуск Assetto Corsa..."
+  ac.restartAssettoCorsa()
+end
+
+state.activeTrackTag=getTrackTag()
+loadLoopPreference(state.activeTrackTag)
+loadLine()
+local installOK,installError=pcall(installTrackFastLane)
+if not installOK then state.status="Ошибка установки fast_lane.ai: "..tostring(installError) end
+writeLog("ROUTEPILOT 0.9.20 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
+flushLog()
