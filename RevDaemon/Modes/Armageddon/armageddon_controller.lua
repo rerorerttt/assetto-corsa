@@ -198,7 +198,7 @@ local function newRoundState()
 end
 
 local function getDriverName(carIndex, car)
-  if carIndex == 0 then return Career.getDriverName(1) end
+  if carIndex == 0 then return Career.getDriverName(Career.PLAYER_ID) end
   local careerId = runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex]
   if careerId then return Career.getDriverName(careerId) end
   if car then
@@ -209,7 +209,7 @@ local function getDriverName(carIndex, car)
 end
 
 local function getDriverGender(carIndex)
-  if carIndex == 0 then return Career.getDriverGender(1) end
+  if carIndex == 0 then return Career.getDriverGender(Career.PLAYER_ID) end
   local careerId = runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[carIndex]
   if careerId then return Career.getDriverGender(careerId) end
   return "male"
@@ -468,7 +468,7 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   end
 
   local speakerCar = ac.getCar(speakerIndex)
-  local speakerCareerId = speakerIndex == 0 and 1 or
+  local speakerCareerId = speakerIndex == 0 and Career.PLAYER_ID or
     (runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[speakerIndex])
   local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex), speakerCareerId)
   -- Combat dialogue may be omitted without a portrait; the achievement above remains.
@@ -539,8 +539,8 @@ local function awardRoundKill(killerIndex, victimIndex)
 
   entry.kills = entry.kills + 1
   if victimIndex == 0 then entry.playerKills = safe(entry.playerKills) + 1 end
-  local killerCareerId = killerIndex == 0 and 1 or runtime.careerDriverByCarIndex[killerIndex]
-  local victimCareerId = victimIndex == 0 and 1 or runtime.careerDriverByCarIndex[victimIndex]
+  local killerCareerId = killerIndex == 0 and Career.PLAYER_ID or runtime.careerDriverByCarIndex[killerIndex]
+  local victimCareerId = victimIndex == 0 and Career.PLAYER_ID or runtime.careerDriverByCarIndex[victimIndex]
   if killerCareerId and victimCareerId then
     pcall(Career.recordElimination, killerCareerId, victimCareerId)
   end
@@ -1513,6 +1513,18 @@ local function drawCareerScreen(screen)
   runtime.careerFocusRank = focusRank
 
   local firstRank = clamp(focusRank - math.floor(visibleRows * 0.5), 1, maxFirst)
+  local visibleRanks = {}
+  local playerRank = clamp(math.floor(safe(view.playerRank, 21) + 0.5), 1, 21)
+  local playerVisible = false
+  for rank = firstRank, math.min(21, firstRank + visibleRows - 1) do
+    visibleRanks[#visibleRanks + 1] = rank
+    if rank == playerRank then playerVisible = true end
+  end
+  -- Keep the player visible in the ranking viewport even while browsing
+  -- another part of the table; preserve the real championship position.
+  if not playerVisible and #visibleRanks > 0 then
+    visibleRanks[#visibleRanks] = playerRank
+  end
   local thumbHeight = math.max(48 * scale, listHeight * 0.105)
   local thumbTravel = math.max(1, listHeight - thumbHeight)
   local thumbTop = listTop + ((focusRank - 1) / 20) * thumbTravel
@@ -1532,10 +1544,11 @@ local function drawCareerScreen(screen)
     ui.Alignment.Center, ui.Alignment.Center, false, rgbm(0.65, 1.0, 0.7, 1))
 
   local rowsRight = trackX - 12 * scale
-  for rank = firstRank, math.min(21, firstRank + visibleRows - 1) do
+  for rowIndex = 1, #visibleRanks do
+    local rank = visibleRanks[rowIndex]
     local item = view.ranking[rank]
     if item then
-      local y = listTop + (rank - firstRank) * rowHeight
+      local y = listTop + (rowIndex - 1) * rowHeight
       local rowMin = vec2(leftX, y)
       local rowMax = vec2(rowsRight, y + rowHeight - 5 * scale)
       local isPlayer = item.player
@@ -2240,7 +2253,7 @@ local function chooseTarget(carIndex, carState, car, sim)
       if candidate and candidate.isActive then
         local gap = distance2(car.position, candidate.position)
         local assigned = countAssignedAttackers(candidateIndex, carIndex)
-        local targetCareerId = candidateIndex == 0 and 1 or runtime.careerDriverByCarIndex[candidateIndex]
+        local targetCareerId = candidateIndex == 0 and Career.PLAYER_ID or runtime.careerDriverByCarIndex[candidateIndex]
         local relationBias = Career.targetBias(carState.careerId, targetCareerId)
         local cost = gap + assigned * 22.0 - relationBias
         if cost < bestCost then
@@ -2669,6 +2682,9 @@ local function updateDeathState(carIndex, car, carState, dt, isPlayer)
 end
 
 local function buildRoundResults()
+  -- Car index 0 is the human player; always materialize this participant
+  -- before collecting results so every round list contains the player.
+  ensureRoundParticipant(0, ac.getCar(0))
   local results = {}
   for _, entry in pairs(runtime.round.scores) do
     local survived = entry.aliveSince ~= nil
@@ -3156,7 +3172,7 @@ restartRound = function()
     local score = runtime.round.scores[carIndex]
     if score then score.name = Career.getDriverName(driverId) end
   end
-  runtime.round.scores[0].name = Career.getDriverName(21)
+  runtime.round.scores[0].name = Career.getDriverName(Career.PLAYER_ID)
   runtime.round.careerContract = Career.getActiveContract()
   local currentCareerView = Career.getView()
   runtime.careerNewsSnapshot = {}
@@ -3789,7 +3805,7 @@ function Armageddon.start(sim, helpers)
     local score = runtime.round.scores[carIndex]
     if score then score.name = Career.getDriverName(driverId) end
   end
-  runtime.round.scores[0].name = Career.getDriverName(21)
+  runtime.round.scores[0].name = Career.getDriverName(Career.PLAYER_ID)
   if #runtime.aiOrder == 0 then
     runtime.active = false
     runtime.cars = {}
