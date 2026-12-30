@@ -464,6 +464,7 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
       crash = "ЖЁСТКОЕ СТОЛКНОВЕНИЕ"
     }
     runtime.achievementBanner = {
+      ownerIndex = 0,
       key = achievementKey,
       caption = captions[achievementKey] or tostring(title or "ДОСТИЖЕНИЕ"),
       startedAt = runtime.time,
@@ -490,13 +491,17 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
 
   local speakerCar = ac.getCar(speakerIndex)
+  local speakerName = getDriverName(speakerIndex, speakerCar)
+  -- Defensive identity check: even if a car-to-career mapping is missing,
+  -- the human driver's real name must never leak into an AI portrait dialogue.
+  if speakerName == Career.getDriverName(Career.PLAYER_ID) then return false end
   local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex), speakerCareerId)
   if not portraitKey or not runtime.gifAssetPaths or not runtime.gifAssetPaths[portraitKey] then
     return false
   end
   runtime.dialogue = {
     speakerIndex = speakerIndex,
-    speakerName = getDriverName(speakerIndex, speakerCar),
+    speakerName = speakerName,
     title = tostring(title or "В БОЮ"),
     message = tostring(message or ""),
     portraitKey = portraitKey,
@@ -1877,6 +1882,11 @@ end
 local function drawAchievementBanner(screen)
   local banner = runtime.achievementBanner
   if not banner then return end
+  -- Achievement artwork is reserved exclusively for the human player.
+  if banner.ownerIndex ~= 0 then
+    runtime.achievementBanner = nil
+    return
+  end
   local age = runtime.time - banner.startedAt
   if age < 0 or age >= banner.duration then
     runtime.achievementBanner = nil
