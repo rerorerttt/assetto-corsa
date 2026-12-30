@@ -1976,7 +1976,7 @@ local function drawCareerContract(screen)
       ui.Alignment.End, ui.Alignment.Center, false,
       rgbm(0.62, 1.0, 0.40, 1))
   else
-    ui.dwriteDrawTextClipped("НАГРАДА  +" .. tostring(contract.reward or 0) .. " РЕЙТИНГА",
+    ui.dwriteDrawTextClipped("НАГРАДА  +" .. tostring(contract.reward or 0) .. " ОЧКОВ КОНТРАКТА",
       11.5 * scale,
       vec2(left + 13 * scale, top + 57 * scale),
       vec2(left + width - 12 * scale, top + height - 6 * scale),

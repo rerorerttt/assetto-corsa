@@ -77,7 +77,7 @@ local state = {
   portraitDriverIds = {},
   portraitKeyByDriverId = {},
   activeContract = nil, lastContractReport = nil,
-  contractStreak = 0, contractWins = 0, lastContractType = ""
+  contractStreak = 0, contractWins = 0, contractPoints = 0, lastContractType = ""
 }
 
 local function clamp(v, lo, hi)
@@ -219,6 +219,7 @@ local function initialize()
   state.lastAnnouncedRival = storageValue("last_announced_rival", 0)
   state.contractStreak = math.max(0, tonumber(storageValue("contract_streak", 0)) or 0)
   state.contractWins = math.max(0, tonumber(storageValue("contract_wins", 0)) or 0)
+  state.contractPoints = math.max(0, tonumber(storageValue("contract_points", 0)) or 0)
   state.lastContractType = tostring(storageValue("last_contract_type", "") or "")
   state.lastContractReport = {
     title = storageValue("contract_report_title", ""),
@@ -260,30 +261,7 @@ local function initialize()
       rank = id
     }
   end
-  -- One-time balance migration: the old career initialized the player at 650
-  -- while every AI opponent started around 1,400-1,540. Move only legacy
-  -- under-rated saves to the current AI median; preserve stronger player ratings.
-  if tonumber(storageValue("rating_balance_schema", 0)) < 1 then
-    local opponentRatings = {}
-    for id = 1, DRIVER_COUNT do
-      if id ~= PLAYER_ID then
-        opponentRatings[#opponentRatings + 1] = state.drivers[id].rating
-      end
-    end
-    table.sort(opponentRatings)
-    local middle = #opponentRatings / 2
-    local balancedRating = math.floor(
-      (opponentRatings[middle] + opponentRatings[middle + 1]) / 2 + 0.5)
-    local player = state.drivers[PLAYER_ID]
-    if player and player.rating < balancedRating then
-      player.rating = balancedRating
-      setStorage(driverKey(PLAYER_ID, "rating"), balancedRating)
-    end
-    setStorage("rating_balance_schema", 1)
-  end
-
-  -- Rebase legacy ratings once. Older builds allowed random inactive-driver
-  -- duels to create an excessive rating spread unrelated to race performance.
+  -- Legacy Elo rebase is symmetric: no player-only floor, boost or death deduction.
   if tonumber(storageValue("rating_model_schema", 0)) < 1 then
     local ratings = {}
     for id = 1, DRIVER_COUNT do ratings[#ratings + 1] = state.drivers[id].rating end
@@ -291,13 +269,29 @@ local function initialize()
     local median = ratings[math.floor((#ratings + 1) / 2)]
     for id = 1, DRIVER_COUNT do
       local driver = state.drivers[id]
-      local deathPenalty = clamp(driver.deaths * 5, 0, 150)
       driver.rating = math.floor(clamp(
-        1400 + (driver.rating - median) * 0.55 - deathPenalty,
+        1400 + (driver.rating - median) * 0.55,
         1000, 1800) + 0.5)
       setStorage(driverKey(id, "rating"), driver.rating)
     end
     setStorage("rating_model_schema", 1)
+  end
+
+  -- Recalibrate every participant with the same transform. This also removes
+  -- rating inflation from the former player-only contract reward.
+  if tonumber(storageValue("rating_balance_schema", 0)) < 2 then
+    local ratings = {}
+    for id = 1, DRIVER_COUNT do ratings[#ratings + 1] = state.drivers[id].rating end
+    table.sort(ratings)
+    local median = ratings[math.floor((#ratings + 1) / 2)]
+    for id = 1, DRIVER_COUNT do
+      local driver = state.drivers[id]
+      driver.rating = math.floor(clamp(
+        1400 + (driver.rating - median) * 0.40,
+        1200, 1600) + 0.5)
+      setStorage(driverKey(id, "rating"), driver.rating)
+    end
+    setStorage("rating_balance_schema", 2)
   end
 
   for i = 1, 8 do
@@ -634,7 +628,7 @@ function Career.beginRound(gridCount)
 
   local plans = {}
   if state.activeContract then
-    plans[#plans + 1] = string.format("КОНТРАКТ: %s  /  НАГРАДА +%d РЕЙТИНГА",
+    plans[#plans + 1] = string.format("КОНТРАКТ: %s  /  НАГРАДА +%d ОЧКОВ КОНТРАКТА",
       state.activeContract.description, state.activeContract.reward)
   end
   local hunterCount, loneHunter = 0, nil
@@ -814,13 +808,15 @@ function Career.completeRound(results, carToDriver)
         streakBonus = 20
         contractBonus = contractBonus + streakBonus
       end
+      state.contractPoints = state.contractPoints + contractBonus
+      setStorage("contract_points", state.contractPoints)
     else
       state.contractStreak = 0
     end
 
     local message
     if completed then
-      message = string.format("КОНТРАКТ ВЫПОЛНЕН  +%d РЕЙТИНГА",
+      message = string.format("КОНТРАКТ ВЫПОЛНЕН  +%d ОЧКОВ КОНТРАКТА",
         contractBonus)
       if streakBonus > 0 then
         message = message .. string.format("  •  БОНУС СЕРИИ +%d", streakBonus)
@@ -847,7 +843,7 @@ function Career.completeRound(results, carToDriver)
     setStorage("contract_report_streak", contractReport.streak)
     setStorage("contract_report_message", contractReport.message)
     if completed then
-      addNews(string.format("КОНТРАКТ: %s. Награда +%d рейтинга. Серия: %d.",
+      addNews(string.format("КОНТРАКТ: %s. Награда +%d очков контракта. Серия: %d.",
         contract.title, contractBonus, state.contractStreak))
       if state.contractStreak % 3 == 0 then
         addNews("СЕРИЯ КОНТРАКТОВ: три задания подряд выполнены! Бонус серии начислен.")
@@ -857,56 +853,69 @@ function Career.completeRound(results, carToDriver)
     end
   end
 
+  -- Multi-competitor Elo: compare every participant against the same real field.
+  -- Round score already includes kills, survival and deaths, so rating uses
+  -- placement only. Contract points are tracked separately and never inflate Elo.
   local playerDelta = 0
-  local total = #results
-  for place = 1, total do
-    local result = results[place]
-    local id = result.index == 0 and PLAYER_ID or (carToDriver and carToDriver[result.index])
-    local driver = id and getDriver(id)
-    local ownEntry = id and entryById[id]
-    if driver and ownEntry then
-      local expectedScore, actualScore, opponents = 0, 0, 0
-      for i = 1, #roundEntries do
-        local opponent = roundEntries[i]
-        if opponent.id ~= id then
-          opponents = opponents + 1
-          expectedScore = expectedScore + 1 /
-            (1 + 10 ^ ((opponent.oldRating - ownEntry.oldRating) / 400))
-          if ownEntry.place < opponent.place then
-            actualScore = actualScore + 1
-          elseif ownEntry.place == opponent.place then
-            actualScore = actualScore + 0.5
-          end
+  local ratingChanges, roundedTotal = {}, 0
+  local RATING_K = 32
+  for i = 1, #roundEntries do
+    local ownEntry = roundEntries[i]
+    local expectedScore, actualScore, opponents = 0, 0, 0
+    for j = 1, #roundEntries do
+      local opponent = roundEntries[j]
+      if opponent.id ~= ownEntry.id then
+        opponents = opponents + 1
+        expectedScore = expectedScore + 1 /
+          (1 + 10 ^ ((opponent.oldRating - ownEntry.oldRating) / 400))
+        if ownEntry.place < opponent.place then
+          actualScore = actualScore + 1
+        elseif ownEntry.place == opponent.place then
+          actualScore = actualScore + 0.5
         end
       end
-      if opponents > 0 then
-        expectedScore = expectedScore / opponents
-        actualScore = actualScore / opponents
-      else
-        expectedScore, actualScore = 0.5, 0.5
-      end
-
-      -- Pairwise Elo compares each driver with the same real opponents.
-      -- K=64 keeps a strong finish meaningful without forced rank promotion.
-      local placementDelta = (actualScore - expectedScore) * 64
-      local killBonus = clamp((tonumber(result.kills) or 0) * 2.0, 0, 18)
-      local survivalBonus = clamp((tonumber(result.bestSurvival) or 0) / 180 * 8, 0, 8)
-      local deathPenalty = clamp((tonumber(result.deaths) or 0) * 5, 0, 25)
-      local delta = math.floor(placementDelta + killBonus +
-        survivalBonus - deathPenalty + 0.5)
-
-      if id == PLAYER_ID then
-        delta = delta + contractBonus
-        playerPlace = place
-      end
-      delta = math.floor(clamp(delta, -90, 90 + (id == PLAYER_ID and contractBonus or 0)))
-      if id == PLAYER_ID then playerDelta = delta end
-      driver.wins = driver.wins + (place == 1 and 1 or 0)
-      driver.losses = driver.losses + (place == 1 and 0 or 1)
-      driver.rating = math.max(300, ownEntry.oldRating + delta)
-      if delta > 0 then driver.streak = driver.streak + 1 else driver.streak = 0 end
-      persistDriver(driver)
     end
+    if opponents > 0 then
+      expectedScore = expectedScore / opponents
+      actualScore = actualScore / opponents
+    else
+      expectedScore, actualScore = 0.5, 0.5
+    end
+    local rawDelta = (actualScore - expectedScore) * RATING_K
+    local roundedDelta = math.floor(rawDelta + 0.5)
+    ratingChanges[#ratingChanges + 1] = {
+      entry = ownEntry, delta = roundedDelta, roundingError = rawDelta - roundedDelta
+    }
+    roundedTotal = roundedTotal + roundedDelta
+  end
+
+  -- Integer rounding must not create or destroy rating points. Distribute the
+  -- small rounding remainder by largest fractional remainder, symmetrically.
+  if roundedTotal ~= 0 then
+    table.sort(ratingChanges, function(a, b)
+      if a.roundingError ~= b.roundingError then
+        if roundedTotal > 0 then return a.roundingError < b.roundingError end
+        return a.roundingError > b.roundingError
+      end
+      return a.entry.id < b.entry.id
+    end)
+    local correction = roundedTotal > 0 and -1 or 1
+    for i = 1, math.abs(roundedTotal) do
+      local item = ratingChanges[((i - 1) % #ratingChanges) + 1]
+      item.delta = item.delta + correction
+    end
+  end
+
+  for i = 1, #ratingChanges do
+    local item = ratingChanges[i]
+    local entry, driver = item.entry, item.entry.driver
+    local place, delta = entry.place, item.delta
+    driver.wins = driver.wins + (place == 1 and 1 or 0)
+    driver.losses = driver.losses + (place == 1 and 0 or 1)
+    driver.rating = entry.oldRating + delta
+    if delta > 0 then driver.streak = driver.streak + 1 else driver.streak = 0 end
+    if entry.id == PLAYER_ID then playerDelta = delta end
+    persistDriver(driver)
   end
 
   local before = previousRanks[PLAYER_ID]
@@ -1072,6 +1081,7 @@ function Career.getView()
     activeContract = Career.getActiveContract(),
     contractStreak = state.contractStreak,
     contractWins = state.contractWins,
+    contractPoints = state.contractPoints,
     lastContractReport = state.lastContractReport,
     coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
   }
