@@ -1568,14 +1568,7 @@ local function ensureDriver()
   driverReady=true
   return true
 end
-function script.update(dt)
-  if state.tutorialWindowPending then
-    local window=getTutorialWindow()
-    if window then
-      local ok=pcall(function() window:setVisible(true) end)
-      if ok then state.tutorialWindowPending=false end
-    end
-  end
+local function updateSimulation(dt)
   if not dt or dt<=0 then return end
   dt=math.min(dt,0.05)
   local ok,err=pcall(function()
@@ -1752,6 +1745,23 @@ function script.update(dt)
   if not ok then
     if state.logsEnabled and logger then writeLog("UPDATE_ERROR err=%s",tostring(err)); flushLog() end
   end
+end
+
+function script.update(dt)
+  if state.tutorialWindowPending then
+    local window=getTutorialWindow()
+    if window then
+      local ok=pcall(function() window:setVisible(true) end)
+      if ok then state.tutorialWindowPending=false end
+    end
+  end
+end
+
+-- Called after each completed simulation update, synchronized with AC physics.
+function script.onSimUpdate()
+  local sim=ac.getSim()
+  if not sim or not sim.dt or sim.dt<=0 then return end
+  updateSimulation(sim.dt)
 end
 
 -- Draw one solid boundary stroke. The boundary center points are Catmull-Rom
