@@ -147,4 +147,4 @@ jobs:
           git commit -m "[protected] Obfuscate and rename RevDaemon modules for 0.412"
           git push origin HEAD:0.412
 
-# Trigger clean-source protection run
+# Trigger clean-source protection run (retry after branch sync)
