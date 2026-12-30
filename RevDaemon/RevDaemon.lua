@@ -1595,12 +1595,12 @@ local function updateSimulation(dt)
     if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode and not state.customMode then
       trySpawnTeleport(sim,dt)
     end
-    -- Build a native per-car AI spline from the recorded world-space route.
-    -- It is loaded directly by physics.setAISpline(); no track fast_lane.ai,
-    -- track-folder file, copy, link or session restart is required.
+    -- Load the app's existing fast_lane.ai into CSP's live global AI spline.
+    -- This uses the same gameplay API as CSP's AI Spline Editor and takes effect
+    -- during the current session; no track-folder file or restart is required.
     if state.enabled and state.loaded and #state.nodes>=3 and not state.recLine and AIBaseSpline then
       local splineOK, splineError = pcall(AIBaseSpline.update, sim, state.nodes, currentTrackTag, dt, writeLog)
-      if not splineOK then writeLog("AI_ROUTE_SPLINE_ERROR err=%s", tostring(splineError)) end
+      if not splineOK then writeLog("AI_FAST_LANE_LIVE_LOAD_ERROR err=%s", tostring(splineError)) end
     end
     -- Open routes are intentionally open: reaching their endpoint must not
     -- silently teleport AI back to the start. Only an explicitly closed route loops.
