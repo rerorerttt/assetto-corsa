@@ -158,10 +158,10 @@ local function sortDrivers()
   table.sort(order, function(a, b)
     local da, db = state.drivers[a], state.drivers[b]
     if da.rating ~= db.rating then return da.rating > db.rating end
+    if da.deaths ~= db.deaths then return da.deaths < db.deaths end
     local rateA = da.deaths / math.max(1, da.wins + da.losses)
     local rateB = db.deaths / math.max(1, db.wins + db.losses)
     if rateA ~= rateB then return rateA < rateB end
-    if da.deaths ~= db.deaths then return da.deaths < db.deaths end
     if da.wins ~= db.wins then return da.wins > db.wins end
     if da.streak ~= db.streak then return da.streak > db.streak end
     if da.losses ~= db.losses then return da.losses < db.losses end
@@ -291,7 +291,9 @@ local function initialize()
     local median = ratings[math.floor((#ratings + 1) / 2)]
     for id = 1, DRIVER_COUNT do
       local driver = state.drivers[id]
-      driver.rating = math.floor(clamp(1400 + (driver.rating - median) * 0.55,
+      local deathPenalty = clamp(driver.deaths * 5, 0, 150)
+      driver.rating = math.floor(clamp(
+        1400 + (driver.rating - median) * 0.55 - deathPenalty,
         1000, 1800) + 0.5)
       setStorage(driverKey(id, "rating"), driver.rating)
     end
@@ -708,37 +710,6 @@ function Career.recordElimination(killerId, victimId)
   end
   persistDriver(killer)
   persistDriver(victim)
-end
-
-local function virtualDuel(aId, bId)
-  local a, b = getDriver(aId), getDriver(bId)
-  if not a or not b then return end
-  local ratingA, ratingB = a.rating, b.rating
-  local expectedA = 1 / (1 + 10 ^ ((ratingB - ratingA) / 400))
-  local scoreA = math.random() < expectedA and 1 or 0
-  local winner, loser = scoreA == 1 and a or b, scoreA == 1 and b or a
-  local winnerRating, loserRating = scoreA == 1 and ratingA or ratingB,
-    scoreA == 1 and ratingB or ratingA
-  local delta = math.floor(7 + math.abs(ratingA - ratingB) * 0.006)
-  a.rating = math.max(300, a.rating + (scoreA == 1 and delta or -delta))
-  b.rating = math.max(300, b.rating + (scoreA == 0 and delta or -delta))
-  if scoreA == 1 then
-    a.wins = a.wins + 1; b.losses = b.losses + 1
-  else
-    b.wins = b.wins + 1; a.losses = a.losses + 1
-  end
-  if winnerRating < loserRating then
-    addNews("СЕНСАЦИЯ: " .. winner.name .. " победил более сильного " ..
-      loser.name .. " в виртуальном поединке.")
-  end
-  if math.random() < 0.12 then
-    local victim, aggressor = scoreA == 1 and b or a, scoreA == 1 and a or b
-    setRelation(victim.id, aggressor.id, relation(victim.id, aggressor.id) + math.random(3, 9))
-    if relation(victim.id, aggressor.id) >= 40 then
-      addNews(victim.name .. " и " .. aggressor.name .. " снова устроили разборку. Вражда продолжается.")
-    end
-  end
-  persistDriver(a); persistDriver(b)
 end
 
 function Career.completeRound(results, carToDriver)
