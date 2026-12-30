@@ -216,7 +216,7 @@ function AIBaseSpline.update(sim, nodes, trackTag, dt, log)
       fileRetryTimer = math.max(0, fileRetryTimer - frameDt)
       return
     end
-    local fileOK, pathOrError = buildFallbackFile(nodes, normalizedTrackTag, signature)
+    local fileOK, pathOrError = buildFallbackFile(nodes, normalizedTrackTag, activeSignature)
     if not fileOK then
       fileRetryTimer = 2.0
       if log and fileErrorLogged ~= tostring(pathOrError) then
