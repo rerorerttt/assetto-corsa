@@ -18,7 +18,6 @@ concurrency:
 
 jobs:
   protected-build:
-    if: github.actor != 'github-actions[bot]' && hashFiles('RevDaemon/.protected-build') == ''
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -28,21 +27,25 @@ jobs:
           ref: 0.412
           fetch-depth: 0
 
-      - name: Prevent accidental double obfuscation
+      - name: Check protection marker
+        id: guard
         shell: bash
         run: |
-          set -euo pipefail
           if [ -f RevDaemon/.protected-build ]; then
-            echo "This branch already contains a protected build."
-            exit 0
+            echo "already_protected=true" >> "$GITHUB_OUTPUT"
+            echo "Protected build already exists; no files will be changed."
+          else
+            echo "already_protected=false" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Install LuaJIT syntax checker
+        if: steps.guard.outputs.already_protected != 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y luajit
 
       - name: Download pinned Prometheus obfuscator
+        if: steps.guard.outputs.already_protected != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -57,7 +60,8 @@ jobs:
           echo "PROMETHEUS_BIN=$PROMETHEUS_BIN" >> "$GITHUB_ENV"
           "$PROMETHEUS_BIN" --version
 
-      - name: Obfuscate the actual Git-distributed application
+      - name: Obfuscate Lua modules
+        if: steps.guard.outputs.already_protected != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -79,6 +83,7 @@ jobs:
           done < <(find RevDaemon -type f -name '*.lua' -print0)
 
       - name: Verify transformed Lua syntax and required runtime files
+        if: steps.guard.outputs.already_protected != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -95,6 +100,7 @@ jobs:
           printf 'Protected build generated from %s\n' "$GITHUB_SHA" > RevDaemon/.protected-build
 
       - name: Commit protected application directly to branch
+        if: steps.guard.outputs.already_protected != 'true'
         shell: bash
         run: |
           set -euo pipefail
