@@ -408,7 +408,8 @@ local function getPortraitAssetKey(gender, careerId)
   if careerId and type(Career.getDriverPortraitKey) == "function" then
     local assignedKey = Career.getDriverPortraitKey(careerId)
     if assignedKey and runtime.gifAssetPaths[assignedKey] then return assignedKey end
-    return nil
+    -- A career portrait is optional. Fall back to the available portrait pool
+    -- instead of suppressing combat messages for an unassigned driver.
   end
   gender = gender == "female" and "female" or "male"
   local keys = runtime.portraitAssetKeysByGender and runtime.portraitAssetKeysByGender[gender] or {}
@@ -448,13 +449,35 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   end
   if runtime.time < safe(runtime.dialogueCooldownUntil) and priority < 5 then return false end
 
+  -- Achievement banners belong to the player and must not depend on career portraits.
+  -- Start the achievement asset independently so it remains visible even if dialogue
+  -- portrait assignment is missing or the speaker portrait pool is unavailable.
+  if achievementKey and speakerIndex == 0 then
+    local captions = {
+      drift = "ЭФФЕКТНЫЙ ДРИФТ",
+      killer = "УНИЧТОЖЕНИЕ СОПЕРНИКА",
+      crash = "ЖЁСТКОЕ СТОЛКНОВЕНИЕ"
+    }
+    runtime.achievementBanner = {
+      key = achievementKey,
+      caption = captions[achievementKey] or tostring(title or "ДОСТИЖЕНИЕ"),
+      startedAt = runtime.time,
+      duration = 4.8
+    }
+    startGifPlayer(achievementKey)
+  end
+
   local speakerCar = ac.getCar(speakerIndex)
   local speakerCareerId = speakerIndex == 0 and 1 or
     (runtime.careerDriverByCarIndex and runtime.careerDriverByCarIndex[speakerIndex])
   local portraitKey = getPortraitAssetKey(getDriverGender(speakerIndex), speakerCareerId)
-  -- A combat message is valid only when it has a real portrait asset.
-  -- Never create a text-only dialogue that would render as an empty dark card.
+  -- Combat dialogue may be omitted without a portrait; the achievement above remains.
   if not portraitKey or not runtime.gifAssetPaths or not runtime.gifAssetPaths[portraitKey] then
+    if achievementKey and speakerIndex == 0 then
+      runtime.dialogueCooldownUntil = runtime.time + 1.25
+      logEvent("ARMAGEDDON_ACHIEVEMENT_BANNER_ONLY type=%s", tostring(achievementKey))
+      return true
+    end
     return false
   end
   runtime.dialogue = {
@@ -470,21 +493,6 @@ local function showCombatDialogue(speakerIndex, title, message, achievementKey, 
   }
   runtime.dialogueCooldownUntil = runtime.time + (priority >= 5 and 1.25 or COMBAT_DIALOGUE_COOLDOWN)
   startGifPlayer(portraitKey)
-  -- Achievement GIFs are reserved for actions performed by the human player.
-  if achievementKey and speakerIndex == 0 then
-    local captions = {
-      drift = "ЭФФЕКТНЫЙ ДРИФТ",
-      killer = "УНИЧТОЖЕНИЕ СОПЕРНИКА",
-      crash = "ЖЁСТКОЕ СТОЛКНОВЕНИЕ"
-    }
-    runtime.achievementBanner = {
-      key = achievementKey,
-      caption = captions[achievementKey] or tostring(title or "ДОСТИЖЕНИЕ"),
-      startedAt = runtime.time,
-      duration = 4.8
-    }
-    startGifPlayer(achievementKey)
-  end
   logEvent("ARMAGEDDON_DIALOGUE speaker=%d title=%s achievement=%s",
     speakerIndex, tostring(title), tostring(achievementKey or "none"))
   return true
