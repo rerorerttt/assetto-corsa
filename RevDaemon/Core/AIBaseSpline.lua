@@ -102,11 +102,7 @@ local function ensureTrackFastLane(log)
   -- therefore an NTFS hard link is on the same volume and needs no elevation.
   -- No fallback copy is performed.
   local mkdirCommand = 'cmd.exe /d /c if not exist "' .. aiDir .. '" mkdir "' .. aiDir .. '"'
-  local mkdirOK, mkdirResult = pcall(os.execute, mkdirCommand, 5000, true)
-  if not mkdirOK or (mkdirResult ~= 0 and not fileExists(aiDir .. separator .. ".")) then
-    -- Directory creation is verified below by attempting the hard-link command;
-    -- cmd.exe can return a non-zero status when a folder already exists.
-  end
+  pcall(os.execute, mkdirCommand, 5000, true)
 
   local linkCommand = 'cmd.exe /d /c mklink /H "' .. linkPath .. '" "' .. bundledPath .. '"'
   local linkOK, linkResult = pcall(os.execute, linkCommand, 10000, true)
