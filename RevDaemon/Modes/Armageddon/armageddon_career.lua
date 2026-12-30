@@ -305,6 +305,28 @@ local function initialize()
     if item ~= "" then state.news[#state.news + 1] = item end
   end
   sortDrivers()
+  -- Previous releases stored rank reports using inconsistent snapshots and a
+  -- different rating model. Do not display that stale direction/color as if it
+  -- described the recalibrated standings.
+  if tonumber(storageValue("rank_report_schema", 0)) < 1 then
+    local currentRank = state.drivers[PLAYER_ID].rank
+    local currentRating = state.drivers[PLAYER_ID].rating
+    state.lastReport.rankBefore = currentRank
+    state.lastReport.rankAfter = currentRank
+    state.lastReport.ratingBefore = currentRating
+    state.lastReport.ratingAfter = currentRating
+    state.lastReport.ratingDelta = 0
+    state.lastReport.headline = "РЕЙТИНГ ПЕРЕСЧИТАН"
+    state.lastReport.detail = "Таблица пересчитана по результатам заездов и числу выбытий."
+    setStorage("report_rank_before", currentRank)
+    setStorage("report_rank_after", currentRank)
+    setStorage("report_rating_before", currentRating)
+    setStorage("report_rating_after", currentRating)
+    setStorage("report_rating_delta", 0)
+    setStorage("report_headline", state.lastReport.headline)
+    setStorage("report_detail", state.lastReport.detail)
+    setStorage("rank_report_schema", 1)
+  end
   if #state.rankHistory == 0 then
     state.rankHistory[1] = state.drivers[PLAYER_ID].rank
     setStorage("rank_history_1", state.rankHistory[1])
