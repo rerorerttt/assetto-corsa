@@ -82,8 +82,8 @@ local function buildFallbackFile(nodes, trackTag, signature)
 
   -- AC fast_lane.ai v7 format:
   -- header (4 int32), N * (x,y,z,length,id), extraCount (int32),
-  -- N * 18 float32 detail records.
-  local byteCount = 20 + count * 92
+  -- N * 18 float32 detail records, then hasGrid (int32).
+  local byteCount = 24 + count * 92
   local buffer = ffi.new("unsigned char[?]", byteCount)
   local raw = ffi.cast("unsigned char*", buffer)
   local header = ffi.cast("int*", raw)
@@ -168,6 +168,11 @@ local function buildFallbackFile(nodes, trackTag, signature)
     details[16] = 0.0       -- tag
     details[17] = 0.0       -- grade
   end
+
+  -- Content Manager/AcTools v7 readers expect the trailing grid flag.
+  -- No acceleration grid is needed for a RevDaemon bootstrap spline.
+  ffi.cast("int*", raw + detailsOffset + count * 72)[0] = 0
+
   local data = ffi.string(ffi.cast("const char*", raw), byteCount)
   local openOK, file = pcall(io.open, path, "wb")
   if not openOK or not file then return false, "could not create fallback spline file" end
