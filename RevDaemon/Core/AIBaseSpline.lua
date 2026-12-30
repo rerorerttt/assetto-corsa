@@ -117,7 +117,7 @@ local function buildFallbackFile(nodes, trackTag, signature)
     details[7] = 2.0
   end
 
-  local data = ffi.string(raw, byteCount)
+  local data = ffi.string(ffi.cast("const char*", raw), byteCount)
   local openOK, file = pcall(io.open, path, "wb")
   if not openOK or not file then return false, "could not create fallback spline file" end
 
@@ -193,7 +193,7 @@ function AIBaseSpline.update(sim, nodes, trackTag, dt, log)
             retryTimers[carIndex] = 1.0
             if log then
               log("AI_FALLBACK_SPLINE_RETRY id=%d result=%s",
-                carIndex, tostring(callOK and result or result))
+                carIndex, tostring(result))
             end
           end
         else
