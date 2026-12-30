@@ -11,6 +11,7 @@ local loadFast = nil
 local loadedForTrack = false
 local retryTimer = 0
 local lastError = nil
+local releasedCars = {}
 
 local function reset(trackTag)
   activeTrackTag = tostring(trackTag or "track")
@@ -19,6 +20,7 @@ local function reset(trackTag)
   loadedForTrack = false
   retryTimer = 0
   lastError = nil
+  releasedCars = {}
 end
 
 local function report(log, message)
@@ -102,19 +104,24 @@ local function releaseExistingAI(sim, log)
   for carIndex = 0, sim.carsCount - 1 do
     local car = ac.getCar(carIndex)
     if car and car.isActive and car.isAIControlled then
-      local function call(name, ...)
-        local fn = physics[name]
-        if type(fn) ~= "function" then return end
-        local ok, err = pcall(fn, ...)
-        if not ok and log then
-          log("AI_RELEASE_ERROR id=%d api=%s error=%s", carIndex, name, tostring(err))
+      if not releasedCars[carIndex] then
+        local function call(name, ...)
+          local fn = physics[name]
+          if type(fn) ~= "function" then return end
+          local ok, err = pcall(fn, ...)
+          if not ok and log then
+            log("AI_RELEASE_ERROR id=%d api=%s error=%s", carIndex, name, tostring(err))
+          end
         end
+        call("setAINoInput", carIndex, false)
+        call("setAIStopCounter", carIndex, 0)
+        call("setGentleStop", carIndex, false)
+        call("setAITimeToStart", carIndex, 0)
+        call("awakeCar", carIndex)
+        releasedCars[carIndex] = true
       end
-      call("setAINoInput", carIndex, false)
-      call("setAIStopCounter", carIndex, 0)
-      call("setGentleStop", carIndex, false)
-      call("setAITimeToStart", carIndex, 0)
-      call("awakeCar", carIndex)
+    else
+      releasedCars[carIndex] = nil
     end
   end
 end
