@@ -1482,7 +1482,7 @@ local function drawCareerScreen(screen)
     local thumbHeight = math.max(48 * scale, listHeight * 0.105)
     local travel = math.max(1, listHeight - thumbHeight)
     local fraction = clamp((mouse.y - trackMin.y - thumbHeight * 0.5) / travel, 0, 1)
-    focusRank = math.floor(1 + fraction * 19 + 0.5)
+    focusRank = math.floor(1 + fraction * 20 + 0.5)
   end
   local mouseInList = mouse.x >= leftX and mouse.x <= trackX and
     mouse.y >= listTop and mouse.y <= listTop + listHeight
