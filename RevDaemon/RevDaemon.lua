@@ -194,6 +194,9 @@ local function writeTutorialCompleted()
 end
 local function getTutorialWindow()
   if not ac.accessAppWindow then return nil end
+  if ac.setAppWindowVisible then
+    pcall(ac.setAppWindowVisible,"RevDaemon","tutorial",true)
+  end
   local ok,window=pcall(ac.accessAppWindow,"IMGUI_LUA_RevDaemon_tutorial")
   if ok then return window end
   return nil
