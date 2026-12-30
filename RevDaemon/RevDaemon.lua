@@ -66,7 +66,8 @@ local WIDTH_PRESETS = {3, 7, 11, 15}
 
 -- Persist user-facing interface toggles and selections between sessions.
 local uiPreferenceDefaults = {
-  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=true, widthPreset=2,
+  showWorldLines=false, showBounds=true, steeringDiagnostics=false, logsEnabled=false,
+  logsDefaultOffApplied=false, widthPreset=2,
   boundsColorR=1.0, boundsColorG=0.015, boundsColorB=0.015, boundsGlow=6.0,
 }
 local uiPreferences = uiPreferenceDefaults
@@ -79,7 +80,13 @@ if uiPreferences.showBounds==nil then
   uiPreferences.showBounds=uiPreferences.showArrows~=false
 end
 uiPreferences.showBounds=uiPreferences.showBounds~=false
-uiPreferences.logsEnabled=uiPreferences.logsEnabled~=false
+-- One-time migration: turn the general log switch off for existing 0.411 installs.
+-- After this migration, the user's own choice is preserved between launches.
+if uiPreferences.logsDefaultOffApplied~=true then
+  uiPreferences.logsEnabled=false
+  uiPreferences.logsDefaultOffApplied=true
+end
+uiPreferences.logsEnabled=uiPreferences.logsEnabled==true
 local function preferenceNumber(key,fallback,minimum,maximum)
   local value=tonumber(uiPreferences[key])
   if not value or value~=value then value=fallback end
