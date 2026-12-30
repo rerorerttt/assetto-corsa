@@ -60,6 +60,35 @@ jobs:
           echo "PROMETHEUS_BIN=$PROMETHEUS_BIN" >> "$GITHUB_ENV"
           "$PROMETHEUS_BIN" --version
 
+      - name: Create LuaJIT-compatible protection pipeline
+        if: steps.guard.outputs.already_protected != 'true'
+        shell: bash
+        run: |
+          cat > /tmp/revdaemon-protect.lua <<'LUA'
+          return {
+            LuaVersion = "Lua51",
+            VarNamePrefix = "",
+            NameGenerator = "MangledShuffled",
+            PrettyPrint = false,
+            Seed = 0,
+            Steps = {
+              { Name = "EncryptStrings", Settings = {} },
+              { Name = "AntiTamper", Settings = { UseDebug = false } },
+              { Name = "ConstantArray", Settings = {
+                  Threshold = 1,
+                  StringsOnly = true,
+                  Shuffle = true,
+                  Rotate = true,
+                  LocalWrapperThreshold = 0
+                }
+              },
+              { Name = "Cff", Settings = {} },
+              { Name = "NumbersToExpressions", Settings = {} },
+              { Name = "WrapInFunction", Settings = {} }
+            }
+          }
+          LUA
+
       - name: Obfuscate Lua modules
         if: steps.guard.outputs.already_protected != 'true'
         shell: bash
@@ -67,17 +96,9 @@ jobs:
           set -euo pipefail
           while IFS= read -r -d '' file; do
             rel="${file#RevDaemon/}"
-            case "$rel" in
-              RevDaemon.lua|Core/route_geometry.lua|Modes/Race/driver.lua|Modes/Race/route_geometry.lua|Modes/Race/racing_line.lua|Modes/Race/vehicle_dynamics.lua|Modes/Drift/drift_controller.lua|Modes/Drift/route_geometry.lua|Modes/Armageddon/armageddon_controller.lua)
-                preset="Medium"
-                ;;
-              *)
-                preset="Strong"
-                ;;
-            esac
             tmp="${file}.protected"
-            echo "Protecting $rel ($preset)"
-            "$PROMETHEUS_BIN" --Lua51 --preset "$preset" --out "$tmp" "$file"
+            echo "Protecting $rel (LuaJIT-compatible layered pipeline)"
+            "$PROMETHEUS_BIN" --Lua51 --config /tmp/revdaemon-protect.lua --out "$tmp" "$file"
             test -s "$tmp"
             mv "$tmp" "$file"
           done < <(find RevDaemon -type f -name '*.lua' -print0)
