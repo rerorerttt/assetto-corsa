@@ -3,7 +3,7 @@
 
 local Career = {}
 local DRIVER_COUNT = 21 -- Player + 20 AI opponents
-local PLAYER_ID = 1
+local PLAYER_ID = 21
 local STORAGE_PREFIX = "RoutePilot.ArmageddonCareer."
 
 -- Forty unique identities kept as a reserve for portrait assignment.
@@ -186,7 +186,7 @@ local function migrateRoster()
       }
     end
   end
-  for id = 1, DRIVER_COUNT do oldOwners[id - 1] = storageValue("portrait_owner_" .. id, "") end
+  for id = 2, DRIVER_COUNT do oldOwners[id - 1] = storageValue("portrait_owner_" .. id, "") end
   for oldId = 1, DRIVER_COUNT do
     local newId = mapId(oldId)
     for _, field in ipairs(fields) do setStorage(driverKey(newId, field), oldDrivers[oldId][field]) end
