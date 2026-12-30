@@ -24,8 +24,6 @@ local okModeManager, ModeManager = pcall(require, "Core.ModeManager")
 if not okModeManager or type(ModeManager) ~= "table" or type(ModeManager.discover) ~= "function" then
   error("RoutePilot: Core.ModeManager unavailable: "..tostring(ModeManager))
 end
-local okUpdater, Updater = pcall(require, "Core.Updater")
-if not okUpdater or type(Updater) ~= "table" or type(Updater.start) ~= "function" then Updater=nil end
 local MODE_BANNERS = ModeManager.discover("Modes")
 local RaceMode = ModeManager.find(MODE_BANNERS, "Race")
 local DriftMode = ModeManager.find(MODE_BANNERS, "Drift")
@@ -123,7 +121,6 @@ local state = {
   arrowVisibleGroupKeys={},
   armageddonMode=false, selectedMode="Race", customMode=nil, customModeId=nil,
   bannerPulseTime=0, bannerScales={}, modeBannerAssetsLoaded=false,
-  updateBusy=false, updateStatus="",
   tutorialStep=1, tutorialWindowPending=false,
 }
 -- Each step is a complete task with a goal, an ordered procedure and a clear result.
@@ -3339,27 +3336,7 @@ function windowMain(dt)
         end
       end)
       ui.tabItem("Dev", function()
-        local updateLabel=state.updateBusy and "Обновление..." or "Обновить приложение"
-        if stateButton(updateLabel,vec2(ui.availableSpaceX(),34),state.updateBusy) and not state.updateBusy then
-          if not Updater then
-            state.updateStatus="Модуль обновления недоступен"
-          else
-            state.updateBusy=true
-            state.updateStatus="Подключение к GitHub..."
-            local started,reason=Updater.start(
-              function(message) state.updateStatus=tostring(message or "") end,
-              function(success,message)
-                state.updateBusy=false
-                state.updateStatus=tostring(message or "")
-                if success then ac.restartApp() end
-              end)
-            if not started then
-              state.updateBusy=false
-              state.updateStatus=tostring(reason or "Не удалось начать обновление")
-            end
-          end
-        end
-        if state.updateStatus~="" then ui.text(state.updateStatus) end
+        ui.text("Автоматическое обновление отключено. Приложение работает локально.")
         ui.separator()
         ui.text("Language")
         local currentLanguage=Locale.get()
