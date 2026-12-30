@@ -55,7 +55,7 @@ local DRIVER_NAMES = {
   "Dante Moretti", "Emilia Falk", "Leon Hartmann", "Nadia Orlova",
   "Rafael Costa", "Sofia Bellini", "Nikolai Volkov", "Lara Voss",
   "Axel Lindström", "Isabella Conti", "Mateo Alvarez", "Yuna Mori",
-  "Elias Novak", "Mila Dragunova", "Damian Cross", "Amara Diallo", "Player"
+  "Elias Novak", "Mila Dragunova", "Damian Cross", "Amara Diallo", "Игрок"
 }
 local DRIVER_GENDERS = {
   "male", "female", "male", "female", "male", "female", "male",
@@ -288,7 +288,7 @@ local function initialize()
     setStorage("rank_history_1", state.rankHistory[1])
   end
   if #state.news == 0 then
-    addNews("Открыт чемпионат: в рейтинге появился новый претендент — Player.")
+    addNews("Открыт чемпионат: в рейтинге появился новый претендент.")
     addNews("Лидеры уже следят за новичком. Пока он занимает последнее место.")
   end
 end
