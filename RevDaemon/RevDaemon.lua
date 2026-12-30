@@ -3412,8 +3412,54 @@ if ac.onRelease then
     end
   end)
 end
+local function installTrackFastLane()
+  if not io or type(io.available)~="function" or not io.available() then
+    state.status="Для установки fast_lane.ai требуется полный доступ CSP к файлам"
+    return
+  end
+  local tracksRoot=ac.getFolder and ac.FolderID and ac.getFolder(ac.FolderID.ContentTracks) or ""
+  local trackID=ac.getTrackID and ac.getTrackID() or ""
+  local layout=ac.getTrackLayout and ac.getTrackLayout() or ""
+  if tracksRoot=="" or trackID=="" then
+    state.status="Не удалось определить папку текущей трассы"
+    return
+  end
+  local trackDir=tracksRoot.."/"..trackID
+  if layout~="" then trackDir=trackDir.."/"..layout end
+  local aiDir=trackDir.."/ai"
+  local targetPath=aiDir.."/fast_lane.ai"
+  if io.fileExists(targetPath) then return end
+
+  local sourcePath=ac.dirname().."/fast_lane.ai"
+  if not io.fileExists(sourcePath) then
+    state.status="В папке RevDaemon не найден fast_lane.ai"
+    return
+  end
+  local data=io.load(sourcePath)
+  if type(data)~="string" or #data==0 then
+    state.status="Не удалось прочитать fast_lane.ai из папки RevDaemon"
+    return
+  end
+  if not io.dirExists(aiDir) then
+    local created=io.createDir(aiDir)
+    if not created and not io.dirExists(aiDir) then
+      state.status="Не удалось создать папку ai в папке трассы"
+      return
+    end
+  end
+  local saved=io.save(targetPath,data,true)
+  if not saved or not io.fileExists(targetPath) then
+    state.status="Не удалось скопировать fast_lane.ai в папку трассы"
+    return
+  end
+  state.status="fast_lane.ai установлен. Перезапуск Assetto Corsa..."
+  ac.restartAssettoCorsa()
+end
+
 state.activeTrackTag=getTrackTag()
 loadLoopPreference(state.activeTrackTag)
 loadLine()
+local installOK,installError=pcall(installTrackFastLane)
+if not installOK then state.status="Ошибка установки fast_lane.ai: "..tostring(installError) end
 writeLog("ROUTEPILOT 0.9.20 UNIVERSAL_LOOP INITIALIZED track=%s points=%d loop=%s",getTrackTag(),#state.nodes,tostring(state.loopRoute))
 flushLog()
