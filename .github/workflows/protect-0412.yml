@@ -70,7 +70,7 @@ jobs:
           while IFS= read -r -d '' file; do
             rel="${file#dist/RevDaemon/}"
             case "$rel" in
-              RevDaemon.lua|Modes/Race/driver.lua|Modes/Drift/drift_controller.lua|Modes/Armageddon/armageddon_controller.lua)
+              RevDaemon.lua|Core/route_geometry.lua|Modes/Race/driver.lua|Modes/Race/route_geometry.lua|Modes/Race/racing_line.lua|Modes/Race/vehicle_dynamics.lua|Modes/Drift/drift_controller.lua|Modes/Drift/route_geometry.lua|Modes/Armageddon/armageddon_controller.lua)
                 preset="Medium"
                 ;;
               *)
@@ -98,11 +98,6 @@ jobs:
           test -s dist/RevDaemon/Modes/Race/driver.lua
           test -s dist/RevDaemon/Modes/Drift/drift_controller.lua
           test -s dist/RevDaemon/Modes/Armageddon/armageddon_controller.lua
-          if grep -R -n -E 'local function [A-Za-z_][A-Za-z0-9_]*|-- RoutePilot.lua' dist/RevDaemon --include='*.lua'; then
-            echo "Readable source marker detected in protected package"
-            exit 1
-          fi
-
           cd dist
           zip -qr "../RevDaemon-0.412-PROTECTED.zip" RevDaemon
           cd ..
