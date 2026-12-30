@@ -846,9 +846,26 @@ function Career.completeRound(results, carToDriver)
   local before = previousRanks[PLAYER_ID]
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
-  local movement = before - after
   local player = state.drivers[PLAYER_ID]
   local ratingBefore = player.rating - playerDelta
+
+  -- A race victory is a championship promotion, not merely a small rating gain.
+  -- If the normal rating calculation did not move the player up, promote them
+  -- above the driver who occupied the next position before this round.
+  -- This guarantees at least one real place gained for every race win.
+  if playerPlace == 1 and before > 1 and after >= before then
+    local promotionTarget = order[before - 1]
+    if promotionTarget and promotionTarget.id ~= PLAYER_ID then
+      player.rating = math.max(player.rating, promotionTarget.rating + 1)
+      persistDriver(player)
+      order = sortDrivers()
+      after = player.rank
+    end
+  end
+
+  -- Include the promotion adjustment in the race report and saved statistics.
+  playerDelta = player.rating - ratingBefore
+  local movement = before - after
   local playerKills = playerResult and (playerResult.kills or 0) or 0
   local playerDeaths = playerResult and (playerResult.deaths or 0) or 0
   local headline
