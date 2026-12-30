@@ -539,7 +539,7 @@ function Career.beginRound(gridCount)
   local top = state.drivers[PLAYER_ID].rank
   local rival = nil
   for id = 1, DRIVER_COUNT do
-    if relation(PLAYER_ID, id) >= 35 then
+    if id ~= PLAYER_ID and relation(PLAYER_ID, id) >= 35 then
       rival = getDriver(id)
       break
     end
@@ -834,7 +834,7 @@ function Career.completeRound(results, carToDriver)
 
   local pool = {}
   for id = 1, DRIVER_COUNT do
-    if not active[id] then pool[#pool + 1] = id end
+    if id ~= PLAYER_ID and not active[id] then pool[#pool + 1] = id end
   end
   for i = #pool, 2, -1 do
     local j = math.random(i)
@@ -988,9 +988,11 @@ function Career.getView()
 
   local rivalries = {}
   for id = 1, DRIVER_COUNT do
+    if id ~= PLAYER_ID then
     local value = relation(PLAYER_ID, id)
     if value >= 15 then
       rivalries[#rivalries + 1] = { name = state.drivers[id].name, value = value }
+    end
     end
   end
   table.sort(rivalries, function(a, b) return a.value > b.value end)
