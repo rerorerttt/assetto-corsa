@@ -294,6 +294,17 @@ local function initialize()
     setStorage("rating_balance_schema", 2)
   end
 
+  -- Old saves could retain the legacy player rating floor (650), leaving the
+  -- player permanently far below AI even after excellent rounds. Reset the
+  -- rating baseline for the entire field equally; keep all career statistics.
+  if tonumber(storageValue("rating_balance_schema", 0)) < 3 then
+    for id = 1, DRIVER_COUNT do
+      state.drivers[id].rating = 1400
+      setStorage(driverKey(id, "rating"), 1400)
+    end
+    setStorage("rating_balance_schema", 3)
+  end
+
   for i = 1, 8 do
     local item = storageValue("news_" .. i, "")
     if item ~= "" then state.news[#state.news + 1] = item end
