@@ -1,0 +1,119 @@
+name: Build protected RevDaemon 0.412
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "0.412"
+    paths:
+      - "RevDaemon/**"
+      - ".github/workflows/protect-0412.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: protect-revdaemon-0412
+  cancel-in-progress: false
+
+jobs:
+  protected-build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout exact branch revision
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install LuaJIT syntax checker
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+
+      - name: Download pinned Prometheus obfuscator
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            https://github.com/prometheus-lua/Prometheus/releases/download/v0.3.1/prometheus-lua-v0.3.1-linux.tar.gz \
+            --output /tmp/prometheus.tar.gz
+          mkdir -p /tmp/prometheus
+          tar -xzf /tmp/prometheus.tar.gz -C /tmp/prometheus
+          PROMETHEUS_BIN="$(find /tmp/prometheus -type f -name 'prometheus-lua' -print -quit)"
+          test -n "$PROMETHEUS_BIN"
+          chmod +x "$PROMETHEUS_BIN"
+          echo "PROMETHEUS_BIN=$PROMETHEUS_BIN" >> "$GITHUB_ENV"
+          "$PROMETHEUS_BIN" --version
+
+      - name: Assemble protected local-only package
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist
+          mkdir -p dist
+          cp -a RevDaemon dist/RevDaemon
+
+          # Do not ship development notes, repository traces, or stale backups.
+          rm -f dist/RevDaemon/DEVELOPMENT_STATUS.md
+          rm -f dist/RevDaemon/ENGINEERING_AUDIT.md
+          rm -f dist/RevDaemon/GAME_DESIGN_DOCUMENT.md
+          rm -f dist/RevDaemon/README.md
+          rm -f dist/RevDaemon/Modes/README.md
+          rm -f dist/RevDaemon/routepilot_trace.txt
+          rm -f dist/RevDaemon/routepilot_trace.txt.bak
+
+          # Every Lua module is transformed in place; original source is never
+          # copied into the distributable. Strong is used for cold modules.
+          # Hot per-frame controllers use Medium to avoid pathological VM cost.
+          while IFS= read -r -d '' file; do
+            rel="${file#dist/RevDaemon/}"
+            case "$rel" in
+              RevDaemon.lua|Modes/Race/driver.lua|Modes/Drift/drift_controller.lua|Modes/Armageddon/armageddon_controller.lua)
+                preset="Medium"
+                ;;
+              *)
+                preset="Strong"
+                ;;
+            esac
+            tmp="${file}.protected"
+            echo "Protecting $rel ($preset)"
+            "$PROMETHEUS_BIN" --preset "$preset" --out "$tmp" "$file"
+            test -s "$tmp"
+            mv "$tmp" "$file"
+          done < <(find dist/RevDaemon -type f -name '*.lua' -print0)
+
+          # Compile every transformed module with LuaJIT. This checks syntax
+          # and bytecode generation without executing game-dependent code.
+          while IFS= read -r -d '' file; do
+            luajit -b "$file" /tmp/revdaemon-check.luac
+          done < <(find dist/RevDaemon -type f -name '*.lua' -print0)
+
+          # Guard against accidental plaintext Lua or missing required files.
+          test -s dist/RevDaemon/RevDaemon.lua
+          test -s dist/RevDaemon/manifest.ini
+          test -s dist/RevDaemon/fast_lane.ai
+          test -s dist/RevDaemon/Core/ModeManager.lua
+          test -s dist/RevDaemon/Modes/Race/driver.lua
+          test -s dist/RevDaemon/Modes/Drift/drift_controller.lua
+          test -s dist/RevDaemon/Modes/Armageddon/armageddon_controller.lua
+          if grep -R -n -E 'local function [A-Za-z_][A-Za-z0-9_]*|-- RoutePilot.lua' dist/RevDaemon --include='*.lua'; then
+            echo "Readable source marker detected in protected package"
+            exit 1
+          fi
+
+          cd dist
+          zip -qr "../RevDaemon-0.412-PROTECTED.zip" RevDaemon
+          cd ..
+          sha256sum RevDaemon-0.412-PROTECTED.zip | tee RevDaemon-0.412-PROTECTED.sha256
+
+      - name: Upload protected package
+        uses: actions/upload-artifact@v4
+        with:
+          name: RevDaemon-0.412-PROTECTED
+          path: |
+            RevDaemon-0.412-PROTECTED.zip
+            RevDaemon-0.412-PROTECTED.sha256
+          if-no-files-found: error
+          retention-days: 30
