@@ -3483,18 +3483,28 @@ local function installTrackFastLane()
 
   local aiDir=trackDir.."/ai"
   local targetPath=aiDir.."/fast_lane.ai"
-  if io.fileExists(targetPath) then return end
-
   local sourcePath=ac.dirname().."/fast_lane.ai"
   if not io.fileExists(sourcePath) then
     state.status="В папке RevDaemon не найден fast_lane.ai"
     return
   end
+
+  -- Read and validate the bundled file before considering an existing target.
+  -- A short/partial fast_lane.ai must never be treated as an installed copy.
   local data=io.load(sourcePath)
-  if type(data)~="string" or #data==0 then
-    state.status="Не удалось прочитать fast_lane.ai из папки RevDaemon"
+  if type(data)~="string" or #data<10000 then
+    state.status="Исходный fast_lane.ai повреждён или неполный"
     return
   end
+
+  local targetData=nil
+  if io.fileExists(targetPath) then
+    targetData=io.load(targetPath)
+    if type(targetData)=="string" and #targetData==#data and targetData==data then
+      return
+    end
+  end
+
   if not io.dirExists(aiDir) then
     local created=io.createDir(aiDir)
     if not created and not io.dirExists(aiDir) then
@@ -3502,12 +3512,21 @@ local function installTrackFastLane()
       return
     end
   end
+
+  -- Replace an existing incomplete or different file, then verify the bytes
+  -- actually written. Restart only after a complete, verified installation.
   local saved=io.save(targetPath,data,true)
-  if not saved or not io.fileExists(targetPath) then
-    state.status="Не удалось скопировать fast_lane.ai в "..targetPath
+  if not saved then
+    state.status="Не удалось записать fast_lane.ai в "..targetPath
     return
   end
-  state.status="fast_lane.ai установлен в "..targetPath..". Перезапуск Assetto Corsa..."
+  local verified=io.load(targetPath)
+  if type(verified)~="string" or #verified~=#data or verified~=data then
+    state.status="Проверка fast_lane.ai после записи не пройдена: "..targetPath
+    return
+  end
+
+  state.status="fast_lane.ai установлен ("..tostring(#verified).." байт). Перезапуск Assetto Corsa..."
   ac.restartAssettoCorsa()
 end
 
