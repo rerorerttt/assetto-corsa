@@ -1598,15 +1598,15 @@ function script.update(dt)
     end
     if state.recLine and player then addPoint(player.position) end
     if state.recBounds and player then updateBoundsRecording(player) end
-    -- Assign the fast_lane.ai supplied beside RevDaemon before positioning
-    -- active AI cars on the app's recorded route. This is independent of the
-    -- track's own fast_lane.ai; the mode controllers still drive the cars.
+    if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode and not state.customMode then
+      trySpawnTeleport(sim,dt)
+    end
+    -- Assign the app-owned fast_lane.ai after custom positioning. Some CSP
+    -- builds can reset AI spline state when setAICarPosition() teleports a car.
+    -- The assignment cache then keeps the spline active without repeated writes.
     if state.enabled and state.loaded and #state.nodes>=2 and not state.recLine and AIBaseSpline then
       local splineOK, splineError = pcall(AIBaseSpline.update, sim, state.nodes, currentTrackTag, dt, writeLog)
       if not splineOK then writeLog("AI_FAST_LANE_ERROR err=%s", tostring(splineError)) end
-    end
-    if state.enabled and state.loaded and #state.nodes>=2 and not state.armageddonMode and not state.customMode then
-      trySpawnTeleport(sim,dt)
     end
     -- Open routes are intentionally open: reaching their endpoint must not
     -- silently teleport AI back to the start. Only an explicitly closed route loops.
