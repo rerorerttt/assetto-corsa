@@ -689,6 +689,23 @@ end
 function Career.completeRound(results, carToDriver)
   initialize()
   if type(results) ~= "table" then return end
+  -- The player is a permanent championship participant, even if a caller
+  -- accidentally omitted car index 0 from the round result array.
+  local hasPlayerResult = false
+  for i = 1, #results do
+    if results[i] and results[i].index == 0 then
+      hasPlayerResult = true
+      break
+    end
+  end
+  if not hasPlayerResult then
+    table.insert(results, {
+      index = 0, name = state.drivers[PLAYER_ID].name,
+      points = 0, kills = 0, heals = 0, deaths = 0,
+      playerKills = 0, revengeKills = 0, bountyKills = 0,
+      bestSurvival = 0
+    })
+  end
   state.rounds = state.rounds + 1
   setStorage("rounds", state.rounds)
 
@@ -918,7 +935,6 @@ function Career.completeRound(results, carToDriver)
 
   local movers = {}
   for id = 1, DRIVER_COUNT do
-    if id ~= PLAYER_ID then
     local oldRank = previousRanks[id]
     local newRank = state.drivers[id].rank
     local change = oldRank - newRank
@@ -927,7 +943,6 @@ function Career.completeRound(results, carToDriver)
         name = state.drivers[id].name, oldRank = oldRank,
         newRank = newRank, movement = change
       }
-    end
     end
   end
   table.sort(movers, function(a, b)
@@ -1027,5 +1042,7 @@ function Career.getView()
     coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
   }
 end
+
+Career.PLAYER_ID = PLAYER_ID
 
 return Career
