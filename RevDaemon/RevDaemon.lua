@@ -3500,7 +3500,15 @@ local function installTrackFastLane()
   local targetData=nil
   if io.fileExists(targetPath) then
     targetData=io.load(targetPath)
-    if type(targetData)=="string" and #targetData==#data and targetData==data then
+    if type(targetData)~="string" then
+      state.status="Не удалось прочитать существующий fast_lane.ai: "..targetPath
+      return
+    end
+
+    -- Keep any existing racing line that is at least 100 KB.
+    -- Only replace a short/incomplete file; the bundled full line is installed
+    -- when the target is missing or smaller than the 100 KB threshold.
+    if #targetData>=100*1024 then
       return
     end
   end
