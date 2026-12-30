@@ -91,7 +91,7 @@ local function routeSignature(nodes)
   local hash = 2166136261
   local function add(value)
     local n = math.floor(finite(value) * 100 + 0.5) % UINT32
-    hash = (hash * 16777619 + n) % UINT32
+    hash = (hash * 65599 + n) % UINT32
   end
   add(#nodes)
   for i = 1, #nodes do
