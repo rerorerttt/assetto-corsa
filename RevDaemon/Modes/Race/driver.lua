@@ -2085,6 +2085,11 @@ function Driver.update(carIndex, car, dt)
     -- Explicitly release clutch and handbrake every frame, otherwise stale
     -- values from a previous controller can keep an AI car stationary.
     controls.combineAxis = false
+    -- Without a usable track fast_lane.ai, native AI can remain in neutral.
+    -- Engage first gear once at standstill; zero means “keep current gear”,
+    -- so normal AI shifting remains available after launch.
+    controls.requestedGearIndex =
+      (speed < 1.5 and safeNumber(car.gear, 0) <= 0) and 1 or 0
     controls.steer = steer
     controls.gas = p.gas
     controls.brake = p.brake
