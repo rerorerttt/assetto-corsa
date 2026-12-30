@@ -80,21 +80,21 @@ local function buildFallbackFile(nodes, trackTag, signature)
   end
   if count < 2 then return false, "route has fewer than two points" end
 
-  -- AC fast_lane.ai layout: 16-byte header, then 20 bytes per ideal-line
-  -- point (X, AC-Z, AC-Y, cumulative distance, index), then 72 bytes of
-  -- detail data per point. The coordinate order follows the documented
-  -- AC/Blender conversion used by the open-source AI-line importer/exporter.
-  local byteCount = 16 + count * 92
+  -- AC fast_lane.ai v7 format:
+  -- header (4 int32), N * (x,y,z,length,id), extraCount (int32),
+  -- N * 18 float32 detail records.
+  local byteCount = 20 + count * 92
   local buffer = ffi.new("unsigned char[?]", byteCount)
   local raw = ffi.cast("unsigned char*", buffer)
   local header = ffi.cast("int*", raw)
   header[0] = 7
   header[1] = count
-  header[2] = 0
-  header[3] = 0
+  header[2] = 0 -- lap time (not used by RevDaemon)
+  header[3] = 0 -- sample count
 
   local totalDistance = 0
   local previousX, previousY, previousZ = nil, nil, nil
+  local positions = {}
   for i = 1, count do
     local node = nodes[i]
     local x = finite(node.x)
@@ -106,28 +106,68 @@ local function buildFallbackFile(nodes, trackTag, signature)
       totalDistance = totalDistance + math.sqrt(dx * dx + dy * dy + dz * dz)
     end
     previousX, previousY, previousZ = x, y, z
+    positions[i] = { x = x, y = y, z = z, distance = totalDistance }
 
     local recordOffset = 16 + (i - 1) * 20
     local record = ffi.cast("float*", raw + recordOffset)
     record[0] = x
-    record[1] = z
-    record[2] = y
+    record[1] = y
+    record[2] = z
     record[3] = totalDistance
     local pointIndex = ffi.cast("int*", raw + recordOffset + 16)
     pointIndex[0] = i - 1
   end
 
-  local detailsOffset = 16 + count * 20
-  for i = 0, count - 1 do
-    local details = ffi.cast("float*", raw + detailsOffset + i * 72)
-    if i == 0 then
-      -- AC's basic AI-line format uses this subnormal value as a point-count marker.
-      details[0] = 1.40129846432481e-45 * count
-    end
-    details[6] = 2.0
-    details[7] = 2.0
-  end
+  -- The second block starts with its own point count. It must match
+  -- the first count exactly; omitting it makes the v7 file invalid.
+  local extraCountOffset = 16 + count * 20
+  ffi.cast("int*", raw + extraCountOffset)[0] = count
+  local detailsOffset = extraCountOffset + 4
 
+  for i = 1, count do
+    local current = positions[i]
+    local nextPoint = positions[i == count and 1 or (i + 1)]
+    local prevPoint = positions[i == 1 and count or (i - 1)]
+
+    local tx = nextPoint.x - prevPoint.x
+    local ty = nextPoint.y - prevPoint.y
+    local tz = nextPoint.z - prevPoint.z
+    local tangentLength = math.sqrt(tx * tx + ty * ty + tz * tz)
+    if tangentLength < 0.0001 then
+      tx, ty, tz = 0, 0, 1
+      tangentLength = 1
+    end
+    tx, ty, tz = tx / tangentLength, ty / tangentLength, tz / tangentLength
+
+    local segment = nextPoint.distance - current.distance
+    if i == count then
+      local dx = nextPoint.x - current.x
+      local dy = nextPoint.y - current.y
+      local dz = nextPoint.z - current.z
+      segment = math.sqrt(dx * dx + dy * dy + dz * dz)
+    end
+    segment = math.max(0.01, finite(segment, 1))
+
+    local details = ffi.cast("float*", raw + detailsOffset + (i - 1) * 72)
+    details[0] = 80.0       -- target speed in km/h; RevDaemon overrides controls
+    details[1] = 1.0        -- gas
+    details[2] = 0.0        -- brake
+    details[3] = 0.0        -- obsolete lateral G
+    details[4] = 5.0        -- corner radius fallback
+    details[5] = 5.0        -- left side width
+    details[6] = 5.0        -- right side width
+    details[7] = 0.0        -- camber
+    details[8] = 1.0        -- direction
+    details[9] = 0.0        -- normal X
+    details[10] = 1.0       -- normal Y
+    details[11] = 0.0       -- normal Z
+    details[12] = segment   -- detail segment length
+    details[13] = tx       -- forward X
+    details[14] = ty       -- forward Y
+    details[15] = tz       -- forward Z
+    details[16] = 0.0       -- tag
+    details[17] = 0.0       -- grade
+  end
   local data = ffi.string(ffi.cast("const char*", raw), byteCount)
   local openOK, file = pcall(io.open, path, "wb")
   if not openOK or not file then return false, "could not create fallback spline file" end
