@@ -773,7 +773,7 @@ function Career.completeRound(results, carToDriver)
 
   -- Build one immutable snapshot of the actual field. Every rating change is
   -- calculated from these pre-round ratings, never from partially updated data.
-  local roundEntries, entryById, active = {}, {}, {}
+  local roundEntries, entryById = {}, {}
   local playerResult, playerPlace, targetPlace = nil, nil, nil
   local contract = state.activeContract
   for place = 1, #results do
@@ -787,7 +787,6 @@ function Career.completeRound(results, carToDriver)
       }
       roundEntries[#roundEntries + 1] = entry
       entryById[id] = entry
-      active[id] = true
       if id == PLAYER_ID then
         playerResult = result
         playerPlace = place
@@ -905,14 +904,12 @@ function Career.completeRound(results, carToDriver)
 
       if id == PLAYER_ID then
         delta = delta + contractBonus
-        playerPlace, playerDelta = place, delta
-        driver.wins = driver.wins + (place == 1 and 1 or 0)
-        driver.losses = driver.losses + (place == 1 and 0 or 1)
-      else
-        driver.wins = driver.wins + (place == 1 and 1 or 0)
-        driver.losses = driver.losses + (place == 1 and 0 or 1)
+        playerPlace = place
       end
       delta = math.floor(clamp(delta, -90, 90 + (id == PLAYER_ID and contractBonus or 0)))
+      if id == PLAYER_ID then playerDelta = delta end
+      driver.wins = driver.wins + (place == 1 and 1 or 0)
+      driver.losses = driver.losses + (place == 1 and 0 or 1)
       driver.rating = math.max(300, ownEntry.oldRating + delta)
       if delta > 0 then driver.streak = driver.streak + 1 else driver.streak = 0 end
       persistDriver(driver)
@@ -923,7 +920,9 @@ function Career.completeRound(results, carToDriver)
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
   local player = state.drivers[PLAYER_ID]
-  local ratingBefore = player.rating - playerDelta
+  local playerEntry = entryById[PLAYER_ID]
+  local ratingBefore = playerEntry and playerEntry.oldRating or player.rating
+  playerDelta = player.rating - ratingBefore
   local movement = before - after
   local playerKills = playerResult and (playerResult.kills or 0) or 0
   local playerDeaths = playerResult and (playerResult.deaths or 0) or 0
