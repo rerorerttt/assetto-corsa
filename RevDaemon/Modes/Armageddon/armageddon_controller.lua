@@ -47,9 +47,10 @@ local WALL_AVOIDANCE_LOOKAHEAD = 16.0
 local STUCK_TELEPORT_TIME = 10.0
 local OFF_ROUTE_TELEPORT_TIME = 10.0
 local FLIP_RECOVERY_TIME = 10.0
+local FORCED_PLAYER_PRIORITY_DISTANCE = 32.0
 local BOT_ATTACK_DAMAGE_MULTIPLIER = 1.35
-local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.35
-local BOT_VS_BOT_SCORE_MULTIPLIER = 1.0
+local BOT_VS_BOT_DAMAGE_MULTIPLIER = 1.85
+local BOT_VS_BOT_SCORE_MULTIPLIER = 0.65
 local EXPLOSION_KICK_DURATION = 0.30
 local EXPLOSION_LAUNCH_SPEED = 5.0
 local EXPLOSION_TORQUE_PER_MASS = 18.0
@@ -2222,12 +2223,19 @@ local function chooseTarget(carIndex, carState, car, sim)
     carState.targetRefresh = runtime.time + 0.9
     return grudgeTarget
   end
-  -- The player is not a universal target. Only explicit career hunts,
-  -- contracts and revenge can override normal opponent selection.
+  local player = playerAvailable and ac.getCar(0) or nil
+  if player and player.isActive and
+      distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE then
+    carState.targetIndex = 0
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
+    carState.targetRefresh = runtime.time + 0.65
+    return 0
+  end
+
   if playerAvailable and Career.shouldHuntPlayer(carState.careerId) then
     carState.targetIndex = 0
     carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
-    carState.targetRefresh = runtime.time + 0.9
+    carState.targetRefresh = runtime.time + 0.65
     return 0
   end
 
@@ -2253,6 +2261,22 @@ local function chooseTarget(carIndex, carState, car, sim)
   end
 
   local count = #runtime.aiOrder
+  local ordinal = safe(carState.ordinal, 1)
+  local coalitionHunt = playerAvailable and Career.shouldHuntPlayer(carState.careerId)
+  local preferPlayer = playerAvailable
+  if count == 2 then
+    preferPlayer = (playerAvailable and ordinal == 1) or coalitionHunt
+  elseif count >= 3 then
+    preferPlayer = playerAvailable and ((ordinal % 3) ~= 0 or coalitionHunt)
+  end
+
+  if preferPlayer then
+    carState.targetIndex = 0
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
+    carState.targetRefresh = runtime.time + TARGET_REFRESH_TIME
+    return 0
+  end
+
   local bestIndex, bestCost = nil, math.huge
   for i = 1, count do
     local candidateIndex = runtime.aiOrder[i]
@@ -3548,12 +3572,18 @@ end
 
 local function updateAttacker(carIndex, car, carState, sim, dt)
   local player = ac.getCar(0)
+  local playerClose = targetIsAvailable(0) and player and player.isActive and
+    distance2(car.position, player.position) <= FORCED_PLAYER_PRIORITY_DISTANCE
   local grudgeTarget = chooseCareerRivalTarget(carIndex, carState, car)
 
   if grudgeTarget ~= nil then
     carState.targetIndex = grudgeTarget
     carState.role = "ram"
     carState.targetRefresh = runtime.time + 0.9
+  elseif playerClose then
+    carState.targetIndex = 0
+    carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
+    carState.targetRefresh = runtime.time + 0.65
   elseif targetIsAvailable(0) and Career.shouldHuntPlayer(carState.careerId) then
     carState.targetIndex = 0
     carState.role = carState.attackPlannedRole or carState.baseRole or "ram"
