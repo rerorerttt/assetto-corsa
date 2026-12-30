@@ -1,0 +1,148 @@
+name: Protect RevDaemon 0.412
+
+on:
+  push:
+    branches: ["0.412"]
+    paths: ["RevDaemon/**", ".github/workflows/protect-0412.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  protect:
+    if: "${{ !startsWith(github.event.head_commit.message || '', '[protected]') }}"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: "0.412"
+          fetch-depth: 0
+
+      - name: Install LuaJIT
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit python3
+
+      - name: Download Prometheus
+        run: git clone --depth 1 https://github.com/prometheus-lua/Prometheus.git /tmp/prometheus
+
+      - name: Rename internal Lua modules and obfuscate all Lua sources
+        shell: bash
+        run: |
+          cat > /tmp/protect.py <<'PY'
+          from pathlib import Path
+          import hashlib, re, shutil
+
+          root = Path("RevDaemon")
+          temp = Path("/tmp/RevDaemon-protected")
+          if temp.exists():
+              shutil.rmtree(temp)
+
+          dirs = {"Core": "k7", "Modes": "m4", "Race": "r2", "Drift": "d5", "Armageddon": "a9"}
+          originals = sorted(root.rglob("*"))
+          files = [p for p in originals if p.is_file()]
+          def mapped(rel):
+              parts = list(rel.parts)
+              parts = [dirs.get(x, x) for x in parts]
+              if rel.suffix == ".lua" and rel.name != "RevDaemon.lua":
+                  if rel.name == "mode.lua":
+                      parts[-1] = "q0.lua"
+                  else:
+                      parts[-1] = "x" + hashlib.sha256(rel.as_posix().encode()).hexdigest()[:10] + ".lua"
+              return Path(*parts)
+
+          path_map = {p.relative_to(root): mapped(p.relative_to(root)) for p in files}
+          module_map = {}
+          for old, new in path_map.items():
+              if old.suffix == ".lua":
+                  module_map[old.with_suffix("").as_posix().replace("/", ".")] = new.with_suffix("").as_posix().replace("/", ".")
+
+          texts = {}
+          for p in files:
+              if p.suffix == ".lua":
+                  texts[p.relative_to(root)] = p.read_text(encoding="utf-8")
+
+          for rel, source in list(texts.items()):
+              for old, new in sorted(module_map.items(), key=lambda item: -len(item[0])):
+                  source = source.replace(old, new)
+              if rel.as_posix() == "Core/ModeManager.lua":
+                  source = source.replace('category="Modes"', 'category="m4"')
+                  source = source.replace('category=="Modes"', 'category=="m4"')
+                  source = source.replace('path.."/mode.lua"', 'path.."/q0.lua"')
+                  source = source.replace('return {"Race","Drift","Armageddon"}', 'return {"r2","d5","a9"}')
+                  source = source.replace('folder~="Race" and folder~="Drift" and folder~="Armageddon"', 'folder~="r2" and folder~="d5" and folder~="a9"')
+                  source = source.replace('if folder~=source.id then descriptor.aliasOf=source.id end', 'if folder~=(source.folder or source.id) then descriptor.aliasOf=source.id end')
+                  source = source.replace('descriptor.id=folder', 'descriptor.id=descriptor.id or folder')
+                  source = source.replace('descriptor.name=folder', 'descriptor.name=descriptor.name or folder')
+                  source = source.replace('descriptor.label=string.upper(folder)', 'descriptor.label=descriptor.label or string.upper(folder)')
+                  for label, folder in (("Race","r2"),("Drift","d5"),("Armageddon","a9")):
+                      source = source.replace('{id="' + label + '",module="', '{id="' + label + '",folder="' + folder + '",module="')
+              source = source.replace('ModeManager.discover("Modes")', 'ModeManager.discover("m4")')
+              texts[rel] = source
+
+          for p in files:
+              rel = p.relative_to(root)
+              dest = temp / path_map[rel]
+              dest.parent.mkdir(parents=True, exist_ok=True)
+              if rel.suffix == ".lua":
+                  dest.write_text(texts[rel], encoding="utf-8")
+              else:
+                  shutil.copy2(p, dest)
+
+          # Remove development notes and accidental diagnostic logs from the distributable app.
+          for p in list(temp.rglob("*")):
+              if p.is_file() and (p.name in {"DEVELOPMENT_STATUS.md","ENGINEERING_AUDIT.md","GAME_DESIGN_DOCUMENT.md","README.md","routepilot_trace.txt","routepilot_trace.txt.bak"}):
+                  p.unlink()
+
+          shutil.rmtree(root)
+          temp.rename(root)
+          PY
+          python3 /tmp/protect.py
+
+          cat > /tmp/revdaemon-prometheus.lua <<'LUA'
+          return {
+            LuaVersion = "Lua51",
+            VarNamePrefix = "",
+            NameGenerator = "MangledShuffled",
+            PrettyPrint = false,
+            Seed = 0,
+            Steps = {
+              { Name = "EncryptStrings", Settings = {} },
+              {
+                Name = "ConstantArray",
+                Settings = {
+                  Threshold = 1,
+                  StringsOnly = true,
+                  Shuffle = true,
+                  Rotate = true,
+                  LocalWrapperThreshold = 0,
+                  LocalWrapperCount = 0,
+                  Encoding = "mixed"
+                }
+              }
+            }
+          }
+          LUA
+
+          while IFS= read -r -d '' file; do
+            out="${file}.protected"
+            luajit /tmp/prometheus/cli.lua --nocolors --config /tmp/revdaemon-prometheus.lua --out "$out" "$file"
+            mv "$out" "$file"
+          done < <(find RevDaemon -type f -name '*.lua' -print0)
+
+      - name: Validate Lua syntax
+        run: |
+          set -e
+          while IFS= read -r -d '' file; do
+            luajit -b "$file" /tmp/revdaemon-check.luac
+          done < <(find RevDaemon -type f -name '*.lua' -print0)
+
+      - name: Commit protected build
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add RevDaemon
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "[protected] Obfuscate and rename RevDaemon modules for 0.412"
+          git push origin HEAD:0.412
