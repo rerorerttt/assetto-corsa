@@ -275,8 +275,9 @@ local function stopDriftMode(reason)
   if not state.driftMode then return end
   state.driftMode=false
   state.selectedMode="Race"
-  if Drift then
-    Drift.releaseAll()
+  if Drift and type(Drift.releaseAll)=="function" then
+    local releaseOK,releaseError=pcall(Drift.releaseAll)
+    if not releaseOK then writeLog("DRIFT_RELEASE_ERROR err=%s",tostring(releaseError)) end
   end
   state.p={}
   state.rescueWatch={}
@@ -1588,21 +1589,25 @@ function script.update(dt)
     -- Precompute the dedicated drift path once after the track route and
     -- saved boundaries are available. It is ready before the user presses
     -- the Drift Mode button; it is never rebuilt in the control hot loop.
-    if Drift and not state.armageddonMode and not state.customMode and #state.nodes>=3 and
+    if not state.armageddonMode and not state.customMode and #state.nodes>=3 and
         not state.recLine and not state.recBounds and not state.driftPathAttempted and
-        not Drift.getRoute() then
-      state.driftPathAttempted=true
-      local route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
-        state.loopRoute,sim)
-      if route then
-        writeLog("DRIFT_PATH_READY points=%d length=%.1f wavelength=%.1f body_envelope=%.2f",
-          #route.samples,route.total,safeNumber(route.weaveWavelength),
-          safeNumber(route.bodyEnvelope))
-      else
-        state.driftPathError=reason
-        writeLog("DRIFT_PATH_BUILD_FAIL reason=%s",tostring(reason))
+        resolveDriftController() then
+      local routeCallOK,existingRoute=pcall(Drift.getRoute)
+      if not routeCallOK or not existingRoute then
+        state.driftPathAttempted=true
+        local buildOK,route,reason=pcall(Drift.build,state.nodes,state.boundsL,
+          state.boundsR,state.loopRoute,sim)
+        if buildOK and route then
+          state.driftPathError=nil
+          writeLog("DRIFT_PATH_READY points=%d length=%.1f wavelength=%.1f body_envelope=%.2f",
+            #(route.samples or {}),safeNumber(route.total),safeNumber(route.weaveWavelength),
+            safeNumber(route.bodyEnvelope))
+        else
+          state.driftPathError=buildOK and reason or route
+          writeLog("DRIFT_PATH_BUILD_FAIL reason=%s",tostring(state.driftPathError))
+        end
+        flushLog()
       end
-      flushLog()
     end
     -- Ctrl+8 switches the player car into Assetto Corsa's native AI state.
     -- RoutePilot adopts car 0 only in that state and runs the same route,
@@ -1655,9 +1660,16 @@ function script.update(dt)
       -- Race and Drift controllers are not called while this mode is active.
       Armageddon.update(sim,dt)
     elseif state.enabled and #state.nodes>=2 then
-      if state.driftMode and Drift then
+      if state.driftMode and resolveDriftController() then
         -- Drift remains the sole writer of steering, throttle and brake.
-        Drift.updateAll(sim,dt,state.logsEnabled and writeLog or nil,teleportHome)
+        local driftOK,driftError=pcall(Drift.updateAll,sim,dt,
+          state.logsEnabled and writeLog or nil,teleportHome)
+        if not driftOK then
+          writeLog("DRIFT_UPDATE_ERROR err=%s",tostring(driftError))
+          stopDriftMode("Drift Mode: ошибка обновления")
+          state.status="Drift Mode: ошибка обновления: "..tostring(driftError)
+          flushLog()
+        end
       elseif Driver and ensureDriver() then
         local driveOrder={}
         for i=0,sim.carsCount-1 do
@@ -2691,6 +2703,65 @@ end
 
 local MODE_BANNER_ASPECT_FALLBACK = 868/375
 
+local function resolveDriftController()
+  local function valid(controller)
+    return type(controller)=="table" and
+      type(controller.getRoute)=="function" and
+      type(controller.build)=="function" and
+      type(controller.updateAll)=="function" and
+      type(controller.releaseAll)=="function"
+  end
+  if valid(Drift) then
+    if DriftMode then
+      DriftMode.controller=Drift
+      DriftMode.loadError=nil
+      DriftMode.enabled=true
+    end
+    return true
+  end
+
+  local moduleName="Modes.Drift.drift_controller"
+  local ok,controller=pcall(require,moduleName)
+  if not ok or not valid(controller) then
+    if package and package.loaded then package.loaded[moduleName]=nil end
+    ok,controller=pcall(require,moduleName)
+  end
+  if ok and valid(controller) then
+    Drift=controller
+    if DriftMode then
+      DriftMode.controller=controller
+      DriftMode.loadError=nil
+      DriftMode.enabled=true
+    end
+    for i=1,#MODE_BANNERS do
+      if MODE_BANNERS[i].id=="Drift" then
+        MODE_BANNERS[i].controller=controller
+        MODE_BANNERS[i].loadError=nil
+        MODE_BANNERS[i].enabled=true
+        break
+      end
+    end
+    return true
+  end
+
+  local reason=ok and "controller API is incomplete" or tostring(controller)
+  if DriftMode then
+    DriftMode.loadError=reason
+    DriftMode.enabled=false
+  end
+  for i=1,#MODE_BANNERS do
+    if MODE_BANNERS[i].id=="Drift" then
+      MODE_BANNERS[i].loadError=reason
+      MODE_BANNERS[i].enabled=false
+      break
+    end
+  end
+  state.status="Drift: ошибка загрузки контроллера: "..reason
+  writeLog("DRIFT_CONTROLLER_LOAD_FAIL reason=%s",reason)
+  flushLog()
+  return false
+end
+
 local function selectMode(modeID)
   if modeID=="Race" then
     stopCustomMode("switch to Race")
@@ -2766,81 +2837,89 @@ local function selectMode(modeID)
     return false
   end
 
-  if modeID~="Drift" then
-    local module=ModeManager.find(MODE_BANNERS,modeID)
-    local controller=module and module.controller
-    if not module or not module.enabled or type(controller)~="table" or
-        type(controller.start)~="function" or type(controller.update)~="function" or type(controller.stop)~="function" then
-      state.status="Модуль не готов: "..tostring(module and module.name or modeID)
+  if modeID=="Drift" then
+    if state.recLine then
+      state.status="Сначала завершите запись линии"
       return false
     end
-    if state.customModeId==modeID and state.customMode then return true end
-    if state.recLine then state.status="Сначала завершите запись линии"; return false end
     if state.recBounds then finishBoundsRecording() end
-    stopArmageddonMode("Armageddon остановлен: запуск другого режима")
-    stopDriftMode("Drift Mode остановлен: запуск другого режима")
-    stopCustomMode("switch to another mode")
-    for idx in pairs(state.p) do releaseCar(idx) end
-    state.p={}
-    local modeContext=buildModeContext()
-    local callOK,started,reason=pcall(controller.start,modeContext,ac.getSim())
-    if not callOK then reason=started; started=false end
-    if not started then
-      if type(controller.stop)=="function" then pcall(controller.stop,"start failed",modeContext) end
-      state.status="Ошибка запуска "..tostring(module.name)..": "..tostring(reason or "неизвестная ошибка")
-      writeLog("CUSTOM_MODE_START_FAIL id=%s reason=%s",tostring(modeID),tostring(reason))
+    if not resolveDriftController() then return false end
+
+    local routeCallOK,route=pcall(Drift.getRoute)
+    local reason=nil
+    if not routeCallOK then
+      reason=tostring(route)
+      route=nil
+    end
+    if type(route)~="table" or type(route.samples)~="table" or #route.samples<2 then
+      local buildOK,built,buildReason=pcall(Drift.build,
+        state.nodes,state.boundsL,state.boundsR,state.loopRoute,ac.getSim())
+      if buildOK then
+        route=built
+        reason=buildReason
+      else
+        route=nil
+        reason=tostring(built)
+      end
+      state.driftPathAttempted=true
+    end
+
+    if type(route)~="table" or type(route.samples)~="table" or #route.samples<2 then
+      reason=reason or state.driftPathError or "INVALID_DRIFT_ROUTE"
+      state.status="Drift path error: "..tostring(reason)
+      writeLog("DRIFT_BUILD_FAIL reason=%s",tostring(reason))
+      flushLog()
       return false
     end
-    state.customMode=controller
-    state.customModeId=modeID
-    state.selectedMode=modeID
-    state.status=tostring(module.name)..": активен"
-    writeLog("CUSTOM_MODE_ON id=%s",tostring(modeID))
-    return true
-  end
-  stopCustomMode("switch to Drift")
-  stopArmageddonMode("Armageddon остановлен: запуск Drift Mode")
-  if state.driftMode then
-    state.selectedMode="Drift"
-    return true
-  end
-  if not Drift then
-    state.status="Drift module unavailable"
-    writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
-    flushLog()
-    return false
-  end
-  if state.recLine then
-    state.status="Сначала завершите запись линии"
-    return false
-  end
-  if state.recBounds then finishBoundsRecording() end
 
-  local route=Drift.getRoute()
-  local reason=nil
-  if not route then
-    route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
-      state.loopRoute,ac.getSim())
-    state.driftPathAttempted=true
-  end
-  if route then
+    -- Do not stop the currently active mode until the Drift route has
+    -- successfully initialized. Commit the new mode only after startup succeeds.
+    stopCustomMode("switch to Drift")
+    stopArmageddonMode("Armageddon остановлен: запуск Drift Mode")
     for idx in pairs(state.p) do releaseCar(idx) end
     state.p={}
     state.rescueWatch={}
     state.driftMode=true
     state.selectedMode="Drift"
     state.status=string.format("Drift Mode: активен, точек %d",#route.samples)
+    state.driftPathError=nil
     writeLog("DRIFT_MODE_ON points=%d length=%.1f wavelength=%.1f body_envelope=%.2f",
-      #route.samples,route.total,safeNumber(route.weaveWavelength),
+      #route.samples,safeNumber(route.total),safeNumber(route.weaveWavelength),
       safeNumber(route.bodyEnvelope))
     flushLog()
     return true
   end
 
-  state.status="Drift path error: "..tostring(reason)
-  writeLog("DRIFT_BUILD_FAIL reason=%s",tostring(reason))
-  flushLog()
-  return false
+  local module=ModeManager.find(MODE_BANNERS,modeID)
+  local controller=module and module.controller
+  if not module or not module.enabled or type(controller)~="table" or
+      type(controller.start)~="function" or type(controller.update)~="function" or type(controller.stop)~="function" then
+    state.status="Модуль не готов: "..tostring(module and module.name or modeID)
+    return false
+  end
+  if state.customModeId==modeID and state.customMode then return true end
+  if state.recLine then state.status="Сначала завершите запись линии"; return false end
+  if state.recBounds then finishBoundsRecording() end
+  stopArmageddonMode("Armageddon остановлен: запуск другого режима")
+  stopDriftMode("Drift Mode остановлен: запуск другого режима")
+  stopCustomMode("switch to another mode")
+  for idx in pairs(state.p) do releaseCar(idx) end
+  state.p={}
+  local modeContext=buildModeContext()
+  local callOK,started,reason=pcall(controller.start,modeContext,ac.getSim())
+  if not callOK then reason=started; started=false end
+  if not started then
+    if type(controller.stop)=="function" then pcall(controller.stop,"start failed",modeContext) end
+    state.status="Ошибка запуска "..tostring(module.name)..": "..tostring(reason or "неизвестная ошибка")
+    writeLog("CUSTOM_MODE_START_FAIL id=%s reason=%s",tostring(modeID),tostring(reason))
+    return false
+  end
+  state.customMode=controller
+  state.customModeId=modeID
+  state.selectedMode=modeID
+  state.status=tostring(module.name)..": активен"
+  writeLog("CUSTOM_MODE_ON id=%s",tostring(modeID))
+  return true
 end
 local modeBannerAssetCache={}
 local function ensureModuleBannerAssets()
@@ -3008,7 +3087,9 @@ local function drawModuleBannerList(modules, section)
     end
 
     if clicked then
-      if banner.enabled then selectMode(banner.id)
+      -- Drift gets a startup attempt even when discovery marked its card
+      -- unavailable; selectMode retries loading and reports the real cause.
+      if banner.enabled or banner.id=="Drift" then selectMode(banner.id)
       else state.status="Модуль не готов: "..tostring(banner.name) end
     end
 
