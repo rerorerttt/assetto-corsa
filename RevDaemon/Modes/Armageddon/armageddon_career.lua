@@ -1000,6 +1000,7 @@ function Career.completeRound(results, carToDriver)
   end
 
   local before = previousRanks[PLAYER_ID]
+  local player = state.drivers[PLAYER_ID]
   local provisionalOrder = sortDrivers()
   local provisionalRank = state.drivers[PLAYER_ID].rank
   if provisionalRank < before - 1 then
@@ -1019,7 +1020,6 @@ function Career.completeRound(results, carToDriver)
   end
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
-  local player = state.drivers[PLAYER_ID]
   local playerEntry = entryById[PLAYER_ID]
   local ratingBefore = playerEntry and playerEntry.oldRating or player.rating
   playerDelta = player.rating - ratingBefore
