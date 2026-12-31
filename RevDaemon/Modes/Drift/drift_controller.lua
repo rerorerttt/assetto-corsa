@@ -1070,8 +1070,8 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   end
 
   -- Drift mode has its own controller and therefore does not pass through
-  -- Driver.update()'s stuck watchdog. Detect a genuine no-progress stall here,
-  -- but never rescue a car that is deliberately queuing behind traffic.
+  -- Driver.update()'s stuck watchdog. Rescue any sustained stationary state,
+  -- including a car pinned against traffic or an obstacle.
   if speed < 1.5 then
     p.stuckTimer = (p.stuckTimer or 0.0) + dt
   else
