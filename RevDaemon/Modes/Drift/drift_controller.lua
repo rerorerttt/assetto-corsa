@@ -273,6 +273,7 @@ local function makeCarState()
     logTimer = 0,
     lostTimer = 0,
     stuckTimer = 0,
+    rolloverTimer = 0,
     frameProjection = nil,
     driftPhase = "APPROACH",
     driftSign = 0,
@@ -472,6 +473,30 @@ local function updateCar(index, car, sim, frameProjections, dt, log, recover)
   end
 
   local speed = math.max(0.0, safe(car.speedMs))
+  local upY = safe(car.up and car.up.y,1.0)
+  if upY<0.55 then
+    p.rolloverTimer=(p.rolloverTimer or 0.0)+dt
+  else
+    p.rolloverTimer=0.0
+  end
+  if p.rolloverTimer>=10.0 and recover then
+    if log then
+      log("DRIFT_ROLLOVER_TIMEOUT id=%d seconds=%.1f upY=%.2f recovery=attempt",
+        index,p.rolloverTimer,upY)
+    end
+    local restoredOK,restored=pcall(recover,index,car,p.progressSeg,p.progressT)
+    if restoredOK and restored then
+      p.progress=nil
+      p.progressSeg=nil
+      p.progressT=nil
+      p.lostTimer=0.0
+      p.stuckTimer=0.0
+      p.rolloverTimer=0.0
+      if log then log("DRIFT_ROLLOVER_RECOVERY id=%d success=true",index) end
+      return
+    end
+    p.rolloverTimer=8.0
+  end
   local moveX, moveZ = movementDirection(car)
   local projection = frameProjections and frameProjections[index] or nil
   if not projection then
