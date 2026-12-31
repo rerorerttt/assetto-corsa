@@ -86,7 +86,7 @@ end
 -- The car's body angle is controlled independently from its velocity vector,
 -- so drift happens in real corners rather than by following a zig-zag path.
 function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
-  if type(nodes) ~= "table" or #nodes < 3 then
+  if type(nodes) ~= "table" or #nodes < 2 then
     return nil, "ROUTE_TOO_SHORT"
   end
   local route = Geometry.build(nodes, loopRoute == true, 12)
