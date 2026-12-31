@@ -618,8 +618,24 @@ local function saveLine()
   if wroteFile then
     state.status=string.format("Сохранено: %d точек",#state.nodes)
     writeLog("SAVE_ROUTE points=%d",#state.nodes)
-    flushLog()
-  else state.status="Ошибка сохранения" end
+  else
+    state.status="Ошибка сохранения"
+  end
+
+  -- A completed/updated route is immediately active. Re-arm the one-time
+  -- lineup pass so AI cars are placed on this route without pressing Load.
+  state.loaded=#state.nodes>=2
+  if state.loaded then
+    state.spawnDone=false
+    state.spawnPerformed=false
+    state.spawnWait=0
+    state.spawnStable=0
+    state.spawnLastRoster=""
+    state.spawnHints={}
+    state.p={}
+    writeLog("ROUTE_ACTIVATED points=%d source=save",#state.nodes)
+  end
+  flushLog()
 end
 local function loadLine()
   stopCustomMode("route reloaded")
@@ -1085,9 +1101,10 @@ local function trySpawnTeleport(sim,dt)
   end
   local roster=table.concat(aiCars,",")
   if #aiCars==0 then
-    if state.spawnWait>=CFG.SPAWN_WAIT_TIMEOUT then
-      state.spawnDone=true
-    end
+    -- AI may be added after the route has been recorded. Keep waiting instead
+    -- of permanently completing the lineup before any cars are available.
+    state.spawnStable=0
+    state.spawnLastRoster=""
     return
   end
   if roster~=state.spawnLastRoster then
@@ -3303,11 +3320,20 @@ function windowMain(dt)
             end
             state.status="Запись линии продолжается от текущего положения..."
           else
-            -- Stopping the recorder does not imply a loop: only returning
-            -- near the start closes it. Use the explicit Save action for open routes.
-            state.loaded=#state.nodes>=3
-            state.status="Запись остановлена. Нажмите «Сохранить» для открытой трассы"
+            -- Finalize and activate an open route immediately. Saving and
+            -- AI lineup are part of stopping the recorder, not a separate
+            -- Load-button operation.
             invalidateDriftPath()
+            if #state.nodes>=2 then
+              saveLine()
+              state.loaded=true
+              state.status=string.format("Маршрут готов: %d точек, ИИ размещается на трассе",#state.nodes)
+              writeLog("ROUTE_RECORDING_FINISHED points=%d auto_saved=true",#state.nodes)
+              flushLog()
+            else
+              state.loaded=false
+              state.status="Недостаточно точек для маршрута"
+            end
           end
         end
         ui.sameLine(0,pairGap)
