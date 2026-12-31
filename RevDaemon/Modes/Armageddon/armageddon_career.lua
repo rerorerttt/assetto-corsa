@@ -1004,8 +1004,33 @@ function Career.completeRound(results, carToDriver)
   end
 
   local before = previousRanks[PLAYER_ID]
-  -- No artificial movement cap: standings are determined by the complete
-  -- round performance, so a dominant result can earn several places at once.
+  -- Keep the championship volatile but readable: a driver can move at most
+  -- one place per round in either direction. All ratings are first calculated
+  -- from the real round; only an excessive player jump is clipped at the
+  -- adjacent standings boundary. AI standings and AI-vs-AI movement stay free.
+  local provisionalOrder = sortDrivers()
+  local provisionalRank = state.drivers[PLAYER_ID].rank
+  if provisionalRank < before - 1 or provisionalRank > before + 1 then
+    local opponents = {}
+    for i = 1, #provisionalOrder do
+      if provisionalOrder[i] ~= PLAYER_ID then
+        opponents[#opponents + 1] = provisionalOrder[i]
+      end
+    end
+    if provisionalRank < before - 1 then
+      local boundary = opponents[before - 2]
+      if boundary then
+        state.drivers[PLAYER_ID].rating = boundary.rating + 0.001
+        persistDriver(state.drivers[PLAYER_ID])
+      end
+    elseif provisionalRank > before + 1 then
+      local boundary = opponents[before]
+      if boundary then
+        state.drivers[PLAYER_ID].rating = boundary.rating - 0.001
+        persistDriver(state.drivers[PLAYER_ID])
+      end
+    end
+  end
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
   local playerEntry = entryById[PLAYER_ID]
