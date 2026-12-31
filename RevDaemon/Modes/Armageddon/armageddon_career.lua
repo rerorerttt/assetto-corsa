@@ -118,6 +118,13 @@ local function driverKey(id, field)
   return "driver_" .. tostring(id) .. "_" .. field
 end
 
+-- The player starts below the full AI field. Each opponent occupies a higher
+-- rating tier, so promotion requires beating progressively stronger drivers.
+local function initialCareerRating(id)
+  if id == PLAYER_ID then return 1000 end
+  return 1100 + (DRIVER_COUNT - id) * 25
+end
+
 local function addNews(message)
   table.insert(state.news, 1, tostring(message))
   while #state.news > 14 do table.remove(state.news) end
@@ -248,7 +255,7 @@ local function initialize()
     detail = storageValue("report_detail", "Первый заезд определит вашу стартовую позицию")
   }
   for id = 1, DRIVER_COUNT do
-    local initialRating = id == PLAYER_ID and 1485 or (1540 - id * 8 + ((id * 37) % 17) * 2)
+    local initialRating = initialCareerRating(id)
     local name = DRIVER_NAMES[id] or ("Гонщик " .. tostring(id))
     state.drivers[id] = {
       id = id, name = name, gender = DRIVER_GENDERS[id] or "male", style = id == PLAYER_ID and "Игрок" or styles[((id * 7) % #styles) + 1],
@@ -303,6 +310,69 @@ local function initialize()
       setStorage(driverKey(id, "rating"), 1400)
     end
     setStorage("rating_balance_schema", 3)
+  end
+
+  -- Start the revised career once from a clean, consistent championship state.
+  -- AI ratings form ascending tiers; the player begins below the weakest rival.
+  if tonumber(storageValue("career_progression_schema", 0)) < 1 then
+    for id = 1, DRIVER_COUNT do
+      local driver = state.drivers[id]
+      driver.rating = initialCareerRating(id)
+      driver.wins, driver.losses = 0, 0
+      driver.kills, driver.deaths, driver.streak = 0, 0, 0
+      setStorage(driverKey(id, "rating"), driver.rating)
+      setStorage(driverKey(id, "wins"), 0)
+      setStorage(driverKey(id, "losses"), 0)
+      setStorage(driverKey(id, "kills"), 0)
+      setStorage(driverKey(id, "deaths"), 0)
+      setStorage(driverKey(id, "streak"), 0)
+    end
+    for a = 1, DRIVER_COUNT do
+      for b = a + 1, DRIVER_COUNT do
+        setStorage("relation_" .. a .. "_" .. b, 0)
+      end
+    end
+    state.relations = {}
+    state.rounds = 0
+    state.lastAnnouncedRival = 0
+    state.rankHistory = {}
+    state.news = {}
+    state.contractStreak, state.contractWins, state.contractPoints = 0, 0, 0
+    state.lastContractType = ""
+    state.activeContract, state.lastContractReport = nil, nil
+    state.lastReport = {
+      rankBefore = DRIVER_COUNT, rankAfter = DRIVER_COUNT,
+      ratingBefore = initialCareerRating(PLAYER_ID),
+      ratingAfter = initialCareerRating(PLAYER_ID), ratingDelta = 0,
+      place = 0, fieldSize = 0, kills = 0,
+      headline = "ЧЕМПИОНАТ НАЧИНАЕТСЯ",
+      detail = "Первый заезд определит вашу стартовую позицию"
+    }
+    setStorage("rounds", 0)
+    setStorage("last_announced_rival", 0)
+    setStorage("contract_streak", 0)
+    setStorage("contract_wins", 0)
+    setStorage("contract_points", 0)
+    setStorage("last_contract_type", "")
+    setStorage("contract_report_title", "")
+    setStorage("contract_report_success", false)
+    setStorage("contract_report_bonus", 0)
+    setStorage("contract_report_streak", 0)
+    setStorage("contract_report_message", "")
+    for i = 1, 10 do setStorage("rank_history_" .. i, 0) end
+    for i = 1, 8 do setStorage("news_" .. i, "") end
+    setStorage("report_rank_before", DRIVER_COUNT)
+    setStorage("report_rank_after", DRIVER_COUNT)
+    setStorage("report_rating_before", initialCareerRating(PLAYER_ID))
+    setStorage("report_rating_after", initialCareerRating(PLAYER_ID))
+    setStorage("report_rating_delta", 0)
+    setStorage("report_place", 0)
+    setStorage("report_field_size", 0)
+    setStorage("report_kills", 0)
+    setStorage("report_headline", state.lastReport.headline)
+    setStorage("report_detail", state.lastReport.detail)
+    setStorage("rank_report_schema", 1)
+    setStorage("career_progression_schema", 1)
   end
 
   for i = 1, 8 do
@@ -869,7 +939,7 @@ function Career.completeRound(results, carToDriver)
   -- placement only. Contract points are tracked separately and never inflate Elo.
   local playerDelta = 0
   local ratingChanges, roundedTotal = {}, 0
-  local RATING_K = 32
+  local RATING_K = 24
   for i = 1, #roundEntries do
     local ownEntry = roundEntries[i]
     local expectedScore, actualScore, opponents = 0, 0, 0
@@ -930,6 +1000,23 @@ function Career.completeRound(results, carToDriver)
   end
 
   local before = previousRanks[PLAYER_ID]
+  local provisionalOrder = sortDrivers()
+  local provisionalRank = state.drivers[PLAYER_ID].rank
+  if provisionalRank < before - 1 then
+    local otherIds = {}
+    for i = 1, #provisionalOrder do
+      if provisionalOrder[i] ~= PLAYER_ID then
+        otherIds[#otherIds + 1] = provisionalOrder[i]
+      end
+    end
+    local targetIndex = before - 2
+    local targetId = otherIds[targetIndex]
+    if targetId then
+      local promotionLimit = state.drivers[targetId].rating + 0.001
+      player.rating = math.min(player.rating, promotionLimit)
+      persistDriver(player)
+    end
+  end
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
   local player = state.drivers[PLAYER_ID]
@@ -1096,6 +1183,62 @@ function Career.getView()
     lastContractReport = state.lastContractReport,
     coalitionCount = (function() local n=0; for _ in pairs(state.huntPlayer) do n=n+1 end; return n end)()
   }
+end
+
+function Career.reset()
+  initialize()
+  for id = 1, DRIVER_COUNT do
+    local rating = initialCareerRating(id)
+    setStorage(driverKey(id, "rating"), rating)
+    setStorage(driverKey(id, "wins"), 0)
+    setStorage(driverKey(id, "losses"), 0)
+    setStorage(driverKey(id, "kills"), 0)
+    setStorage(driverKey(id, "deaths"), 0)
+    setStorage(driverKey(id, "streak"), 0)
+  end
+  for a = 1, DRIVER_COUNT do
+    for b = a + 1, DRIVER_COUNT do
+      setStorage("relation_" .. a .. "_" .. b, 0)
+    end
+  end
+  setStorage("rounds", 0)
+  setStorage("last_announced_rival", 0)
+  setStorage("contract_streak", 0)
+  setStorage("contract_wins", 0)
+  setStorage("contract_points", 0)
+  setStorage("last_contract_type", "")
+  setStorage("contract_report_title", "")
+  setStorage("contract_report_success", false)
+  setStorage("contract_report_bonus", 0)
+  setStorage("contract_report_streak", 0)
+  setStorage("contract_report_message", "")
+  for i = 1, 10 do setStorage("rank_history_" .. i, 0) end
+  for i = 1, 8 do setStorage("news_" .. i, "") end
+  setStorage("report_rank_before", DRIVER_COUNT)
+  setStorage("report_rank_after", DRIVER_COUNT)
+  setStorage("report_rating_before", initialCareerRating(PLAYER_ID))
+  setStorage("report_rating_after", initialCareerRating(PLAYER_ID))
+  setStorage("report_rating_delta", 0)
+  setStorage("report_place", 0)
+  setStorage("report_field_size", 0)
+  setStorage("report_kills", 0)
+  setStorage("report_headline", "ЧЕМПИОНАТ НАЧИНАЕТСЯ")
+  setStorage("report_detail", "Первый заезд определит вашу стартовую позицию")
+  setStorage("rank_report_schema", 1)
+  setStorage("career_progression_schema", 1)
+
+  state = {
+    initialized = false, rounds = 0,
+    drivers = {}, relations = {}, news = {}, plans = {},
+    gridIds = {}, huntPlayer = {}, lastReport = nil, rankHistory = {},
+    lastAnnouncedRival = 0,
+    portraitDriverIds = {}, portraitKeyByDriverId = {},
+    activeContract = nil, lastContractReport = nil,
+    contractStreak = 0, contractWins = 0, contractPoints = 0,
+    lastContractType = ""
+  }
+  initialize()
+  return Career.getView()
 end
 
 Career.PLAYER_ID = PLAYER_ID

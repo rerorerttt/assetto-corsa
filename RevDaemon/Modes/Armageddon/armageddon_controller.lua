@@ -1506,9 +1506,11 @@ local function drawCareerScreen(screen)
   local listBottom = panelY + panelHeight - 66 * scale
   local listHeight = math.max(80 * scale, listBottom - listTop)
   local rowHeight = 76 * scale
-  local visibleRows = math.max(1, math.min(21, math.floor(listHeight / rowHeight)))
-  local maxFirst = math.max(1, 21 - visibleRows + 1)
+  local visibleRows = math.max(2, math.min(21, math.floor(listHeight / rowHeight)))
+  local scrollRows = visibleRows - 1
+  local maxFirst = math.max(1, 21 - scrollRows + 1)
   local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 21)
+  local playerRank = clamp(math.floor(safe(view.playerRank, 21) + 0.5), 1, 21)
 
   -- The thumb represents an absolute championship position: #1 at the top, #21 at the bottom.
   local trackX = leftX + leftWidth - 25 * scale
@@ -1536,19 +1538,23 @@ local function drawCareerScreen(screen)
   end
   runtime.careerFocusRank = focusRank
 
-  local firstRank = clamp(focusRank - math.floor(visibleRows * 0.5), 1, maxFirst)
+  local firstRank = clamp(focusRank - math.floor(scrollRows * 0.5), 1, maxFirst)
   local visibleRanks = {}
-  local playerRank = clamp(math.floor(safe(view.playerRank, 21) + 0.5), 1, 21)
-  local playerVisible = false
-  for rank = firstRank, math.min(21, firstRank + visibleRows - 1) do
-    visibleRanks[#visibleRanks + 1] = rank
-    if rank == playerRank then playerVisible = true end
+  -- Scroll opponent rows independently. The player's row is always appended
+  -- as the final fixed row, with the actual championship rank shown inside it.
+  for rank = firstRank, 21 do
+    if rank ~= playerRank and #visibleRanks < scrollRows then
+      visibleRanks[#visibleRanks + 1] = rank
+    end
   end
-  -- Keep the player visible in the ranking viewport even while browsing
-  -- another part of the table; preserve the real championship position.
-  if not playerVisible and #visibleRanks > 0 then
-    visibleRanks[#visibleRanks] = playerRank
+  if #visibleRanks < scrollRows then
+    for rank = 1, firstRank - 1 do
+      if rank ~= playerRank and #visibleRanks < scrollRows then
+        visibleRanks[#visibleRanks + 1] = rank
+      end
+    end
   end
+  visibleRanks[#visibleRanks + 1] = playerRank
   local thumbHeight = math.max(48 * scale, listHeight * 0.105)
   local thumbTravel = math.max(1, listHeight - thumbHeight)
   local thumbTop = listTop + ((focusRank - 1) / 20) * thumbTravel
@@ -4036,6 +4042,12 @@ end
 
 function Armageddon.isActive()
   return runtime.active
+end
+
+function Armageddon.resetCareer()
+  if runtime.active then Armageddon.stop() end
+  Career.reset()
+  return true
 end
 
 return Armageddon

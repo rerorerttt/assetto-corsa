@@ -3392,6 +3392,22 @@ function windowMain(dt)
           end
         end
         if state.autoRoundStatus then ui.text(state.autoRoundStatus) end
+        ui.separator()
+        ui.text("Сбросить весь прогресс карьеры Armageddon и начать с последнего места.")
+        if stateButton("Сброс карьеры",vec2(ui.availableSpaceX(),34),false) then
+          if state.armageddonMode then
+            stopArmageddonMode("Карьера сброшена")
+          end
+          if Armageddon and type(Armageddon.resetCareer)=="function" then
+            local resetOK,resetResult=pcall(Armageddon.resetCareer)
+            state.careerResetStatus=resetOK and resetResult and
+              "Карьера сброшена. Стартовая позиция: 21-е место." or
+              ("Ошибка сброса карьеры: "..tostring(resetResult))
+          else
+            state.careerResetStatus="Контроллер Armageddon недоступен"
+          end
+        end
+        if state.careerResetStatus then ui.text(state.careerResetStatus) end
       end)
     end)
     end
