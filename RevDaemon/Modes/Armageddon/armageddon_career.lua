@@ -118,11 +118,11 @@ local function driverKey(id, field)
   return "driver_" .. tostring(id) .. "_" .. field
 end
 
--- The player starts below the full AI field. Each opponent occupies a higher
--- rating tier, so promotion requires beating progressively stronger drivers.
+-- A close starting field makes the first strong rounds rewarding. AI ratings
+-- rise in small tiers, so each new group becomes progressively harder to pass.
 local function initialCareerRating(id)
   if id == PLAYER_ID then return 1000 end
-  return 1100 + (DRIVER_COUNT - id) * 25
+  return 1015 + (DRIVER_COUNT - 1 - id) * 14
 end
 
 local function addNews(message)
@@ -314,7 +314,7 @@ local function initialize()
 
   -- Start the revised career once from a clean, consistent championship state.
   -- AI ratings form ascending tiers; the player begins below the weakest rival.
-  if tonumber(storageValue("career_progression_schema", 0)) < 1 then
+  if tonumber(storageValue("career_progression_schema", 0)) < 2 then
     for id = 1, DRIVER_COUNT do
       local driver = state.drivers[id]
       driver.rating = initialCareerRating(id)
@@ -372,7 +372,7 @@ local function initialize()
     setStorage("report_headline", state.lastReport.headline)
     setStorage("report_detail", state.lastReport.detail)
     setStorage("rank_report_schema", 1)
-    setStorage("career_progression_schema", 1)
+    setStorage("career_progression_schema", 2)
   end
 
   for i = 1, 8 do
@@ -939,7 +939,11 @@ function Career.completeRound(results, carToDriver)
   -- placement only. Contract points are tracked separately and never inflate Elo.
   local playerDelta = 0
   local ratingChanges, roundedTotal = {}, 0
-  local RATING_K = 24
+  -- Fast early movement gives a new driver a way out of the last place.
+  -- As the player approaches the top, the same performance earns less rating,
+  -- making every further promotion harder without preventing demotion.
+  local playerRankBefore = previousRanks[PLAYER_ID]
+  local RATING_K = math.floor(24 + ((playerRankBefore - 1) / (DRIVER_COUNT - 1)) * 40 + 0.5)
   for i = 1, #roundEntries do
     local ownEntry = roundEntries[i]
     local expectedScore, actualScore, opponents = 0, 0, 0
@@ -1000,24 +1004,8 @@ function Career.completeRound(results, carToDriver)
   end
 
   local before = previousRanks[PLAYER_ID]
-  local player = state.drivers[PLAYER_ID]
-  local provisionalOrder = sortDrivers()
-  local provisionalRank = state.drivers[PLAYER_ID].rank
-  if provisionalRank < before - 1 then
-    local otherIds = {}
-    for i = 1, #provisionalOrder do
-      if provisionalOrder[i] ~= PLAYER_ID then
-        otherIds[#otherIds + 1] = provisionalOrder[i]
-      end
-    end
-    local targetIndex = before - 2
-    local targetId = otherIds[targetIndex]
-    if targetId then
-      local promotionLimit = state.drivers[targetId].rating + 0.001
-      player.rating = math.min(player.rating, promotionLimit)
-      persistDriver(player)
-    end
-  end
+  -- No artificial movement cap: standings are determined by the complete
+  -- round performance, so a dominant result can earn several places at once.
   local order = sortDrivers()
   local after = state.drivers[PLAYER_ID].rank
   local playerEntry = entryById[PLAYER_ID]
@@ -1225,7 +1213,7 @@ function Career.reset()
   setStorage("report_headline", "ЧЕМПИОНАТ НАЧИНАЕТСЯ")
   setStorage("report_detail", "Первый заезд определит вашу стартовую позицию")
   setStorage("rank_report_schema", 1)
-  setStorage("career_progression_schema", 1)
+  setStorage("career_progression_schema", 2)
 
   state = {
     initialized = false, rounds = 0,
