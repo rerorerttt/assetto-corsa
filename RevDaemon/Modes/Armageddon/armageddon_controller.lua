@@ -1548,7 +1548,7 @@ local function drawCareerScreen(screen)
     end
   end
   if #visibleRanks < scrollRows then
-    for rank = 1, firstRank - 1 do
+    for rank = firstRank - 1, 1, -1 do
       if rank ~= playerRank and #visibleRanks < scrollRows then
         visibleRanks[#visibleRanks + 1] = rank
       end
