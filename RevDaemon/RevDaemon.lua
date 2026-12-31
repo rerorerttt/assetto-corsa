@@ -1589,7 +1589,7 @@ function script.update(dt)
     -- Precompute the dedicated drift path once after the track route and
     -- saved boundaries are available. It is ready before the user presses
     -- the Drift Mode button; it is never rebuilt in the control hot loop.
-    if Drift and not state.armageddonMode and not state.customMode and #state.nodes>=3 and
+    if Drift and not state.armageddonMode and not state.customMode and #state.nodes>=2 and
         not state.recLine and not state.recBounds and not state.driftPathAttempted then
       local routeCallOK,existingRoute=pcall(Drift.getRoute)
       if not routeCallOK or not existingRoute then
