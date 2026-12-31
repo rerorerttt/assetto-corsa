@@ -1004,6 +1004,7 @@ function Career.completeRound(results, carToDriver)
   end
 
   local before = previousRanks[PLAYER_ID]
+  local player = state.drivers[PLAYER_ID]
   -- Keep the championship volatile but readable: a driver can move at most
   -- one place per round in either direction. All ratings are first calculated
   -- from the real round; only an excessive player jump is clipped at the
