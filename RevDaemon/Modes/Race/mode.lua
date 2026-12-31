@@ -1,5 +1,1 @@
-local ok,controller=pcall(require,"Modes.Race.driver")
-local valid=ok and type(controller)=="table"
-local loadError=not valid and (ok and "controller module must return a table" or tostring(controller)) or nil
-return {id="Race",name="Race",label="RACE",banner="banner.jpg",order=10,builtin=true,
-  controller=valid and controller or nil,loadError=loadError}
+local V,L=pcall(require,"Modes.Race.driver")local q=V and type(L)=="table"local H=not q and((V and"controller module must return a table"or tostring(L)))or nil return{id="Race",name="Race";label="RACE";banner="banner.jpg",order=10;builtin=true,controller=q and L or nil,loadError=H}
