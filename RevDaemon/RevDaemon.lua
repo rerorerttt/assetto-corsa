@@ -2691,43 +2691,7 @@ end
 
 local MODE_BANNER_ASPECT_FALLBACK = 868/375
 
-local function resolveDriftController()
-  if type(Drift)=="table" and type(Drift.build)=="function" and
-      type(Drift.updateAll)=="function" and type(Drift.getRoute)=="function" then
-    return Drift
-  end
-
-  -- Retry the module load on demand. A transient discovery/load error must
-  -- not permanently disable the Drift card for the rest of this app session.
-  local ok,controller=pcall(require,"Modes.Drift.drift_controller")
-  if ok and type(controller)=="table" and
-      type(controller.build)=="function" and
-      type(controller.updateAll)=="function" and
-      type(controller.getRoute)=="function" then
-    Drift=controller
-    local descriptor=ModeManager.find(MODE_BANNERS,"Drift")
-    if descriptor then
-      descriptor.controller=controller
-      descriptor.loadError=nil
-      descriptor.enabled=true
-    end
-    return controller
-  end
-  return nil,ok and "invalid Drift controller API" or tostring(controller)
-end
-
 local function selectMode(modeID)
-  local driftController,driftLoadError=nil,nil
-  if modeID=="Drift" then
-    driftController,driftLoadError=resolveDriftController()
-    if not driftController then
-      state.status="Drift module unavailable: "..tostring(driftLoadError or "unknown load error")
-      writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE detail=%s",tostring(driftLoadError))
-      flushLog()
-      return false
-    end
-  end
-
   if modeID=="Race" then
     stopCustomMode("switch to Race")
     stopArmageddonMode("Race Mode: активен")
@@ -2834,9 +2798,16 @@ local function selectMode(modeID)
     writeLog("CUSTOM_MODE_ON id=%s",tostring(modeID))
     return true
   end
+
   if state.driftMode then
     state.selectedMode="Drift"
     return true
+  end
+  if not Drift then
+    state.status="Drift module unavailable"
+    writeLog("DRIFT_ENABLE_FAIL reason=MODULE_UNAVAILABLE")
+    flushLog()
+    return false
   end
   if state.recLine then
     state.status="Сначала завершите запись линии"
@@ -2844,27 +2815,14 @@ local function selectMode(modeID)
   end
   if state.recBounds then finishBoundsRecording() end
 
-  -- Keep the currently active mode intact unless Drift has a usable route.
-  -- Catch controller errors here so a failed build is reported in the UI
-  -- instead of aborting the whole window draw.
-  local routeOK,route=pcall(driftController.getRoute)
+  local route=Drift.getRoute()
   local reason=nil
-  if not routeOK then
-    reason=route
-    route=nil
-  end
   if not route then
-    local buildOK,built,builtReason=pcall(driftController.build,
-      state.nodes,state.boundsL,state.boundsR,state.loopRoute,ac.getSim())
-    if buildOK then
-      route,reason=built,builtReason
-    else
-      reason=built
-    end
+    route,reason=Drift.build(state.nodes,state.boundsL,state.boundsR,
+      state.loopRoute,ac.getSim())
     state.driftPathAttempted=true
   end
-
-  if type(route)=="table" and type(route.samples)=="table" and #route.samples>=2 then
+  if route then
     stopCustomMode("switch to Drift")
     stopArmageddonMode("Armageddon остановлен: запуск Drift Mode")
     for idx in pairs(state.p) do releaseCar(idx) end
@@ -2880,8 +2838,6 @@ local function selectMode(modeID)
     return true
   end
 
-  reason=reason or "controller returned no valid drift route"
-  state.driftPathError=tostring(reason)
   state.status="Drift path error: "..tostring(reason)
   writeLog("DRIFT_BUILD_FAIL reason=%s",tostring(reason))
   flushLog()
@@ -3053,8 +3009,7 @@ local function drawModuleBannerList(modules, section)
     end
 
     if clicked then
-      -- Drift can recover from a transient module-discovery failure on click.
-      if banner.enabled or banner.id=="Drift" then selectMode(banner.id)
+      if banner.enabled then selectMode(banner.id)
       else state.status="Модуль не готов: "..tostring(banner.name) end
     end
 
