@@ -117,7 +117,7 @@ local state = {
   spawnHints={}, nodes={}, p={}, status="Готов", logAccum=0, loaded=false,
   playerAutopilotLast=false, steeringDiagnostics=uiPreferences.steeringDiagnostics==true,
   logsEnabled=uiPreferences.logsEnabled==true, driftPathAttempted=false,
-  activeTrackTag=nil, endTeleportCooldown={},
+  activeTrackTag=nil, endTeleportCooldown={}, respawnReservations={},
   arrowFocusSegment=1, previewFocusSegment=nil, arrowRouteMetrics=nil, arrowProgress=nil,
   arrowCornerGroups=nil, arrowCornerGroupsMetrics=nil,
   arrowVisibleGroupKeys={},
@@ -1000,19 +1000,53 @@ local function sampleSpawnRoute(metrics,distance)
   end
   return nil,nil,nil,nil
 end
+local function vehicleHalfLength(car)
+  return math.max(1.5,safeNumber(car and car.aabbSize and car.aabbSize.z,4.5)*0.5)
+end
+local function updateRespawnReservations(dt)
+  local reservations=state.respawnReservations
+  if type(reservations)~="table" then
+    state.respawnReservations={}
+    return
+  end
+  for index,reservation in pairs(reservations) do
+    reservation.remaining=math.max(0,safeNumber(reservation.remaining)-dt)
+    if reservation.remaining<=0 then reservations[index]=nil end
+  end
+end
+local function reserveRespawnSpot(carIndex,car,pos)
+  state.respawnReservations=state.respawnReservations or {}
+  state.respawnReservations[carIndex]={
+    x=pos.x,z=pos.z,halfLength=vehicleHalfLength(car),remaining=2.0
+  }
+end
 local function spotIsClear(pos, exceptIndex)
+  local target=ac.getCar(exceptIndex)
+  local targetHalf=vehicleHalfLength(target)
   local sim=ac.getSim()
-  if not sim then return true end
-  for i=0,sim.carsCount-1 do
-    if i~=exceptIndex then
-      local other=ac.getCar(i)
-      if other and other.isActive then
-        local dx=other.position.x-pos.x
-        local dz=other.position.z-pos.z
-        if dx*dx+dz*dz < CFG.SAFE_RESPAWN_CLEAR*CFG.SAFE_RESPAWN_CLEAR then
-          return false
+  if sim then
+    for i=0,sim.carsCount-1 do
+      if i~=exceptIndex then
+        local other=ac.getCar(i)
+        if other and other.isActive and other.position then
+          local dx=other.position.x-pos.x
+          local dz=other.position.z-pos.z
+          local clearance=math.max(CFG.SAFE_RESPAWN_CLEAR,
+            targetHalf+vehicleHalfLength(other)+2.0)
+          if dx*dx+dz*dz < clearance*clearance then return false end
         end
       end
+    end
+  end
+  -- Hold a short reservation after the physics call, until the updated car
+  -- position is visible to the next rescue request.
+  for index,reservation in pairs(state.respawnReservations or {}) do
+    if index~=exceptIndex and safeNumber(reservation.remaining)>0 then
+      local dx=reservation.x-pos.x
+      local dz=reservation.z-pos.z
+      local clearance=math.max(CFG.SAFE_RESPAWN_CLEAR,
+        targetHalf+safeNumber(reservation.halfLength,2.25)+2.0)
+      if dx*dx+dz*dz < clearance*clearance then return false end
     end
   end
   return true
@@ -1249,6 +1283,7 @@ local function teleportHome(carIndex,car,driftSeg,driftT)
             safePos,vec3(-dx,0,-dz))
           if ok and result~=false then
             -- Preserve the exact forward route location through reacquisition.
+            reserveRespawnSpot(carIndex,car,safePos)
             if state.driftMode and Drift and Drift.seedCarProgress then
               Drift.seedCarProgress(carIndex,sampleSeg,sampleT)
             else
@@ -1307,7 +1342,10 @@ local function updateRescueWatchdog(carIndex,car,dt,driftRecovery)
     local px=car.position.x-safeNumber(w.progressPositionX,car.position.x)
     local pz=car.position.z-safeNumber(w.progressPositionZ,car.position.z)
     local progress=math.sqrt(px*px+pz*pz)
-    if not trafficWaiting and gas>=0.55 and progress<0.5 then
+    -- Count a genuine stationary stall even if the AI has backed off the
+    -- throttle after hitting an obstacle. Deliberate traffic queues remain
+    -- excluded; the existing 10-second rescue threshold is unchanged.
+    if not trafficWaiting and speed<1.5 and progress<0.5 then
       w.gasStallT=w.gasStallT+w.progressCheckT
     else
       w.gasStallT=0
@@ -1580,6 +1618,7 @@ function script.update(dt)
   local ok,err=pcall(function()
     local sim=ac.getSim()
     if not sim then return end
+    updateRespawnReservations(dt)
     local player=ac.getCar(0)
     local currentTrackTag=getTrackTag()
     if state.activeTrackTag~=currentTrackTag then
