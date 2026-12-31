@@ -1589,9 +1589,8 @@ function script.update(dt)
     -- Precompute the dedicated drift path once after the track route and
     -- saved boundaries are available. It is ready before the user presses
     -- the Drift Mode button; it is never rebuilt in the control hot loop.
-    if not state.armageddonMode and not state.customMode and #state.nodes>=3 and
-        not state.recLine and not state.recBounds and not state.driftPathAttempted and
-        resolveDriftController() then
+    if Drift and not state.armageddonMode and not state.customMode and #state.nodes>=3 and
+        not state.recLine and not state.recBounds and not state.driftPathAttempted then
       local routeCallOK,existingRoute=pcall(Drift.getRoute)
       if not routeCallOK or not existingRoute then
         state.driftPathAttempted=true
@@ -1660,7 +1659,7 @@ function script.update(dt)
       -- Race and Drift controllers are not called while this mode is active.
       Armageddon.update(sim,dt)
     elseif state.enabled and #state.nodes>=2 then
-      if state.driftMode and resolveDriftController() then
+      if state.driftMode and Drift then
         -- Drift remains the sole writer of steering, throttle and brake.
         local driftOK,driftError=pcall(Drift.updateAll,sim,dt,
           state.logsEnabled and writeLog or nil,teleportHome)
