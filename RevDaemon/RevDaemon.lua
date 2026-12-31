@@ -1332,19 +1332,15 @@ local function updateRescueWatchdog(carIndex,car,dt,driftRecovery)
   local upY=car.up and safeNumber(car.up.y,1) or 1
   if upY<0.55 then w.rolloverT=w.rolloverT+dt else w.rolloverT=0 end
 
-  local gas=safeNumber(car.gas)
   local speed=math.abs(safeNumber(car.speedMs))
   local p=state.p and state.p[carIndex]
-  local trafficWaiting=(driftRecovery and driftRecovery.trafficWaiting==true) or
-    (p and (safeNumber(p.emergencyBlockedT)>0 or p.trafficAction=="EMERGENCY_WAIT"))
   w.progressCheckT=safeNumber(w.progressCheckT)+dt
   if w.progressCheckT>=1.0 then
     local px=car.position.x-safeNumber(w.progressPositionX,car.position.x)
     local pz=car.position.z-safeNumber(w.progressPositionZ,car.position.z)
     local progress=math.sqrt(px*px+pz*pz)
-    -- Count a genuine stationary stall even if the AI has backed off the
-    -- throttle after hitting an obstacle. Deliberate traffic queues remain
-    -- excluded; the existing 10-second rescue threshold is unchanged.
+    -- Any sustained stationary state is treated as a blockage, including
+    -- a car pinned against traffic or an obstacle. Keep the existing timeout.
     if speed<1.5 and progress<0.5 then
       w.gasStallT=w.gasStallT+w.progressCheckT
     else
