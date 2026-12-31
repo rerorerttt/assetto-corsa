@@ -1,0 +1,120 @@
+name: Protect RevDaemon 0.415 in Git
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "0.415"
+    paths:
+      - "RevDaemon/**"
+      - ".github/workflows/protect-0415.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: protect-revdaemon-0415
+  cancel-in-progress: false
+
+jobs:
+  protected-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout branch with write access
+        uses: actions/checkout@v4
+        with:
+          ref: 0.415
+          fetch-depth: 0
+
+      - name: Check protection marker
+        id: guard
+        shell: bash
+        run: |
+          if [ -f RevDaemon/.protected-build ]; then
+            echo "already_protected=true" >> "$GITHUB_OUTPUT"
+            echo "Protected build already exists; no files will be changed."
+          else
+            echo "already_protected=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install LuaJIT syntax checker
+        if: steps.guard.outputs.already_protected != 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y luajit
+
+      - name: Download pinned Prometheus obfuscator
+        if: steps.guard.outputs.already_protected != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 \
+            https://github.com/prometheus-lua/Prometheus/releases/download/v0.3.1/prometheus-lua-v0.3.1-linux.tar.gz \
+            --output /tmp/prometheus.tar.gz
+          mkdir -p /tmp/prometheus
+          tar -xzf /tmp/prometheus.tar.gz -C /tmp/prometheus
+          PROMETHEUS_BIN="$(find /tmp/prometheus -type f -name 'prometheus-lua' -print -quit)"
+          test -n "$PROMETHEUS_BIN"
+          chmod +x "$PROMETHEUS_BIN"
+          echo "PROMETHEUS_BIN=$PROMETHEUS_BIN" >> "$GITHUB_ENV"
+          "$PROMETHEUS_BIN" --version
+
+      - name: Configure low-overhead obfuscation
+        if: steps.guard.outputs.already_protected != 'true'
+        shell: bash
+        run: |
+          cat > /tmp/revdaemon-protect.lua <<'LUA'
+          return {
+            LuaVersion = "Lua51",
+            VarNamePrefix = "",
+            NameGenerator = "MangledShuffled",
+            PrettyPrint = false,
+            Seed = 0,
+            Steps = {}
+          }
+          LUA
+
+      - name: Obfuscate Lua modules without runtime wrappers
+        if: steps.guard.outputs.already_protected != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r -d '' file; do
+            tmp="${file}.protected"
+            echo "Protecting ${file#RevDaemon/} (identifier mangling only)"
+            "$PROMETHEUS_BIN" --Lua51 --config /tmp/revdaemon-protect.lua --out "$tmp" "$file"
+            test -s "$tmp"
+            mv "$tmp" "$file"
+          done < <(find RevDaemon -type f -name '*.lua' -print0)
+
+      - name: Verify transformed Lua syntax and required runtime files
+        if: steps.guard.outputs.already_protected != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          count=0
+          while IFS= read -r -d '' file; do
+            luajit -b "$file" /tmp/revdaemon-check.luac
+            count=$((count + 1))
+          done < <(find RevDaemon -type f -name '*.lua' -print0)
+          test "$count" -gt 0
+          test -s RevDaemon/RevDaemon.lua
+          test -s RevDaemon/manifest.ini
+          test -s RevDaemon/fast_lane.ai
+          test -s RevDaemon/Core/ModeManager.lua
+          test -s RevDaemon/Modes/Race/driver.lua
+          test -s RevDaemon/Modes/Drift/drift_controller.lua
+          test -s RevDaemon/Modes/Armageddon/armageddon_controller.lua
+          printf 'Protected build generated from %s; %s Lua files syntax-checked.\n' "$GITHUB_SHA" "$count" > RevDaemon/.protected-build
+
+      - name: Commit protected application directly to branch
+        if: steps.guard.outputs.already_protected != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add RevDaemon
+          git commit -m "Protect RevDaemon 0.415 Lua scripts with low-overhead obfuscation"
+          git push origin HEAD:refs/heads/0.415
