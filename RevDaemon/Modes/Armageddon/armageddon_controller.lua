@@ -1507,7 +1507,7 @@ local function drawCareerScreen(screen)
   local listHeight = math.max(80 * scale, listBottom - listTop)
   local rowHeight = 76 * scale
   local visibleRows = math.max(2, math.min(21, math.floor(listHeight / rowHeight)))
-  local scrollRows = visibleRows - 1
+  local scrollRows = visibleRows
   local maxFirst = math.max(1, 21 - scrollRows + 1)
   local focusRank = clamp(math.floor(safe(runtime.careerFocusRank, view.playerRank) + 0.5), 1, 21)
   local playerRank = clamp(math.floor(safe(view.playerRank, 21) + 0.5), 1, 21)
@@ -1538,23 +1538,13 @@ local function drawCareerScreen(screen)
   end
   runtime.careerFocusRank = focusRank
 
-  local firstRank = clamp(focusRank - math.floor(scrollRows * 0.5), 1, maxFirst)
+  local firstRank = clamp(focusRank - math.floor((scrollRows - 1) * 0.5), 1, maxFirst)
   local visibleRanks = {}
-  -- Scroll opponent rows independently. The player's row is always appended
-  -- as the final fixed row, with the actual championship rank shown inside it.
-  for rank = firstRank, 21 do
-    if rank ~= playerRank and #visibleRanks < scrollRows then
-      visibleRanks[#visibleRanks + 1] = rank
-    end
+  -- The player occupies the real championship position in the same continuous
+  -- scroll as every opponent. Highlighting is purely visual; no pinned row.
+  for rank = firstRank, math.min(21, firstRank + scrollRows - 1) do
+    visibleRanks[#visibleRanks + 1] = rank
   end
-  if #visibleRanks < scrollRows then
-    for rank = firstRank - 1, 1, -1 do
-      if rank ~= playerRank and #visibleRanks < scrollRows then
-        visibleRanks[#visibleRanks + 1] = rank
-      end
-    end
-  end
-  visibleRanks[#visibleRanks + 1] = playerRank
   local thumbHeight = math.max(48 * scale, listHeight * 0.105)
   local thumbTravel = math.max(1, listHeight - thumbHeight)
   local thumbTop = listTop + ((focusRank - 1) / 20) * thumbTravel
