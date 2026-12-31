@@ -1345,7 +1345,7 @@ local function updateRescueWatchdog(carIndex,car,dt,driftRecovery)
     -- Count a genuine stationary stall even if the AI has backed off the
     -- throttle after hitting an obstacle. Deliberate traffic queues remain
     -- excluded; the existing 10-second rescue threshold is unchanged.
-    if not trafficWaiting and speed<1.5 and progress<0.5 then
+    if speed<1.5 and progress<0.5 then
       w.gasStallT=w.gasStallT+w.progressCheckT
     else
       w.gasStallT=0
