@@ -1,1 +1,131 @@
-local X={}local function U()if not ac or not ac.getFolder or not ac.FolderID then return nil end if ac.FolderID.ScriptOrigin then local X,U=pcall(ac.getFolder,ac.FolderID.ScriptOrigin)if X and(type(U)=="string"and U~="")then return U end end if ac.FolderID.ACApps then local X,U=pcall(ac.getFolder,ac.FolderID.ACApps)if X and(type(U)=="string"and U~="")then return U.."/lua/RevDaemon"end end return nil end local function q(X)if not io or type(io.scanDir)~="function"then return nil,"io.scanDir is unavailable"end if not ac or not ac.getFolder or not ac.FolderID or not ac.FolderID.Root then return nil,"AC root folder is unavailable"end local U=ac.getFolder(ac.FolderID.Root)if type(U)~="string"or U==""then return nil,"AC root folder is unavailable"end U=U:gsub("[/\\]+$","")local q=U.."/"if(X:sub(1,#q)):lower()~=q:lower()then q=U.."\\"if(X:sub(1,#q)):lower()~=q:lower()then return nil,"mode folder is outside AC root"end end local H=X:sub(#q+1)local n={}local I,D=pcall(function()io.scanDir(H,"*",function(X,U)if type(X)=="string"and(U and(U.isDirectory and(X~=""and(X~="."and(X~=".."and(not X:find("/",1,true)and(not X:find("\\",1,true)and not X:find("[%c]"))))))))then n[#n+1]=X end end)end)if not I then return nil,tostring(D)end table.sort(n,function(X,U)return X:lower()<U:lower()end)return n end local function H(X)if X=="Modes"then return{"Race","Drift";"Armageddon"}end return{}end function X.discover(X)X="Modes"local n=U()if not n then return{},"ScriptOrigin path is unavailable"end local I=n..("/"..X)local D,s=q(I)if not D then D=H(X)end local L={}for U=1,#D,1 do local q=D[U]local H=I..("/"..q)local n,s=nil,nil local i,b=loadfile(H.."/mode.lua")if i then local X,U=pcall(i)if X and type(U)=="table"then n=U else s=X and"mode.lua must return a table"or tostring(U)end else s=tostring(b or"mode.lua is missing")end n=n or{}if not n.banner and(io and io.open)then local X,U=pcall(io.open,H.."/banner.jpg","rb")if X and U then n.banner="banner.jpg"pcall(function()U:close()end)end end if type(n.controller)=="table"then local X={{id="Race",module="Modes.Race.driver"};{id="Drift",module="Modes.Drift.drift_controller"};{id="Armageddon";module="Modes.Armageddon.armageddon_controller"}}for U=1,#X,1 do local H=X[U]local I,D=pcall(require,H.module)if I and D==n.controller then if q~=H.id then n.aliasOf=H.id end break end end if not n.aliasOf and(n.builtin==true and(q~="Race"and(q~="Drift"and q~="Armageddon")))then local X=n.controller if type(X.setup)=="function"and type(X.prepareTraffic)=="function"then n.aliasOf="Race"elseif type(X.build)=="function"and type(X.updateAll)=="function"then n.aliasOf="Drift"elseif type(X.start)=="function"and type(X.update)=="function"then n.aliasOf="Armageddon"end end end n.id=q n.name=q n.label=string.upper(q)n.folder=q n.path=H n.bannerPath=n.banner and(X..("/"..(q..("/"..tostring(n.banner)))))or nil n.loadError=n.loadError or s local M=type(n.controller)=="table"and(type(n.controller.start)=="function"and(type(n.controller.update)=="function"and type(n.controller.stop)=="function"))local k=n.builtin==true or M n.enabled=n.enabled~=false and k if n.loadError then n.enabled=false end n.aspect=tonumber(n.aspect)or(2.3146666666666667)L[#L+1]=n end table.sort(L,function(X,U)local q,H=tonumber(X.order)or 1000,tonumber(U.order)or 1000 if q~=H then return q<H end return X.name:lower()<U.name:lower()end)return L,s end function X.find(X,U)for q=1,#((X or{})),1 do if X[q].id==U then return X[q]end end return nil end return X
+local ModeManager = {}
+local function appRoot()
+  if not ac or not ac.getFolder or not ac.FolderID then return nil end
+  if ac.FolderID.ScriptOrigin then
+    local ok,path=pcall(ac.getFolder,ac.FolderID.ScriptOrigin)
+    if ok and type(path)=="string" and path~="" then return path end
+  end
+  if ac.FolderID.ACApps then
+    local ok,path=pcall(ac.getFolder,ac.FolderID.ACApps)
+    if ok and type(path)=="string" and path~="" then return path.."/lua/RevDaemon" end
+  end
+  return nil
+end
+local function listFolders(path)
+  if not io or type(io.scanDir)~="function" then return nil,"io.scanDir is unavailable" end
+  if not ac or not ac.getFolder or not ac.FolderID or not ac.FolderID.Root then
+    return nil,"AC root folder is unavailable"
+  end
+  local root=ac.getFolder(ac.FolderID.Root)
+  if type(root)~="string" or root=="" then return nil,"AC root folder is unavailable" end
+  root=root:gsub("[/\\]+$","")
+  local prefix=root.."/"
+  if path:sub(1,#prefix):lower()~=prefix:lower() then
+    prefix=root.."\\"
+    if path:sub(1,#prefix):lower()~=prefix:lower() then return nil,"mode folder is outside AC root" end
+  end
+  local relative=path:sub(#prefix+1)
+  local folders={}
+  local ok,scanError=pcall(function()
+    io.scanDir(relative,"*",function(name,attributes)
+      if type(name)=="string" and attributes and attributes.isDirectory and
+          name~="" and name~="." and name~=".." and
+          not name:find("/",1,true) and not name:find("\\",1,true) and
+          not name:find("[%c]") then folders[#folders+1]=name end
+    end)
+  end)
+  if not ok then return nil,tostring(scanError) end
+  table.sort(folders,function(a,b) return a:lower()<b:lower() end)
+  return folders
+end
+local function fallbackFolders(category)
+  if category=="Modes" then return {"Race","Drift","Armageddon"} end
+  return {}
+end
+function ModeManager.discover(category)
+  category="Modes"
+  local root=appRoot()
+  if not root then return {},"ScriptOrigin path is unavailable" end
+  local categoryPath=root.."/"..category
+  local folders,scanError=listFolders(categoryPath)
+  if not folders then folders=fallbackFolders(category) end
+  local modules={}
+  for i=1,#folders do
+    local folder=folders[i]
+    local path=categoryPath.."/"..folder
+    local descriptor,loadError=nil,nil
+    local chunk,chunkError=loadfile(path.."/mode.lua")
+    if chunk then
+      local ok,value=pcall(chunk)
+      if ok and type(value)=="table" then descriptor=value
+      else loadError=ok and "mode.lua must return a table" or tostring(value) end
+    else loadError=tostring(chunkError or "mode.lua is missing") end
+    descriptor=descriptor or {}
+    if not descriptor.banner and io and io.open then
+      local okBanner,bannerFile=pcall(io.open,path.."/banner.jpg","rb")
+      if okBanner and bannerFile then
+        descriptor.banner="banner.jpg"
+        pcall(function() bannerFile:close() end)
+      end
+    end
+    -- A copied built-in mode folder is a zero-edit alias of the original
+    -- controller. Compare controller identity, not the folder or descriptor ID:
+    -- users can copy Race to Race2/Race3/... without editing mode.lua.
+    if type(descriptor.controller)=="table" then
+      local sources={
+        {id="Race",module="Modes.Race.driver"},
+        {id="Drift",module="Modes.Drift.drift_controller"},
+        {id="Armageddon",module="Modes.Armageddon.armageddon_controller"},
+      }
+      for sourceIndex=1,#sources do
+        local source=sources[sourceIndex]
+        local sourceOK,sourceController=pcall(require,source.module)
+        if sourceOK and sourceController==descriptor.controller then
+          if folder~=source.id then descriptor.aliasOf=source.id end
+          break
+        end
+      end
+
+      -- Also recognize a built-in controller copied with its require paths
+      -- redirected into the new folder (which creates a different Lua table).
+      if not descriptor.aliasOf and descriptor.builtin==true and
+          folder~="Race" and folder~="Drift" and folder~="Armageddon" then
+        local controller=descriptor.controller
+        if type(controller.setup)=="function" and type(controller.prepareTraffic)=="function" then
+          descriptor.aliasOf="Race"
+        elseif type(controller.build)=="function" and type(controller.updateAll)=="function" then
+          descriptor.aliasOf="Drift"
+        elseif type(controller.start)=="function" and type(controller.update)=="function" then
+          descriptor.aliasOf="Armageddon"
+        end
+      end
+    end
+    descriptor.id=folder
+    descriptor.name=folder
+    descriptor.label=string.upper(folder)
+    descriptor.folder=folder
+    descriptor.path=path
+    descriptor.bannerPath=descriptor.banner and (category.."/"..folder.."/"..tostring(descriptor.banner)) or nil
+    descriptor.loadError=descriptor.loadError or loadError
+    local lifecycle=type(descriptor.controller)=="table" and
+      type(descriptor.controller.start)=="function" and
+      type(descriptor.controller.update)=="function" and
+      type(descriptor.controller.stop)=="function"
+    local supported=descriptor.builtin==true or lifecycle
+    descriptor.enabled=descriptor.enabled~=false and supported
+    if descriptor.loadError then descriptor.enabled=false end
+    descriptor.aspect=tonumber(descriptor.aspect) or (868/375)
+    modules[#modules+1]=descriptor
+  end
+  table.sort(modules,function(a,b)
+    local ao,bo=tonumber(a.order) or 1000,tonumber(b.order) or 1000
+    if ao~=bo then return ao<bo end
+    return a.name:lower()<b.name:lower()
+  end)
+  return modules,scanError
+end
+function ModeManager.find(modules,id)
+  for i=1,#(modules or {}) do if modules[i].id==id then return modules[i] end end
+  return nil
+end
+return ModeManager

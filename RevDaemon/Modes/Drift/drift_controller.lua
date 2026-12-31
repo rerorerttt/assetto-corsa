@@ -1,1 +1,1145 @@
-local d={}local G=require("Modes.Drift.route_geometry")local f=nil local B={}local P=0 local V=0 local k={tractionControl="off",restoreTractionControl="factory";rearSpinTarget=.3;rearGripBase=.32;rearGripMin=.28;rearGripMax=.48,slideAngleMax=.74,straightSlideAngle=.34,cornerSlideAngle=.7;lateralAccelLimit=5.2;brakingDecel=6.5,planningDistance=220,transitionDuration=1.35,initiateDuration=.72;counterSteerGain=.68,holdBeforeFlip=4.5}local function N(d,G,f)return math.max(G,math.min(f,d))end local function X(d,G)if type(d)~="number"or d~=d or d==math.huge or d==-math.huge then return G or 0 end return d end local function v(d,G)local f=math.sqrt(d*d+G*G)if f<1e-07 then return 0,1 end return d/f,G/f end local function o(d,G,f,B)return math.atan2(d*B-G*f,N(d*f+G*B,-1,1))end local function m(d,G,f)local B,P=math.cos(f),math.sin(f)return d*B-G*P,d*P+G*B end local function y(d,G,f,B,P)local V=#d local k=N(P.seg or 1,1,B and V or V-1)local o=k<V and k+1 or(B and 1 or k)local m,y=d[k],d[o]local b,D=X(G[k],-1.5),X(f[k],1.5)local n,g=X(G[o],b),X(f[o],D)if not m or not y or k==o then return b,D end local x,W=v(y.x-m.x,y.z-m.z)local u,p=-W,x local l=N(X(P.t),0,1)local K=m.x+((y.x-m.x))*l local c=m.z+((y.z-m.z))*l local Z=b+((n-b))*l local O=D+((g-D))*l local a,e=-P.tz,P.tx local M=(((K+u*Z)-P.x))*a+(((c+p*Z)-P.z))*e local h=(((K+u*O)-P.x))*a+(((c+p*O)-P.z))*e return math.min(M,h),math.max(M,h)end function d.build(d,N,v,o,m)if type(d)~="table"or#d<3 then return nil,"ROUTE_TOO_SHORT"end local b=G.build(d,o==true,12)if not b then return nil,"BASE_GEOMETRY_FAILED"end local D=2.3 local n=1 if m then for d=0,m.carsCount-1,1 do local G=ac.getCar(d)if G and(G.isActive and(G.isAIControlled and G.aabbSize))then local d=math.max(.75,X(G.aabbSize.x,2)*.5)local f=math.max(1.5,X(G.aabbSize.z,4.5)*.5)n=math.max(n,d)D=math.max(D,(d+f*math.sin(k.slideAngleMax))+.3)end end end local g=0 while g<b.total do local f=G.sample(b,g)if not f then return nil,"DRIFT_ROUTE_SAMPLE_FAILED"end local B,P=y(d,N or{},v or{},o==true,f)if B+D>P-D then return nil,string.format("ROAD_TOO_NARROW_AT_%.1f",g)end g=g+4 end b.baseLength=b.total b.bodyEnvelope=D b.halfWidth=n b.nodes=d b.leftBounds=N or{}b.rightBounds=v or{}b.loopRoute=o==true b.weaveWavelength=0 f=b B={}P=0 V=0 return b end function d.getRoute()return f end function d.invalidateRoute()d.releaseAll()f=nil B={}end local function b(d,G)if not G then return end if G.rearGripApplied and(physics and(physics.setGripDecrease and(ac and ac.Wheel)))then pcall(physics.setGripDecrease,d,ac.Wheel.Rear,0)G.rearGripApplied=false end if G.tcApplied and(physics and physics.setAssists)then pcall(physics.setAssists,{tractionControl=k.restoreTractionControl},d)G.tcApplied=false end G.profileApplied=false end local function D(d,G)if G.profileApplied then return end if G.profileRetryAt and V<G.profileRetryAt then return end local f=false if physics and physics.setAssists then f=pcall(physics.setAssists,{tractionControl=k.tractionControl},d)end if f then G.tcApplied=true end local B=false if physics and(physics.setGripDecrease and(ac and(ac.Wheel and ac.Wheel.Rear~=nil)))then B=pcall(physics.setGripDecrease,d,ac.Wheel.Rear,k.rearGripBase)end if B then G.rearGripApplied=true G.rearGripDecrease=k.rearGripBase end if B and f then G.profileApplied=true G.profileAppliedAt=V G.profileLogPending=true G.tcDisabled=true G.tcPulsesLeft=0 else if G.rearGripApplied and(physics and(physics.setGripDecrease and(ac and ac.Wheel)))then pcall(physics.setGripDecrease,d,ac.Wheel.Rear,0)G.rearGripApplied=false G.rearGripDecrease=0 end G.profileRetryAt=V+1 G.gripFailureLogged=true end end function d.releaseCar(d)local G=d==0 and ac.getCar(0)or nil b(d,B[d])if G and(G.isActive and(not G.isAIControlled and G.isUserControlled))then B[d]=nil return end if ac and ac.overrideCarControls then local G,f=pcall(ac.overrideCarControls,d)if G and f then f.combineAxis=false f.steer=0 f.gas=0 f.brake=0 f.handbrake=0 end end B[d]=nil end function d.releaseAll()for G in pairs(B)do d.releaseCar(G)end end local function n(d)local G=d and d.wheels if not G then return 0 end local f=0 local B=math.max(0,X(d.speedMs))for d=2,3,1 do local P=G[d]if P then local d=N(math.max(0,X(P.slipRatio)),0,3)local G=math.max(0,X(P.speedDifference))if B>8 then d=math.max(d,N(G/B,0,3))end f=math.max(f,d)end end return f end local function g()return{progress=nil;steer=0,brakeCmd=0,lastTurnSign=0;initiation=0;slipTarget=0;tcPulseTimer=0;tcPulsesLeft=32,retireT=0,logTimer=0;lostTimer=0,stuckTimer=0;frameProjection=nil;driftPhase="APPROACH";driftSign=0;phaseTimer=0;spinupTimer=0;transitionSign=0,launchDelay=nil,launchT=0,launchAssigned=false;rearSpinFiltered=0;spinGas=.68;slideGas=1;selfSteer=0,yawRateFiltered=0,lateralVelocityFiltered=0,pendingDriftSign=0;pendingDriftTime=0,targetSlideSigned=0;slideFrom=0;slideTo=1;slideTransitionT=1;slideTransitionStart=0,nextStraightFlipS=nil,wasCornerAhead=false;edgeGas=1,profileApplied=false,profileAppliedAt=nil,profileLogPending=false}end function d.seedCarProgress(d,P,V)if not f then return false end local k=G.distanceAt(f,P,V)if k==nil then return false end local X=B[d]or g()X.progress=k X.progressSeg=P X.progressT=N(V or 0,0,1)X.lostTimer=0 X.stuckTimer=0 X.offRouteLogged=false X.driftPhase="APPROACH"X.phaseTimer=0 X.driftSign=0 X.transitionSign=0 X.lastTargetSlide=0 X.steer=0 X.yawRateFiltered=0 X.stationaryLeadIndex=nil X.stationaryLeadTimer=0 B[d]=X return true end local function x(d)local G=d and d.velocity local f,B=X(G and G.x),X(G and G.z)local P,V=v(f,B)if X(d and d.speedMs)<4 or f*f+B*B<1 then P,V=v(X(d and(d.look and d.look.x)),X(d and(d.look and d.look.z),1))end return P,V end local function W(d,f,B)local P,V=2.5,120 local v=.0025 local o,m,y,b=nil,0,0,0 local function D()if o~=nil and(y>=v and m>=8)then local d=N(math.sqrt(k.lateralAccelLimit/y),9,52)return{distance=o;length=m;peakK=y;sign=b;targetSpeed=d}end return nil end local n=0 while n<=V do if not d.loop and f+n>d.total then break end local B=G.sample(d,f+n)if not B then break end local V=X(B.k)local k=math.abs(V)if k>=v then if o==nil then o,m,y,b=n,0,k,V>=0 and 1 or-1 else m=n-o if k>y then y,b=k,V>=0 and 1 or-1 end end elseif o~=nil then local d=D()if d then return d end o,m,y,b=nil,0,0,0 end n=n+P end return D()end local function u(d,f,B)local P,V,v=5,k.planningDistance,58 local o,m,b=v,V,0 local D=0 while D<=V do if not d.loop and f+D>d.total then break end local V=G.sample(d,f+D)if not V then break end local n=math.abs(X(V.k))if n>.0012 then local G=math.sqrt(k.lateralAccelLimit/n)local f,P=y(d.nodes,d.leftBounds,d.rightBounds,d.loopRoute,V)local X=math.max(0,(P-f)-2*B)local g=N(((X-1.5))/2.5,.55,1)G=N(G*g,8,v)local x=math.sqrt(G*G+(2*k.brakingDecel)*D)if x<o then o,m,b=x,D,n end end D=D+P end return N(o,8,v),m,b end local function p(d,G)local B=G-d if f and(f.loop and f.total>0)then if B>f.total*.5 then B=B-f.total end if B<-f.total*.5 then B=B+f.total end end return B end local function l(d,P,V,b,g,l,K)local c=B[d]if not c then c={progress=nil,lastTargetSlide=0;steer=0,yawRateFiltered=0,rearSpinFiltered=0;retireT=0,lostTimer=0;stuckTimer=0,logTimer=0,profileApplied=false;profileRetryAt=nil,profileLogPending=false,rearGripApplied=false;rearGripDecrease=0;gripUpdateTimer=0,driftPhase="APPROACH",driftSign=1,phaseTimer=0,stableHold=0}B[d]=c end D(d,c)if not c.profileApplied and(c.gripFailureLogged and(not c.profileFailureLogged and l))then l("DRIFT_PHYSICS_PARTIAL id=%d rear_grip_applied=%s tc_applied=%s fallback=active",d,tostring(c.rearGripApplied==true),tostring(c.tcApplied==true))c.profileFailureLogged=true end if c.profileLogPending and l then l("DRIFT_PROFILE_APPLIED id=%d tc_off=%s rear_grip=%.2f control=rear_spin_yaw_path",d,tostring(c.tcDisabled==true),X(c.rearGripDecrease))c.profileLogPending=false end c.retireT=c.retireT+g if c.retireT>=2 then c.retireT=0 if physics and physics.preventAIFromRetiring then pcall(physics.preventAIFromRetiring,d)end end local Z=math.max(0,X(P.speedMs))local O,a=x(P)local e=b and b[d]or nil if not e then e=G.project(f,P.position,c.progress,{x=O;z=a},Z,g,c.progress~=nil)end if not e and c.progress~=nil then e=G.project(f,P.position,nil,{x=O;z=a},Z,g,false)end if not e then local d=c.progress and math.max(0,Z*g)or 0 local B=((c.progress or 0))+d local V=G.sample(f,B)if V then local d,G=P.position.x-V.x,P.position.z-V.z e={s=V.s;seg=V.seg;t=V.t;tx=V.tx;tz=V.tz,lateral=d*(-V.tz)+G*V.tx,distance=math.sqrt(d*d+G*G)}end end if not e then c.lostTimer=c.lostTimer+g local G,f=pcall(ac.overrideCarControls,d)if G and f then f.combineAxis=false f.steer=c.steer or 0 f.gas=.65 f.brake=0 f.handbrake=0 end if c.lostTimer>=10 and K then if l then l("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f recovery=attempt",d,c.lostTimer)end local G,f=pcall(K,d,P,c.progressSeg,c.progressT)if G and f then c.progress=nil c.lostTimer=0 c.stuckTimer=0 if l then l("DRIFT_RECOVERY id=%d success=true",d)end return end c.lostTimer=9 end return end if e.distance>4 then c.lostTimer=c.lostTimer+g if c.lostTimer>=10 and K then if l then l("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f distance=%.2f lateral=%.2f recovery=attempt",d,c.lostTimer,e.distance,e.lateral)end local G,f=pcall(K,d,P,c.progressSeg,c.progressT)if G and f then c.progress=nil c.lostTimer=0 c.stuckTimer=0 if l then l("DRIFT_RECOVERY id=%d success=true",d)end return end c.lostTimer=9 end if l and not c.offRouteLogged then l("DRIFT_OFF_ROUTE id=%d distance=%.2f lateral=%.2f action=continue_driving",d,e.distance,e.lateral)c.offRouteLogged=true end else c.lostTimer=0 c.offRouteLogged=false end c.progress=e.s c.progressSeg=e.seg c.progressT=e.t local M=nil local h=math.huge if V then for P=0,V.carsCount-1,1 do if P~=d then local d=ac.getCar(P)if d and d.isActive then local V=b and b[P]or nil if not V then local k=B[P]local N,v=x(d)V=G.project(f,d.position,k and k.progress or nil,{x=N,z=v},math.max(0,X(d.speedMs)),g,k~=nil and k.progress~=nil)end if V and(V.distance<=14 and math.abs(V.lateral)<=8)then local G=p(e.s,V.s)if G>.5 and(G<100 and G<h)then h=G M={index=P,gap=G,speed=math.max(0,X(d.speedMs)),lateral=V.lateral,progress=V.s;halfWidth=math.max(.75,X(d.aabbSize and d.aabbSize.x,2)*.5)}end end end end end end if M and M.speed<.75 then if c.stationaryLeadIndex==M.index then c.stationaryLeadTimer=((c.stationaryLeadTimer or 0))+g else c.stationaryLeadIndex=M.index c.stationaryLeadTimer=0 end else c.stationaryLeadIndex=nil c.stationaryLeadTimer=0 end local w=N(7+Z*.3,7,22)local L=G.sample(f,e.s+w)or e local R,U=v(L.tx,L.tz)local t=X(L.k)local Q=W(f,e.s,Z)local I=Q~=nil and Q.distance<=65 local C=I or math.abs(t)>=.008 local Y=I and Q.sign or(math.abs(t)>=.008 and((t>0 and 1 or-1))or c.driftSign)local i=X(P.look and P.look.x)local r=X(P.look and P.look.z,1)i,r=v(i,r)local E=P.velocity local A=X(E and E.x)local S=X(E and E.z)local H=A*(-e.tz)+S*e.tx local F=o(i,r,O,a)if math.abs(F)>=.16 and c.rearSpinFiltered>=.08 then c.slideEstablished=true end c.phaseTimer=c.phaseTimer+g local q=0 if c.driftPhase=="APPROACH"then q=0 if Z>=6 then c.driftPhase="INITIATE"c.phaseTimer=0 if C then c.driftSign=Y elseif c.driftSign==0 then c.driftSign=1 end end elseif c.driftPhase=="INITIATE"then local d=N(c.phaseTimer/k.initiateDuration,0,1)local G=(d*d)*((3-2*d))local f=C and Y or c.driftSign local B=C and k.cornerSlideAngle or k.straightSlideAngle q=(f*B)*G if d>=1 then c.driftPhase="HOLD"c.phaseTimer=0 c.stableHold=0 end elseif c.driftPhase=="HOLD"then local d=C local G=Y if d then c.driftSign=G end q=((d and G or c.driftSign))*((d and k.cornerSlideAngle or k.straightSlideAngle))local f=math.abs(c.yawRateFiltered or 0)if Z>8 and(math.abs(F-q)<.13 and f<1.15)then c.stableHold=c.stableHold+g else c.stableHold=0 end local B=math.abs(t)<.008 if not d and(c.phaseTimer>=k.holdBeforeFlip and(c.stableHold>=.7 and(B and(math.abs(e.lateral)<.9 and Z>8))))then c.driftPhase="TRANSITION"c.phaseTimer=0 c.stableHold=0 end elseif c.driftPhase=="TRANSITION"then local d=N(c.phaseTimer/k.transitionDuration,0,1)local G=(d*d)*((3-2*d))q=(c.driftSign*k.straightSlideAngle)*((1-2*G))if d>=1 then c.driftSign=-c.driftSign c.driftPhase="HOLD"c.phaseTimer=0 c.stableHold=0 q=c.driftSign*k.straightSlideAngle end else if C then q=Y*.3 else q=(((c.driftSign or 0))*k.straightSlideAngle)*.35 end if math.abs(F)<.12 and(math.abs(c.yawRateFiltered or 0)<.4 and Z>5)then c.driftPhase="INITIATE"c.phaseTimer=0 c.driftSign=F>=0 and 1 or-1 end end local z=0 if g>.0001 then z=N(((q-c.lastTargetSlide))/g,-1.2,1.2)end local j=math.max(.75,X(P.aabbSize and P.aabbSize.x,2)*.5)local s=math.max(1.5,X(P.aabbSize and P.aabbSize.z,4.5)*.5)local T=o(e.tx,e.tz,i,r)local J=(j*math.abs(math.cos(T))+s*math.abs(math.sin(T)))+.25 local dD=G.sample(f,e.s)or e dD.seg,dD.t=e.seg,e.t dD.tx,dD.tz=e.tx,e.tz local GD,fD=y(f.nodes,f.leftBounds,f.rightBounds,f.loopRoute,dD)local BD=GD+J local PD=fD-J if BD>PD then local d=((BD+PD))*.5 BD,PD=d,d end local VD=e.lateral+H*.45 local kD=N(0,BD+.15,PD-.15)if BD+.15>PD-.15 then kD=((BD+PD))*.5 end if c.bypassObstacleIndex~=nil then local G=ac.getCar(c.bypassObstacleIndex)local f=G and(G.isActive and math.max(0,X(G.speedMs))<.75)local B=p(e.s,c.bypassObstacleProgress or e.s)if not f then if l then l("DRIFT_STATIC_BYPASS_CANCEL id=%d obstacle=%d reason=obstacle_moving_or_gone",d,c.bypassObstacleIndex)end c.bypassObstacleIndex=nil c.bypassObstacleProgress=nil c.bypassOffset=nil c.bypassReleaseLogged=false elseif B<-12 then if l then l("DRIFT_STATIC_BYPASS_CLEAR id=%d obstacle=%d",d,c.bypassObstacleIndex)end c.bypassObstacleIndex=nil c.bypassObstacleProgress=nil c.bypassOffset=nil c.bypassReleaseLogged=false end end if not c.bypassObstacleIndex and(M and(M.speed<.75 and((c.stationaryLeadTimer or 0))>=1))then local P=(j+M.halfWidth)+.35 local k=M.lateral+P local N=M.lateral-P local v=k>=BD+.2 and k<=PD-.2 local o=N>=BD+.2 and N<=PD-.2 local function m(P,k)if not P then return false end for V=0,V.carsCount-1,1 do if V~=d and V~=k then local d=ac.getCar(V)if d and d.isActive then local k=b and b[V]or nil if not k then local P=B[V]local N,v=x(d)k=G.project(f,d.position,P and P.progress or nil,{x=N,z=v},math.max(0,X(d.speedMs)),g,P~=nil and P.progress~=nil)end if k and k.distance<=12 then local G=p(M.progress,k.s)if math.abs(G)<=12 and math.abs(k.lateral-P)<(j+math.max(.75,X(d.aabbSize and d.aabbSize.x,2)*.5))+.45 then return false end end end end end return true end local y=v and m(k,M.index)local D=o and m(N,M.index)local n=nil if y and D then n=(PD-k)>=(N-BD)and k or N elseif y then n=k elseif D then n=N end if n then c.bypassObstacleIndex=M.index c.bypassObstacleProgress=M.progress c.bypassOffset=n c.bypassReleaseLogged=false if l then l("DRIFT_STATIC_BYPASS_START id=%d obstacle=%d side=%s offset=%.2f gap=%.1f bounds=[%.2f,%.2f]",d,M.index,n>M.lateral and"LEFT"or"RIGHT",n,M.gap,BD,PD)end elseif l and not c.staticBypassBlockedLogged then l("DRIFT_STATIC_BYPASS_BLOCKED id=%d obstacle=%d gap=%.1f bounds=[%.2f,%.2f] action=queue",d,M.index,M.gap,BD,PD)c.staticBypassBlockedLogged=true end end if c.bypassObstacleIndex~=nil then local d=p(e.s,c.bypassObstacleProgress or e.s)local G if d>=0 then local f=N(((18-d))/12,0,1)G=(f*f)*((3-2*f))else local f=N(1-(-d/12),0,1)G=(f*f)*((3-2*f))end kD=N(((c.bypassOffset or 0))*G,BD+.15,PD-.15)c.bypassReleaseLogged=true end local ND=VD-kD local XD=N(-math.atan(.18*ND+.1*H),-0.48,.48)local vD,oD=m(R,U,XD)local mD,yD=m(vD,oD,-q)local bD=o(i,r,mD,yD)local DD=(t*Z-z)+bD*2.2 local nD=-X(P.localAngularVelocity and P.localAngularVelocity.y)local gD=N(g/((.1+math.max(0,g))),0,1)c.yawRateFiltered=c.yawRateFiltered+((nD-c.yawRateFiltered))*gD local xD=DD-c.yawRateFiltered local WD=F*k.counterSteerGain local uD=(xD*4.5)/math.max(10,Z)local pD=N(WD+uD,-0.82,.82)local lD=N(g/((.09+math.max(0,g))),0,1)local KD=N(((pD-c.steer))*lD,-3.2*g,3.2*g)c.steer=N(c.steer+KD,-0.82,.82)local cD=n(P)local ZD=N(g/((.16+math.max(0,g))),0,1)c.rearSpinFiltered=c.rearSpinFiltered+((cD-c.rearSpinFiltered))*ZD local OD=N(1+((k.rearSpinTarget-c.rearSpinFiltered))*.35,.72,1)if Z<5 then OD=1 end if Z>6 and(OD>.85 and(c.rearGripDecrease>=(k.rearGripBase+k.rearSpinTarget*.42)-.03 and c.rearSpinFiltered<.08))then c.rearSpinMissingTimer=((c.rearSpinMissingTimer or 0))+g if c.rearSpinMissingTimer>=2 and not c.rearSpinMissingLogged then if l then l("DRIFT_REAR_SPIN_LOW id=%d speed=%.2f gas=%.2f rear_spin=%.3f rear_grip=%.2f",d,Z,OD,c.rearSpinFiltered,c.rearGripDecrease)end c.rearSpinMissingLogged=true end else c.rearSpinMissingTimer=0 c.rearSpinMissingLogged=false end local aD=math.min(VD-BD,PD-VD)if c.driftPhase=="TRANSITION"and aD<1.1 then c.driftPhase="HOLD"c.phaseTimer=0 q=c.driftSign*k.straightSlideAngle end if aD<.35 or math.abs(F)>.82 or(Z>6 and math.abs(c.yawRateFiltered or 0)>2.2)then if c.driftPhase~="RECOVER"then c.driftPhase="RECOVER"c.phaseTimer=0 if C then q=Y*.3 else q=(((c.driftSign or 0))*k.straightSlideAngle)*.35 end end end z=g>.0001 and N(((q-((c.lastTargetSlide or 0))))/g,-1.2,1.2)or 0 c.lastTargetSlide=q c.gripUpdateTimer=((c.gripUpdateTimer or 0))+g if c.gripUpdateTimer>=.25 and(c.rearGripApplied and(physics and(physics.setGripDecrease and(ac and ac.Wheel))))then c.gripUpdateTimer=c.gripUpdateTimer-.25 local G=k.rearGripBase+((k.rearSpinTarget-c.rearSpinFiltered))*.42 G=N(G,k.rearGripMin,k.rearGripMax)G=math.max(k.rearGripBase,G)if math.abs(G-((c.rearGripDecrease or 0)))>=.025 then local f=pcall(physics.setGripDecrease,d,ac.Wheel.Rear,G)if f then c.rearGripDecrease=G end end end c.handbrakePulseTimer=math.max(0,((c.handbrakePulseTimer or 0))-g)local eD,MD,hD=u(f,e.s,J)if M and M.gap>.5 then if c.bypassObstacleIndex==M.index then local d=math.abs(e.lateral-X(c.bypassOffset,0))<=.8 if not d then local d=N(((M.gap-3))*.7,0,12)eD=math.min(eD,d)end else local d=8+Z*.58 local G=M.speed+((M.gap-d))*.72 eD=math.min(eD,N(G,0,58))if M.speed<.75 then local d=N(((M.gap-7))*.85,0,18)eD=math.min(eD,d)end end end local wD=Z-eD local LD=wD>.8 and N(wD/8,0,.88)or 0 if LD>0 then OD=math.max(.72,OD*((1-LD*.45)))end local RD=0 local UD=false local tD=Q and(((e.s+Q.distance))%f.total)or nil local QD=tD and math.floor(((tD+2.5))/5)or nil if Q and(Q.peakK>=.02 and(Q.length>=10 and(Q.distance>1 and(Q.distance<=N(Z*1.25,20,65)and(Z>Q.targetSpeed+2 and(c.handbrakeLastCurveKey~=QD and c.handbrakePulseTimer<=0))))))then c.handbrakePulseTimer=N(((Z-Q.targetSpeed))/55,.14,.3)c.handbrakeLastCurveKey=QD UD=true if l then l("DRIFT_HANDBRAKE_PREP id=%d entry=%.1f curve=%.1f peakK=%.5f speed=%.1f target=%.1f pulse=%.2f",d,Q.distance,Q.length,Q.peakK,Z,Q.targetSpeed,c.handbrakePulseTimer)end end if c.handbrakePulseTimer>0 then RD=1 UD=true OD=math.max(OD,.82)end local ID=G.sample(f,e.s+1.5)or e local CD=math.abs(X(ID.k))local YD=CD>=.0025 local iD,rD=pcall(ac.overrideCarControls,d)if iD and rD then rD.combineAxis=false rD.tractionControlDown=false rD.steer=c.steer rD.gas=OD rD.brake=LD rD.handbrake=RD end if Z<1.5 and(OD>=.65 and not((M and M.gap<18)))then c.stuckTimer=((c.stuckTimer or 0))+g else c.stuckTimer=0 end if c.stuckTimer>=10 and K then if l then l("DRIFT_STUCK_TIMEOUT id=%d seconds=%.1f speed=%.2f gas=%.2f recovery=attempt",d,c.stuckTimer,Z,OD)end local G,f=pcall(K,d,P,c.progressSeg,c.progressT)if G and f then c.progress=nil c.lostTimer=0 c.stuckTimer=0 if l then l("DRIFT_STUCK_RECOVERY id=%d success=true",d)end return end c.stuckTimer=8 end if l then c.logTimer=c.logTimer+g end if l and c.logTimer>=1 then c.logTimer=c.logTimer-1 l("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",d,Z,eD,MD,hD,LD,RD,tostring(UD),tostring(YD),CD,Q and Q.distance or-1,Q and Q.length or 0,Q and Q.peakK or 0,e.s,e.distance,e.lateral,VD,kD,BD,PD,F,q,c.yawRateFiltered,DD,c.steer,OD,c.rearSpinFiltered,X(c.rearGripDecrease),t,c.driftPhase,X(c.stableHold),aD)end end function d.updateAll(k,N,v,o)if not f or not k then return end local m=math.max(0,X(N))V=V+m P=P+m local y={}local b={}for P=0,k.carsCount-1,1 do local V=ac.getCar(P)if V and V.isActive then local d=B[P]local k=math.max(0,X(V.speedMs))local N,v=x(V)local o=G.project(f,V.position,d and d.progress or nil,{x=N,z=v},k,m,d~=nil and d.progress~=nil)if not o and(d and d.progress~=nil)then o=G.project(f,V.position,nil,{x=N;z=v},k,m,false)end b[P]=o end if V and(V.isActive and V.isAIControlled)then y[#y+1]={index=P,car=V}elseif B[P]then d.releaseCar(P)end end table.sort(y,function(d,G)local f=b[d.index]and b[d.index].s or(B[d.index]and B[d.index].progress)local P=b[G.index]and b[G.index].s or(B[G.index]and B[G.index].progress)if f~=nil and(P~=nil and f~=P)then return f<P end if f~=nil and P==nil then return true end if f==nil and P~=nil then return false end return d.index<G.index end)for G,f in ipairs(y)do local B,P=pcall(l,f.index,f.car,k,b,m,v,o)if not B then if v then v("DRIFT_DRIVER_ERROR id=%d err=%s",f.index,tostring(P))end d.releaseCar(f.index)end end if P>=1 then P=P-1 if v then v("DRIFT_MODE_HEARTBEAT ai=%d route=%.1f mode=tandem_no_overtake",#y,f.total)end end end return d
+-- RoutePilot/drift_controller.lua
+-- Isolated drift mode. It owns controls only while enabled; the standard
+-- Driver module remains unchanged and is resumed by the main dispatcher.
+local Drift = {}
+local Geometry = require("Modes.Drift.route_geometry")
+
+local activeRoute = nil
+local cars = {}
+local heartbeatTimer = 0
+local modeElapsed = 0
+
+-- Shared Drift Mode profile. Only documented per-car CSP controls are used:
+-- per-car TC is disabled while drifting and returned to the car's factory
+-- setting when the car leaves the mode. AC does not expose live per-car
+-- setters for engine power, drivetrain layout, total mass or yaw inertia.
+local DRIFT_PROFILE = {
+  tractionControl = "off",
+  restoreTractionControl = "factory",
+  rearSpinTarget = 0.30,
+  rearGripBase = 0.32,
+  rearGripMin = 0.28,
+  rearGripMax = 0.48,
+  slideAngleMax = 0.74,
+  straightSlideAngle = 0.34,
+  cornerSlideAngle = 0.70,
+  lateralAccelLimit = 5.2,
+  brakingDecel = 6.5,
+  planningDistance = 220.0,
+  transitionDuration = 1.35,
+  initiateDuration = 0.72,
+  counterSteerGain = 0.68,
+  holdBeforeFlip = 4.5,
+}
+
+local function clamp(v, lo, hi)
+  return math.max(lo, math.min(hi, v))
+end
+
+local function safe(v, fallback)
+  if type(v) ~= "number" or v ~= v or v == math.huge or v == -math.huge then
+    return fallback or 0
+  end
+  return v
+end
+
+local function normalize(x, z)
+  local length = math.sqrt(x * x + z * z)
+  if length < 1e-7 then return 0, 1 end
+  return x / length, z / length
+end
+
+local function signedAngle(ax, az, bx, bz)
+  return math.atan2(ax * bz - az * bx, clamp(ax * bx + az * bz, -1, 1))
+end
+
+local function rotate(x, z, angle)
+  local c, s = math.cos(angle), math.sin(angle)
+  return x * c - z * s, x * s + z * c
+end
+
+local function roadBounds(nodes, leftBounds, rightBounds, loopRoute, sample)
+  local count = #nodes
+  local i = clamp(sample.seg or 1, 1, loopRoute and count or count - 1)
+  local j = i < count and i + 1 or (loopRoute and 1 or i)
+  local a, b = nodes[i], nodes[j]
+  local left0, right0 = safe(leftBounds[i], -1.5), safe(rightBounds[i], 1.5)
+  local left1, right1 = safe(leftBounds[j], left0), safe(rightBounds[j], right0)
+  if not a or not b or i == j then return left0, right0 end
+
+  local rawTx, rawTz = normalize(b.x - a.x, b.z - a.z)
+  local rawNx, rawNz = -rawTz, rawTx
+  local t = clamp(safe(sample.t), 0, 1)
+  local centerX = a.x + (b.x - a.x) * t
+  local centerZ = a.z + (b.z - a.z) * t
+  local left = left0 + (left1 - left0) * t
+  local right = right0 + (right1 - right0) * t
+  local nx, nz = -sample.tz, sample.tx
+  local leftOffset = (centerX + rawNx * left - sample.x) * nx +
+    (centerZ + rawNz * left - sample.z) * nz
+  local rightOffset = (centerX + rawNx * right - sample.x) * nx +
+    (centerZ + rawNz * right - sample.z) * nz
+  return math.min(leftOffset, rightOffset), math.max(leftOffset, rightOffset)
+end
+
+-- Use the saved route itself: no artificial S-weave on straights.
+-- The car's body angle is controlled independently from its velocity vector,
+-- so drift happens in real corners rather than by following a zig-zag path.
+function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
+  if type(nodes) ~= "table" or #nodes < 3 then
+    return nil, "ROUTE_TOO_SHORT"
+  end
+  local route = Geometry.build(nodes, loopRoute == true, 12)
+  if not route then return nil, "BASE_GEOMETRY_FAILED" end
+
+  local bodyEnvelope = 2.3
+  local halfWidth = 1.0
+  if sim then
+    for index = 0, sim.carsCount - 1 do
+      local car = ac.getCar(index)
+      if car and car.isActive and car.isAIControlled and car.aabbSize then
+        local carHalfWidth = math.max(0.75, safe(car.aabbSize.x, 2.0) * 0.5)
+        local halfLength = math.max(1.5, safe(car.aabbSize.z, 4.5) * 0.5)
+        halfWidth = math.max(halfWidth, carHalfWidth)
+        bodyEnvelope = math.max(bodyEnvelope,
+          carHalfWidth + halfLength * math.sin(DRIFT_PROFILE.slideAngleMax) + 0.30)
+      end
+    end
+  end
+
+  -- Validate the full car footprint against the recorded boundaries.
+  -- The controller never widens or replaces those boundaries.
+  local distance = 0
+  while distance < route.total do
+    local sample = Geometry.sample(route, distance)
+    if not sample then return nil, "DRIFT_ROUTE_SAMPLE_FAILED" end
+    local left, right = roadBounds(nodes, leftBounds or {}, rightBounds or {},
+      loopRoute == true, sample)
+    if left + bodyEnvelope > right - bodyEnvelope then
+      return nil, string.format("ROAD_TOO_NARROW_AT_%.1f", distance)
+    end
+    distance = distance + 4.0
+  end
+
+  route.baseLength = route.total
+  route.bodyEnvelope = bodyEnvelope
+  route.halfWidth = halfWidth
+  route.nodes = nodes
+  route.leftBounds = leftBounds or {}
+  route.rightBounds = rightBounds or {}
+  route.loopRoute = loopRoute == true
+  route.weaveWavelength = 0
+  activeRoute = route
+  cars = {}
+  heartbeatTimer = 0
+  modeElapsed = 0
+  return route
+end
+
+function Drift.getRoute()
+  return activeRoute
+end
+
+function Drift.invalidateRoute()
+  Drift.releaseAll()
+  activeRoute = nil
+  cars = {}
+end
+
+local function restoreCarProfile(index, p)
+  if not p then return end
+  -- Restore both per-car settings even if setup only partially succeeded.
+  if p.rearGripApplied and physics and physics.setGripDecrease and ac and ac.Wheel then
+    pcall(physics.setGripDecrease, index, ac.Wheel.Rear, 0.0)
+    p.rearGripApplied = false
+  end
+  if p.tcApplied and physics and physics.setAssists then
+    pcall(physics.setAssists, {
+      tractionControl = DRIFT_PROFILE.restoreTractionControl
+    }, index)
+    p.tcApplied = false
+  end
+  p.profileApplied = false
+end
+
+local function applyCarProfile(index, p)
+  if p.profileApplied then return end
+  if p.profileRetryAt and modeElapsed < p.profileRetryAt then return end
+
+  local assistsOK = false
+  if physics and physics.setAssists then
+    assistsOK = pcall(physics.setAssists, {
+      tractionControl = DRIFT_PROFILE.tractionControl
+    }, index)
+  end
+  if assistsOK then p.tcApplied = true end
+
+  -- CSP 0.3.2-preview2 exposes a per-car rear-axle grip mask. This is the
+  -- physical initiator: torque is applied to the driven wheels while rear
+  -- tyre grip is reduced; steering then catches the resulting yaw.
+  local gripOK = false
+  if physics and physics.setGripDecrease and ac and ac.Wheel and ac.Wheel.Rear ~= nil then
+    gripOK = pcall(physics.setGripDecrease, index, ac.Wheel.Rear,
+      DRIFT_PROFILE.rearGripBase)
+  end
+
+  if gripOK then
+    p.rearGripApplied = true
+    p.rearGripDecrease = DRIFT_PROFILE.rearGripBase
+  end
+  if gripOK and assistsOK then
+    p.profileApplied = true
+    p.profileAppliedAt = modeElapsed
+    p.profileLogPending = true
+    p.tcDisabled = true
+    p.tcPulsesLeft = 0
+  else
+    -- Never pretend a drift can be initiated unless both per-car rear grip
+    -- control and TC-off succeeded. Restore partial changes before retrying.
+    if p.rearGripApplied and physics and physics.setGripDecrease and ac and ac.Wheel then
+      pcall(physics.setGripDecrease, index, ac.Wheel.Rear, 0.0)
+      p.rearGripApplied = false
+      p.rearGripDecrease = 0.0
+    end
+    p.profileRetryAt = modeElapsed + 1.0
+    p.gripFailureLogged = true
+  end
+end
+
+function Drift.releaseCar(index)
+  local car = index == 0 and ac.getCar(0) or nil
+  restoreCarProfile(index, cars[index])
+  if car and car.isActive and not car.isAIControlled and car.isUserControlled then
+    cars[index] = nil
+    return
+  end
+  if ac and ac.overrideCarControls then
+    local ok, controls = pcall(ac.overrideCarControls, index)
+    if ok and controls then
+      controls.combineAxis = false
+      controls.steer = 0
+      controls.gas = 0
+      controls.brake = 0
+      controls.handbrake = 0
+    end
+  end
+  cars[index] = nil
+end
+
+function Drift.releaseAll()
+  for index in pairs(cars) do Drift.releaseCar(index) end
+end
+
+local function readRearWheelspin(car)
+  local wheels = car and car.wheels
+  if not wheels then return 0 end
+  local maximum = 0
+  local speed = math.max(0, safe(car.speedMs))
+  for i = 2, 3 do
+    local wheel = wheels[i]
+    if wheel then
+      local ratio = clamp(math.max(0, safe(wheel.slipRatio)), 0, 3.0)
+      local speedDiff = math.max(0, safe(wheel.speedDifference))
+      -- speedDifference is noisy close to standstill; only use it once the
+      -- car is moving fast enough for a meaningful normalized value.
+      if speed > 8.0 then
+        ratio = math.max(ratio, clamp(speedDiff / speed, 0, 3.0))
+      end
+      maximum = math.max(maximum, ratio)
+    end
+  end
+  return maximum
+end
+
+local function makeCarState()
+  return {
+    progress = nil,
+    steer = 0,
+    brakeCmd = 0,
+    lastTurnSign = 0,
+    initiation = 0,
+    slipTarget = 0,
+    tcPulseTimer = 0,
+    tcPulsesLeft = 32,
+    retireT = 0,
+    logTimer = 0,
+    lostTimer = 0,
+    stuckTimer = 0,
+    frameProjection = nil,
+    driftPhase = "APPROACH",
+    driftSign = 0,
+    phaseTimer = 0,
+    spinupTimer = 0,
+    transitionSign = 0,
+    launchDelay = nil,
+    launchT = 0,
+    launchAssigned = false,
+    rearSpinFiltered = 0,
+    spinGas = 0.68,
+    slideGas = 1.0,
+    selfSteer = 0,
+    yawRateFiltered = 0,
+    lateralVelocityFiltered = 0,
+    pendingDriftSign = 0,
+    pendingDriftTime = 0,
+    targetSlideSigned = 0,
+    slideFrom = 0,
+    slideTo = 1,
+    slideTransitionT = 1,
+    slideTransitionStart = 0,
+    nextStraightFlipS = nil,
+    wasCornerAhead = false,
+    edgeGas = 1.0,
+    profileApplied = false,
+    profileAppliedAt = nil,
+    profileLogPending = false
+  }
+end
+
+-- Re-anchor Drift Mode after a shared open-route wrap or recovery teleport.
+-- The main Driver state is separate; without this seed, Drift.updateAll()
+-- keeps projecting against the car's pre-teleport progress and loses the route.
+function Drift.seedCarProgress(index, segment, parameter)
+  if not activeRoute then return false end
+  local progress = Geometry.distanceAt(activeRoute, segment, parameter)
+  if progress == nil then return false end
+  local p = cars[index] or makeCarState()
+  p.progress = progress
+  p.progressSeg = segment
+  p.progressT = clamp(parameter or 0.0, 0.0, 1.0)
+  p.lostTimer = 0.0
+  p.stuckTimer = 0.0
+  p.offRouteLogged = false
+  p.driftPhase = "APPROACH"
+  p.phaseTimer = 0.0
+  p.driftSign = 0
+  p.transitionSign = 0
+  p.lastTargetSlide = 0.0
+  p.steer = 0.0
+  p.yawRateFiltered = 0.0
+  p.stationaryLeadIndex = nil
+  p.stationaryLeadTimer = 0.0
+  cars[index] = p
+  return true
+end
+
+local function movementDirection(car)
+  local velocity = car and car.velocity
+  local vx, vz = safe(velocity and velocity.x), safe(velocity and velocity.z)
+  local moveX, moveZ = normalize(vx, vz)
+  if safe(car and car.speedMs) < 4.0 or vx * vx + vz * vz < 1.0 then
+    moveX, moveZ = normalize(safe(car and car.look and car.look.x),
+      safe(car and car.look and car.look.z, 1))
+  end
+  return moveX, moveZ
+end
+
+-- Preview the next real corner as a continuous curvature segment.
+-- Mild curvature is deliberately ignored; only a sustained, tight bend can
+-- request the single handbrake initiation pulse.
+local function previewDriftCorner(route, progress, currentSpeed)
+  local step, horizon = 2.5, 120.0
+  local threshold = 0.0025
+  local runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
+  local function finishRun()
+    if runStart ~= nil and peakK >= threshold and runLength >= 8.0 then
+      local targetSpeed = clamp(math.sqrt(DRIFT_PROFILE.lateralAccelLimit / peakK), 9.0, 52.0)
+      return { distance = runStart, length = runLength, peakK = peakK,
+        sign = peakSign, targetSpeed = targetSpeed }
+    end
+    return nil
+  end
+  local d = 0.0
+  while d <= horizon do
+    if not route.loop and progress + d > route.total then break end
+    local sample = Geometry.sample(route, progress + d)
+    if not sample then break end
+    local k = safe(sample.k)
+    local magnitude = math.abs(k)
+    if magnitude >= threshold then
+      if runStart == nil then
+        runStart, runLength, peakK, peakSign = d, 0.0, magnitude, k >= 0 and 1 or -1
+      else
+        runLength = d - runStart
+        if magnitude > peakK then peakK, peakSign = magnitude, k >= 0 and 1 or -1 end
+      end
+    elseif runStart ~= nil then
+      local found = finishRun()
+      if found then return found end
+      runStart, runLength, peakK, peakSign = nil, 0.0, 0.0, 0
+    end
+    d = d + step
+  end
+  return finishRun()
+end
+
+-- Forward speed envelope: estimate the safe speed at every future curvature
+-- sample, then propagate its braking-distance constraint back to the car.
+local function planDriftSpeed(route, progress, bodyEnvelope)
+  local step, horizon, maxSpeed = 5.0, DRIFT_PROFILE.planningDistance, 58.0
+  local targetSpeed, limitingDistance, limitingCurvature = maxSpeed, horizon, 0.0
+  local d = 0.0
+  while d <= horizon do
+    if not route.loop and progress + d > route.total then break end
+    local sample = Geometry.sample(route, progress + d)
+    if not sample then break end
+    local magnitude = math.abs(safe(sample.k))
+    if magnitude > 0.0012 then
+      local curveSpeed = math.sqrt(DRIFT_PROFILE.lateralAccelLimit / magnitude)
+      local left, right = roadBounds(route.nodes, route.leftBounds,
+        route.rightBounds, route.loopRoute, sample)
+      local usableWidth = math.max(0.0, right - left - 2.0 * bodyEnvelope)
+      local widthFactor = clamp((usableWidth - 1.5) / 2.5, 0.55, 1.0)
+      curveSpeed = clamp(curveSpeed * widthFactor, 8.0, maxSpeed)
+      local allowedNow = math.sqrt(curveSpeed * curveSpeed +
+        2.0 * DRIFT_PROFILE.brakingDecel * d)
+      if allowedNow < targetSpeed then
+        targetSpeed, limitingDistance, limitingCurvature =
+          allowedNow, d, magnitude
+      end
+    end
+    d = d + step
+  end
+  return clamp(targetSpeed, 8.0, maxSpeed), limitingDistance, limitingCurvature
+end
+
+local function signedRouteGap(fromS, toS)
+  local gap = toS - fromS
+  if activeRoute and activeRoute.loop and activeRoute.total > 0 then
+    if gap > activeRoute.total * 0.5 then gap = gap - activeRoute.total end
+    if gap < -activeRoute.total * 0.5 then gap = gap + activeRoute.total end
+  end
+  return gap
+end
+
+local function updateCar(index, car, sim, frameProjections, dt, log, recover)
+  local p = cars[index]
+  if not p then
+    p = {
+      progress = nil,
+      lastTargetSlide = 0.0,
+      steer = 0.0,
+      yawRateFiltered = 0.0,
+      rearSpinFiltered = 0.0,
+      retireT = 0.0,
+      lostTimer = 0.0,
+      stuckTimer = 0.0,
+      logTimer = 0.0,
+      profileApplied = false,
+      profileRetryAt = nil,
+      profileLogPending = false,
+      rearGripApplied = false,
+      rearGripDecrease = 0.0,
+      gripUpdateTimer = 0.0,
+      driftPhase = "APPROACH",
+      driftSign = 1,
+      phaseTimer = 0.0,
+      stableHold = 0.0
+    }
+    cars[index] = p
+  end
+
+  applyCarProfile(index, p)
+  -- A failed optional physics setter must never immobilise the car. The
+  -- drift controller remains live using steering, throttle and yaw feedback;
+  -- CSP grip/TC adjustments are enhancements, not a movement permission gate.
+  if not p.profileApplied and p.gripFailureLogged and
+      not p.profileFailureLogged and log then
+    log("DRIFT_PHYSICS_PARTIAL id=%d rear_grip_applied=%s tc_applied=%s fallback=active",
+      index, tostring(p.rearGripApplied == true), tostring(p.tcApplied == true))
+    p.profileFailureLogged = true
+  end
+  if p.profileLogPending and log then
+    log("DRIFT_PROFILE_APPLIED id=%d tc_off=%s rear_grip=%.2f control=rear_spin_yaw_path",
+      index, tostring(p.tcDisabled == true), safe(p.rearGripDecrease))
+    p.profileLogPending = false
+  end
+
+  p.retireT = p.retireT + dt
+  if p.retireT >= 2.0 then
+    p.retireT = 0
+    if physics and physics.preventAIFromRetiring then
+      pcall(physics.preventAIFromRetiring, index)
+    end
+  end
+
+  local speed = math.max(0.0, safe(car.speedMs))
+  local moveX, moveZ = movementDirection(car)
+  local projection = frameProjections and frameProjections[index] or nil
+  if not projection then
+    projection = Geometry.project(activeRoute, car.position, p.progress,
+      {x=moveX, z=moveZ}, speed, dt, p.progress ~= nil)
+  end
+  if not projection and p.progress ~= nil then
+    projection = Geometry.project(activeRoute, car.position, nil,
+      {x=moveX, z=moveZ}, speed, dt, false)
+  end
+
+  -- Never drop the controls or teleport as soon as the car leaves the
+  -- recorded corridor. Keep advancing the route reference and actively steer
+  -- back to the exact recorded AI line; recovery is a last resort after 10 s.
+  if not projection then
+    local advance = p.progress and math.max(0.0, speed * dt) or 0.0
+    local fallbackS = (p.progress or 0.0) + advance
+    local fallback = Geometry.sample(activeRoute, fallbackS)
+    if fallback then
+      local dx, dz = car.position.x - fallback.x, car.position.z - fallback.z
+      projection = {
+        s = fallback.s, seg = fallback.seg, t = fallback.t,
+        tx = fallback.tx, tz = fallback.tz,
+        lateral = dx * (-fallback.tz) + dz * fallback.tx,
+        distance = math.sqrt(dx * dx + dz * dz)
+      }
+    end
+  end
+
+  if not projection then
+    p.lostTimer = p.lostTimer + dt
+    local ok, controls = pcall(ac.overrideCarControls, index)
+    if ok and controls then
+      controls.combineAxis = false
+      controls.steer = p.steer or 0.0
+      controls.gas = 0.65
+      controls.brake = 0.0
+      controls.handbrake = 0.0
+    end
+    if p.lostTimer >= 10.0 and recover then
+      if log then log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f recovery=attempt", index, p.lostTimer) end
+      local restoredOK, restored = pcall(recover, index, car, p.progressSeg, p.progressT)
+      if restoredOK and restored then
+        p.progress = nil
+        p.lostTimer = 0.0
+        p.stuckTimer = 0.0
+        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
+        return
+      end
+      p.lostTimer = 9.0
+    end
+    return
+  end
+
+  if projection.distance > 4.0 then
+    p.lostTimer = p.lostTimer + dt
+    if p.lostTimer >= 10.0 and recover then
+      if log then
+        log("DRIFT_OFF_ROUTE_TIMEOUT id=%d seconds=%.1f distance=%.2f lateral=%.2f recovery=attempt",
+          index, p.lostTimer, projection.distance, projection.lateral)
+      end
+      local restoredOK, restored = pcall(recover, index, car,
+        p.progressSeg, p.progressT)
+      if restoredOK and restored then
+        p.progress = nil
+        p.lostTimer = 0.0
+        p.stuckTimer = 0.0
+        if log then log("DRIFT_RECOVERY id=%d success=true", index) end
+        return
+      end
+      p.lostTimer = 9.0
+    end
+    if log and not p.offRouteLogged then
+      log("DRIFT_OFF_ROUTE id=%d distance=%.2f lateral=%.2f action=continue_driving",
+        index, projection.distance, projection.lateral)
+      p.offRouteLogged = true
+    end
+  else
+    p.lostTimer = 0.0
+    p.offRouteLogged = false
+  end
+
+  p.progress = projection.s
+  p.progressSeg = projection.seg
+  p.progressT = projection.t
+
+  -- Tandem traffic: every AI car follows the next car on the recorded route.
+  -- Moving cars are never passed. A stopped car can only be bypassed laterally
+  -- after a sustained stop and only when the full vehicle envelope fits.
+  local lead = nil
+  local leadGap = math.huge
+  if sim then
+    for otherIndex = 0, sim.carsCount - 1 do
+      if otherIndex ~= index then
+        local other = ac.getCar(otherIndex)
+        if other and other.isActive then
+          local otherProjection = frameProjections and frameProjections[otherIndex] or nil
+          if not otherProjection then
+            local otherState = cars[otherIndex]
+            local otherMoveX, otherMoveZ = movementDirection(other)
+            otherProjection = Geometry.project(activeRoute, other.position,
+              otherState and otherState.progress or nil,
+              {x=otherMoveX, z=otherMoveZ},
+              math.max(0.0, safe(other.speedMs)), dt,
+              otherState ~= nil and otherState.progress ~= nil)
+          end
+          if otherProjection and otherProjection.distance <= 14.0 and
+              math.abs(otherProjection.lateral) <= 8.0 then
+            local gap = signedRouteGap(projection.s, otherProjection.s)
+            if gap > 0.5 and gap < 100.0 and gap < leadGap then
+              leadGap = gap
+              lead = {
+                index = otherIndex,
+                gap = gap,
+                speed = math.max(0.0, safe(other.speedMs)),
+                lateral = otherProjection.lateral,
+                progress = otherProjection.s,
+                halfWidth = math.max(0.75,
+                  safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5),
+              }
+            end
+          end
+        end
+      end
+    end
+  end
+
+  if lead and lead.speed < 0.75 then
+    if p.stationaryLeadIndex == lead.index then
+      p.stationaryLeadTimer = (p.stationaryLeadTimer or 0.0) + dt
+    else
+      p.stationaryLeadIndex = lead.index
+      p.stationaryLeadTimer = 0.0
+    end
+  else
+    p.stationaryLeadIndex = nil
+    p.stationaryLeadTimer = 0.0
+  end
+
+  -- The route controls the velocity vector. The body is deliberately aimed
+  -- away from that vector by the requested slip angle. Steering tracks this
+  -- body-heading target and damps yaw; it is not used as a path-following
+  -- command that tries to point the nose down the route.
+  local lookAhead = clamp(7.0 + speed * 0.30, 7.0, 22.0)
+  local routeAhead = Geometry.sample(activeRoute, projection.s + lookAhead) or projection
+  local routeTx, routeTz = normalize(routeAhead.tx, routeAhead.tz)
+  local routeCurvature = safe(routeAhead.k)
+
+  local cornerPreview = previewDriftCorner(activeRoute, projection.s, speed)
+  local previewIsNear = cornerPreview ~= nil and cornerPreview.distance <= 65.0
+  local driftTurnActive = previewIsNear or math.abs(routeCurvature) >= 0.0080
+  local driftTurnSign = previewIsNear and cornerPreview.sign or
+    (math.abs(routeCurvature) >= 0.0080 and (routeCurvature > 0 and 1 or -1) or p.driftSign)
+
+  local bodyX = safe(car.look and car.look.x)
+  local bodyZ = safe(car.look and car.look.z, 1.0)
+  bodyX, bodyZ = normalize(bodyX, bodyZ)
+
+  local velocity = car.velocity
+  local velocityX = safe(velocity and velocity.x)
+  local velocityZ = safe(velocity and velocity.z)
+  local lateralVelocity = velocityX * (-projection.tz) +
+    velocityZ * projection.tx
+  local actualSlip = signedAngle(bodyX, bodyZ, moveX, moveZ)
+  if math.abs(actualSlip) >= 0.16 and p.rearSpinFiltered >= 0.08 then
+    p.slideEstablished = true
+  end
+
+  -- Drift initiation and transitions are state-driven, not timer-only.
+  -- A flip is permitted only after a stable hold, with speed and road room;
+  -- loss of control sends the car into a recovery phase instead of a donut.
+  p.phaseTimer = p.phaseTimer + dt
+  local targetSlide = 0.0
+  if p.driftPhase == "APPROACH" then
+    targetSlide = 0.0
+    if speed >= 6.0 then
+      p.driftPhase = "INITIATE"
+      p.phaseTimer = 0.0
+      if driftTurnActive then
+        p.driftSign = driftTurnSign
+      elseif p.driftSign == 0 then
+        p.driftSign = 1
+      end
+    end
+  elseif p.driftPhase == "INITIATE" then
+    local t = clamp(p.phaseTimer / DRIFT_PROFILE.initiateDuration, 0.0, 1.0)
+    local eased = t * t * (3.0 - 2.0 * t)
+    local cornerSign = driftTurnActive and driftTurnSign or p.driftSign
+    local slideAngle = driftTurnActive and
+      DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle
+    targetSlide = cornerSign * slideAngle * eased
+    if t >= 1.0 then
+      p.driftPhase = "HOLD"
+      p.phaseTimer = 0.0
+      p.stableHold = 0.0
+    end
+  elseif p.driftPhase == "HOLD" then
+    local inCorner = driftTurnActive
+    local cornerSign = driftTurnSign
+    if inCorner then p.driftSign = cornerSign end
+    targetSlide = (inCorner and cornerSign or p.driftSign) *
+      (inCorner and DRIFT_PROFILE.cornerSlideAngle or DRIFT_PROFILE.straightSlideAngle)
+    local yawMagnitude = math.abs(p.yawRateFiltered or 0.0)
+    if speed > 8.0 and math.abs(actualSlip - targetSlide) < 0.13 and
+        yawMagnitude < 1.15 then
+      p.stableHold = p.stableHold + dt
+    else
+      p.stableHold = 0.0
+    end
+    local routeStraightEnough = math.abs(routeCurvature) < 0.0080
+    if not inCorner and p.phaseTimer >= DRIFT_PROFILE.holdBeforeFlip and
+        p.stableHold >= 0.70 and routeStraightEnough and
+        math.abs(projection.lateral) < 0.90 and speed > 8.0 then
+      p.driftPhase = "TRANSITION"
+      p.phaseTimer = 0.0
+      p.stableHold = 0.0
+    end
+  elseif p.driftPhase == "TRANSITION" then
+    local t = clamp(p.phaseTimer / DRIFT_PROFILE.transitionDuration, 0.0, 1.0)
+    local eased = t * t * (3.0 - 2.0 * t)
+    targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle * (1.0 - 2.0 * eased)
+    if t >= 1.0 then
+      p.driftSign = -p.driftSign
+      p.driftPhase = "HOLD"
+      p.phaseTimer = 0.0
+      p.stableHold = 0.0
+      targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
+    end
+  else -- RECOVER
+    -- Keep a small, curvature-aligned drift target while recovering in a bend.
+    -- Snapping targetSlide to zero created a large slideRate impulse that
+    -- fought the countersteer precisely when the car was near the boundary.
+    if driftTurnActive then
+      targetSlide = driftTurnSign * 0.30
+    else
+      targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
+    end
+    if math.abs(actualSlip) < 0.12 and
+        math.abs(p.yawRateFiltered or 0.0) < 0.40 and speed > 5.0 then
+      p.driftPhase = "INITIATE"
+      p.phaseTimer = 0.0
+      p.driftSign = actualSlip >= 0 and 1 or -1
+    end
+  end
+
+  local slideRate = 0.0
+  if dt > 1e-4 then
+    slideRate = clamp((targetSlide - p.lastTargetSlide) / dt, -1.20, 1.20)
+  end
+  -- The final slide-rate is committed after the boundary safety checks.
+
+  -- Recompute the real vehicle footprint at its current slip angle. The
+  -- saved left/right boundaries are the hard corridor; they are never widened.
+  local halfWidth = math.max(0.75, safe(car.aabbSize and car.aabbSize.x, 2.0) * 0.5)
+  local halfLength = math.max(1.5, safe(car.aabbSize and car.aabbSize.z, 4.5) * 0.5)
+  local bodyToRoute = signedAngle(projection.tx, projection.tz, bodyX, bodyZ)
+  local bodyEnvelope = halfWidth * math.abs(math.cos(bodyToRoute)) +
+    halfLength * math.abs(math.sin(bodyToRoute)) + 0.25
+  local boundsSample = Geometry.sample(activeRoute, projection.s) or projection
+  boundsSample.seg, boundsSample.t = projection.seg, projection.t
+  boundsSample.tx, boundsSample.tz = projection.tx, projection.tz
+  local boundLeft, boundRight = roadBounds(activeRoute.nodes,
+    activeRoute.leftBounds, activeRoute.rightBounds, activeRoute.loopRoute, boundsSample)
+  local safeMin = boundLeft + bodyEnvelope
+  local safeMax = boundRight - bodyEnvelope
+  if safeMin > safeMax then
+    local center = (safeMin + safeMax) * 0.5
+    safeMin, safeMax = center, center
+  end
+
+  local predictedLateral = projection.lateral + lateralVelocity * 0.45
+  local targetLateral = clamp(0.0, safeMin + 0.15, safeMax - 0.15)
+  if safeMin + 0.15 > safeMax - 0.15 then
+    targetLateral = (safeMin + safeMax) * 0.5
+  end
+
+  -- Activate a pass only for a car that has remained virtually motionless.
+  -- The chosen offset is a real lateral position inside the recorded bounds;
+  -- no synthetic road width or lane outside the corridor is ever created.
+  if p.bypassObstacleIndex ~= nil then
+    local obstacle = ac.getCar(p.bypassObstacleIndex)
+    local obstacleStillStopped = obstacle and obstacle.isActive and
+      math.max(0.0, safe(obstacle.speedMs)) < 0.75
+    local bypassGap = signedRouteGap(projection.s, p.bypassObstacleProgress or projection.s)
+    if not obstacleStillStopped then
+      if log then
+        log("DRIFT_STATIC_BYPASS_CANCEL id=%d obstacle=%d reason=obstacle_moving_or_gone",
+          index, p.bypassObstacleIndex)
+      end
+      p.bypassObstacleIndex = nil
+      p.bypassObstacleProgress = nil
+      p.bypassOffset = nil
+      p.bypassReleaseLogged = false
+    elseif bypassGap < -12.0 then
+      if log then log("DRIFT_STATIC_BYPASS_CLEAR id=%d obstacle=%d",
+        index, p.bypassObstacleIndex) end
+      p.bypassObstacleIndex = nil
+      p.bypassObstacleProgress = nil
+      p.bypassOffset = nil
+      p.bypassReleaseLogged = false
+    end
+  end
+
+  if not p.bypassObstacleIndex and lead and lead.speed < 0.75 and
+      (p.stationaryLeadTimer or 0.0) >= 1.0 then
+    local clearance = halfWidth + lead.halfWidth + 0.35
+    local leftCandidate = lead.lateral + clearance
+    local rightCandidate = lead.lateral - clearance
+    local leftFits = leftCandidate >= safeMin + 0.20 and
+      leftCandidate <= safeMax - 0.20
+    local rightFits = rightCandidate >= safeMin + 0.20 and
+      rightCandidate <= safeMax - 0.20
+
+    local function sideIsFree(candidate, obstacleIndex)
+      if not candidate then return false end
+      for otherIndex = 0, sim.carsCount - 1 do
+        if otherIndex ~= index and otherIndex ~= obstacleIndex then
+          local other = ac.getCar(otherIndex)
+          if other and other.isActive then
+            local otherProjection = frameProjections and frameProjections[otherIndex] or nil
+            if not otherProjection then
+              local otherState = cars[otherIndex]
+              local otherMoveX, otherMoveZ = movementDirection(other)
+              otherProjection = Geometry.project(activeRoute, other.position,
+                otherState and otherState.progress or nil,
+                {x=otherMoveX, z=otherMoveZ},
+                math.max(0.0, safe(other.speedMs)), dt,
+                otherState ~= nil and otherState.progress ~= nil)
+            end
+            if otherProjection and otherProjection.distance <= 12.0 then
+              local longitudinal = signedRouteGap(lead.progress, otherProjection.s)
+              if math.abs(longitudinal) <= 12.0 and
+                  math.abs(otherProjection.lateral - candidate) <
+                    halfWidth + math.max(0.75,
+                      safe(other.aabbSize and other.aabbSize.x, 2.0) * 0.5) + 0.45 then
+                return false
+              end
+            end
+          end
+        end
+      end
+      return true
+    end
+
+    local leftFree = leftFits and sideIsFree(leftCandidate, lead.index)
+    local rightFree = rightFits and sideIsFree(rightCandidate, lead.index)
+    local chosen = nil
+    if leftFree and rightFree then
+      chosen = (safeMax - leftCandidate) >= (rightCandidate - safeMin) and
+        leftCandidate or rightCandidate
+    elseif leftFree then
+      chosen = leftCandidate
+    elseif rightFree then
+      chosen = rightCandidate
+    end
+    if chosen then
+      p.bypassObstacleIndex = lead.index
+      p.bypassObstacleProgress = lead.progress
+      p.bypassOffset = chosen
+      p.bypassReleaseLogged = false
+      if log then
+        log("DRIFT_STATIC_BYPASS_START id=%d obstacle=%d side=%s offset=%.2f gap=%.1f bounds=[%.2f,%.2f]",
+          index, lead.index, chosen > lead.lateral and "LEFT" or "RIGHT",
+          chosen, lead.gap, safeMin, safeMax)
+      end
+    elseif log and not p.staticBypassBlockedLogged then
+      log("DRIFT_STATIC_BYPASS_BLOCKED id=%d obstacle=%d gap=%.1f bounds=[%.2f,%.2f] action=queue",
+        index, lead.index, lead.gap, safeMin, safeMax)
+      p.staticBypassBlockedLogged = true
+    end
+  end
+
+  if p.bypassObstacleIndex ~= nil then
+    local bypassGap = signedRouteGap(projection.s, p.bypassObstacleProgress or projection.s)
+    local blend
+    if bypassGap >= 0.0 then
+      local t = clamp((18.0 - bypassGap) / 12.0, 0.0, 1.0)
+      blend = t * t * (3.0 - 2.0 * t)
+    else
+      local t = clamp(1.0 - (-bypassGap / 12.0), 0.0, 1.0)
+      blend = t * t * (3.0 - 2.0 * t)
+    end
+    targetLateral = clamp((p.bypassOffset or 0.0) * blend,
+      safeMin + 0.15, safeMax - 0.15)
+    p.bypassReleaseLogged = true
+  end
+
+  local lateralError = predictedLateral - targetLateral
+
+  -- A small desired velocity-heading correction brings the velocity vector
+  -- back toward the corridor centre. The correction grows before the car
+  -- reaches a boundary, and is clamped so it cannot create a snap turn.
+  local velocityHeadingCorrection = clamp(
+    -math.atan(0.18 * lateralError + 0.10 * lateralVelocity),
+    -0.48, 0.48)
+  local desiredVelocityX, desiredVelocityZ =
+    rotate(routeTx, routeTz, velocityHeadingCorrection)
+  local desiredBodyX, desiredBodyZ =
+    rotate(desiredVelocityX, desiredVelocityZ, -targetSlide)
+  local bodyHeadingError = signedAngle(
+    bodyX, bodyZ, desiredBodyX, desiredBodyZ)
+
+  -- The yaw-rate feed-forward follows route curvature and the scheduled
+  -- change of drift angle. Heading feedback only stabilizes the body around
+  -- that target; it does not replace the velocity-path objective above.
+  local yawRateTarget = routeCurvature * speed - slideRate +
+    bodyHeadingError * 2.2
+  local yawRate = -safe(car.localAngularVelocity and
+    car.localAngularVelocity.y)
+  local yawAlpha = clamp(dt / (0.10 + math.max(0.0, dt)), 0.0, 1.0)
+  p.yawRateFiltered = p.yawRateFiltered +
+    (yawRate - p.yawRateFiltered) * yawAlpha
+  local yawRateError = yawRateTarget - p.yawRateFiltered
+
+  -- Countersteer is essential even when yaw rate is already near zero:
+  -- the front wheels must point back toward the velocity vector to catch the
+  -- sliding rear axle. The yaw-rate term damps rotation; it is not the whole
+  -- steering command.
+  local counterSteer = actualSlip * DRIFT_PROFILE.counterSteerGain
+  local yawCorrection = yawRateError * 4.5 / math.max(10.0, speed)
+  local requestedSteer = clamp(
+    counterSteer + yawCorrection, -0.82, 0.82)
+  local steerAlpha = clamp(dt / (0.09 + math.max(0.0, dt)), 0.0, 1.0)
+  local steerStep = clamp(
+    (requestedSteer - p.steer) * steerAlpha, -3.2 * dt, 3.2 * dt)
+  p.steer = clamp(p.steer + steerStep, -0.82, 0.82)
+
+  -- Keep drive torque available to create/maintain rear slip. Once rear
+  -- wheelspin is excessive, unload torque smoothly instead of braking.
+  local rearSpin = readRearWheelspin(car)
+  local spinAlpha = clamp(dt / (0.16 + math.max(0.0, dt)), 0.0, 1.0)
+  p.rearSpinFiltered = p.rearSpinFiltered +
+    (rearSpin - p.rearSpinFiltered) * spinAlpha
+  local gas = clamp(1.0 +
+    (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.35, 0.72, 1.0)
+  if speed < 5.0 then gas = 1.0 end
+  if speed > 6.0 and gas > 0.85 and
+      p.rearGripDecrease >= DRIFT_PROFILE.rearGripBase +
+        DRIFT_PROFILE.rearSpinTarget * 0.42 - 0.03 and
+      p.rearSpinFiltered < 0.08 then
+    p.rearSpinMissingTimer = (p.rearSpinMissingTimer or 0.0) + dt
+    if p.rearSpinMissingTimer >= 2.0 and not p.rearSpinMissingLogged then
+      if log then
+        log("DRIFT_REAR_SPIN_LOW id=%d speed=%.2f gas=%.2f rear_spin=%.3f rear_grip=%.2f",
+          index, speed, gas, p.rearSpinFiltered, p.rearGripDecrease)
+      end
+      p.rearSpinMissingLogged = true
+    end
+  else
+    p.rearSpinMissingTimer = 0.0
+    p.rearSpinMissingLogged = false
+  end
+  local edgeRoom = math.min(
+    predictedLateral - safeMin, safeMax - predictedLateral)
+
+  -- Cancel a requested flip if the footprint has insufficient room. Recover
+  -- immediately from excessive sideslip/yaw or an approaching road edge.
+  if p.driftPhase == "TRANSITION" and edgeRoom < 1.10 then
+    p.driftPhase = "HOLD"
+    p.phaseTimer = 0.0
+    targetSlide = p.driftSign * DRIFT_PROFILE.straightSlideAngle
+  end
+  if edgeRoom < 0.35 or math.abs(actualSlip) > 0.82 or
+      (speed > 6.0 and math.abs(p.yawRateFiltered or 0.0) > 2.20) then
+    if p.driftPhase ~= "RECOVER" then
+      p.driftPhase = "RECOVER"
+      p.phaseTimer = 0.0
+      if driftTurnActive then
+        targetSlide = driftTurnSign * 0.30
+      else
+        targetSlide = (p.driftSign or 0) * DRIFT_PROFILE.straightSlideAngle * 0.35
+      end
+    end
+  end
+  slideRate = dt > 1e-4 and
+    clamp((targetSlide - (p.lastTargetSlide or 0.0)) / dt, -1.20, 1.20) or 0.0
+  p.lastTargetSlide = targetSlide
+
+  -- Do not cut drive torque during a drift correction. Steering and the
+  -- inside-line target recover the corridor; rear wheelspin remains active.
+
+  -- Close the loop on actual rear-tyre spin. Grip is adjusted slowly and
+  -- only when needed; no per-frame physics setter spam.
+  p.gripUpdateTimer = (p.gripUpdateTimer or 0.0) + dt
+  if p.gripUpdateTimer >= 0.25 and p.rearGripApplied and
+      physics and physics.setGripDecrease and ac and ac.Wheel then
+    p.gripUpdateTimer = p.gripUpdateTimer - 0.25
+    local gripTarget = DRIFT_PROFILE.rearGripBase +
+      (DRIFT_PROFILE.rearSpinTarget - p.rearSpinFiltered) * 0.42
+    gripTarget = clamp(gripTarget, DRIFT_PROFILE.rearGripMin, DRIFT_PROFILE.rearGripMax)
+    -- Keep the rear axle in a controlled power-over state even during
+    -- boundary correction. Restoring full grip here kills wheelspin and
+    -- collapses the drift just when the car needs drive torque to rotate.
+    gripTarget = math.max(DRIFT_PROFILE.rearGripBase, gripTarget)
+    if math.abs(gripTarget - (p.rearGripDecrease or 0.0)) >= 0.025 then
+      local gripOK = pcall(physics.setGripDecrease, index, ac.Wheel.Rear, gripTarget)
+      if gripOK then p.rearGripDecrease = gripTarget end
+    end
+  end
+  -- A single short handbrake pulse is scheduled before a sustained hairpin.
+  -- It is never repeated while entering or travelling through that same bend.
+  p.handbrakePulseTimer = math.max(0.0, (p.handbrakePulseTimer or 0.0) - dt)
+  local targetSpeed, speedLimitDistance, speedLimitCurvature =
+    planDriftSpeed(activeRoute, projection.s, bodyEnvelope)
+
+  -- Follow at a speed-dependent gap. The follower may close a large gap
+  -- smoothly, but cannot draw alongside or pass a moving leader.
+  if lead and lead.gap > 0.5 then
+    if p.bypassObstacleIndex == lead.index then
+      -- Keep the approach slow until the car has physically reached the
+      -- selected free line; do not accelerate alongside the obstacle early.
+      local bypassReady = math.abs(projection.lateral -
+        safe(p.bypassOffset, 0.0)) <= 0.80
+      if not bypassReady then
+        local queueSpeed = clamp((lead.gap - 3.0) * 0.70, 0.0, 12.0)
+        targetSpeed = math.min(targetSpeed, queueSpeed)
+      end
+    else
+      local desiredGap = 8.0 + speed * 0.58
+      local followSpeed = lead.speed + (lead.gap - desiredGap) * 0.72
+      targetSpeed = math.min(targetSpeed, clamp(followSpeed, 0.0, 58.0))
+      if lead.speed < 0.75 then
+        -- Until a legal static-obstacle bypass is established, queue behind it.
+        local queueSpeed = clamp((lead.gap - 7.0) * 0.85, 0.0, 18.0)
+        targetSpeed = math.min(targetSpeed, queueSpeed)
+      end
+    end
+  end
+  local speedExcess = speed - targetSpeed
+  local brake = speedExcess > 0.8 and
+    clamp(speedExcess / 8.0, 0.0, 0.88) or 0.0
+  -- Service braking is confined to corner approach; retain drive torque so
+  -- the rear axle stays powered and the slide does not collapse.
+  if brake > 0.0 then gas = math.max(0.72, gas * (1.0 - brake * 0.45)) end
+  local handbrake = 0.0
+  local handbrakePulse = false
+  local curveStartS = cornerPreview and
+    ((projection.s + cornerPreview.distance) % activeRoute.total) or nil
+  local curveKey = curveStartS and math.floor((curveStartS + 2.5) / 5.0) or nil
+  if cornerPreview and cornerPreview.peakK >= 0.0200 and
+      cornerPreview.length >= 10.0 and cornerPreview.distance > 1.0 and
+      cornerPreview.distance <= clamp(speed * 1.25, 20.0, 65.0) and
+      speed > cornerPreview.targetSpeed + 2.0 and
+      p.handbrakeLastCurveKey ~= curveKey and p.handbrakePulseTimer <= 0.0 then
+    p.handbrakePulseTimer = clamp(
+      (speed - cornerPreview.targetSpeed) / 55.0, 0.14, 0.30)
+    p.handbrakeLastCurveKey = curveKey
+    handbrakePulse = true
+    if log then
+      log("DRIFT_HANDBRAKE_PREP id=%d entry=%.1f curve=%.1f peakK=%.5f speed=%.1f target=%.1f pulse=%.2f",
+        index, cornerPreview.distance, cornerPreview.length, cornerPreview.peakK,
+        speed, cornerPreview.targetSpeed, p.handbrakePulseTimer)
+    end
+  end
+  if p.handbrakePulseTimer > 0.0 then
+    handbrake = 1.0
+    handbrakePulse = true
+    gas = math.max(gas, 0.82)
+  end
+  local localSample = Geometry.sample(activeRoute, projection.s + 1.5) or projection
+  local localCurvature = math.abs(safe(localSample.k))
+  local inCorner = localCurvature >= 0.0025
+  local ok, controls = pcall(ac.overrideCarControls, index)
+  if ok and controls then
+    controls.combineAxis = false
+    controls.tractionControlDown = false
+    controls.steer = p.steer
+    controls.gas = gas
+    controls.brake = brake
+    controls.handbrake = handbrake
+  end
+
+  -- Drift mode has its own controller and therefore does not pass through
+  -- Driver.update()'s stuck watchdog. Detect a genuine no-progress stall here,
+  -- but never rescue a car that is deliberately queuing behind traffic.
+  if speed < 1.5 and gas >= 0.65 and not (lead and lead.gap < 18.0) then
+    p.stuckTimer = (p.stuckTimer or 0.0) + dt
+  else
+    p.stuckTimer = 0.0
+  end
+  if p.stuckTimer >= 10.0 and recover then
+    if log then
+      log("DRIFT_STUCK_TIMEOUT id=%d seconds=%.1f speed=%.2f gas=%.2f recovery=attempt",
+        index, p.stuckTimer, speed, gas)
+    end
+    local restoredOK, restored = pcall(recover, index, car,
+      p.progressSeg, p.progressT)
+    if restoredOK and restored then
+      p.progress = nil
+      p.lostTimer = 0.0
+      p.stuckTimer = 0.0
+      if log then log("DRIFT_STUCK_RECOVERY id=%d success=true", index) end
+      return
+    end
+    p.stuckTimer = 8.0
+  end
+
+  if log then
+    p.logTimer = p.logTimer + dt
+  end
+  if log and p.logTimer >= 1.0 then
+    p.logTimer = p.logTimer - 1.0
+    log("DRIFT_CAR id=%d speed=%.2f targetSpeed=%.2f speedLimitD=%.1f speedLimitK=%.5f brake=%.2f handbrake=%.2f pulse=%s corner=%s localK=%.5f previewD=%.1f previewL=%.1f previewK=%.5f progress=%.1f projectionDistance=%.2f lateral=%.2f predicted=%.2f targetLat=%.2f bounds=[%.2f,%.2f] slip=%.3f target=%.3f yaw=%.3f yawTarget=%.3f steer=%.3f gas=%.2f rearSpin=%.3f rearGrip=%.2f k=%.5f phase=%s stable=%.2f edge=%.2f",
+      index, speed, targetSpeed, speedLimitDistance, speedLimitCurvature,
+      brake, handbrake, tostring(handbrakePulse),
+      tostring(inCorner), localCurvature,
+      cornerPreview and cornerPreview.distance or -1.0,
+      cornerPreview and cornerPreview.length or 0.0,
+      cornerPreview and cornerPreview.peakK or 0.0,
+      projection.s, projection.distance, projection.lateral, predictedLateral, targetLateral, safeMin, safeMax,
+      actualSlip, targetSlide, p.yawRateFiltered, yawRateTarget, p.steer,
+      gas, p.rearSpinFiltered, safe(p.rearGripDecrease), routeCurvature,
+      p.driftPhase, safe(p.stableHold), edgeRoom)
+  end
+end
+
+function Drift.updateAll(sim, dt, log, recover)
+  if not activeRoute or not sim then return end
+  local frameDt = math.max(0.0, safe(dt))
+  modeElapsed = modeElapsed + frameDt
+  heartbeatTimer = heartbeatTimer + frameDt
+
+  local aiCars = {}
+  local frameProjections = {}
+  for index = 0, sim.carsCount - 1 do
+    local car = ac.getCar(index)
+    if car and car.isActive then
+      local p = cars[index]
+      local speed = math.max(0.0, safe(car.speedMs))
+      local moveX, moveZ = movementDirection(car)
+      local projection = Geometry.project(activeRoute, car.position,
+        p and p.progress or nil, {x=moveX, z=moveZ}, speed, frameDt,
+        p ~= nil and p.progress ~= nil)
+      if not projection and p and p.progress ~= nil then
+        projection = Geometry.project(activeRoute, car.position, nil,
+          {x=moveX, z=moveZ}, speed, frameDt, false)
+      end
+      frameProjections[index] = projection
+    end
+    if car and car.isActive and car.isAIControlled then
+      aiCars[#aiCars + 1] = { index = index, car = car }
+    elseif cars[index] then
+      Drift.releaseCar(index)
+    end
+  end
+
+  -- Update the lead cars first whenever route progress is already known.
+  -- Each follower then sees the latest leader position from this frame.
+  table.sort(aiCars, function(a, b)
+    local pa = frameProjections[a.index] and frameProjections[a.index].s or
+      (cars[a.index] and cars[a.index].progress)
+    local pb = frameProjections[b.index] and frameProjections[b.index].s or
+      (cars[b.index] and cars[b.index].progress)
+    if pa ~= nil and pb ~= nil and pa ~= pb then return pa < pb end
+    if pa ~= nil and pb == nil then return true end
+    if pa == nil and pb ~= nil then return false end
+    return a.index < b.index
+  end)
+
+  for _, entry in ipairs(aiCars) do
+    local ok, err = pcall(updateCar, entry.index, entry.car, sim,
+      frameProjections, frameDt, log, recover)
+    if not ok then
+      if log then log("DRIFT_DRIVER_ERROR id=%d err=%s",
+        entry.index, tostring(err)) end
+      Drift.releaseCar(entry.index)
+    end
+  end
+
+  if heartbeatTimer >= 1.0 then
+    heartbeatTimer = heartbeatTimer - 1.0
+    if log then
+      log("DRIFT_MODE_HEARTBEAT ai=%d route=%.1f mode=tandem_no_overtake",
+        #aiCars, activeRoute.total)
+    end
+  end
+end
+
+return Drift

@@ -1,1 +1,134 @@
-local w={}w.__index=w local function d(w,d)if type(d)=="string"and#d>0 then w[#w+1]=d end end function w.new(d,M)local I=setmetatable({},w)I.fileName=d or"routepilot_log.txt"I.maxLines=M or 2000 I.lines={}I.path=nil I.writeError=nil I.dirty=false return I end function w.init(w)if w.path then return w.path end local M={}local I,D=pcall(function()return __dirname end)if I then d(M,D)end local j,A=pcall(ac.dirname)if j then d(M,A)end local h,J=pcall(ac.getFolder,ac.FolderID.Root)if h and(type(J)=="string"and#J>0)then d(M,J.."/apps/lua/RoutePilot")end d(M,".")local b=nil for d=1,#M,1 do local I=M[d]:gsub("\\","/")if I:sub(#I)=="/"then I=I:sub(1,#I-1)end I=I..("/"..w.fileName)local D,j=pcall(io.save,I,"-- RoutePilot log file, opened by the game --\n",true)if D then w.path=I w.lines={}w.writeError=nil w.dirty=false return I end if not b then b=tostring(j)end end w.writeError=b or"no writable folder found"return nil end function w.log(w,d,...)if not w.path and not w.writeError then w:init()end if not w.path then return end local M if select("#",...)>0 then local w,I=pcall(string.format,d,...)M=w and I or tostring(d)else M=tostring(d)end local I=0 local D,j=pcall(ac.getSim)if D and j then I=j.gameTime or 0 end w.lines[#w.lines+1]=string.format("[%8.2fs] %s",I,M)if#w.lines>w.maxLines then table.remove(w.lines,1)end w.dirty=true end function w.flush(w)if not w.dirty then return true end if not w.path then return false end local d=table.concat(w.lines,"\n").."\n"local M,I=pcall(io.save,w.path,d,true)w.dirty=false if M then w.writeError=nil else w.writeError=tostring(I)end return M end function w.heartbeat(w,d)if d then w:log("heartbeat | %s",d)else w:log("heartbeat")end end function w.shutdown(w,d)w:log("SHUTDOWN: %s",tostring(d or"script released normally"))w:flush()end function w.clear(w)w.lines={}w.dirty=true w:log("=== log cleared ===")return w:flush()end function w.count(w)return#w.lines end return w
+-- RoutePilot/logger.lua
+-- Crash-resilient text log, file strictly in the app folder.
+--
+-- Guarantees:
+--   * the file is created IMMEDIATELY (init is called at script load):
+--     each candidate path is verified by an actual io.save write, so a wrong
+--     path can never fail silently;
+--   * candidates: __dirname, ac.dirname(), AC root + /apps/lua/RoutePilot,
+--     working directory — the first one that accepts a write wins;
+--   * flush() rewrites the whole buffer, so after even a hard crash the file
+--     holds everything up to the last flush (call it every second);
+--   * shutdown(reason) writes the SHUTDOWN marker for normal exits — its
+--     absence together with the last heartbeat line marks a crash moment.
+
+local Logger = {}
+Logger.__index = Logger
+
+local function addCandidate(dirs, dir)
+  if type(dir) == 'string' and #dir > 0 then
+    dirs[#dirs + 1] = dir
+  end
+end
+
+function Logger.new(fileName, maxLines)
+  local self = setmetatable({}, Logger)
+  self.fileName = fileName or 'routepilot_log.txt'
+  self.maxLines = maxLines or 2000
+  self.lines = {}
+  self.path = nil
+  self.writeError = nil
+  self.dirty = false
+  return self
+end
+
+---Find a working path by actually writing to it. Returns the path or nil.
+function Logger:init()
+  if self.path then return self.path end
+
+  local dirs = {}
+  local okDn, dn = pcall(function() return __dirname end)
+  if okDn then addCandidate(dirs, dn) end
+
+  local okAd, ad = pcall(ac.dirname)
+  if okAd then addCandidate(dirs, ad) end
+
+  local okRt, rt = pcall(ac.getFolder, ac.FolderID.Root)
+  if okRt and type(rt) == 'string' and #rt > 0 then
+    addCandidate(dirs, rt .. '/apps/lua/RoutePilot')
+  end
+
+  addCandidate(dirs, '.') -- last resort: the game working directory
+
+  local firstError = nil
+  for i = 1, #dirs do
+    local path = dirs[i]:gsub('\\', '/')
+    if path:sub(#path) == '/' then path = path:sub(1, #path - 1) end
+    path = path .. '/' .. self.fileName
+    local ok, err = pcall(io.save, path,
+      '-- RoutePilot log file, opened by the game --\n', true)
+    if ok then
+      self.path = path
+      self.lines = {}
+      self.writeError = nil
+      self.dirty = false
+      return path
+    end
+    if not firstError then firstError = tostring(err) end
+  end
+
+  self.writeError = firstError or 'no writable folder found'
+  return nil
+end
+
+---Append one line ('printf'-style). Never throws. Auto-inits the path.
+function Logger:log(msg, ...)
+  if not self.path and not self.writeError then self:init() end
+  if not self.path then return end
+  local line
+  if select('#', ...) > 0 then
+    local okF, formatted = pcall(string.format, msg, ...)
+    line = okF and formatted or tostring(msg)
+  else
+    line = tostring(msg)
+  end
+  local ts = 0
+  local okS, sim = pcall(ac.getSim)
+  if okS and sim then ts = sim.gameTime or 0 end
+  self.lines[#self.lines + 1] = string.format('[%8.2fs] %s', ts, line)
+  if #self.lines > self.maxLines then table.remove(self.lines, 1) end
+  self.dirty = true
+end
+
+---Write the whole buffer to disk. Call at least every second.
+function Logger:flush()
+  if not self.dirty then return true end
+  if not self.path then return false end
+  local data = table.concat(self.lines, '\n') .. '\n'
+  local ok, err = pcall(io.save, self.path, data, true)
+  self.dirty = false
+  if ok then
+    self.writeError = nil
+  else
+    self.writeError = tostring(err)
+  end
+  return ok
+end
+
+---Heartbeat line: written every second; the last one marks a crash moment.
+function Logger:heartbeat(extra)
+  if extra then
+    self:log('heartbeat | %s', extra)
+  else
+    self:log('heartbeat')
+  end
+end
+
+---Normal-exit marker. Its ABSENCE in the file means the game crashed.
+function Logger:shutdown(reason)
+  self:log('SHUTDOWN: %s', tostring(reason or 'script released normally'))
+  self:flush()
+end
+
+function Logger:clear()
+  self.lines = {}
+  self.dirty = true
+  self:log('=== log cleared ===')
+  return self:flush()
+end
+
+function Logger:count()
+  return #self.lines
+end
+
+return Logger

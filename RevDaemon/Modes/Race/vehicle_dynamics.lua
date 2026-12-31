@@ -1,1 +1,113 @@
-local F={}local function p(F)return type(F)=="number"and(F==F and(F~=math.huge and F~=-math.huge))end local function n(F,n)return p(F)and F or(n or 0)end local function G(F,p,G,y)G,y=math.max(0,n(G)),math.max(0,n(y))local w=G+y if w<1e-06 then return((n(F)+n(p)))*.5 end return((n(F)*G+n(p)*y))/w end function F.newState()return{wheelLocal={[0]=vec3();[1]=vec3(),[2]=vec3(),[3]=vec3()},frontAxleAngle=0,rearAxleAngle=0,frontSlipDeg=0;rearSlipDeg=0,frontNdSlip=0;rearNdSlip=0;wheelbase=0,yawRate=0;frontLongSpeed=0,rearLongSpeed=0,valid=false}end function F.measure(F,p)if not F or not p or F.physicsAvailable==false or not F.wheels or not F.transform or not F.localVelocity or not F.localAngularVelocity then return nil end local y=F.wheels for F=0,3,1 do if not y[F]or not y[F].position then return nil end end local w=F.transform:inverse()if not w then return nil end for F=0,3,1 do w:transformPointTo(p.wheelLocal[F],y[F].position)end local g=p.wheelLocal[0]local H=p.wheelLocal[1]local h=p.wheelLocal[2]local c=p.wheelLocal[3]local t=((g.x+H.x))*.5 local D=((g.y+H.y))*.5 local m=((g.z+H.z))*.5 local L=((h.x+c.x))*.5 local v=((h.y+c.y))*.5 local d=((h.z+c.z))*.5 local J=F.localVelocity local X=F.localAngularVelocity local function Q(F,p,G)return(n(J.x)+n(X.y)*G)-n(X.z)*p end local function Z(F,p,G)return(n(J.z)+n(X.x)*p)-n(X.y)*F end local N=Q(t,D,m)local S=Z(t,D,m)local U=Q(L,v,d)local k=Z(L,v,d)p.frontAxleAngle=math.atan2(N,math.max(.05,math.abs(S)))p.rearAxleAngle=math.atan2(U,math.max(.05,math.abs(k)))p.frontLongSpeed=S p.rearLongSpeed=k p.yawRate=n(X.y)p.wheelbase=math.abs(m-d)p.frontSlipDeg=G(y[0].slipAngle,y[1].slipAngle,y[0].load,y[1].load)p.rearSlipDeg=G(y[2].slipAngle,y[3].slipAngle,y[2].load,y[3].load)p.frontNdSlip=G(y[0].ndSlip,y[1].ndSlip,y[0].load,y[1].load)p.rearNdSlip=G(y[2].ndSlip,y[3].ndSlip,y[2].load,y[3].load)p.steerLockDeg=n(F.steerLock)p.valid=true return p end return F
+-- RoutePilot/vehicle_dynamics.lua
+-- Per-car measurements adapted from the axle-velocity model used by
+-- Advanced Gamepad Assist. This module is measurement-only: it does not
+-- alter steering, throttle or brake commands.
+local VehicleDynamics = {}
+
+local function finite(value)
+  return type(value) == "number" and value == value and
+    value ~= math.huge and value ~= -math.huge
+end
+
+local function safe(value, fallback)
+  return finite(value) and value or (fallback or 0)
+end
+
+local function weightedPair(a, b, wa, wb)
+  wa, wb = math.max(0, safe(wa)), math.max(0, safe(wb))
+  local total = wa + wb
+  if total < 1e-6 then return (safe(a) + safe(b)) * 0.5 end
+  return (safe(a) * wa + safe(b) * wb) / total
+end
+
+function VehicleDynamics.newState()
+  return {
+    wheelLocal = { [0] = vec3(), [1] = vec3(), [2] = vec3(), [3] = vec3() },
+    frontAxleAngle = 0,
+    rearAxleAngle = 0,
+    frontSlipDeg = 0,
+    rearSlipDeg = 0,
+    frontNdSlip = 0,
+    rearNdSlip = 0,
+    wheelbase = 0,
+    yawRate = 0,
+    frontLongSpeed = 0,
+    rearLongSpeed = 0,
+    valid = false
+  }
+end
+
+-- Returns the supplied per-car state, updated in place, or nil when the
+-- current car does not expose the physics data required for a valid sample.
+function VehicleDynamics.measure(car, state)
+  if not car or not state or car.physicsAvailable == false or
+      not car.wheels or not car.transform or
+      not car.localVelocity or not car.localAngularVelocity then
+    return nil
+  end
+
+  local wheels = car.wheels
+  for i = 0, 3 do
+    if not wheels[i] or not wheels[i].position then return nil end
+  end
+
+  -- Match AGA's physical-coordinate method: transform each wheel hub into
+  -- the car's physics-local frame, then calculate axle-point velocity as
+  -- v(point) = v(CG) + omega x r.
+  local inverse = car.transform:inverse()
+  if not inverse then return nil end
+  for i = 0, 3 do
+    inverse:transformPointTo(state.wheelLocal[i], wheels[i].position)
+  end
+
+  local front = state.wheelLocal[0]
+  local frontR = state.wheelLocal[1]
+  local rear = state.wheelLocal[2]
+  local rearR = state.wheelLocal[3]
+  local frontX = (front.x + frontR.x) * 0.5
+  local frontY = (front.y + frontR.y) * 0.5
+  local frontZ = (front.z + frontR.z) * 0.5
+  local rearX = (rear.x + rearR.x) * 0.5
+  local rearY = (rear.y + rearR.y) * 0.5
+  local rearZ = (rear.z + rearR.z) * 0.5
+
+  local lv = car.localVelocity
+  local av = car.localAngularVelocity
+  local function pointVelocityX(x, y, z)
+    return safe(lv.x) + safe(av.y) * z - safe(av.z) * y
+  end
+  local function pointVelocityZ(x, y, z)
+    return safe(lv.z) + safe(av.x) * y - safe(av.y) * x
+  end
+
+  local frontVX = pointVelocityX(frontX, frontY, frontZ)
+  local frontVZ = pointVelocityZ(frontX, frontY, frontZ)
+  local rearVX = pointVelocityX(rearX, rearY, rearZ)
+  local rearVZ = pointVelocityZ(rearX, rearY, rearZ)
+
+  state.frontAxleAngle = math.atan2(frontVX, math.max(0.05, math.abs(frontVZ)))
+  state.rearAxleAngle = math.atan2(rearVX, math.max(0.05, math.abs(rearVZ)))
+  state.frontLongSpeed = frontVZ
+  state.rearLongSpeed = rearVZ
+  state.yawRate = safe(av.y)
+  state.wheelbase = math.abs(frontZ - rearZ)
+
+  state.frontSlipDeg = weightedPair(
+    wheels[0].slipAngle, wheels[1].slipAngle,
+    wheels[0].load, wheels[1].load)
+  state.rearSlipDeg = weightedPair(
+    wheels[2].slipAngle, wheels[3].slipAngle,
+    wheels[2].load, wheels[3].load)
+  state.frontNdSlip = weightedPair(
+    wheels[0].ndSlip, wheels[1].ndSlip,
+    wheels[0].load, wheels[1].load)
+  state.rearNdSlip = weightedPair(
+    wheels[2].ndSlip, wheels[3].ndSlip,
+    wheels[2].load, wheels[3].load)
+
+  state.steerLockDeg = safe(car.steerLock)
+  state.valid = true
+  return state
+end
+
+return VehicleDynamics
