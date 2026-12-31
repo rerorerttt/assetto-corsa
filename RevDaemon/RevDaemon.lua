@@ -26,7 +26,24 @@ if not okModeManager or type(ModeManager) ~= "table" or type(ModeManager.discove
 end
 local okUpdater, Updater = pcall(require, "Core.Updater")
 if not okUpdater or type(Updater) ~= "table" or type(Updater.start) ~= "function" then Updater=nil end
+local FREE_EDITION = true -- Race only; Drift and Armageddon are paid modes.
 local MODE_BANNERS = ModeManager.discover("Modes")
+local paidModeAssetRoot = (ac and type(ac.dirname)=="function" and ac.dirname()) or ""
+if paidModeAssetRoot=="" then
+  paidModeAssetRoot="Assets/PaidModes"
+else
+  paidModeAssetRoot=paidModeAssetRoot.."/Assets/PaidModes"
+end
+local function addPaidModeBanner(id,filename)
+  if ModeManager.find(MODE_BANNERS,id) then return end
+  MODE_BANNERS[#MODE_BANNERS+1]={
+    id=id,name=id,label=string.upper(id),folder=id,
+    path=paidModeAssetRoot,banner=filename,enabled=false,
+    aspect=868/375,paid=true
+  }
+end
+addPaidModeBanner("Drift","Drift.jpg")
+addPaidModeBanner("Armageddon","Armageddon.jpg")
 local RaceMode = ModeManager.find(MODE_BANNERS, "Race")
 local DriftMode = ModeManager.find(MODE_BANNERS, "Drift")
 local ArmageddonMode = ModeManager.find(MODE_BANNERS, "Armageddon")
@@ -2814,6 +2831,12 @@ local function resolveDriftController()
 end
 
 local function selectMode(modeID)
+  if FREE_EDITION and modeID~="Race" then
+    state.status="Paid version"
+    writeLog("PAID_MODE_BLOCKED mode=%s",tostring(modeID))
+    return false
+  end
+
   if modeID=="Race" then
     stopCustomMode("switch to Race")
     stopArmageddonMode("Race Mode: активен")
@@ -3084,6 +3107,7 @@ local function drawModuleBannerList(modules, section)
 
   for i=1,#modules do
     local banner=modules[i]
+    local isPaid=FREE_EDITION and banner.id~="Race"
     local selected=section=="Modes" and state.selectedMode==banner.id
     local targetScale
     if hoveredIndex then
@@ -3121,7 +3145,51 @@ local function drawModuleBannerList(modules, section)
     ui.drawRectFilled(p1,p2,rgbm(0.025,0.03,0.04,1.0))
     if banner.image then ui.drawImage(banner.image,p1,p2,rgbm(brightness,brightness,brightness,1.0),nil,nil,ui.ImageFit.Fit) end
 
-    if selected then
+    if isPaid then
+      ui.drawRectFilled(p1,p2,rgbm(0.12,0.14,0.17,0.42))
+      local cx=(p1.x+p2.x)*0.5
+      local h=drawHeight
+      local lockW=math.max(24,math.min(34,h*0.25))
+      local shackleR=lockW*0.31
+      local bodyTop=p1.y+h*0.16
+      local bodyBottom=p1.y+h*0.35
+      local shackleCenter=vec2(cx,bodyTop+shackleR*0.72)
+      local lockColor=rgbm(0.93,0.95,0.97,1.0)
+      local holeColor=rgbm(0.24,0.27,0.30,1.0)
+      ui.drawCircle(shackleCenter,shackleR,lockColor,24,math.max(2.5,h*0.022))
+      ui.drawRectFilled(vec2(cx-shackleR-2,bodyTop),
+        vec2(cx+shackleR+2,bodyTop+shackleR+3),rgbm(0.12,0.14,0.17,0.42))
+      ui.drawRectFilled(vec2(cx-lockW*0.5,bodyTop),
+        vec2(cx+lockW*0.5,bodyBottom),lockColor,math.max(2,h*0.025))
+      ui.drawCircleFilled(vec2(cx,bodyTop+h*0.075),math.max(2,h*0.025),holeColor,16)
+      ui.drawRectFilled(vec2(cx-h*0.012,bodyTop+h*0.075),
+        vec2(cx+h*0.012,bodyTop+h*0.135),holeColor)
+      local paidMin=vec2(p1.x+8,p1.y+h*0.36)
+      local paidMax=vec2(p2.x-8,p1.y+h*0.46)
+      local paidSize=math.max(8,math.min(16,h*0.11))
+      if ui.dwriteDrawTextClipped then
+        ui.dwriteDrawTextClipped("Paid version",paidSize,paidMin,paidMax,
+          ui.Alignment.Center,ui.Alignment.Center,false,rgbm(0.96,0.97,0.98,1.0))
+      else
+        ui.drawTextClipped("Paid version",paidMin,paidMax,rgbm(0.96,0.97,0.98,1.0),vec2(0.5,0.5))
+      end
+      local linkMin=vec2(p1.x+8,p1.y+h*0.47)
+      local linkMax=vec2(p2.x-8,p1.y+h*0.57)
+      local linkSize=math.max(7,math.min(13,h*0.095))
+      local linkColor=rgbm(0.35,0.72,1.0,1.0)
+      if ui.dwriteDrawTextClipped then
+        ui.dwriteDrawTextClipped("boosty.to/revdaemon",linkSize,linkMin,linkMax,
+          ui.Alignment.Center,ui.Alignment.Center,false,linkColor)
+      else
+        ui.drawTextClipped("boosty.to/revdaemon",linkMin,linkMax,linkColor,vec2(0.5,0.5))
+      end
+    end
+
+    if isPaid then
+      local frameAlpha=(hoveredIndex==i) and 1.0 or 0.92
+      ui.drawRect(p1,p2,rgbm(0.0,0.58,1.0,frameAlpha),
+        (hoveredIndex==i) and 6 or 5,ui.CornerFlags.All,2.0)
+    elseif selected then
       ui.drawRect(p1,p2,rgbm(1,1,1,1),2,ui.CornerFlags.All,2.0)
     elseif hovered then
       ui.drawRect(p1,p2,rgbm(0.88,0.92,1,0.72),2,ui.CornerFlags.All,1.0)
@@ -3138,10 +3206,18 @@ local function drawModuleBannerList(modules, section)
     end
 
     if clicked then
-      -- Drift gets a startup attempt even when discovery marked its card
-      -- unavailable; selectMode retries loading and reports the real cause.
-      if banner.enabled or banner.id=="Drift" then selectMode(banner.id)
-      else state.status="Модуль не готов: "..tostring(banner.name) end
+      if isPaid then
+        if os and type(os.openURL)=="function" then
+          local openOK,openErr=pcall(os.openURL,"https://boosty.to/revdaemon")
+          if not openOK then state.status="Не удалось открыть Boosty: "..tostring(openErr) end
+        else
+          state.status="https://boosty.to/revdaemon"
+        end
+      elseif banner.enabled then
+        selectMode(banner.id)
+      else
+        state.status="Модуль не готов: "..tostring(banner.name)
+      end
     end
 
     ui.setCursor(vec2(start.x,slotTops[i]+slotHeight+gap))

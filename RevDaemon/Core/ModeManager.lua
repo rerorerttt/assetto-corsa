@@ -39,7 +39,7 @@ local function listFolders(path)
   return folders
 end
 local function fallbackFolders(category)
-  if category=="Modes" then return {"Race","Drift","Armageddon"} end
+  if category=="Modes" then return {"Race"} end
   return {}
 end
 function ModeManager.discover(category)
