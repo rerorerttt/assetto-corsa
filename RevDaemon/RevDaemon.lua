@@ -3256,19 +3256,54 @@ function windowMain(dt)
               local projectedR=lerp(safeNumber(sourceR[seg],3.5),
                 safeNumber(sourceR[nextIndex],3.5),t)
               local trimmed,trimmedL,trimmedR={},{},{}
-              for i=1,seg do
+              -- Rebuild a short approach to the splice from the exact old
+              -- spline. Keeping the original sparse nodes right up to the
+              -- cut makes the new Catmull-Rom spline overshoot when the new
+              -- recording leaves in a different direction, creating loops
+              -- and crossed "ghost" segments on the map.
+              local blendLength=math.min(10.0,math.max(6.0,projection.s or 0))
+              local blendStartS=math.max(0.0,(projection.s or 0)-blendLength)
+              local blendStart=Geometry.sample(sourceGeometry,blendStartS)
+              local firstBlendSeg=blendStart and blendStart.seg or 1
+              for i=1,math.max(0,firstBlendSeg-1) do
                 trimmed[#trimmed+1]=source[i]
                 trimmedL[#trimmedL+1]=safeNumber(sourceL[i],-3.5)
                 trimmedR[#trimmedR+1]=safeNumber(sourceR[i],3.5)
               end
-              -- Do not leave a tiny final chord at the splice: the recorder's
-              -- next sample is at RECORD_DISTANCE, so the incoming chord must
-              -- not collapse to a fraction of that length.
+              local blendSteps=math.max(2,math.ceil((projection.s-blendStartS)/2.0))
               local minSeamSpacing=math.max(0.75,CFG.RECORD_DISTANCE*0.5)
-              if flatDist(trimmed[#trimmed],projected)>minSeamSpacing then
-                trimmed[#trimmed+1]=projected
-                trimmedL[#trimmedL+1]=projectedL
-                trimmedR[#trimmedR+1]=projectedR
+              local function appendBlendSample(sample)
+                if not sample then return end
+                local sampleSeg=clamp(sample.seg or 1,1,geometryCount)
+                local sampleNext=sampleSeg<geometryCount and sampleSeg+1 or
+                  (sourceGeometry.loop and 1 or math.min(sampleSeg+1,#source))
+                local left=lerp(safeNumber(sourceL[sampleSeg],-3.5),
+                  safeNumber(sourceL[sampleNext],-3.5),sample.t or 0)
+                local right=lerp(safeNumber(sourceR[sampleSeg],3.5),
+                  safeNumber(sourceR[sampleNext],3.5),sample.t or 0)
+                local point=vec3(sample.x,sample.y,sample.z)
+                local previous=trimmed[#trimmed]
+                if not previous or flatDist(previous,point)>minSeamSpacing then
+                  trimmed[#trimmed+1]=point
+                  trimmedL[#trimmedL+1]=left
+                  trimmedR[#trimmedR+1]=right
+                else
+                  trimmed[#trimmed]=point
+                  trimmedL[#trimmedL]=left
+                  trimmedR[#trimmedR]=right
+                end
+              end
+              for step=0,blendSteps do
+                local distance=blendStartS+(projection.s-blendStartS)*step/blendSteps
+                appendBlendSample(step==blendSteps and seamSample or
+                  Geometry.sample(sourceGeometry,distance))
+              end
+              -- The last rebuilt point is the exact splice point. It becomes
+              -- the shared endpoint of the old approach and the new recording.
+              if #trimmed==0 then
+                trimmed[1]=projected
+                trimmedL[1]=projectedL
+                trimmedR[1]=projectedR
               else
                 trimmed[#trimmed]=projected
                 trimmedL[#trimmedL]=projectedL
