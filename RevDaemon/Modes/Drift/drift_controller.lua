@@ -107,18 +107,26 @@ function Drift.build(nodes, leftBounds, rightBounds, loopRoute, sim)
     end
   end
 
-  -- Validate the full car footprint against the recorded boundaries.
-  -- The controller never widens or replaces those boundaries.
+  -- Measure the narrowest recorded corridor, but do not reject Drift mode
+  -- just because the user chose a one-car route width. Race can run on that
+  -- same line; Drift adapts its lateral safety envelope to the available road.
+  -- The route and its recorded boundaries are never widened or replaced.
   local distance = 0
+  local minimumHalfWidth = math.huge
   while distance < route.total do
     local sample = Geometry.sample(route, distance)
     if not sample then return nil, "DRIFT_ROUTE_SAMPLE_FAILED" end
     local left, right = roadBounds(nodes, leftBounds or {}, rightBounds or {},
       loopRoute == true, sample)
-    if left + bodyEnvelope > right - bodyEnvelope then
-      return nil, string.format("ROAD_TOO_NARROW_AT_%.1f", distance)
-    end
+    minimumHalfWidth = math.min(minimumHalfWidth,
+      math.max(0.0, (right - left) * 0.5))
     distance = distance + 4.0
+  end
+  if minimumHalfWidth < math.huge then
+    local safeEnvelope = math.max(halfWidth + 0.05, minimumHalfWidth * 0.90)
+    if safeEnvelope < bodyEnvelope then
+      bodyEnvelope = safeEnvelope
+    end
   end
 
   route.baseLength = route.total
