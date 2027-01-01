@@ -1,1 +1,0 @@
-local b,h=pcall(require,"Modes.Race.driver")local U=b and type(h)=="table"local r=not U and((b and"controller module must return a table"or tostring(h)))or nil return{id="Race";name="Race",label="RACE";banner="banner.jpg";order=10,builtin=true;controller=U and h or nil;loadError=r}
