@@ -998,3 +998,359 @@ function update_pure_script(dt)
     emissives = math.clamp(glare, glare, glare)
 
     finalEmissives =
+        math.max(emissives, 1.0)
+        * pure.mod.day(
+            1 * pure.script.ui.getValue("night bounced multiplier")
+        ) * 1.35
+
+    pure.config.set("csp_lights.bounce", bounced, true)
+    pure.config.set("csp_lights.emissive", emissiveMulti, true)
+    pure.config.set("csp_lights.displays", displayMulti, true)
+
+    pure.config.set("reflections.level", 4.0, true)
+    pure.config.set("reflections.saturation", 1.779000043869, true)
+    pure.config.set("reflections.emissive_boost", 30, true)
+
+    pure.config.set("vao.amount", 1, true)
+    pure.config.set("vao.track_exponent", 0.5, true)
+    pure.config.set("vao.dynamic_exponent", 0.334, true)
+
+    pure.config.set("nlp.lowest_ambient", 1, true)
+    pure.config.set("nlp.level", 1.05, true)
+
+    pure.config.set("light.sky.hue", 8.6540002822876, true)
+    pure.config.set("light.sky.level", 0.82 * freeCamMult, true)
+    pure.config.set("light.sky.saturation", 1, true)
+
+    pure.config.set("moon.light", 1.2, true)
+    pure.config.set("moon.appearance", 3.4619998931885, true)
+    pure.config.set("stars.appearance", 0.12000000476837, false)
+
+    pure.config.set("light.advanced_ambient_light", 0.42 * freeCamMult, true)
+    pure.config.set("light.ambient.level", 1.05 * freeCamMult, true)
+
+    pure.config.set("light.distant_ambient.hue", 0, true)
+    pure.config.set("light.distant_ambient.saturation", 1, true)
+    pure.config.set("light.distant_ambient.level", 1.05, true)
+
+    local black = pure.mod.day(
+        1 * pure.script.ui.getValue("night black level")
+    )
+
+    -- Avoid accumulating the night multiplier across frames. The base value is
+    -- reloaded from the UI by init_tonemapping() every update.
+
+    pure.config.set("shadows.presence", 1, true)
+
+    local cg = math.min(
+        1
+        - sunCLerp
+        * pure.mod.dayCurve(
+            0.5 * 1 - 0.4 * pure.world.getCloudShadow(),
+            1.0,
+            0.5
+        ) * 1
+        + 0.4
+        * pure.world.getCloudShadow()
+        * pure.script.ui.getValue("overcast colorgrading"),
+        1
+    )
+
+    pure.config.set("ui.white_reference_point", 1, true)
+
+    ccm.color.g = math.min(
+        1
+        - pure.mod.dayCurve(0.035, 0.04, 0.2)
+        * pure.script.ui.getValue("red tint"),
+        1
+    )
+
+    ccm.color.b = pure.script.ui.getValue("blue tint")
+
+    filterfade.color.r =
+        1
+        + (
+            pure.script.ui.getValue("blockbuster")
+            * pure.mod.sun(0.5)
+        )
+
+    filterfade.color.g =
+        1
+        + math.pow(
+            pure.script.ui.getValue("blockbuster"),
+            3.7
+        )
+
+    local cpl = math.min(
+        (0.35 * pure.mod.sun(3)) * 1
+        + 0.45 * pure.world.getOvercast(),
+        0.75
+    )
+
+    local fakeShadow = 1 * pure.script.ui.getValue("car shadow")
+    local fresnel = 1 * pure.script.ui.getValue("fresnel gamma")
+
+    if CSP_VERSION >= 3749 then
+
+        fresnel = 0.9 * pure.script.ui.getValue("fresnel gamma")
+        refBoost = 1.3
+
+        pure.camera.setCPL(
+            math.min(
+                1,
+                (cpl * 0.7) * pure.script.ui.getValue("cpl")
+            ),
+            90 + pure.script.ui.getValue("roll"),
+            90 + pure.script.ui.getValue("yaw"),
+            1.0 * pure.script.ui.getValue("iridescence")
+        )
+
+    else
+
+        pure.camera.setCPL(
+            math.min(
+                1,
+                cpl * pure.script.ui.getValue("cpl")
+            ),
+            pure.script.ui.getValue("roll"),
+            pure.script.ui.getValue("yaw"),
+            1.0 * pure.script.ui.getValue("iridescence")
+        )
+
+    end
+
+    if pure.script.ui.getValue("static color grading") then
+        cg = 1
+        cgp2 = 1
+    end
+
+    pure.config.set("shaders.sunblinding.iris", 1, true)
+    pure.config.set("shaders.sunblinding.cover", 1, true)
+    pure.config.set("shaders.sunblinding.blinding", 1, true)
+
+    local slope = math.clamp(
+        (cg * 0.5) * pure.script.ui.getValue("color grading"),
+        0,
+        0.4
+    )
+
+    tonemap__custom.values.agx_slope =
+        tonemap__custom.values.agx_slope + slope
+
+    tonemap__custom.values.l =
+        tonemap__custom.values.l - (slope * 1.6)
+
+    ac.setWeatherFakeShadowOpacity(fakeShadow)
+
+    ac.setPpColorGradingIntensity(
+        math.max(
+            0.01,
+            cg
+            * pure.script.ui.getValue("color grading")
+            * pure.mod.day(
+                1 * pure.script.ui.getValue("night color grading")
+            )
+        ) * cgp2
+    )
+
+    pure.config.set("light.ambient_model_V2", true)
+
+    local rainFXExponent = math.min(
+        1,
+        pure.world.getRainFX_Intensity() * 5
+    )
+
+    local sunFI =
+        (2 * pure.mod.sun(0.5)) * 1
+        + rainFXExponent * 12
+        * pure.mod.sun(0.05 * pure.mod.twilight(0.01))
+
+    local fsA = 1
+    local sunF = 1
+
+    local fogS = 0.1 * pure.mod.sun(-1.2)
+
+    local ffogS = math.max(
+        fogS * 1 - 0.9 * pure.world.getCloudCoverage(),
+        0.05
+    )
+
+    local fogA =
+        1 * (sunF * 0.7)
+        * pure.mod.sun(5 * pure.mod.twilight(13 * pure.mod.day(0)))
+
+    local ffogA = math.max(
+        fogA,
+        math.max(
+            0.20 * pure.mod.sun(4 * pure.mod.twilight(0)),
+            0.001
+        )
+    )
+
+    local ffogAr = math.min(
+        (ffogA * 0.85),
+        0.75
+    ) * math.lerp(1.0, 0.97, transitionMask)
+
+    local clouds2DContrast = DEFAULT_CLOUDS2D_CONTRAST
+
+    if sandOnly > 0.5 then
+        clouds2DContrast = SAND_CLOUDS2D_CONTRAST
+    end
+
+    pure.config.set("clouds2D.contrast", clouds2DContrast, true)
+    pure.config.set("sky.sun_disk.level", 1, true)
+    pure.config.set("sky.sun_disk.hue", 0, true)
+    pure.config.set("sky.sun_disk.saturation", 1, true)
+
+    local moonSize =
+        1.5 * pure.mod.day(
+            1 * pure.script.ui.getValue("sun and moon size")
+        )
+
+    local sunSize =
+        1.5 * pure.script.ui.getValue("sun and moon size")
+
+    ac.setSkySunMoonSizeMultiplier(
+        moonSize + sunSize * sunSize * sunSize
+    )
+
+    ac.setSkyMoonBaseColor(60 * pure.mod.sun(0.05))
+    ac.setFogBacklitExponent(1)
+
+    ac.setFogBacklitMultiplier(
+        ffogS
+        * fsA
+        * (
+            pure.script.ui.getValue("fog sun influence")
+            * pure.mod.sun(0)
+        )
+    )
+
+    ac.setFogDensity(ffogAr * math.pow(sunFI, 1))
+
+    ac.setFogExponent(
+        math.max(
+            (
+                0.95 * pure.mod.sun(
+                    0.5 * pure.mod.day(2)
+                )
+            ) * pure.script.ui.getValue("fog exponent"),
+            0.55
+        )
+    )
+
+    ac.setFresnelGamma(fresnel)
+
+    pure.light.setLambertGamma(
+        0.4
+        * pure.mod.sun(
+            1 * pure.script.ui.getValue("twilight sun light")
+        )
+    )
+
+end
+
+function YEBIS_CALLBACK(params)
+
+    local glareLuminance =
+        (1.2 * 1 - 1 * pure.world.getOvercast() * pure.mod.day(0))
+        / (
+            brightness
+            * 10
+            * pure.script.ui.getValue("bloom luminance")
+        )
+
+    callbackBloom = glareLuminance
+
+    params.glareShape = glareShape
+    params.glareShapeBloomLuminance = callbackBloom
+
+    params.glareShapeLuminance =
+        shapeLuminance
+        * pure.script.ui.getValue("shape luminance")
+
+    params.glareShapeBloomDispersion =
+        bloomDis
+        * pure.script.ui.getValue("bloom dispersion")
+
+    params.glareShapeBloomDispersionBaseLevel = baseLevBloom
+
+    params.glareShapeGhostLuminance =
+        ghostLum
+        * pure.script.ui.getValue("ghost luminance")
+
+    params.glareShapeGhostSharpeness =
+        ghostSharpness
+        * pure.script.ui.getValue("ghost sharpness")
+
+    params.glareShapeStarLuminance =
+        starLuminance
+        * pure.script.ui.getValue("star luminance")
+
+    params.glareShapeStarLength =
+        starLenght
+        * pure.script.ui.getValue("star length")
+
+    params.glareShapeStarInclinationAngle =
+        pure.script.ui.getValue("star incline angle")
+
+    params.glareShapeStarRotation =
+        pure.script.ui.getValue("star rotation")
+
+    params.glareShapeStarSecondaryLength =
+        starLenght
+        * pure.script.ui.getValue("star secondary length")
+
+    params.glareShapeStarDispersion =
+        pure.script.ui.getValue("star dispersion")
+
+    params.glareShapeStarForceDispersion =
+        pure.script.ui.getValue("force star dispersion")
+
+    params.glareAnamorphic = anamorphic
+    params.vignetteStrength = 0.0
+
+    params.godraysDiffractionRadius =
+        pure.script.ui.getValue("diffraction ring radius")
+
+    params.godraysDiffractionRing =
+        pure.script.ui.getValue("diffraction ring intensity")
+
+    params.godraysDiffractionRingOuterColor =
+        rgbm(
+            pure.script.ui.getValue("diffraction ring outer color"),
+            0.2,
+            0.03
+        )
+
+    params.godraysDiffractionRingSpectrumOrder = 0.1
+
+    params.chromaticAberrationEnabled = 0
+    params.chromaticAberrationActive = 0
+    params.chromaticAberrationLateralDisplacement = vec2(0, 0)
+
+    if ac.isInteriorView() then
+
+        updateCockpitDOF(params)
+
+        params.dofApertureType = 0
+        params.dofApertureFrontLevels = 1
+
+    else
+
+        params.dofApertureType = 7
+        params.dofApertureFrontLevels = -1
+
+    end
+
+    if anamorphic == 1 then
+        params.glareAnamorphic = true
+    else
+        params.glareAnamorphic = false
+    end
+
+    return false
+end
+
+ac.onPostProcessing(YEBIS_CALLBACK)
